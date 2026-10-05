@@ -20,7 +20,8 @@ public sealed class SchedulerDeliveryTests
 
 		await scheduler.ScheduleAsync();
 
-		Assert.Equal(TimeSpan.FromMinutes(25), outbox.LastLease);
+		// 50 rounds of 30 s to publish, and one more for the completion that ends the run.
+		Assert.Equal(TimeSpan.FromSeconds(51 * 30), outbox.LastLease);
 	}
 
 	[Fact]
@@ -211,6 +212,77 @@ public sealed class SchedulerDeliveryTests
 
 		Assert.Equal(0, scheduler.ConsecutiveFailures);
 		Assert.Equal(1, scheduler.ParkedEvents);
+	}
+
+	[Fact]
+	public async Task RunPublications_AreCompletedInOneCall()
+	{
+		var outbox = new FakeOutbox(eventCount: 3);
+		using Scheduler scheduler = Create(new Publisher(), outbox, o => o.BatchSize = 10);
+
+		await scheduler.ScheduleAsync();
+
+		Assert.Equal(1, outbox.CompleteCallCount);
+		Assert.Equal(3, outbox.Completions.Count);
+		Assert.All(outbox.Completions, completion => Assert.Equal(outbox.LastClaimId, completion.ClaimId));
+	}
+
+	[Fact]
+	public async Task FailedEvent_IsRecorded_AndNotCompleted()
+	{
+		var outbox = new FakeOutbox(eventCount: 3);
+		int calls = 0;
+		using Scheduler scheduler = Create(new Publisher(fail: _ => Interlocked.Increment(ref calls) == 2), outbox, o => o.MaxConcurrentProcessors = 1);
+
+		await scheduler.ScheduleAsync();
+
+		FailedOutboxEvent failed = Assert.Single(outbox.Failures);
+		Assert.Equal(2, outbox.Completions.Count);
+		Assert.DoesNotContain(outbox.Completions, completion => completion.EventId == failed.EventId);
+		Assert.Equal(1, outbox.CompleteCallCount);
+	}
+
+	[Fact]
+	public async Task CancelledRun_CompletesWhatItPublished()
+	{
+		var outbox = new FakeOutbox(eventCount: 3);
+		using var shutdown = new CancellationTokenSource();
+		using Scheduler scheduler = Create(new CancellingOnSecond(shutdown), outbox, o => o.MaxConcurrentProcessors = 1);
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scheduler.ScheduleAsync(shutdown.Token));
+
+		CompletedOutboxEvent completed = Assert.Single(outbox.Completions);
+		Assert.Equal(outbox.Claimed[0].EventId, completed.EventId);
+		Assert.Equal([outbox.Claimed[2].EventId], outbox.Released);
+	}
+
+	[Fact]
+	public async Task FailedCompletion_IsLogged_AndTheRunStands()
+	{
+		var outbox = new FakeOutbox(eventCount: 2) { FailCompletion = true };
+		var logger = new ListLogger<Scheduler>();
+		using Scheduler scheduler = Create(new Publisher(), outbox, o => o.BatchSize = 10, logger);
+
+		await scheduler.ScheduleAsync();
+
+		Assert.Empty(outbox.Failures);
+		Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Error && entry.Message.Contains("complete", StringComparison.OrdinalIgnoreCase));
+	}
+
+	/// <summary>Publishes the first event, then cancels the run while publishing the second.</summary>
+	private sealed class CancellingOnSecond(CancellationTokenSource shutdown) : IEventPublisher
+	{
+		private int _calls;
+
+		public async Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
+			where TEvent : class, IEvent
+		{
+			if (Interlocked.Increment(ref _calls) == 2)
+			{
+				await shutdown.CancelAsync();
+				await Task.Delay(Timeout.Infinite, cancellationToken);
+			}
+		}
 	}
 
 	[Fact]
@@ -443,6 +515,13 @@ public sealed class SchedulerDeliveryTests
 		}
 
 		public int FailCallCount { get; private set; }
+
+		public int CompleteCallCount { get; private set; }
+
+		public bool FailCompletion { get; init; }
+
+		/// <summary>The events of the last claim, in order.</summary>
+		public IReadOnlyList<IIntegrationEvent> Claimed { get; private set; } = [];
 		private readonly List<CompletedOutboxEvent> _completions = [];
 		private readonly List<FailedOutboxEvent> _failures = [];
 
@@ -460,6 +539,7 @@ public sealed class SchedulerDeliveryTests
 			LastClaimId = Guid.NewGuid();
 			IIntegrationEvent[] claimed = [.. _pending.Take(maxEvents)];
 			_pending.RemoveRange(0, claimed.Length);
+			Claimed = claimed;
 			return Task.FromResult(new OutboxClaim(LastClaimId, claimed)
 			{
 				AttemptCounts = claimed.ToDictionary(@event => @event.EventId, @event => _attempts[@event.EventId]),
@@ -486,8 +566,14 @@ public sealed class SchedulerDeliveryTests
 
 		public Task CompleteAsync(IEnumerable<CompletedOutboxEvent> successes, CancellationToken cancellationToken = default)
 		{
+			if (FailCompletion)
+			{
+				throw new InvalidOperationException("The outbox is unavailable.");
+			}
+
 			lock (_completions)
 			{
+				CompleteCallCount++;
 				_completions.AddRange(successes);
 			}
 

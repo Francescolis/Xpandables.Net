@@ -72,6 +72,7 @@ internal static class Program
 			await StageAsync("aspnetcore", ExerciseAspNetCoreAsync).ConfigureAwait(false);
 			await StageAsync("handler-behaviors", ExerciseHandlerBehaviorsAsync).ConfigureAwait(false);
 			await StageAsync("data-sqlite", ExerciseDataSqliteAsync).ConfigureAwait(false);
+			await StageAsync("events-sqlite", ExerciseEventStoreSqliteAsync).ConfigureAwait(false);
 
 			Console.WriteLine("AOT probe: all exercises completed.");
 			return 0;
@@ -689,6 +690,58 @@ internal static class Program
 	/// joined-entity overloads, a joined transaction with a savepoint, and the <c>Xpandables.Data</c> activity source
 	/// and meter.
 	/// </summary>
+	/// <summary>
+	/// The event store on SQLite: an append, the stream's version (its compiled head, a constructor projection) and a read
+	/// of the stream back.
+	/// </summary>
+	private static async Task ExerciseEventStoreSqliteAsync()
+	{
+		const string ConnectionString = "Data Source=aotprobe-events;Mode=Memory;Cache=Shared";
+
+		await using SqliteConnection keepAlive = new(ConnectionString);
+		await keepAlive.OpenAsync().ConfigureAwait(false);
+		await using (SqliteCommand create = keepAlive.CreateCommand())
+		{
+			create.CommandText = new System.Events.Data.Scripts.SqliteEventTableScripts().GetCreateAllTablesScript();
+			await create.ExecuteNonQueryAsync().ConfigureAwait(false);
+		}
+
+		ServiceCollection services = new();
+		services.AddOptions();
+		services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
+		services.AddXData(data => data.UseDataSource(SqliteFactory.Instance.CreateDataSource(ConnectionString), SqlDialect.SQLite));
+		services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(
+			new Dictionary<string, Type> { [nameof(ProbeDeposited)] = typeof(ProbeDeposited) }));
+		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
+			new JsonSerializerOptions { TypeInfoResolver = ProbeEventsJsonContext.Default }));
+		services.AddXEventContextAccessor();
+		services.AddXEventConverterProvider();
+		services.AddXEventConverters();
+		services.AddXEventStore();
+
+		await using ServiceProvider provider = services.BuildServiceProvider();
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		System.Events.DomainEvents.IEventStore events = scope.ServiceProvider.GetRequiredService<System.Events.DomainEvents.IEventStore>();
+		Guid id = Guid.CreateVersion7();
+
+		await events.AppendToStreamAsync(new System.Events.DomainEvents.AppendRequest
+		{
+			StreamId = id,
+			Events = [new ProbeDeposited { StreamId = id, Amount = 1m }, new ProbeDeposited { StreamId = id, Amount = 2m }],
+		}).ConfigureAwait(false);
+		Require(await events.GetStreamVersionAsync(id).ConfigureAwait(false) == 1, "event stream head");
+
+		decimal total = 0;
+		await foreach (System.Events.DomainEvents.EnvelopeResult envelope in events
+			.ReadStreamAsync(new System.Events.DomainEvents.ReadStreamRequest { StreamId = id, FromVersion = 0, MaxCount = 0 })
+			.ConfigureAwait(false))
+		{
+			total += ((ProbeDeposited)envelope.Event).Amount;
+		}
+
+		Require(total == 3m, "event stream read");
+	}
+
 	private static async Task ExerciseDataSqliteAsync()
 	{
 		const string ConnectionString = "Data Source=aotprobe;Mode=Memory;Cache=Shared";
@@ -948,6 +1001,14 @@ internal sealed class ProbePagedHandler : IStreamPagedRequestHandler<ProbePagedR
 }
 
 internal sealed record ProbeEvent : System.Events.EventBase;
+
+internal sealed record ProbeDeposited : System.Events.DomainEvents.DomainEvent
+{
+	public decimal Amount { get; init; }
+}
+
+[JsonSerializable(typeof(ProbeDeposited))]
+internal sealed partial class ProbeEventsJsonContext : JsonSerializerContext;
 
 internal sealed class ProbeStringRequest : IRestString
 {

@@ -58,8 +58,9 @@ public sealed record SchedulerOptions
 
 	/// <summary>
 	/// Gets or sets how long a claimed batch stays owned by this worker before another worker may reclaim it. When
-	/// <see langword="null"/>, it is <c>max(5 min, ceil(BatchSize / MaxConcurrentProcessors) × EventProcessingTimeout)</c>:
-	/// long enough for the whole batch to be published.
+	/// <see langword="null"/>, it is <c>max(5 min, (ceil(BatchSize / MaxConcurrentProcessors) + 1) × EventProcessingTimeout)</c>:
+	/// long enough for the whole batch to be published, then completed in one call at the end of the run. A value set here
+	/// must leave that time too: a completion that comes after the lease matches no row, and the batch is published again.
 	/// </summary>
 	/// <exception cref="ArgumentOutOfRangeException">The value is zero or negative: another worker could reclaim the batch
 	/// at once and publish it again.</exception>

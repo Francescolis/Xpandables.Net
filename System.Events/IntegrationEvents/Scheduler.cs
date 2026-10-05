@@ -208,8 +208,9 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			}
 			catch
 			{
-				// Cancelled, or failed outside an event's own handling: what failed is recorded and what was never
-				// attempted is released, instead of both waiting for the lease to expire.
+				// Cancelled, or failed outside an event's own handling: what was published is completed, what failed is
+				// recorded and what was never attempted is released, instead of all waiting for the lease to expire.
+				await CompletePublishedAsync(claim, outcomes).ConfigureAwait(false);
 				await RecordFailuresAsync(claim, outcomes, errors, options).ConfigureAwait(false);
 				await ReleaseUnattemptedAsync(claim, outcomes).ConfigureAwait(false);
 
@@ -218,6 +219,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 				throw;
 			}
 
+			await CompletePublishedAsync(claim, outcomes).ConfigureAwait(false);
 			await RecordFailuresAsync(claim, outcomes, errors, options).ConfigureAwait(false);
 			RecordRun(claim, outcomes, options, stopwatch);
 		}
@@ -230,7 +232,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 
 	/// <summary>
 	/// The lease of a claim: <see cref="SchedulerOptions.ClaimLease"/>, else long enough for the whole batch to be
-	/// published one timeout per event per processor, and at least five minutes.
+	/// published one timeout per event per processor and then completed (one more timeout), and at least five minutes.
 	/// </summary>
 	internal static TimeSpan GetClaimLease(SchedulerOptions options)
 	{
@@ -241,11 +243,11 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 
 		int batch = Math.Min((int)options.BatchSize, SchedulerOptions.MaxBatchSize);
 		long rounds = (long)Math.Ceiling(batch / (double)Math.Max(1, options.MaxConcurrentProcessors));
-		long ticks = rounds * TimeSpan.FromMilliseconds(options.EventProcessingTimeout).Ticks;
+		long ticks = (rounds + 1) * TimeSpan.FromMilliseconds(options.EventProcessingTimeout).Ticks;
 		return TimeSpan.FromTicks(Math.Max(TimeSpan.FromMinutes(5).Ticks, ticks));
 	}
 
-	// Publishes one event and completes it; a failure is returned, and recorded with the run's others in one call.
+	// Publishes one event; its completion, or its failure, is recorded with the run's others in one call.
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failing event is recorded in the outbox and must not stop the others.")]
 	private async Task<(Outcome Outcome, string? Error)> ProcessEventAsync(
 		OutboxClaim claim,
@@ -254,13 +256,12 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		CancellationToken cancellationToken)
 	{
 		// One scope per event: consumers (and the connection they use) are resolved from it and disposed with it, and a
-		// transaction one consumer leaves open cannot capture another event's outbox update.
+		// transaction one consumer leaves open cannot capture another event's work, nor the run's completion.
 		AsyncServiceScope eventScope = _serviceScopeFactory.CreateAsyncScope();
 		await using (eventScope.ConfigureAwait(false))
 		{
 			using IDisposable ambientScope = RequestScopeAccessor.BeginScope(eventScope.ServiceProvider);
 			IEventPublisher eventPublisher = eventScope.ServiceProvider.GetRequiredService<IEventPublisher>();
-			IOutboxStore outbox = eventScope.ServiceProvider.GetRequiredService<IOutboxStore>();
 			TimeSpan timeout = TimeSpan.FromMilliseconds(options.EventProcessingTimeout);
 
 			try
@@ -272,11 +273,6 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 				await eventPublisher
 					.PublishAsync(@event, linked.Token)
 					.WaitAsync(timeout, _clock, cancellationToken)
-					.ConfigureAwait(false);
-
-				// Not cancellable: the event is published, and recording it as a failure would publish it again.
-				await outbox
-					.CompleteAsync([new CompletedOutboxEvent(@event.EventId) { ClaimId = claim.ClaimId }], CancellationToken.None)
 					.ConfigureAwait(false);
 
 				return (Outcome.Published, null);
@@ -296,6 +292,43 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 				LogEventProcessingFailed(_logger, exception, @event.EventId, @event.GetType().Name);
 				return (Outcome.Failed, exception.ToString());
 			}
+		}
+	}
+
+	// Completes the run's published events in one call, in a scope of its own. Not cancellable: the events are published,
+	// and leaving them claimed would publish them again when the lease expires (the inbox of each consumer would absorb
+	// it). A completion that fails is logged: the lease expiry recovers the events.
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed completion is logged; the lease expiry recovers the events.")]
+	private async Task CompletePublishedAsync(OutboxClaim claim, Outcome[] outcomes)
+	{
+		var published = new List<CompletedOutboxEvent>(outcomes.Length);
+		for (int index = 0; index < outcomes.Length; index++)
+		{
+			if (outcomes[index] == Outcome.Published)
+			{
+				published.Add(new CompletedOutboxEvent(claim.Events[index].EventId) { ClaimId = claim.ClaimId });
+			}
+		}
+
+		if (published.Count == 0)
+		{
+			return;
+		}
+
+		try
+		{
+			AsyncServiceScope completeScope = _serviceScopeFactory.CreateAsyncScope();
+			await using (completeScope.ConfigureAwait(false))
+			{
+				await completeScope.ServiceProvider
+					.GetRequiredService<IOutboxStore>()
+					.CompleteAsync(published, CancellationToken.None)
+					.ConfigureAwait(false);
+			}
+		}
+		catch (Exception exception)
+		{
+			LogCompletionsNotRecorded(_logger, exception, published.Count);
 		}
 	}
 

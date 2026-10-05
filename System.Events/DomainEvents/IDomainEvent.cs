@@ -74,6 +74,18 @@ public interface IDomainEvent : IEvent
     IDomainEvent WithStreamName(string streamName);
 
     /// <summary>
+    /// Sets the stream identifier, name and version of the event in one copy.
+    /// </summary>
+    /// <param name="streamId">The stream identifier to set.</param>
+    /// <param name="streamName">The stream name to set.</param>
+    /// <param name="streamVersion">The stream version to set.</param>
+    /// <returns>The event domain with the specified stream identifier, name and version.</returns>
+    /// <remarks>The default implementation applies <see cref="WithStreamId"/>, <see cref="WithStreamName"/> and
+    /// <see cref="WithStreamVersion"/> in turn; <see cref="DomainEvent"/> makes one copy.</remarks>
+    IDomainEvent WithStream(Guid streamId, string streamName, long streamVersion) =>
+        WithStreamId(streamId).WithStreamName(streamName).WithStreamVersion(streamVersion);
+
+    /// <summary>
     /// Sets the causation identifier of the event.
     /// </summary>
     /// <param name="causationId">The causation identifier to set.</param>
@@ -127,6 +139,10 @@ public abstract record DomainEvent : EventBase, IDomainEvent
     /// <inheritdoc />
     public virtual IDomainEvent WithStreamName(string streamName) =>
         this with { StreamName = streamName };
+
+    /// <inheritdoc />
+    public virtual IDomainEvent WithStream(Guid streamId, string streamName, long streamVersion) =>
+        this with { StreamId = streamId, StreamName = streamName, StreamVersion = streamVersion };
 
     /// <inheritdoc />
     public virtual IDomainEvent WithCausation(string causationId) =>

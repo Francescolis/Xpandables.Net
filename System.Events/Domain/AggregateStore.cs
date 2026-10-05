@@ -291,23 +291,9 @@ public sealed partial class AggregateStore<TAggregate>(
 		Guid streamId,
 		CancellationToken cancellationToken)
 	{
-		ReadStreamRequest request = new()
-		{
-			StreamId = streamId,
-			FromVersion = 0,
-			MaxCount = int.MaxValue
-		};
-
-		List<IDomainEvent> history = await _eventStore
-			.ReadStreamAsync(request, cancellationToken)
-			.Select(e => e.Event)
-			.OfType<IDomainEvent>()
-			.ToListAsync(cancellationToken)
-			.ConfigureAwait(false);
-
 		TAggregate aggregate = TAggregate.Create(CreateArgs.Empty);
-
-		aggregate.Replay(history);
+		await ReplayAsync(aggregate, new ReadStreamRequest { StreamId = streamId, FromVersion = 0, MaxCount = 0 }, cancellationToken)
+			.ConfigureAwait(false);
 
 		if (aggregate.IsEmpty)
 		{
@@ -365,23 +351,9 @@ public sealed partial class AggregateStore<TAggregate>(
 				.ConfigureAwait(false);
 		}
 
-		ReadStreamRequest request = new()
-		{
-			// Reads are inclusive: the snapshot covers its own version.
-			FromVersion = aggregate.StreamVersion + 1,
-			MaxCount = int.MaxValue,
-			StreamId = streamId
-		};
-
-		await foreach (EnvelopeResult env in _eventStore
-			.ReadStreamAsync(request, cancellationToken: cancellationToken)
-			.ConfigureAwait(false))
-		{
-			if (env.Event is IDomainEvent domainEvent)
-			{
-				aggregate.LoadFromHistory(domainEvent);
-			}
-		}
+		// Reads are inclusive: the snapshot covers its own version.
+		await ReplayAsync(aggregate, new ReadStreamRequest { StreamId = streamId, FromVersion = aggregate.StreamVersion + 1, MaxCount = 0 }, cancellationToken)
+			.ConfigureAwait(false);
 
 		if (aggregate.IsEmpty)
 		{
@@ -394,6 +366,18 @@ public sealed partial class AggregateStore<TAggregate>(
 		}
 
 		return aggregate;
+	}
+
+	// The store reads a stream in version order: each event is applied as it is read, without collecting the stream first.
+	private async Task ReplayAsync(TAggregate aggregate, ReadStreamRequest request, CancellationToken cancellationToken)
+	{
+		await foreach (EnvelopeResult envelope in _eventStore.ReadStreamAsync(request, cancellationToken).ConfigureAwait(false))
+		{
+			if (envelope.Event is IDomainEvent domainEvent)
+			{
+				aggregate.LoadFromHistory(domainEvent);
+			}
+		}
 	}
 
 	internal static string SplitTypeName(string value)

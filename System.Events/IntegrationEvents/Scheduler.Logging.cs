@@ -93,22 +93,10 @@ public sealed partial class Scheduler
     private static partial void LogCircuitBreakerFailureCountReset(ILogger logger);
 
     [LoggerMessage(
-        EventId = 1016,
-        Level = LogLevel.Debug,
-        Message = "Applied exponential backoff: {BackoffDelay}ms for {ConsecutiveFailures} consecutive failures")]
-    private static partial void LogBackoffApplied(ILogger logger, double backoffDelay, int consecutiveFailures);
-
-    [LoggerMessage(
         EventId = 1018,
         Level = LogLevel.Error,
         Message = "Failed to process event {EventId} of type {EventType}")]
     private static partial void LogEventProcessingFailed(ILogger logger, Exception exception, Guid eventId, string eventType);
-
-    [LoggerMessage(
-        EventId = 1019,
-        Level = LogLevel.Error,
-        Message = "Failed to update outbox status for event {EventId}")]
-    private static partial void LogOutboxUpdateFailed(ILogger logger, Exception exception, Guid eventId);
 
     [LoggerMessage(
         EventId = 1020,
@@ -139,4 +127,10 @@ public sealed partial class Scheduler
         Level = LogLevel.Error,
         Message = "Failed to record {Count} failed events in the outbox; they are reclaimed when their lease expires")]
     private static partial void LogFailuresNotRecorded(ILogger logger, Exception exception, int count);
+
+    [LoggerMessage(
+        EventId = 1026,
+        Level = LogLevel.Error,
+        Message = "Failed to complete {Count} published events in the outbox; they are published again when their lease expires")]
+    private static partial void LogCompletionsNotRecorded(ILogger logger, Exception exception, int count);
 }

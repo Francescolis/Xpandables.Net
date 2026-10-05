@@ -677,11 +677,17 @@ The ranges are `[Range]` annotations: they are checked only when you validate th
 `MaxBatchSize` and uses at least one processor.
 
 - **Claim and lease.** Each run claims up to `BatchSize` events for `ClaimLease`; when it is not set, the lease is
-  `max(5 min, ceil(BatchSize / MaxConcurrentProcessors) × EventProcessingTimeout)`, long enough to publish the batch.
+  `max(5 min, (ceil(BatchSize / MaxConcurrentProcessors) + 1) × EventProcessingTimeout)`, long enough to publish the
+  batch and complete it at the end of the run. A `ClaimLease` set by hand must leave that time too.
   The claim runs in its own scope, released before publishing.
 - **Publishing.** Events are published in parallel (`MaxConcurrentProcessors`), each in its own DI scope (the ambient
   scope of its consumers), and each bounded by `EventProcessingTimeout` even when its consumer ignores the cancellation
-  token; a timeout is a failure. A published event is completed even if shutdown starts meanwhile.
+  token; a timeout is a failure.
+- **Completion.** The events a run published are completed in one call after the run, in their own scope, even if
+  shutdown starts meanwhile. A process that stops between publishing and completing leaves them claimed: when the lease
+  expires they are published again, and a consumer registered with `AddXInboxEventConsumer` receives each of them as a
+  `DUPLICATE` and does not run again. A completion that fails is logged, and the lease expiry recovers the events the
+  same way.
 - **Retries and parking.** A failed event is retried after `EventRetryBaseDelay`, doubled per attempt up to
   `EventRetryMaxDelay`. After `MaxSchedulerRetries` attempts it is parked: a warning is logged, `Scheduler.ParkedEvents`
   counts it, and the health check reports `Degraded` while the outbox holds parked events. The failures of a run are

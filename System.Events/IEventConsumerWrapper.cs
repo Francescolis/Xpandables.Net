@@ -51,6 +51,9 @@ public interface IEventConsumerWrapper
 public sealed class EventConsumerWrapper<TEvent>(IServiceProvider rootProvider) : IEventConsumerWrapper
 	where TEvent : class, IEvent
 {
+	// Resolved on the first publish made without an ambient scope, then kept: the wrapper is a singleton of the root.
+	private IServiceScopeFactory? _scopeFactory;
+
 	/// <inheritdoc />
 	public Type EventType => typeof(TEvent);
 
@@ -73,7 +76,8 @@ public sealed class EventConsumerWrapper<TEvent>(IServiceProvider rootProvider) 
 
 		// Without an ambient request scope (a publish from an endpoint, a background service or a broker callback), the
 		// consumers get a scope of their own: resolving them from the root provider would capture their scoped services.
-		AsyncServiceScope scope = rootProvider.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+		IServiceScopeFactory scopeFactory = _scopeFactory ??= rootProvider.GetRequiredService<IServiceScopeFactory>();
+		AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
 		await using (scope.ConfigureAwait(false))
 		{
 			using (RequestScopeAccessor.BeginScope(scope.ServiceProvider))

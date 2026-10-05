@@ -182,18 +182,17 @@ public abstract class Aggregate : IAggregate
 				"Aggregate is not initialized. The first event must carry a non-empty StreamId.");
 		}
 
-		// Propagate existing StreamId when event didn't carry one.
-		if (@event.StreamId == Guid.Empty && StreamId != Guid.Empty)
+		// The event carries the stream: the aggregate's id when it has none, the aggregate's name when it has none, and the
+		// next version. One copy stamps all three; an event that carries them already is kept as it is.
+		Guid streamId = @event.StreamId == Guid.Empty ? StreamId : @event.StreamId;
+		string streamName = string.IsNullOrWhiteSpace(@event.StreamName) ? StreamName : @event.StreamName;
+		if (@event.StreamId != streamId
+			|| !string.Equals(@event.StreamName, streamName, StringComparison.Ordinal)
+			|| @event.StreamVersion != nextStreamVersion)
 		{
-			@event = @event.WithStreamId(StreamId);
+			@event = @event.WithStream(streamId, streamName, nextStreamVersion);
 		}
 
-		if (string.IsNullOrWhiteSpace(@event.StreamName))
-		{
-			@event = @event.WithStreamName(StreamName);
-		}
-
-		@event = @event.WithStreamVersion(nextStreamVersion);
 		Apply(@event);
 	}
 
