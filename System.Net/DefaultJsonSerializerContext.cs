@@ -42,8 +42,8 @@ public sealed class DefaultJsonSerializerContext(JsonSerializerOptions serialize
 			? serializerOptions
 			: throw new InvalidOperationException(
 				"The JsonSerializerOptions have no TypeInfoResolver: add a source-generated context, for example " +
-				"options.TypeInfoResolverChain.Add(AppJsonContext.Default), and ResultJsonContext.Default, " +
-				"OptionalJsonContext.Default, ElementCollectionContext.Default or ElementEntryContext.Default for the library types " +
+				"options.TypeInfoResolverChain.Add(AppJsonContext.Default), and OptionalJsonContext.Default, " +
+				"ElementCollectionContext.Default or ElementEntryContext.Default for the library types " +
 				"you serialize. Set TypeInfoResolver = new DefaultJsonTypeInfoResolver() only to opt into reflection-based JSON.");
 	}
 

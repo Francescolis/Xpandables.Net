@@ -60,7 +60,7 @@ public sealed class ServiceCollectionExtensionsTests
 
 		JsonSerializerOptions options = provider.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
 
-		Assert.Contains(System.Results.ResultJsonContext.Default, options.TypeInfoResolverChain);
+		Assert.DoesNotContain(options.TypeInfoResolverChain, static resolver => resolver.GetType().Name == "ResultJsonContext");
 		Assert.Contains(System.Collections.ElementCollectionContext.Default, options.TypeInfoResolverChain);
 		Assert.Contains(System.Collections.ElementEntryContext.Default, options.TypeInfoResolverChain);
 		Assert.Same(options, provider.GetRequiredService<IJsonSerializerContext>().SerializerOptions);

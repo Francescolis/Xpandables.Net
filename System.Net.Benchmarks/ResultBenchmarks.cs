@@ -9,8 +9,8 @@ namespace System.Net.Benchmarks;
 
 /// <summary>
 /// <see cref="Result"/> against the minimal native outcome: creating a success and a failure with errors, mapping a
-/// success and a failure, an exception as a failure, problem details read from JSON, and the JSON of a success and of a
-/// failure. Comparing, hashing and merging results are measured alone.
+/// success and a failure, an exception as a failure, and problem details read from JSON (a result is not
+/// serialized). Comparing, hashing and merging results are measured alone.
 /// </summary>
 [MemoryDiagnoser]
 [GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
@@ -30,10 +30,6 @@ public class ResultBenchmarks
 	{
 		_failure = LibraryFailure().ToResult<User>();
 		_otherFailure = LibraryFailure().ToResult<User>();
-		Console.WriteLine($"// success JSON, native:  {JsonSerializer.Serialize(_nativeSuccess, BenchJsonContext.Default.NativeResultUser)}");
-		Console.WriteLine($"// success JSON, library: {JsonSerializer.Serialize(Result.Success(Data.Jane), BenchJsonContext.Default.ResultUser)}");
-		Console.WriteLine($"// failure JSON, native:  {JsonSerializer.Serialize(_nativeFailure, BenchJsonContext.Default.NativeProblem)}");
-		Console.WriteLine($"// failure JSON, library: {JsonSerializer.Serialize(LibraryFailure(), BenchJsonContext.Default.Result)}");
 		Result parsed = Data.ProblemJson.ToResult();
 		if (parsed.StatusCode != HttpStatusCode.Conflict || parsed.Errors.Count != 2)
 		{
@@ -102,18 +98,6 @@ public class ResultBenchmarks
 
 	[BenchmarkCategory("ParseProblem"), Benchmark]
 	public Result LibraryParseProblem() => Data.ProblemJson.ToResult();
-
-	[BenchmarkCategory("JsonSuccess"), Benchmark(Baseline = true)]
-	public string NativeSuccessJson() => JsonSerializer.Serialize(_nativeSuccess, BenchJsonContext.Default.NativeResultUser);
-
-	[BenchmarkCategory("JsonSuccess"), Benchmark]
-	public string LibrarySuccessJson() => JsonSerializer.Serialize(Result.Success(Data.Jane), BenchJsonContext.Default.ResultUser);
-
-	[BenchmarkCategory("JsonFailure"), Benchmark(Baseline = true)]
-	public string NativeFailureJson() => JsonSerializer.Serialize(_nativeFailure, BenchJsonContext.Default.NativeProblem);
-
-	[BenchmarkCategory("JsonFailure"), Benchmark]
-	public string LibraryFailureJson() => JsonSerializer.Serialize(_failure, BenchJsonContext.Default.ResultUser);
 
 	// ---- Comparing, hashing, merging (alone) --------------------------------------------------
 

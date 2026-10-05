@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Net.Http.Headers;
-using System.Results;
 using System.Text.Json;
 
 using BenchmarkDotNet.Attributes;
@@ -37,7 +36,7 @@ public class CollectionBenchmarks
 
 		_response.Headers.TryAddWithoutValidation("x-many", ["1", "2"]);
 		Console.WriteLine($"// JSON, native:  {JsonSerializer.Serialize(_jsonDictionary, BenchJsonContext.Default.DictionaryStringStringArray)}");
-		Console.WriteLine($"// JSON, library: {JsonSerializer.Serialize(_collection, ResultJsonContext.Default.ElementCollection)}");
+		Console.WriteLine($"// JSON, library: {JsonSerializer.Serialize(_collection, ElementCollectionContext.Default.ElementCollection)}");
 	}
 
 	[GlobalCleanup]
@@ -120,5 +119,5 @@ public class CollectionBenchmarks
 	public string NativeJson() => JsonSerializer.Serialize(_jsonDictionary, BenchJsonContext.Default.DictionaryStringStringArray);
 
 	[BenchmarkCategory("Json"), Benchmark]
-	public string LibraryJson() => JsonSerializer.Serialize(_collection, ResultJsonContext.Default.ElementCollection);
+	public string LibraryJson() => JsonSerializer.Serialize(_collection, ElementCollectionContext.Default.ElementCollection);
 }

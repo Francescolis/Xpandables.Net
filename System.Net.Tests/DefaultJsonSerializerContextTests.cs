@@ -21,7 +21,7 @@ public sealed class DefaultJsonSerializerContextTests
 	[Fact]
 	public void WithChain_Resolves()
 	{
-		var options = new JsonSerializerOptions { TypeInfoResolverChain = { ResultJsonContext.Default, OptionalJsonContext.Default } };
+		var options = new JsonSerializerOptions { TypeInfoResolverChain = { System.Collections.ElementCollectionContext.Default, OptionalJsonContext.Default } };
 
 		var context = new DefaultJsonSerializerContext(options);
 

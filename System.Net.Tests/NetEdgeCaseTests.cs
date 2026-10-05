@@ -119,32 +119,6 @@ public sealed class NetEdgeCaseTests
 		Assert.Equal((2, 2, 2), (converted.Errors.Count, converted.Headers.Count, converted.Extensions.Count));
 	}
 
-	[Fact] // a failure read back from JSON keeps its status, texts, location, headers and extensions
-	public void Result_JsonRoundTrip_KeepsEveryProperty()
-	{
-		Result failure = Result.Failure(HttpStatusCode.NotFound)
-			.WithTitle("Missing")
-			.WithDetail("No order 7")
-			.WithLocation(new Uri("https://example.test/orders/7"))
-			.WithError("id", "unknown")
-			.WithHeader("h", "v")
-			.WithExtension("x", "y");
-
-		Result back = JsonSerializer.Deserialize(JsonSerializer.Serialize(failure, ResultJsonContext.Default.Result), ResultJsonContext.Default.Result)!;
-
-		Assert.Equal(failure, back);
-	}
-
-	[Fact]
-	public void ResultOfT_JsonRoundTrip_KeepsEveryProperty()
-	{
-		Result<string> created = Result.Success("seven", HttpStatusCode.Created);
-		created.WithLocation(new Uri("https://example.test/orders/7")).WithHeader("h", "v");
-
-		Result<string> back = JsonSerializer.Deserialize(JsonSerializer.Serialize(created, ResultJsonContext.Default.ResultString), ResultJsonContext.Default.ResultString)!;
-
-		Assert.Equal(created, back);
-	}
 
 	[Fact] // equality is symmetric: a Result and a Result<TValue> are never equal
 	public void Equals_ResultAndResultOfT_IsSymmetric()
@@ -178,16 +152,6 @@ public sealed class NetEdgeCaseTests
 
 		Assert.True(created.Equals(converted));
 		Assert.True(created == converted);
-	}
-
-	[Fact]
-	public void ResultOfInt_JsonRoundTrip_EqualsThroughTheOperator()
-	{
-		Result<int> failure = Result.Failure<int>(HttpStatusCode.NotFound);
-
-		Result<int> back = JsonSerializer.Deserialize(JsonSerializer.Serialize(failure, ResultJsonContext.Default.ResultInt32), ResultJsonContext.Default.ResultInt32)!;
-
-		Assert.True(failure == back);
 	}
 
 	[Fact]

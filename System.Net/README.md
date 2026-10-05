@@ -77,7 +77,7 @@ using Microsoft.Extensions.DependencyInjection;
 // source-generated resolver on them (see "AOT Compatibility").
 services.AddSingleton(new JsonSerializerOptions
 {
-    TypeInfoResolverChain = { AppJsonContext.Default, ResultJsonContext.Default, OptionalJsonContext.Default },
+    TypeInfoResolverChain = { AppJsonContext.Default, OptionalJsonContext.Default },
 });
 services.AddXJsonSerializerContext();
 services.AddXHttpStatusCodeExtension();
@@ -880,24 +880,16 @@ at construction when there is none, so JSON never falls back to reflection.
 
 | Context | Types |
 |---------|-------|
-| `ResultJsonContext` | `Result`, `Result<TValue>` (for `object`, `string`, `int`, `long`, `bool`, `Guid`, `DateTime`, `DateTimeOffset`), `ElementCollection`, `ElementEntry` |
 | `OptionalJsonContext` | `Optional<T>` and `T` for the built-in value types and `string` |
 | `ElementCollectionContext` | `ElementCollection`, `ElementEntry`, `StringValues`, array, list and dictionary variants |
 | `ElementEntryContext` | `ElementEntry`, `StringValues`, array and list variants |
 
-`ElementCollectionContext`, `ElementEntryContext` and `OptionalJsonContext` write indented JSON. `ResultJsonContext`
-uses camel case and omits `null` values. Reading a result back restores the status code, title, detail, location,
-errors, headers, extensions and, on `Result<TValue>`, the value; the exception is never serialized. Declare other
-`Result<TValue>` variants on your own
-context and put it in the resolver chain next to the library's (a partial class cannot span assemblies):
+`ElementCollectionContext`, `ElementEntryContext` and `OptionalJsonContext` write indented JSON.
 
-```csharp
-[JsonSerializable(typeof(Result<MyCustomType>))]
-internal sealed partial class AppJsonContext : JsonSerializerContext;
-
-options.TypeInfoResolverChain.Add(AppJsonContext.Default);
-options.TypeInfoResolverChain.Add(ResultJsonContext.Default);
-```
+A `Result` is an outcome, not a payload: the library declares no JSON metadata for it, and its integrations never write
+one (ASP.NET Core writes its value or its problem details; System.Rests reads a response into one). A Native AOT minimal
+API lists each `Result<T>` its endpoints return on its own context all the same: the Request Delegate Generator asks
+for the metadata of the declared return type when it builds the endpoint.
 
 `JsonTypeInfoExtensions`, `JsonSerializerOptionsExtensions` (`GetReadOnlyTypeInfo`) and
 `JsonSerializerContextExtensions` (`GetRequiredTypeInfo`, which throws `InvalidOperationException` for an unknown
@@ -909,7 +901,7 @@ type) are small helpers over `JsonTypeInfo` resolution.
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Results` | `Result`, `Result<TValue>`, `MergeStrategy`, `ResultException`, `ResultExtensions`, `ResultJsonContext` |
+| `System.Results` | `Result`, `Result<TValue>`, `MergeStrategy`, `ResultException`, `ResultExtensions` |
 | `System.Optionals` | `Optional<T>`, `Optional`, `OptionalExtensions`, `EnumerableExtensions`, `OptionalJsonConverter<T>`, `OptionalJsonConverterFactory`, `OptionalJsonConverters`, `OptionalJsonContext` |
 | `System.Collections` | `ElementCollection`, `ElementEntry`, their JSON converters and contexts, `ElementCollectionExtensions`, `HttpHeadersExtensions`, `ValidationResultExtensions`, `EnumerableExtensions` |
 | `System.States` | `IState`, `IState<T>`, `State`, `State<T>`, `IStateContext`, `IStateContext<T>`, `StateContext<T>`, `StateTransitionEventArgs`, `IOriginator`, `IMemento` |

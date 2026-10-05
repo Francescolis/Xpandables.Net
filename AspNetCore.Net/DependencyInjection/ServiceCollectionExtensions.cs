@@ -36,8 +36,8 @@ public static class ServiceCollectionExtensions
 {
 	/// <summary>
 	/// Configures the HTTP JSON options with the source-generated metadata of the library's own contracts
-	/// (<see cref="System.Results.ResultJsonContext"/>, <see cref="System.Collections.ElementCollectionContext"/>,
-	/// <see cref="System.Collections.ElementEntryContext"/>), then <paramref name="configureOptions"/>, and registers those
+	/// (<see cref="System.Collections.ElementCollectionContext"/>, <see cref="System.Collections.ElementEntryContext"/>),
+	/// then <paramref name="configureOptions"/>, and registers those
 	/// options as <see cref="JsonSerializerOptions"/> and as an <see cref="IJsonSerializerContext"/>.
 	/// </summary>
 	/// <remarks>Native AOT has no reflection-based JSON: add your own source-generated context for your payload types,
@@ -54,7 +54,6 @@ public static class ServiceCollectionExtensions
 		{
 			IList<IJsonTypeInfoResolver> chain = options.SerializerOptions.TypeInfoResolverChain;
 			foreach (IJsonTypeInfoResolver resolver in (IJsonTypeInfoResolver[])[
-				System.Results.ResultJsonContext.Default,
 				System.Collections.ElementCollectionContext.Default,
 				System.Collections.ElementEntryContext.Default])
 			{

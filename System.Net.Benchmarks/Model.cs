@@ -1,5 +1,4 @@
 using System.Net;
-using System.Results;
 using System.Text.Json.Serialization;
 
 namespace System.Net.Benchmarks;
@@ -25,8 +24,6 @@ public sealed class NativeProblem
 [JsonSerializable(typeof(User))]
 [JsonSerializable(typeof(NativeResult<User>))]
 [JsonSerializable(typeof(NativeProblem))]
-[JsonSerializable(typeof(Result<User>))]
-[JsonSerializable(typeof(Result))]
 [JsonSerializable(typeof(Dictionary<string, string[]>))]
 public sealed partial class BenchJsonContext : JsonSerializerContext;
 
