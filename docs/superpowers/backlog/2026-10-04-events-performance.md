@@ -79,6 +79,31 @@ What the numbers are made of:
 - **Reading.** 3.4 µs per event above the raw read: every column of the row is read (13 against 3), the statement is
   built from its expression tree, and the aggregate store collects the envelopes in a list before replaying them.
 
+## Measured again on master after System.Data #20 (2026-10-05)
+
+System.Data now reads columns typed, maps rows through one row mapper per result set, builds statements and inserts with
+fewer allocations. Reports: `.superpowers/sdd/events-benchmarks/rebased-*.md` (one launch). Ratios to the raw ADO.NET
+work of the same run.
+
+| | Before #20 | After #20 |
+|---|---|---|
+| Append 1 / 10 events, event store | 73.4 µs, 29 KB / 361 µs, 128 KB | 67.6 µs, 20 KB / 354 µs (3.0x), 88 KB |
+| Append 1 / 10 events, aggregate store | 101 µs, 39 KB / 427 µs, 144 KB | 101 µs, 30 KB / 420 µs (3.6x), 104 KB |
+| Read 10 / 100 events, event store | 90.5 µs, 38 KB / 511 µs, 188 KB | 89.0 µs (2.5x), 32 KB / 523 µs (3.1x), 177 KB |
+| Outbox cycle, 10 events | 2,081 µs, 477 KB | 2,020 µs (11.4x), 352 KB |
+| Outbox cycle, 10 events one at a time | 1,774 µs | 1,465 µs (8.2x) |
+| Outbox cycle, 100 events | 26.3 ms, 3.8 MB | 25.9 ms (19.1x), 2.9 MB |
+| Inbox receive and complete | 103 µs, 45.8 KB | 98 µs (2.3x), 33.3 KB |
+| A completion in its scope | 38 µs, 22 KB | 36.7 µs, 18 KB |
+| Enqueue 10 integration events | 401 µs, 140 KB | 354 µs, 80 KB |
+| 10 entities through the repository / the same statement raw | 301 / 285 µs | 311 / 291 µs |
+
+Publishing and the aggregate do not use System.Data: unchanged (no handler 2.71 µs and 456 B, a DI consumer 185 ns and
+384 B, raising 444 ns per event). What remains is System.Events' own: the statements still carry 12 and 13 parameters
+per event (on SQLite, 2.6 µs each: the insert statement is 94% of an append), the scheduler still completes each event
+alone (in a sequential run of 10 events, 608 of 1,465 µs: 61 µs per event), the reads stay at 2.5 to 3x, the publish and
+aggregate findings are untouched. The findings below stand; their measured costs are the ones above where they differ.
+
 ## Findings
 
 | # | Process | Finding | Measured cost |
@@ -104,7 +129,7 @@ benchmark that showed the finding and kept only if it gains.
 
 - **D1 (F1): complete the published events of a run in one call.** The scheduler collects the ids of the events it
   published and completes them in one `CompleteAsync` after the batch, in its own scope, as failures already are
-  (`RecordFailuresAsync`). Gain: 10 events one at a time 1,774 µs to about 1,000 µs; 100 events 105 commands to 6.
+  (`RecordFailuresAsync`). Gain: 10 events one at a time 1,465 µs to about 900 µs; 100 events 105 commands to 6.
   Cost: a process that dies between publishing and completing republishes the events of its run already published,
   instead of the one event in flight. Delivery is at least once already (an expired lease republishes the batch), so
   consumers are idempotent anyway. Recommended: yes.
@@ -138,6 +163,6 @@ benchmark that showed the finding and kept only if it gains.
 9. Final benchmark (three launches), results appended here, README notes where behavior changes (D1: what a crash
    republishes).
 
-Expected after the plan: an outbox cycle of 10 events one at a time from 1,774 µs to about 800 µs; enqueue from 40 to
-about 22 µs per event; append of 10 events from 361 µs to about 300 µs on SQLite; publish without a handler from
-2.48 µs to a few nanoseconds.
+Expected after the plan (from the measurements after System.Data #20): an outbox cycle of 10 events one at a time from
+1,465 µs to about 700 µs; enqueue from 35 to about 17 µs per event; append of 10 events from 354 µs to about 290 µs on
+SQLite; publish without a handler from 2.7 µs to a few nanoseconds.
