@@ -37,9 +37,16 @@ public static class DataRecordValue
 	/// <param name="ordinal">The column ordinal.</param>
 	/// <returns>The value, or the default of <typeparamref name="T"/> for <c>NULL</c>.</returns>
 	/// <exception cref="InvalidCastException">The value cannot be converted.</exception>
+	/// <remarks>A column whose field type is <typeparamref name="T"/> (or its underlying type) is read with the reader's
+	/// typed getter, without boxing the value; any other column is read as an object and converted.</remarks>
 	public static T Read<T>(DbDataReader reader, int ordinal)
 	{
 		ArgumentNullException.ThrowIfNull(reader);
+		if (TypedColumn<T>.Read is { } read && reader.GetFieldType(ordinal) == TypedColumn<T>.FieldType)
+		{
+			return reader.IsDBNull(ordinal) ? default! : read(reader, ordinal);
+		}
+
 		return DataScalarConverter.Convert<T>(reader.GetValue(ordinal));
 	}
 
@@ -57,15 +64,34 @@ public static class DataRecordValue
 	public static T ReadArgument<T>(DbDataReader reader, int ordinal, string parameterName)
 	{
 		ArgumentNullException.ThrowIfNull(reader);
+		if (TypedColumn<T>.Read is { } read && reader.GetFieldType(ordinal) == TypedColumn<T>.FieldType)
+		{
+			if (!reader.IsDBNull(ordinal))
+			{
+				return read(reader, ordinal);
+			}
+
+			ThrowIfNotNullable<T>(reader, ordinal, parameterName);
+			return default!;
+		}
+
 		object value = reader.GetValue(ordinal);
-		if (value == DBNull.Value && typeof(T).IsValueType && Nullable.GetUnderlyingType(typeof(T)) is null)
+		if (value == DBNull.Value)
+		{
+			ThrowIfNotNullable<T>(reader, ordinal, parameterName);
+		}
+
+		return DataScalarConverter.Convert<T>(value);
+	}
+
+	private static void ThrowIfNotNullable<T>(DbDataReader reader, int ordinal, string parameterName)
+	{
+		if (typeof(T).IsValueType && Nullable.GetUnderlyingType(typeof(T)) is null)
 		{
 			throw new InvalidCastException(
 				$"Column '{reader.GetName(ordinal)}' is NULL, but constructor parameter '{parameterName}' " +
 				$"of type '{typeof(T)}' cannot hold null. Declare the parameter nullable.");
 		}
-
-		return DataScalarConverter.Convert<T>(value);
 	}
 
 	/// <summary>Reads the column <paramref name="ordinal"/> as <paramref name="type"/>.</summary>
@@ -78,5 +104,34 @@ public static class DataRecordValue
 	{
 		ArgumentNullException.ThrowIfNull(reader);
 		return DataScalarConverter.Convert(reader.GetValue(ordinal), type);
+	}
+
+	/// <summary>
+	/// The typed getter of <typeparamref name="T"/>, lifted for its nullable form, and the field type it reads: set for the
+	/// scalars every <see cref="DbDataReader"/> reads typed (<see cref="DbDataReader.GetChar"/> is left out, SqlClient
+	/// does not support it).
+	/// </summary>
+	private static class TypedColumn<T>
+	{
+		public static readonly Type FieldType = Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T);
+
+		public static readonly Func<DbDataReader, int, T>? Read = (Func<DbDataReader, int, T>?)(
+			Lift(static (reader, ordinal) => reader.GetInt32(ordinal))
+			?? Lift(static (reader, ordinal) => reader.GetInt64(ordinal))
+			?? Lift(static (reader, ordinal) => reader.GetDecimal(ordinal))
+			?? Lift(static (reader, ordinal) => reader.GetGuid(ordinal))
+			?? Lift(static (reader, ordinal) => reader.GetDateTime(ordinal))
+			?? Lift(static (reader, ordinal) => reader.GetBoolean(ordinal))
+			?? Lift(static (reader, ordinal) => reader.GetDouble(ordinal))
+			?? Lift(static (reader, ordinal) => reader.GetInt16(ordinal))
+			?? Lift(static (reader, ordinal) => reader.GetByte(ordinal))
+			?? Lift(static (reader, ordinal) => reader.GetFloat(ordinal))
+			?? (typeof(T) == typeof(string) ? new Func<DbDataReader, int, string>(static (reader, ordinal) => reader.GetString(ordinal)) : null));
+
+		private static object? Lift<TValue>(Func<DbDataReader, int, TValue> read)
+			where TValue : struct =>
+			typeof(T) == typeof(TValue) ? read
+			: typeof(T) == typeof(TValue?) ? new Func<DbDataReader, int, TValue?>((reader, ordinal) => read(reader, ordinal))
+			: null;
 	}
 }
