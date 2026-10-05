@@ -39,6 +39,9 @@
   <Project Path="System.Handlers.Benchmarks/System.Handlers.Benchmarks.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
+  <Project Path="System.Rests.Benchmarks/System.Rests.Benchmarks.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
   <Project Path="System.Data.Tests/System.Data.Tests.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
