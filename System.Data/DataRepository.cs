@@ -117,49 +117,42 @@ public class DataRepository<TData>(
 #pragma warning restore CA1033 // Interface methods should be callable by child types
 
 	/// <inheritdoc />
-	public virtual async IAsyncEnumerable<TResult> QueryAsync<TResult>(
+	/// <remarks>The query is checked and its SQL built when this method is called; the command is sent when the sequence
+	/// is enumerated.</remarks>
+	public virtual IAsyncEnumerable<TResult> QueryAsync<TResult>(
 		IDataQuery<TData, TResult> query,
-		[EnumeratorCancellation] CancellationToken cancellationToken = default)
+		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(query);
 
-		await foreach (TResult result in ReadAsync(query, BuildSelect(query), CommandBehavior.Default, cancellationToken).ConfigureAwait(false))
-		{
-			yield return result;
-		}
+		return ReadAsync(query, BuildSelect(query), CommandBehavior.Default, cancellationToken);
 	}
 
-	private async IAsyncEnumerable<TResult> ReadAsync<TResult>(
+	private IAsyncEnumerable<TResult> ReadAsync<TResult>(
 		IDataQuery<TData, TResult> query,
 		SqlQueryResult queryResult,
 		CommandBehavior behavior,
-		[EnumeratorCancellation] CancellationToken cancellationToken)
-	{
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Reader, _entityTypeName);
-
-		await foreach (TResult result in ReadRowsAsync(
-			ConnectionScope.CreateCommand(queryResult),
-			context,
+		CancellationToken cancellationToken) =>
+		ReadRowsAsync(
+			() => (ConnectionScope.CreateCommand(queryResult),
+				new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Reader, _entityTypeName)),
 			reader => _sqlMapper.CreateRowMapper(query, reader, queryResult.ProjectionLayout),
 			behavior,
-			cancellationToken).ConfigureAwait(false))
-		{
-			yield return result;
-		}
-	}
+			cancellationToken);
 
 	/// <summary>
-	/// The one read loop: runs <paramref name="command"/>, maps each row with the row mapper <paramref name="mapper"/>
-	/// returns for the reader, then disposes the reader and the command.
+	/// The one read loop, and the only iterator a query goes through: creates the command <paramref name="prepare"/>
+	/// returns when the enumeration starts, runs it, maps each row with the row mapper <paramref name="mapper"/> returns
+	/// for the reader, then disposes the reader and the command.
 	/// </summary>
 	private async IAsyncEnumerable<T> ReadRowsAsync<T>(
-		DbCommand command,
-		DataCommandContext context,
+		Func<(DbCommand Command, DataCommandContext Context)> prepare,
 		Func<DbDataReader, Func<DbDataReader, T>> mapper,
 		CommandBehavior behavior,
 		[EnumeratorCancellation] CancellationToken cancellationToken)
 	{
+		(DbCommand command, DataCommandContext context) = prepare();
 		await using (command.ConfigureAwait(false))
 		{
 			(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(command, context, behavior, cancellationToken)
@@ -281,8 +274,7 @@ public class DataRepository<TData>(
 			try
 			{
 				await foreach (TResult result in ReadRowsAsync(
-					ConnectionScope.CreateCommand(selectResult),
-					selectContext,
+					() => (ConnectionScope.CreateCommand(selectResult), selectContext),
 					reader =>
 					{
 						Func<DbDataReader, TResult> map = _sqlMapper.CreateRowMapper(query, reader, selectResult.ProjectionLayout);
@@ -512,45 +504,51 @@ public class DataRepository<TData>(
 	}
 
 	/// <inheritdoc />
-	public virtual async IAsyncEnumerable<TResult> QueryRawAsync<TResult>(
+	/// <remarks>The arguments are checked when this method is called; the command is sent when the sequence is
+	/// enumerated.</remarks>
+	public virtual IAsyncEnumerable<TResult> QueryRawAsync<TResult>(
 		string sql,
 		IEnumerable<SqlParameter>? parameters = null,
-		[EnumeratorCancellation] CancellationToken cancellationToken = default)
+		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
 		ArgumentException.ThrowIfNullOrWhiteSpace(sql);
 
-		(DbCommand command, DataCommandContext context) = PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader);
-		await foreach (TResult result in ReadRowsAsync(command, context, _sqlMapper.CreateRowMapper<TResult>, CommandBehavior.Default, cancellationToken).ConfigureAwait(false))
-		{
-			yield return result;
-		}
+		return ReadRowsAsync(
+			() => PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader),
+			_sqlMapper.CreateRowMapper<TResult>,
+			CommandBehavior.Default,
+			cancellationToken);
 	}
 
 	/// <inheritdoc />
-	public virtual async IAsyncEnumerable<TResult> QueryRawAsync<TResult>(
+	/// <remarks>The arguments are checked when this method is called; the command is sent when the sequence is
+	/// enumerated.</remarks>
+	public virtual IAsyncEnumerable<TResult> QueryRawAsync<TResult>(
 		string sql,
 		Func<DbDataReader, TResult> mapper,
 		IEnumerable<SqlParameter>? parameters = null,
-		[EnumeratorCancellation] CancellationToken cancellationToken = default)
+		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
 		ArgumentException.ThrowIfNullOrWhiteSpace(sql);
 		ArgumentNullException.ThrowIfNull(mapper);
 
-		(DbCommand command, DataCommandContext context) = PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader);
-		await foreach (TResult result in ReadRowsAsync(command, context, _ => mapper, CommandBehavior.Default, cancellationToken).ConfigureAwait(false))
-		{
-			yield return result;
-		}
+		return ReadRowsAsync(
+			() => PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader),
+			_ => mapper,
+			CommandBehavior.Default,
+			cancellationToken);
 	}
 
 	/// <inheritdoc />
-	public virtual async IAsyncEnumerable<TResult> QueryRawAsync<TResult>(
+	/// <remarks>The arguments are checked and the selector compiled when this method is called; the command is sent
+	/// when the sequence is enumerated.</remarks>
+	public virtual IAsyncEnumerable<TResult> QueryRawAsync<TResult>(
 		string sql,
 		Expression<Func<TData, TResult>> selector,
 		IEnumerable<SqlParameter>? parameters = null,
-		[EnumeratorCancellation] CancellationToken cancellationToken = default)
+		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
 		ArgumentException.ThrowIfNullOrWhiteSpace(sql);
@@ -559,20 +557,15 @@ public class DataRepository<TData>(
 		// The SQL is the caller's: its columns are the entity's, so the selector always runs on the materialised entity.
 		Func<TData, TResult> project = SelectorCompiler.Client<TData, TResult>(selector) ?? (entity => (TResult)(object)entity);
 
-		(DbCommand command, DataCommandContext context) = PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader);
-		await foreach (TResult result in ReadRowsAsync<TResult>(
-			command,
-			context,
+		return ReadRowsAsync<TResult>(
+			() => PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader),
 			reader =>
 			{
 				Func<DbDataReader, TData> read = _sqlMapper.CreateRowMapper<TData>(reader);
 				return row => project(read(row));
 			},
 			CommandBehavior.Default,
-			cancellationToken).ConfigureAwait(false))
-		{
-			yield return result;
-		}
+			cancellationToken);
 	}
 
 	/// <inheritdoc />
@@ -1030,7 +1023,7 @@ public class DataRepository<TData>(
 	private async ValueTask<CommandObservation> StartObservingAsync(DataCommandContext context, CancellationToken cancellationToken)
 	{
 		await ConnectionScope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
-		await NotifyAsync(() => _interceptor.CommandExecutingAsync(context, cancellationToken), context).ConfigureAwait(false);
+		await NotifyExecutingAsync(context, cancellationToken).ConfigureAwait(false);
 
 		bool recordCommandText = _interceptor is DataCommandInterceptorChain { Telemetry.RecordCommandText: true };
 		return new CommandObservation(this, context, DataTelemetry.StartCommand(context, ConnectionScope.Dialect, recordCommandText), Stopwatch.GetTimestamp());
@@ -1040,7 +1033,7 @@ public class DataRepository<TData>(
 	/// Closes a reader and ends its command: after the last row, or when the consumer stops early. A reader failing while
 	/// it closes (an error of a trailing statement) fails the command; a success after a failure is a no-op.
 	/// </summary>
-	private sealed class ReaderClosing(DbDataReader reader, CommandObservation observation) : IAsyncDisposable
+	private readonly struct ReaderClosing(DbDataReader reader, CommandObservation observation) : IAsyncDisposable
 	{
 		public async ValueTask DisposeAsync()
 		{
@@ -1073,8 +1066,7 @@ public class DataRepository<TData>(
 			{
 				TimeSpan duration = Stopwatch.GetElapsedTime(startTimestamp);
 				DataTelemetry.EndCommand(activity, context, owner.ConnectionScope.Dialect, duration, failure: null);
-				await owner.NotifyAsync(() => owner._interceptor.CommandExecutedAsync(context, duration, rowsAffected, cancellationToken), context)
-					.ConfigureAwait(false);
+				await owner.NotifyExecutedAsync(context, duration, rowsAffected, cancellationToken).ConfigureAwait(false);
 			}
 		}
 
@@ -1084,26 +1076,84 @@ public class DataRepository<TData>(
 			{
 				TimeSpan duration = Stopwatch.GetElapsedTime(startTimestamp);
 				DataTelemetry.EndCommand(activity, context, owner.ConnectionScope.Dialect, duration, exception);
-				await owner.NotifyAsync(() => owner._interceptor.CommandFailedAsync(context, duration, exception, CancellationToken.None), context)
-					.ConfigureAwait(false);
+				await owner.NotifyFailedAsync(context, duration, exception).ConfigureAwait(false);
 			}
+		}
+	}
+
+	// The interceptor callbacks: one that completes at once costs no state machine and no closure; one that throws, at
+	// once or later, is traced and ignored, because observing a command must never change its outcome.
+
+	[SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "An interceptor observes a command: whatever it throws must not change the command's outcome.")]
+	private ValueTask NotifyExecutingAsync(DataCommandContext context, CancellationToken cancellationToken)
+	{
+		try
+		{
+			return ObserveAsync(_interceptor.CommandExecutingAsync(context, cancellationToken), context);
+		}
+		catch (Exception exception)
+		{
+			ReportInterceptorFailure(exception, context);
+			return default;
 		}
 	}
 
 	[SuppressMessage("Design", "CA1031:Do not catch general exception types",
 		Justification = "An interceptor observes a command: whatever it throws must not change the command's outcome.")]
-	private async ValueTask NotifyAsync(Func<ValueTask> callback, DataCommandContext context)
+	private ValueTask NotifyExecutedAsync(DataCommandContext context, TimeSpan duration, int? rowsAffected, CancellationToken cancellationToken)
 	{
 		try
 		{
-			await callback().ConfigureAwait(false);
+			return ObserveAsync(_interceptor.CommandExecutedAsync(context, duration, rowsAffected, cancellationToken), context);
 		}
-		catch (OperationCanceledException cancelled)
+		catch (Exception exception)
+		{
+			ReportInterceptorFailure(exception, context);
+			return default;
+		}
+	}
+
+	[SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "An interceptor observes a command: whatever it throws must not change the command's outcome.")]
+	private ValueTask NotifyFailedAsync(DataCommandContext context, TimeSpan duration, Exception failure)
+	{
+		try
+		{
+			return ObserveAsync(_interceptor.CommandFailedAsync(context, duration, failure, CancellationToken.None), context);
+		}
+		catch (Exception exception)
+		{
+			ReportInterceptorFailure(exception, context);
+			return default;
+		}
+	}
+
+	private ValueTask ObserveAsync(ValueTask callback, DataCommandContext context) =>
+		callback.IsCompletedSuccessfully ? default : AwaitCallbackAsync(callback, context);
+
+	[SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "An interceptor observes a command: whatever it throws must not change the command's outcome.")]
+	private async ValueTask AwaitCallbackAsync(ValueTask callback, DataCommandContext context)
+	{
+		try
+		{
+			await callback.ConfigureAwait(false);
+		}
+		catch (Exception exception)
+		{
+			ReportInterceptorFailure(exception, context);
+		}
+	}
+
+	private void ReportInterceptorFailure(Exception exception, DataCommandContext context)
+	{
+		if (exception is OperationCanceledException cancelled)
 		{
 			Trace.TraceInformation(
 				$"The command interceptor '{_interceptor.GetType().Name}' was cancelled on {context.OperationType} [{context.EntityTypeName}]: {cancelled.Message}");
 		}
-		catch (Exception exception)
+		else
 		{
 			// No SQL text or parameter values: they may hold personal data.
 			Trace.TraceError(
