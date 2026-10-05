@@ -170,3 +170,37 @@ an update writes is the `NULL` literal; on SQL Server 100 rows went from 9.6 to 
 Expected after the plan (from the measurements after System.Data #20): an outbox cycle of 10 events one at a time from
 1,465 µs to about 700 µs; enqueue from 35 to about 17 µs per event; append of 10 events from 354 µs to about 290 µs on
 SQLite; publish without a handler from 2.7 µs to a few nanoseconds.
+
+## Results (2026-10-05, final code on System.Data #20 and #21, three launches per benchmark)
+
+Reports: `.superpowers/sdd/events-benchmarks/final-*.md`. "Before" is the first measurement of this document (one launch,
+master before System.Data #20). Ratios to the raw ADO.NET work of the same run.
+
+| | Before | After |
+|---|---|---|
+| Outbox cycle, 10 events | 2,081 µs (13x), 477 KB, 14 commands | **921 µs (5.5x), 172 KB, 5 commands** |
+| Outbox cycle, 10 events one at a time | 1,774 µs | 916 µs |
+| Outbox cycle, 100 events | 26.3 ms (19.6x), 3.8 MB, 105 commands | **6.9 ms (5.2x), 1.0 MB, 6 commands** |
+| Outbox cycle, 100 events one at a time | 19.4 ms | 6.2 ms |
+| Append 1 event, event store / aggregate store | 73.4 / 101 µs | 59.2 / 69.2 µs |
+| Append 10 events, event store / aggregate store | 361 µs (3.2x), 128 KB / 427 µs | **226 µs (1.9x), 65 KB** / 245 µs |
+| Read 10 events, event store / aggregate store | 90.5 / 98.7 µs | 97.6 / 82.6 µs |
+| Read 100 events, event store / aggregate store | 511 / 526 µs (3x), 188 KB | 542 / 530 µs (3.1x), 170 KB |
+| Inbox receive and complete | 103 µs, 45.8 KB | 89 µs, 24 KB |
+| Publish, no handler | 2,482 ns, 456 B | **14 ns, 0 B** |
+| Publish, one DI consumer without an ambient scope | 169 ns, 384 B | 184 ns, 384 B |
+| Raise and dequeue 100 events | 42.9 µs, 37 KB | 42.6 µs, 26 KB |
+
+Anatomy: enqueuing 10 integration events 401 µs → 177 µs (System.Data #21: the 7 null columns of each event are
+`NULL`), the insert of 10 domain events 301 µs → 204 µs, a completion in its scope 38 → 35 µs (now sent once per run).
+
+What remains:
+
+- **Reads stay at about 3x** the raw read: the raw baseline reads 3 columns and deserializes; the store reads the columns
+  of an envelope (id, name, version, stream, position, time, causation, correlation, data) through the generated row
+  reader and converts each event. Equal on SQL Server's typed reads; on SQLite each column is read as stored and
+  converted. Not a finding of this plan: a narrower read would drop envelope fields the API returns.
+- **A publish without an ambient scope** still creates a scope per consumer wrapper (184 ns): the factory lookup the
+  plan removed was a small part; the scope itself is required to resolve scoped consumers.
+- **Raising an event** is dominated by the event's own creation (a version 7 GUID and the clock, 300 ns of 430 ns); the
+  saved copies show in the allocations (37 → 26 KB for 100 events).
