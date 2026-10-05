@@ -8,7 +8,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
 /// <summary>
-/// The endpoint validator validates what requires it at the cost of the validators, and merges the failures as before.
+/// The endpoint validator validates what requires it at the cost of the validators, and merges the failures of every
+/// argument.
 /// </summary>
 public sealed class EndpointValidatorPassTests
 {

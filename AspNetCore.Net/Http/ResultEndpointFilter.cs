@@ -50,7 +50,9 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 	/// <inheritdoc/>
 	/// <remarks>An endpoint that completes at once is written without a state machine. A failed endpoint is handed back to
 	/// the pipeline as it is: awaited here, its exception would be rethrown, and its stack trace captured, once more on
-	/// its way to the result middleware.</remarks>
+	/// its way to the result middleware. An exception thrown while the call runs synchronously (by <paramref name="next"/>
+	/// itself, or by the writers of an endpoint that completed at once) propagates from the call, not from the returned
+	/// task; the endpoint pipeline awaits the filter, so it sees the same exception either way.</remarks>
 	public ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
 	{
 		ArgumentNullException.ThrowIfNull(context);
@@ -89,7 +91,7 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 					httpContext.Request.Method,
 					httpContext.Request.Path,
 					result.StatusCode,
-					result.Exception?.ToString() ?? result.Errors.ToString());
+					result.Exception?.ToString() ?? (result.HasErrors ? result.Errors.ToString() : string.Empty));
 			}
 
 			Task writing = ResultFailureWriter.WriteAsync(httpContext, result, result.Exception, _problemDetailsService);

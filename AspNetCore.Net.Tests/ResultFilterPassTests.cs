@@ -55,7 +55,7 @@ public sealed class ResultFilterPassTests
 	}
 
 	[Fact]
-	public async Task Filter_SynchronousEndpoint_ReturnsTheValueWithoutAStateMachine()
+	public async Task Filter_SynchronousEndpoint_ReturnsTheValue_AllocatingNothing()
 	{
 		DefaultHttpContext context = Context();
 		ResultEndpointFilter filter = Filter();
@@ -119,6 +119,120 @@ public sealed class ResultFilterPassTests
 		Assert.Same(Results.Empty, value);
 		Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
 		Assert.StartsWith("application/problem+json", context.Response.ContentType, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Filter_CanceledEndpoint_IsHandedBackCanceled()
+	{
+		ValueTask<object?> pending = Filter().InvokeAsync(new DefaultEndpointFilterInvocationContext(Context()),
+			static _ => ValueTask.FromCanceled<object?>(new CancellationToken(canceled: true)));
+
+		Assert.True(pending.IsCanceled);
+	}
+
+	[Fact]
+	public async Task Filter_AsynchronousEndpointThatFails_PropagatesItsException()
+	{
+		var boom = new InvalidOperationException("boom");
+
+		InvalidOperationException thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+			await Filter().InvokeAsync(new DefaultEndpointFilterInvocationContext(Context()), async _ =>
+			{
+				await Task.Yield();
+				throw boom;
+			}));
+
+		Assert.Same(boom, thrown);
+	}
+
+	[Fact]
+	public async Task Filter_HeaderWriterCompletingLater_ReturnsTheValueAfterIt()
+	{
+		var writer = new LaterHeaderWriter();
+		var context = new DefaultHttpContext
+		{
+			RequestServices = new ServiceCollection().AddLogging().AddSingleton<IResultHeaderWriter>(writer).BuildServiceProvider(),
+		};
+
+		ValueTask<object?> pending = Filter().InvokeAsync(new DefaultEndpointFilterInvocationContext(context),
+			static _ => ValueTask.FromResult<object?>(Result.Success("done")));
+
+		Assert.False(pending.IsCompleted);
+		writer.Complete();
+		Assert.Equal("done", await pending);
+	}
+
+	[Fact]
+	public async Task Filter_FailureWrittenLater_ReturnsEmptyAfterIt()
+	{
+		var problems = new LaterProblemDetailsService();
+		DefaultHttpContext context = Context();
+
+		ValueTask<object?> pending = new ResultEndpointFilter(NullLoggerFactory.Instance, problems).InvokeAsync(
+			new DefaultEndpointFilterInvocationContext(context),
+			static _ => ValueTask.FromResult<object?>(Result.Failure(HttpStatusCode.Conflict)));
+
+		Assert.False(pending.IsCompleted);
+		problems.Complete();
+		Assert.Same(Results.Empty, await pending);
+		Assert.Equal(StatusCodes.Status409Conflict, context.Response.StatusCode);
+	}
+
+	[Fact]
+	public async Task Filter_LoggedFailureWithoutErrors_CreatesNoErrorsCollection()
+	{
+		DefaultHttpContext context = Context();
+		context.Response.Body = new MemoryStream();
+		Result failure = Result.Failure(HttpStatusCode.NotFound);
+
+		_ = await new ResultEndpointFilter(new EnabledLoggerFactory()).InvokeAsync(
+			new DefaultEndpointFilterInvocationContext(context), _ => ValueTask.FromResult<object?>(failure));
+
+		Assert.Null(typeof(Result).GetField("_errors", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+			.GetValue(failure));
+	}
+
+	private sealed class LaterHeaderWriter : IResultHeaderWriter
+	{
+		private readonly TaskCompletionSource _written = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public Task WriteAsync(HttpContext context, Result result) => _written.Task;
+
+		public void Complete() => _written.SetResult();
+	}
+
+	private sealed class LaterProblemDetailsService : IProblemDetailsService
+	{
+		private readonly TaskCompletionSource _written = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public ValueTask WriteAsync(ProblemDetailsContext context) => new(_written.Task);
+
+		public async ValueTask<bool> TryWriteAsync(ProblemDetailsContext context)
+		{
+			await _written.Task.ConfigureAwait(false);
+			return true;
+		}
+
+		public void Complete() => _written.SetResult();
+	}
+
+	private sealed class EnabledLoggerFactory : Microsoft.Extensions.Logging.ILoggerFactory
+	{
+		public void AddProvider(Microsoft.Extensions.Logging.ILoggerProvider provider) { }
+
+		public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => new EnabledLogger();
+
+		public void Dispose() { }
+
+		private sealed class EnabledLogger : Microsoft.Extensions.Logging.ILogger
+		{
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+			public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+			public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+				Exception? exception, Func<TState, Exception?, string> formatter) => _ = formatter(state, exception);
+		}
 	}
 
 	[Fact]

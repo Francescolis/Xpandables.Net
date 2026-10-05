@@ -128,8 +128,9 @@ public static class ResultExtensions
 	/// <c>instance</c> is the request path (no verb, no query string) and <c>type</c> is
 	/// <c>https://httpstatuses.io/{status}</c>. The result's extensions become the problem's extensions. A 4xx failure
 	/// carrying errors is validation problem details with its errors, keyed as the result keys them (the non-blank
-	/// messages of each key, in order), and in development the exception under <c>exception</c>; any other failure is
-	/// plain problem details.
+	/// messages of each key, in order), and in development the exception under <c>exception</c> (so, in development, a
+	/// 4xx carrying an exception without errors is validation problem details too); any other failure is plain problem
+	/// details.
 	/// The validation type is the framework's <see cref="HttpValidationProblemDetails"/>, not MVC's
 	/// <see cref="ValidationProblemDetails"/> (which derives from it and serializes the same way): ASP.NET Core's
 	/// source-generated problem details metadata covers the former only, so a trimmed or native AOT application cannot
@@ -142,7 +143,8 @@ public static class ResultExtensions
 
 	/// <summary>
 	/// Creates the problem details of <paramref name="result"/> as <see cref="ToProblemDetails(Result, HttpContext)"/>
-	/// does, a failure carrying errors being a <typeparamref name="TValidationProblemDetails"/> filled directly.
+	/// does, a 4xx failure carrying errors (in development, also a 4xx carrying an exception) being a
+	/// <typeparamref name="TValidationProblemDetails"/> filled directly.
 	/// </summary>
 	/// <remarks>For MVC, whose XML formatters write <see cref="ValidationProblemDetails"/>: nothing is built twice.</remarks>
 	/// <typeparam name="TValidationProblemDetails">The validation problem details to fill.</typeparam>

@@ -289,7 +289,9 @@ public static class ServiceCollectionExtensions
 	/// <remarks>Call this method during application startup to ensure that event context information
 	/// is available throughout the request pipeline. This is typically used to support distributed tracing or
 	/// correlation scenarios. <see cref="EventContextMiddleware"/> is registered once, as a singleton: its dependencies
-	/// are singletons and it keeps no request state.</remarks>
+	/// are singletons and it keeps no request state. The <see cref="ICorrelationContextAccessor"/> it reads must be a
+	/// singleton too, as <c>AddXEventContextAccessor()</c> registers it: a scoped one would be captured by the
+	/// middleware.</remarks>
 	/// <returns>The <see cref="IServiceCollection"/> instance with the XEvent context middleware registered. This enables
 	/// event context propagation for subsequent middleware and services.</returns>
 	public static IServiceCollection AddXEventContextMiddleware(this IServiceCollection services)

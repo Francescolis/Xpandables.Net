@@ -82,7 +82,8 @@ public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 	/// The problem details of <paramref name="result"/>, finished as the minimal API path finishes them: a
 	/// <c>traceId</c>, then the application's <see cref="ProblemDetailsOptions.CustomizeProblemDetails"/>.
 	/// </summary>
-	/// <remarks>A failure carrying errors is MVC's <see cref="ValidationProblemDetails"/>, filled directly, which MVC's
+	/// <remarks>A 4xx failure carrying errors (in development, also a 4xx carrying an exception, listed under
+	/// <c>exception</c>) is MVC's <see cref="ValidationProblemDetails"/>, filled directly, which MVC's
 	/// XML formatters write (they wrap it and <see cref="ProblemDetails"/> only); it serializes to the same JSON as
 	/// <see cref="HttpValidationProblemDetails"/>, which AspNetCore.Net uses for Native AOT, a concern MVC does not
 	/// have.</remarks>

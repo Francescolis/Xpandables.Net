@@ -64,6 +64,36 @@ public sealed class ProblemDetailsBuildTests
 	}
 
 	[Fact]
+	public void FailureWithBlankErrorsOnly_IsPlainProblemDetails()
+	{
+		ProblemDetails problem = Result.Failure(HttpStatusCode.Conflict).WithError("name", " ").ToProblemDetails(Context());
+
+		Assert.IsType<ProblemDetails>(problem);
+	}
+
+	[Fact]
+	public void FailureWithExtensionsOnly_IsPlainProblemDetails_WithThem()
+	{
+		ProblemDetails problem = Result.Failure(HttpStatusCode.Conflict)
+			.WithExtension("code", "N1")
+			.WithExtension("codes", "A")
+			.WithExtension("codes", "B")
+			.ToProblemDetails(Context());
+
+		Assert.IsType<ProblemDetails>(problem);
+		Assert.Equal("N1", problem.Extensions["code"]);
+		Assert.Equal("A B", problem.Extensions["codes"]);
+	}
+
+	[Fact]
+	public void StatusOutsideTheCachedRange_HasItsTypeUri()
+	{
+		ProblemDetails problem = Result.Failure((HttpStatusCode)600).ToProblemDetails(Context());
+
+		Assert.Equal("https://httpstatuses.io/600", problem.Type);
+	}
+
+	[Fact]
 	public void ServerFailureWithErrors_IsPlainProblemDetails()
 	{
 		ProblemDetails problem = Result.Failure(HttpStatusCode.InternalServerError).WithError("db", "down").ToProblemDetails(Context());

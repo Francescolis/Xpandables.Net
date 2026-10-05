@@ -212,8 +212,9 @@ Result failure = badHttpRequestException.ToResult(httpContext);
 `ToProblemDetails` uses the result's title and detail, or the registered status texts; `instance` is the request path
 and `type` is `https://httpstatuses.io/{status}`; the result's extensions become the problem's extensions. A 4xx failure carrying errors gives an
 `HttpValidationProblemDetails` whose `errors` are the result's non-blank messages, keyed as the result keys them (`$`
-for the object level), plus the exception under `exception` in development; any other failure (a 404 without errors, a
-5xx) gives plain `ProblemDetails`, without `errors`. It is the framework's `HttpValidationProblemDetails`, whose metadata
+for the object level), plus the exception under `exception` in development (where a 4xx carrying an exception without
+errors is validation problem details too); any other failure (a 404 without errors, a 5xx) gives plain `ProblemDetails`,
+without `errors`. It is the framework's `HttpValidationProblemDetails`, whose metadata
 ASP.NET Core source-generates, so a trimmed or Native AOT application can write it; `ToProblemDetails<T>` fills another
 validation type (MVC's `ValidationProblemDetails`) directly.
 
@@ -345,7 +346,7 @@ The parameterless methods apply to any `IEndpointConventionBuilder` (a route gro
 
 ```csharp
 builder.Services.AddXEventContextAccessor();     // ICorrelationContextAccessor (Xpandables.Events)
-builder.Services.AddXEventContextMiddleware();   // EventContextMiddleware, singleton
+builder.Services.AddXEventContextMiddleware();   // EventContextMiddleware, singleton (the accessor must be a singleton too)
 // or: builder.Services.AddXEventContextMiddleware<CustomEventContextMiddleware>();
 
 // Header names, read on each request (IOptionsMonitor: a change applies to the next request)
