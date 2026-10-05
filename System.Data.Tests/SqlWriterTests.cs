@@ -15,11 +15,9 @@ internal static class Writers
 	public static SqlQueryResult Result(SqlWriter writer) =>
 		(SqlQueryResult)typeof(SqlWriter).GetMethod("ToResult", Internal)!.Invoke(writer, null)!;
 
-	public static long Appended() =>
-		(long)typeof(SqlWriter).GetProperty("AppendedCharacters", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-
-	public static long DiscardVisits() =>
-		(long)typeof(SqlWriter).GetProperty("DiscardVisits", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+	/// <summary>The fragments a writer has finished and a discard may still visit.</summary>
+	public static int Completed(SqlWriter writer) =>
+		((List<int>)typeof(SqlWriter).GetField("_completed", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(writer)!).Count;
 
 	/// <summary>Returns an action that discards everything written after this point, text and parameters.</summary>
 	public static Action MarkForDiscard(SqlWriter writer)
@@ -114,16 +112,18 @@ public sealed class SqlWriterTests
 	public void Discard_IsLinear()
 	{
 		SqlWriter writer = Writers.Create();
-		long before = Writers.DiscardVisits();
 
+		// A discard visits the finished fragments it cuts and forgets them: none is left for a later discard to visit
+		// again, so each discard costs what it removes.
 		for (int i = 0; i < 10_000; i++)
 		{
 			Action discard = Writers.MarkForDiscard(writer);
 			writer.Write(Writers.Defer(writer, w => w.Write("x")));
+			Assert.Equal(1, Writers.Completed(writer));
 			discard();
+			Assert.Equal(0, Writers.Completed(writer));
 		}
 
-		Assert.InRange(Writers.DiscardVisits() - before, 0, 20_000);
 		Assert.Equal(string.Empty, writer.ToString());
 	}
 
@@ -148,16 +148,5 @@ public sealed class SqlWriterTests
 
 		Assert.Equal("((c IN (@p0, @p1)) OR (c IN (@p2)))", batched.ToString());
 		Assert.Equal("(c IN (@p0, @p1, @p2))", single.ToString());
-	}
-
-	[Fact]
-	public void AppendedCharacters_CountsEveryAppend()
-	{
-		SqlWriter writer = Writers.Create();
-		long before = Writers.Appended();
-
-		writer.Write("abc");
-
-		Assert.Equal(3, Writers.Appended() - before);
 	}
 }

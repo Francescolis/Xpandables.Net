@@ -67,17 +67,26 @@ public sealed class RowMapperTests
 	[Fact]
 	public void A_row_mapper_resolves_the_reader_once()
 	{
-		using FakeRowReader reader = Reader(100);
-		Func<DbDataReader, RowItem> map = _mapper.CreateRowMapper(DataQuery.For<RowItem>().Build(), reader, projectionLayout: null);
-		int resolved = reader.NameReads;
+		AssertResolvedOnce(DataQuery.For<RowItem>().Build());
+		AssertResolvedOnce(DataQuery.For<RowItem>().Select(i => new RowSummary(i.Id, i.Amount)));
+		AssertResolvedOnce(DataQuery.For<RowItem>().Select(i => i.Count));
 
-		while (reader.Read())
+		void AssertResolvedOnce<TResult>(DataQuery<RowItem, TResult> query)
 		{
-			_ = map(reader);
-		}
+			using FakeRowReader reader = Reader(100);
+			Func<DbDataReader, TResult> map = _mapper.CreateRowMapper(query, reader, projectionLayout: null);
+			int resolved = reader.NameReads;
 
-		Assert.Equal(resolved, reader.NameReads);
+			while (reader.Read())
+			{
+				_ = map(reader);
+			}
+
+			Assert.Equal(resolved, reader.NameReads);
+		}
 	}
+
+	private sealed record RowSummary(Guid Id, decimal Amount);
 
 	[Fact]
 	public void A_row_mapper_allocates_the_records_only()

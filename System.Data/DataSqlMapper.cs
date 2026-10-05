@@ -39,12 +39,6 @@ public sealed class DataSqlMapper : IDataSqlMapper
 {
 	private static readonly ConditionalWeakTable<DbDataReader, ReaderPlans> _readerPlans = [];
 
-	[ThreadStatic]
-	private static long _recordChecks;
-
-	/// <summary>The record-type lookups the mapper made on the current thread: read by the tests, through reflection.</summary>
-	internal static long RecordChecks => _recordChecks;
-
 	/// <inheritdoc/>
 	public TResult MapToResult<TData, TResult>(
 		IDataQuery<TData, TResult> query,
@@ -276,7 +270,6 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			_isRecord ??= [];
 			if (!_isRecord.TryGetValue(type, out bool isRecord))
 			{
-				_recordChecks++;
 				isRecord = DataRecords.TryGet(type, out _);
 				_isRecord[type] = isRecord;
 			}

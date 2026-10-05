@@ -34,12 +34,6 @@ public sealed partial class SqlWriter
 	private const int Discarded = -3;
 
 	[ThreadStatic]
-	private static long _appendedCharacters;
-
-	[ThreadStatic]
-	private static long _discardVisits;
-
-	[ThreadStatic]
 	private static StringBuilder? _cachedText;
 
 	private readonly List<Entry> _fragments = [];
@@ -64,12 +58,6 @@ public sealed partial class SqlWriter
 		_cachedText = null;
 	}
 
-	/// <summary>The characters appended by every writer of the current thread: read by the tests, through reflection, to prove the linear build.</summary>
-	internal static long AppendedCharacters => _appendedCharacters;
-
-	/// <summary>The fragments every discard of the current thread visited: read by the tests, through reflection, to prove discards linear.</summary>
-	internal static long DiscardVisits => _discardVisits;
-
 	internal string ParameterPrefix { get; }
 
 	internal List<SqlParameter> Parameters { get; }
@@ -86,7 +74,6 @@ public sealed partial class SqlWriter
 	{
 		ArgumentNullException.ThrowIfNull(text);
 		_text.Append(text);
-		_appendedCharacters += text.Length;
 		return this;
 	}
 
@@ -96,7 +83,6 @@ public sealed partial class SqlWriter
 	public SqlWriter Write(char value)
 	{
 		_text.Append(value);
-		_appendedCharacters++;
 		return this;
 	}
 
@@ -387,7 +373,6 @@ public sealed partial class SqlWriter
 		{
 			_text.CopyTo(start, buffer, 0, length);
 			_ = _text.Append(buffer, 0, length);
-			_appendedCharacters += length;
 		}
 		finally
 		{
@@ -409,7 +394,6 @@ public sealed partial class SqlWriter
 
 			_fragments[index] = entry with { Start = Discarded };
 			_completed.RemoveAt(_completed.Count - 1);
-			_discardVisits++;
 		}
 	}
 

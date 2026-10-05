@@ -126,11 +126,14 @@ public sealed class DataSqlBuilderArchitectureTests
 
 	private static void AssertLinear(IDataQuery<GoldenOrder, int> query)
 	{
-		long before = Writers.Appended();
-		string sql = new LiteDataSqlBuilder().BuildSelect(query).Sql;
-		long appended = Writers.Appended() - before;
+		var builder = new LiteDataSqlBuilder();
+		long before = GC.GetAllocatedBytesForCurrentThread();
+		string sql = builder.BuildSelect(query).Sql;
+		long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-		Assert.InRange(appended, sql.Length, 2L * sql.Length);
+		// Writing the text once costs a few times its size (the text, the builder's chunks, a parameter and a fragment per
+		// value); writing it again for each node of a 10,000-node tree would cost thousands of times its size.
+		Assert.InRange(allocated, 2L * sql.Length, 64L * sql.Length);
 	}
 
 	private static void OnLargeStack(Action body)
