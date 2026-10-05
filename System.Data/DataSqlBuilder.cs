@@ -56,6 +56,12 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 	private readonly ConcurrentDictionary<Type, InsertColumn[]> _insertColumnsCache = new();
 	private readonly ConcurrentDictionary<Type, string> _tableNameCache = new();
 
+	// Quoted names are written into every statement: each is quoted once per builder. The caches are bounded, since a
+	// quoted name may come from the caller (an alias, a raw source).
+	private const int QuotedNamesLimit = 4096;
+	private readonly ConcurrentDictionary<string, string> _quotedNames = new(StringComparer.Ordinal);
+	private readonly ConcurrentDictionary<(string Alias, string Column), string> _qualifiedColumns = new();
+
 	/// <summary>
 	/// Initializes a builder for the dialect <paramref name="definition"/> describes.
 	/// </summary>
@@ -98,7 +104,39 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 	/// <summary>Quotes an identifier as the dialect does.</summary>
 	/// <param name="identifier">The unquoted identifier.</param>
 	/// <returns>The quoted identifier.</returns>
-	public string QuoteIdentifier(string identifier) => Definition.QuoteIdentifier(identifier);
+	public string QuoteIdentifier(string identifier)
+	{
+		ArgumentNullException.ThrowIfNull(identifier);
+		if (_quotedNames.TryGetValue(identifier, out string? quoted))
+		{
+			return quoted;
+		}
+
+		quoted = Definition.QuoteIdentifier(identifier);
+		if (_quotedNames.Count < QuotedNamesLimit)
+		{
+			_ = _quotedNames.TryAdd(identifier, quoted);
+		}
+
+		return quoted;
+	}
+
+	/// <summary>The column <paramref name="column"/> of the table aliased <paramref name="alias"/>, quoted.</summary>
+	private string QualifyColumn(string alias, string column)
+	{
+		if (_qualifiedColumns.TryGetValue((alias, column), out string? qualified))
+		{
+			return qualified;
+		}
+
+		qualified = $"{alias}.{QuoteIdentifier(column)}";
+		if (_qualifiedColumns.Count < QuotedNamesLimit)
+		{
+			_ = _qualifiedColumns.TryAdd((alias, column), qualified);
+		}
+
+		return qualified;
+	}
 
 	/// <inheritdoc />
 	public SqlQueryResult BuildSelect<TEntity, TResult>(IDataQuery<TEntity, TResult> query)

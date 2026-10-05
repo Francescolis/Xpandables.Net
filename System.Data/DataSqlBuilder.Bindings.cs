@@ -100,11 +100,13 @@ public partial class DataSqlBuilder
 	}
 
 	private string GetTableNameForType(Type entityType) =>
-		_tableNameCache.GetOrAdd(entityType, type =>
-		{
-			DataRecordMetadata metadata = DataRecords.Get(type);
-			return Definition.QualifyTable(metadata.Schema, metadata.Table);
-		});
+		_tableNameCache.TryGetValue(entityType, out string? name)
+			? name
+			: _tableNameCache.GetOrAdd(entityType, static (type, definition) =>
+			{
+				DataRecordMetadata metadata = DataRecords.Get(type);
+				return definition.QualifyTable(metadata.Schema, metadata.Table);
+			}, Definition);
 
 	/// <summary>Builds the table bindings of the base entity and the joined entities.</summary>
 	private static List<TableBinding> BuildTableBindings<TEntity, TResult>(
@@ -112,9 +114,13 @@ public partial class DataSqlBuilder
 		IReadOnlyDictionary<string, ColumnBinding> baseColumns)
 		where TEntity : class
 	{
-		var bindings = new List<TableBinding> { new(typeof(TEntity), "t0", baseColumns) };
-		var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "t0" };
+		var bindings = new List<TableBinding>(query.Joins.Count + 1) { new(typeof(TEntity), "t0", baseColumns) };
+		if (query.Joins.Count == 0)
+		{
+			return bindings;
+		}
 
+		var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "t0" };
 		for (int i = 0; i < query.Joins.Count; i++)
 		{
 			IJoinClause join = query.Joins[i];
@@ -246,7 +252,7 @@ public partial class DataSqlBuilder
 
 		return string.IsNullOrEmpty(binding.Alias)
 			? QuoteIdentifier(column.Name)
-			: $"{binding.Alias}.{QuoteIdentifier(column.Name)}";
+			: QualifyColumn(binding.Alias, column.Name);
 	}
 
 	/// <summary>

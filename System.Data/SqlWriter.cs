@@ -55,6 +55,7 @@ public sealed partial class SqlWriter
 	public SqlWriter(SqlDialectDefinition definition)
 	{
 		ArgumentNullException.ThrowIfNull(definition);
+		DataSqlBuilder.ForgetTranslation();
 		ParameterPrefix = definition.ParameterPrefix;
 		_bindsByPosition = definition.BindsParametersByPosition;
 		Parameters = [];
@@ -295,6 +296,7 @@ public sealed partial class SqlWriter
 	/// <summary>Completes the statement: its text and the parameters its placeholders name.</summary>
 	internal SqlQueryResult ToResult()
 	{
+		DataSqlBuilder.ForgetTranslation();
 		string sql = _text.ToString();
 		if (_text.Capacity <= 16 * 1024)
 		{
