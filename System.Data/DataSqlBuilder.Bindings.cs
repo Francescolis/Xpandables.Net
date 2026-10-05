@@ -38,7 +38,11 @@ internal sealed record TableBinding(Type EntityType, string Alias, IReadOnlyDict
 /// <see cref="NullSemantics.CSharp"/>. Defaults to <see langword="true"/>, which over-expands
 /// comparisons rather than silently dropping rows.</param>
 /// <param name="ValueType">The data value the property holds, or <see langword="null"/>.</param>
-internal sealed record ColumnBinding(string Name, Type ClrType, string? SqlTypeName, bool IsNullable = true, Type? ValueType = null);
+internal sealed record ColumnBinding(string Name, Type ClrType, string? SqlTypeName, bool IsNullable = true, Type? ValueType = null)
+{
+	/// <summary>The column's type without its nullable wrapper.</summary>
+	public Type UnderlyingType { get; } = Nullable.GetUnderlyingType(ClrType) ?? ClrType;
+}
 
 public partial class DataSqlBuilder
 {
@@ -100,11 +104,13 @@ public partial class DataSqlBuilder
 	}
 
 	private string GetTableNameForType(Type entityType) =>
-		_tableNameCache.GetOrAdd(entityType, type =>
-		{
-			DataRecordMetadata metadata = DataRecords.Get(type);
-			return Definition.QualifyTable(metadata.Schema, metadata.Table);
-		});
+		_tableNameCache.TryGetValue(entityType, out string? name)
+			? name
+			: _tableNameCache.GetOrAdd(entityType, static (type, definition) =>
+			{
+				DataRecordMetadata metadata = DataRecords.Get(type);
+				return definition.QualifyTable(metadata.Schema, metadata.Table);
+			}, Definition);
 
 	/// <summary>Builds the table bindings of the base entity and the joined entities.</summary>
 	private static List<TableBinding> BuildTableBindings<TEntity, TResult>(
@@ -112,9 +118,13 @@ public partial class DataSqlBuilder
 		IReadOnlyDictionary<string, ColumnBinding> baseColumns)
 		where TEntity : class
 	{
-		var bindings = new List<TableBinding> { new(typeof(TEntity), "t0", baseColumns) };
-		var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "t0" };
+		var bindings = new List<TableBinding>(query.Joins.Count + 1) { new(typeof(TEntity), "t0", baseColumns) };
+		if (query.Joins.Count == 0)
+		{
+			return bindings;
+		}
 
+		var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "t0" };
 		for (int i = 0; i < query.Joins.Count; i++)
 		{
 			IJoinClause join = query.Joins[i];
@@ -246,7 +256,7 @@ public partial class DataSqlBuilder
 
 		return string.IsNullOrEmpty(binding.Alias)
 			? QuoteIdentifier(column.Name)
-			: $"{binding.Alias}.{QuoteIdentifier(column.Name)}";
+			: QualifyColumn(binding.Alias, column.Name);
 	}
 
 	/// <summary>
@@ -546,8 +556,7 @@ public partial class DataSqlBuilder
 		w.Write(quotedColumn).Write(" = ");
 		if (update.IsConstant)
 		{
-			object? value = ExtractConstantValue(update.ValueExpression);
-			w.WriteParameter(name => CreateSqlParameter(name, value, targetColumn));
+			WriteValueParameter(w, ExtractConstantValue(update.ValueExpression), targetColumn);
 			return;
 		}
 

@@ -32,8 +32,12 @@ public partial class DataSqlBuilder
 			return;
 		}
 
-		w.WriteParameter(name => CreateSqlParameter(name, value, targetColumn));
+		WriteValueParameter(w, value, targetColumn);
 	}
+
+	/// <summary>Writes a parameter holding <paramref name="value"/>, typed like <paramref name="column"/>, without a closure.</summary>
+	private static void WriteValueParameter(SqlWriter w, object? value, ColumnBinding? column) =>
+		w.Write(w.AddParameter(CreateSqlParameter(w.NextParameterName, value, column)));
 
 	/// <summary>
 	/// Writes the placeholder of a compiled-query argument slot. The value is not known here;
@@ -73,14 +77,15 @@ public partial class DataSqlBuilder
 	/// <summary>Creates a parameter while respecting the mapped SQL type of an entity column.</summary>
 	private static SqlParameter CreateSqlParameter(string name, object? value, ColumnBinding? column)
 	{
-		// A data value is bound as its primitive; a primitive enum then follows the enum rules below.
-		if (value is not null && DataValues.TryUnwrap(value, out object? primitive))
+		// A data value is bound as its primitive; a primitive enum then follows the enum rules below. A column that holds
+		// no data value needs no lookup.
+		if (value is not null && (column is null || column.ValueType is not null) && DataValues.TryUnwrap(value, out object? primitive))
 		{
 			value = primitive;
 		}
 
 		// A nullable enum column is an enum column: its values are bound the same way.
-		Type? columnType = column is null ? null : Nullable.GetUnderlyingType(column.ClrType) ?? column.ClrType;
+		Type? columnType = column?.UnderlyingType;
 		if (value is not null && column is not null && columnType!.IsEnum)
 		{
 			if (IsStringSqlType(column.SqlTypeName))
@@ -212,24 +217,75 @@ public partial class DataSqlBuilder
 		}
 	}
 
-	// Expression trees are immutable: whether a node contains a parameter is computed once per node, bottom-up, and
-	// remembered. Asking the question afresh at every node would be a walk per node — quadratic in the tree size.
+	// Whether a node contains a lambda parameter or an argument slot of a compiled query. The common shapes (a literal, a
+	// captured local, a static member, a column, a conversion of one) answer at once. Any other node is answered once,
+	// bottom-up, for the statement being written: asking afresh at every node would be a walk per node, quadratic in the
+	// tree size. The answers are forgotten when the next statement starts and when this one is written, so no expression,
+	// nor what it captured, outlives its statement here.
+	[ThreadStatic]
+	private static Dictionary<Expression, bool>? _containsParameter;
+
+	/// <summary>Forgets what the previous statement's translation remembered (<see cref="SqlWriter"/> calls it).</summary>
+	internal static void ForgetTranslation()
+	{
+		if (_containsParameter is { Count: > 0 } known)
+		{
+			// A large tree leaves a large table: let it go rather than keep its capacity for the thread's life.
+			if (known.Count > 1024)
+			{
+				_containsParameter = null;
+			}
+			else
+			{
+				known.Clear();
+			}
+		}
+	}
+
+	/// <summary>Forgets what a statement's translation remembered when its build ends, written or failed.</summary>
+	private readonly ref struct TranslationScope
+	{
+		[SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "A using statement calls an instance Dispose.")]
+		public void Dispose() => ForgetTranslation();
+	}
+
 	private static bool ContainsParameter(Expression expression)
 	{
-		if (!ParameterMarker.Known.TryGetValue(expression, out StrongBox<bool>? known))
+		for (Expression? node = expression; ;)
 		{
-			_ = new ParameterMarker().Visit(expression);
-			known = ParameterMarker.Known.GetValue(expression, static _ => new StrongBox<bool>(false));
-		}
+			switch (node)
+			{
+				case null or ConstantExpression:
+					return false;
+				case ParameterExpression:
+					return true;
+				case MemberExpression member:
+					if (DataQueryArgs.TryGetSlot(member.Member, out _))
+					{
+						return true;
+					}
 
-		return known.Value;
+					node = member.Expression;
+					continue;
+				case UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } unary:
+					node = unary.Operand;
+					continue;
+				default:
+					Dictionary<Expression, bool> known = _containsParameter ??= new(ReferenceEqualityComparer.Instance);
+					if (!known.TryGetValue(node, out bool found))
+					{
+						_ = new ParameterMarker(known).Visit(node);
+						found = known[node];
+					}
+
+					return found;
+			}
+		}
 	}
 
 	/// <summary>Records, for every node of a tree, whether its subtree contains a parameter or an argument slot.</summary>
-	private sealed class ParameterMarker : ExpressionVisitor
+	private sealed class ParameterMarker(Dictionary<Expression, bool> known) : ExpressionVisitor
 	{
-		internal static readonly ConditionalWeakTable<Expression, StrongBox<bool>> Known = [];
-
 		private bool _found;
 
 		public override Expression? Visit(Expression? node)
@@ -239,9 +295,9 @@ public partial class DataSqlBuilder
 				return null;
 			}
 
-			if (Known.TryGetValue(node, out StrongBox<bool>? known))
+			if (known.TryGetValue(node, out bool found))
 			{
-				_found |= known.Value;
+				_found |= found;
 				return node;
 			}
 
@@ -254,7 +310,7 @@ public partial class DataSqlBuilder
 			_ = base.Visit(node);
 
 			bool result = _found;
-			_ = Known.GetValue(node, _ => new StrongBox<bool>(result));
+			known[node] = result;
 			_found = outer || result;
 			return node;
 		}

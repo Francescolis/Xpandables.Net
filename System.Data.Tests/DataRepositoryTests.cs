@@ -420,10 +420,13 @@ public sealed class FakeRepoConnection : DbConnection
 	/// </summary>
 	public List<object?> ExecutedParameterValues { get; } = [];
 
+	/// <summary>Every command this connection created.</summary>
+	public List<FakeRepoCommand> CreatedCommands { get; } = [];
+
 	protected override DbCommand CreateDbCommand()
 	{
 		Func<DbCommand, object?>? behavior = _behaviors.Count > 0 ? _behaviors.Dequeue() : null;
-		return new FakeRepoCommand(this, behavior is null ? null : command =>
+		var created = new FakeRepoCommand(this, behavior is null ? null : command =>
 		{
 			foreach (DbParameter parameter in command.Parameters)
 			{
@@ -432,6 +435,8 @@ public sealed class FakeRepoConnection : DbConnection
 
 			return behavior(command);
 		});
+		CreatedCommands.Add(created);
+		return created;
 	}
 
 	protected override void Dispose(bool disposing)
@@ -488,6 +493,14 @@ public sealed class FakeRepoCommand : DbCommand
 	}
 
 	public override void Prepare() { }
+
+	public bool IsDisposed { get; private set; }
+
+	protected override void Dispose(bool disposing)
+	{
+		IsDisposed = true;
+		base.Dispose(disposing);
+	}
 
 	protected override DbParameter CreateDbParameter() => new FakeDbParameter();
 

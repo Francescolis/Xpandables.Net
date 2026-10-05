@@ -84,4 +84,33 @@ public interface IDataSqlMapper
 		DbDataReader reader,
 		IReadOnlyList<int>? projectionLayout)
 		where TData : class => MapToResult(query, reader);
+
+	/// <summary>
+	/// Returns the function that maps each row of <paramref name="reader"/>'s current result set according to
+	/// <paramref name="query"/>, as <see cref="MapToResult{TData, TResult}(IDataQuery{TData, TResult}, DbDataReader, IReadOnlyList{int})"/>
+	/// maps one row. What depends on the result set alone (the columns, the plan of a record, a compiled projection) is
+	/// resolved once, here; the repository asks for one per query it reads. The default implementation maps each row
+	/// with <see cref="MapToResult{TData, TResult}(IDataQuery{TData, TResult}, DbDataReader, IReadOnlyList{int})"/>.
+	/// </summary>
+	/// <typeparam name="TData">The type of the data that the query operates on.</typeparam>
+	/// <typeparam name="TResult">The type of the result produced by the mapping process.</typeparam>
+	/// <param name="query">The data query that defines how to map the rows.</param>
+	/// <param name="reader">The data reader whose current result set is mapped; it need not be positioned on a row.</param>
+	/// <param name="projectionLayout">The start ordinal of each selector parameter, or <see langword="null"/>.</param>
+	/// <returns>A function mapping the row the reader is positioned on; valid for the reader's current result set.</returns>
+	Func<DbDataReader, TResult> CreateRowMapper<TData, TResult>(
+		IDataQuery<TData, TResult> query,
+		DbDataReader reader,
+		IReadOnlyList<int>? projectionLayout)
+		where TData : class => row => MapToResult(query, row, projectionLayout);
+
+	/// <summary>
+	/// Returns the function that maps each row of <paramref name="reader"/>'s current result set to
+	/// <typeparamref name="TResult"/>, as <see cref="MapToResult{TResult}(DbDataReader)"/> maps one row, resolved once.
+	/// The default implementation maps each row with <see cref="MapToResult{TResult}(DbDataReader)"/>.
+	/// </summary>
+	/// <typeparam name="TResult">The type of object to which each row is mapped.</typeparam>
+	/// <param name="reader">The data reader whose current result set is mapped; it need not be positioned on a row.</param>
+	/// <returns>A function mapping the row the reader is positioned on; valid for the reader's current result set.</returns>
+	Func<DbDataReader, TResult> CreateRowMapper<TResult>(DbDataReader reader) => MapToResult<TResult>;
 }

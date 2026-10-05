@@ -373,8 +373,14 @@ the LINQ provider; the query still runs.
 
 A record reads each column by name, ignoring case: a constructor parameter or a property by its `[Column]` name, then by
 its own name. When a result set has two columns of the same name (a raw `SELECT` over a join), the first occurrence
-binds. A record with a public parameterless constructor is built with it; otherwise the reader calls the widest public
-constructor whose every parameter matches a column, and throws `InvalidOperationException` when none does.
+binds. A column whose provider type is the member's type (or its underlying type) is read with the reader's typed
+getter (`GetInt32`, `GetGuid`, `GetDecimal`, …), without boxing the value; any other column is read as an object
+and converted. A record with a public parameterless constructor is built with it; otherwise the reader calls the widest
+public constructor whose every parameter matches a column, and throws `InvalidOperationException` when none does.
+
+The repository asks its `IDataSqlMapper` for a row mapper once per result set (`CreateRowMapper`): the columns, the
+record's plan and a compiled projection are resolved there, and each row is mapped without looking them up again. A
+custom mapper that implements only `MapToResult` inherits a `CreateRowMapper` that calls it for every row.
 
 ## Value Objects
 
@@ -489,7 +495,11 @@ await repository.DeleteAsync(
 The repository also supports `QueryFirstAsync`/`QueryFirstOrDefaultAsync` (which request one row),
 `QuerySingleAsync`/`QuerySingleOrDefaultAsync` (two rows), `ExistsAsync` (`EXISTS`, no count), raw SQL queries, batch
 inserts and identity retrieval. A compiled query keeps its prepared SQL: it is read without the row limit, and
-`ExistsAsync` counts it.
+`ExistsAsync` sends its prepared `EXISTS`.
+
+`QueryAsync` and `QueryRawAsync` check their arguments when they are called. The SQL is built, reading the values the
+query captured, and the command sent each time the sequence is enumerated; the reader is closed when the enumeration
+ends or stops early.
 
 - `QueryPagedAsync` reads the total from a `COUNT(*) OVER()` column of the page itself; DISTINCT, GROUP BY and compiled
   queries count separately.

@@ -19,6 +19,7 @@ using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Globalization;
 using System.Linq.Expressions;
+using System.Text;
 
 using Bindings = System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.TableBinding>;
 
@@ -54,7 +55,16 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 	private const string AlwaysFalse = "(1 = 0)";
 
 	private readonly ConcurrentDictionary<Type, InsertColumn[]> _insertColumnsCache = new();
+	private readonly ConcurrentDictionary<Type, string> _insertColumnListCache = new();
 	private readonly ConcurrentDictionary<Type, string> _tableNameCache = new();
+
+	// Quoted names are written into every statement: each is quoted once per builder. The caches are bounded, since a
+	// quoted name may come from the caller (an alias, a raw source).
+	private const int QuotedNamesLimit = 4096;
+	private readonly ConcurrentDictionary<string, string> _quotedNames = new(StringComparer.Ordinal);
+	private readonly ConcurrentDictionary<(string Alias, string Column), string> _qualifiedColumns = new();
+	private int _quotedNamesCount;
+	private int _qualifiedColumnsCount;
 
 	/// <summary>
 	/// Initializes a builder for the dialect <paramref name="definition"/> describes.
@@ -98,13 +108,46 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 	/// <summary>Quotes an identifier as the dialect does.</summary>
 	/// <param name="identifier">The unquoted identifier.</param>
 	/// <returns>The quoted identifier.</returns>
-	public string QuoteIdentifier(string identifier) => Definition.QuoteIdentifier(identifier);
+	public string QuoteIdentifier(string identifier)
+	{
+		ArgumentNullException.ThrowIfNull(identifier);
+		if (_quotedNames.TryGetValue(identifier, out string? quoted))
+		{
+			return quoted;
+		}
+
+		quoted = Definition.QuoteIdentifier(identifier);
+		if (Volatile.Read(ref _quotedNamesCount) < QuotedNamesLimit && _quotedNames.TryAdd(identifier, quoted))
+		{
+			_ = Interlocked.Increment(ref _quotedNamesCount);
+		}
+
+		return quoted;
+	}
+
+	/// <summary>The column <paramref name="column"/> of the table aliased <paramref name="alias"/>, quoted.</summary>
+	private string QualifyColumn(string alias, string column)
+	{
+		if (_qualifiedColumns.TryGetValue((alias, column), out string? qualified))
+		{
+			return qualified;
+		}
+
+		qualified = $"{alias}.{QuoteIdentifier(column)}";
+		if (Volatile.Read(ref _qualifiedColumnsCount) < QuotedNamesLimit && _qualifiedColumns.TryAdd((alias, column), qualified))
+		{
+			_ = Interlocked.Increment(ref _qualifiedColumnsCount);
+		}
+
+		return qualified;
+	}
 
 	/// <inheritdoc />
 	public SqlQueryResult BuildSelect<TEntity, TResult>(IDataQuery<TEntity, TResult> query)
 		where TEntity : class
 	{
 		ArgumentNullException.ThrowIfNull(query);
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		WriteSelect(w, query, limit: null, forExists: false, out IReadOnlyList<int>? layout);
 		return w.ToResult() with { ProjectionLayout = layout };
@@ -120,6 +163,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 			throw new ArgumentOutOfRangeException(nameof(limit), limit, "The row limit must be non-negative.");
 		}
 
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		WriteSelect(w, query, limit, forExists: false, out IReadOnlyList<int>? layout);
 		return w.ToResult() with { ProjectionLayout = layout };
@@ -130,6 +174,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		where TEntity : class
 	{
 		ArgumentNullException.ThrowIfNull(query);
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		w.Write("SELECT CASE WHEN EXISTS (");
 		WriteSelect(w, query, limit: null, forExists: true, out _);
@@ -144,6 +189,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 	internal SqlQueryResult BuildSelectWithTotal<TEntity, TResult>(IDataQuery<TEntity, TResult> query)
 		where TEntity : class
 	{
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		WriteSelect(w, query, limit: null, forExists: false, out IReadOnlyList<int>? layout, withTotal: true);
 		return w.ToResult() with { ProjectionLayout = layout };
@@ -163,7 +209,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 	/// value never becomes SQL text.
 	/// </summary>
 	internal static string AddSourceParameter(object? value, SqlWriter writer) =>
-		writer.ParameterReference(name => CreateSqlParameter(name, value, null));
+		writer.AddParameter(CreateSqlParameter(writer.NextParameterName, value, null));
 
 	/// <inheritdoc />
 	public SqlQueryResult BuildCount<TEntity, TResult>(IDataQuery<TEntity, TResult> query)
@@ -171,6 +217,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 	{
 		ArgumentNullException.ThrowIfNull(query);
 
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		List<TableBinding> bindings = BuildTableBindings(query, GetColumnBindingsForType(typeof(TEntity)));
 		bool requiresSubquery = query.GroupBy.Count > 0 || query.IsDistinct;
@@ -215,10 +262,11 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		where TEntity : class
 	{
 		ArgumentNullException.ThrowIfNull(entity);
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		DataRecordMetadata<TEntity> metadata = DataRecords.Get<TEntity>();
 		int[] generated = GeneratedColumns(metadata, onUpdate: false);
-		DataColumnMetadata? identity = metadata.Columns.FirstOrDefault(column => column.Generation == DataColumnGeneration.Identity);
+		DataColumnMetadata? identity = IdentityColumn(metadata);
 
 		// A dialect that selects the inserted row again cannot find a row with neither identity nor key: insert only.
 		if (generated.Length == 0 || (identity is null && metadata.Keys.Count == 0 && Definition.SelectsInsertedRowByKey))
@@ -229,11 +277,11 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 
 		// Every generated column is read back in the same round trip.
 		InsertColumn[] columns = GetInsertColumns(typeof(TEntity));
-		string values = RenderInsertValues(w, entity, columns);
+		string values = RenderInsertValues(w, entity, columns, new StringBuilder(columns.Length * 8));
 		IReadOnlyDictionary<string, ColumnBinding> bindings = GetColumnBindingsForType(typeof(TEntity));
 		Definition.WriteInsertReturning(w, new SqlInsertReturning(
 			GetTableName<TEntity>(),
-			RenderInsertColumns(columns),
+			RenderInsertColumns(typeof(TEntity), columns),
 			values,
 			ReturnedColumns(metadata, generated),
 			identity is null ? null : QuoteIdentifier(identity.ColumnName),
@@ -247,10 +295,23 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		where TData : class
 	{
 		ArgumentNullException.ThrowIfNull(data);
-		_ = DataRecords.Get<TData>().Columns.FirstOrDefault(column => column.Generation == DataColumnGeneration.Identity)
+		_ = IdentityColumn(DataRecords.Get<TData>())
 			?? throw new InvalidOperationException(
 				$"'{typeof(TData).Name}' has no property marked [DatabaseGenerated(DatabaseGeneratedOption.Identity)].");
 		return BuildInsert(data);
+	}
+
+	private static DataColumnMetadata? IdentityColumn(DataRecordMetadata metadata)
+	{
+		foreach (DataColumnMetadata column in metadata.Columns)
+		{
+			if (column.Generation == DataColumnGeneration.Identity)
+			{
+				return column;
+			}
+		}
+
+		return null;
 	}
 
 	/// <inheritdoc />
@@ -265,6 +326,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 			return SqlQueryResult.Empty;
 		}
 
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		WriteInsert(w, entityList, 0, entityList.Length, GetInsertColumns(typeof(TEntity)));
 		return w.ToResult();
@@ -308,6 +370,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 
 		ThrowIfNotAFilter(query, "UPDATE");
 
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		var bindings = new List<TableBinding> { new(typeof(TEntity), "", GetColumnBindingsForType(typeof(TEntity))) };
 
@@ -363,6 +426,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 
 		ThrowIfNotAFilter(query, "DELETE");
 
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		var bindings = new List<TableBinding> { new(typeof(TEntity), "", GetColumnBindingsForType(typeof(TEntity))) };
 
@@ -385,6 +449,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 			throw new InvalidOperationException($"'{typeof(TEntity).Name}' has no column to update.");
 		}
 
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		int[] generated = GeneratedColumns(metadata, onUpdate: true);
 		if (generated.Length > 0)
@@ -428,9 +493,8 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 			else if (!column.IsKey && !column.IsConcurrencyToken && column.Generation == DataColumnGeneration.None)
 			{
 				WriteSeparator(w, ref any, ", ");
-				object? value = metadata.GetValue(entity, i);
-				ColumnBinding binding = bindings[column.PropertyName];
-				w.Write(name).Write(" = ").WriteParameter(parameter => CreateSqlParameter(parameter, value, binding));
+				w.Write(name).Write(" = ");
+				WriteValueParameter(w, metadata.GetValue(entity, i), bindings[column.PropertyName]);
 			}
 		}
 	}
@@ -466,6 +530,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		DataRecordMetadata<TEntity> metadata = DataRecords.Get<TEntity>();
 		ThrowIfKeyless(metadata);
 
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		w.Write("DELETE FROM ").Write(GetTableName<TEntity>()).Write(" WHERE ");
 		WriteMatchByKey(w, metadata, entity, GetColumnBindingsForType(typeof(TEntity)));
@@ -709,14 +774,16 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 	private void WriteInsert<TEntity>(SqlWriter w, IReadOnlyList<TEntity> entities, int start, int count, InsertColumn[] columns)
 		where TEntity : class
 	{
+		_ = w.Parameters.EnsureCapacity(w.Parameters.Count + (count * columns.Length));
+		var row = new StringBuilder(columns.Length * 8);
 		string[] rows = new string[count];
 		for (int i = 0; i < count; i++)
 		{
-			rows[i] = RenderInsertValues(w, entities[start + i], columns);
+			rows[i] = RenderInsertValues(w, entities[start + i], columns, row);
 		}
 
 		string table = GetTableName<TEntity>();
-		string columnList = RenderInsertColumns(columns);
+		string columnList = RenderInsertColumns(typeof(TEntity), columns);
 		if (count == 1)
 		{
 			w.Write("INSERT INTO ").Write(table).Write(' ').Write(columnList).Write(" VALUES ").Write(rows[0]);
@@ -756,22 +823,27 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		return _insertColumnsCache.GetOrAdd(type, [.. columns]);
 	}
 
-	/// <summary>Renders the parenthesized column list of an INSERT.</summary>
-	private string RenderInsertColumns(InsertColumn[] columns) =>
-		$"({string.Join(", ", columns.Select(column => QuoteIdentifier(column.Column.Name)))})";
+	/// <summary>Renders the parenthesized column list of an INSERT, once per type.</summary>
+	private string RenderInsertColumns(Type type, InsertColumn[] columns) =>
+		_insertColumnListCache.TryGetValue(type, out string? list)
+			? list
+			: _insertColumnListCache.GetOrAdd(type, $"({string.Join(", ", columns.Select(column => QuoteIdentifier(column.Column.Name)))})");
 
-	/// <summary>Declares one parameter per column for <paramref name="entity"/> and renders the parenthesized value list.</summary>
-	private static string RenderInsertValues(SqlWriter w, object entity, InsertColumn[] columns)
+	/// <summary>
+	/// Declares one parameter per column for <paramref name="entity"/> and renders the parenthesized value list in
+	/// <paramref name="row"/>, a buffer the caller reuses from row to row.
+	/// </summary>
+	private static string RenderInsertValues(SqlWriter w, object entity, InsertColumn[] columns, StringBuilder row)
 	{
-		string[] values = new string[columns.Length];
+		_ = row.Clear().Append('(');
 		for (int i = 0; i < columns.Length; i++)
 		{
 			InsertColumn column = columns[i];
 			object? value = column.Metadata.GetValueObject(entity, column.Index);
-			values[i] = w.ParameterReference(name => CreateSqlParameter(name, value, column.Column));
+			_ = row.Append(i == 0 ? "" : ", ").Append(w.AddParameter(CreateSqlParameter(w.NextParameterName, value, column.Column)));
 		}
 
-		return $"({string.Join(", ", values)})";
+		return row.Append(')').ToString();
 	}
 
 	private static void ThrowIfKeyless(DataRecordMetadata metadata)
@@ -781,6 +853,9 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 			throw new InvalidOperationException($"'{metadata.RecordType.Name}' has no key: mark its key properties with [Key] or name one 'Id'.");
 		}
 	}
+
+	private static readonly bool[] KeysThenTokens = [true, false];
+	private static readonly bool[] KeysOnly = [true];
 
 	// Every key, then every concurrency token (unless withTokens is false), compared with the value the entity holds; a
 	// NULL token matches IS NULL.
@@ -792,7 +867,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		bool withTokens = true)
 	{
 		bool any = false;
-		foreach (bool keys in withTokens ? [true, false] : (bool[])[true])
+		foreach (bool keys in withTokens ? KeysThenTokens : KeysOnly)
 		{
 			for (int i = 0; i < metadata.Columns.Count; i++)
 			{
@@ -811,8 +886,8 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 				}
 				else
 				{
-					ColumnBinding binding = bindings[column.PropertyName];
-					w.Write(name).Write(" = ").WriteParameter(parameter => CreateSqlParameter(parameter, value, binding));
+					w.Write(name).Write(" = ");
+					WriteValueParameter(w, value, bindings[column.PropertyName]);
 				}
 			}
 		}

@@ -110,6 +110,31 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 		Assert.Null(row.Parent);
 	}
 
+	[Fact]
+	public async Task RoundTrip_OtherScalars_Works()
+	{
+		Func<string, string> q = Db.Q;
+		(string big, string ratio, string small) = Db.Dialect switch
+		{
+			SqlDialect.SqlServer => ("bigint", "float", "smallint"),
+			SqlDialect.PostgreSql => ("bigint", "double precision", "smallint"),
+			SqlDialect.MySql => ("bigint", "double", "smallint"),
+			// ODP.NET reads NUMBER(10..18) as a long and NUMBER(1..4) as a short.
+			_ => ("NUMBER(18)", "BINARY_DOUBLE", "NUMBER(4)"),
+		};
+		await Db.RecreateAsync("Scalars", $"CREATE TABLE {q("Scalars")} ({q("Id")} {Db.Ddl.Int} PRIMARY KEY, {q("Big")} {big} NOT NULL, {q("Ratio")} {ratio} NOT NULL, {q("Small")} {small} NOT NULL, {q("BigOrNull")} {big} NULL, {q("RatioOrNull")} {ratio} NULL, {q("SmallOrNull")} {small} NULL)");
+		DataRepository<Scalars> scalars = Db.Repository<Scalars>();
+		await scalars.InsertAsync(new Scalars { Id = 1, Big = 9_000_000_000L, Ratio = 0.25, Small = 12, BigOrNull = -5L, RatioOrNull = null, SmallOrNull = 7 });
+
+		Scalars row = Assert.Single(await scalars.QueryAsync(DataQuery.For<Scalars>().Where(s => s.Id == 1).Build()).ToListAsync());
+		Assert.Equal(9_000_000_000L, row.Big);
+		Assert.Equal(0.25, row.Ratio);
+		Assert.Equal((short)12, row.Small);
+		Assert.Equal(-5L, row.BigOrNull);
+		Assert.Null(row.RatioOrNull);
+		Assert.Equal((short)7, row.SmallOrNull);
+	}
+
 	private async Task<DataRepository<Measure>> MeasuresAsync()
 	{
 		DialectDdl t = Db.Ddl;
@@ -474,6 +499,25 @@ public sealed class Sample
 	public bool Active { get; set; }
 
 	public int? Parent { get; set; }
+}
+
+[Table("Scalars")]
+[DataRecord]
+public sealed class Scalars
+{
+	public int Id { get; set; }
+
+	public long Big { get; set; }
+
+	public double Ratio { get; set; }
+
+	public short Small { get; set; }
+
+	public long? BigOrNull { get; set; }
+
+	public double? RatioOrNull { get; set; }
+
+	public short? SmallOrNull { get; set; }
 }
 
 [Table("Measures")]

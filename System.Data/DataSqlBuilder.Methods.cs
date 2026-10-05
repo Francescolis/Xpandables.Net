@@ -279,7 +279,7 @@ public partial class DataSqlBuilder
 		}
 
 		object? value = ExtractConstantValue(valueExpr);
-		w.WriteParameter(name => new SqlParameter { Name = name, Value = pattern(value?.ToString() ?? string.Empty) });
+		w.Write(w.AddParameter(new SqlParameter { Name = w.NextParameterName, Value = pattern(value?.ToString() ?? string.Empty) }));
 	}
 
 	/// <summary>Writes <see cref="string.Equals(string)"/>, instance or static, with an optional <see cref="StringComparison"/>.</summary>
@@ -637,7 +637,7 @@ public partial class DataSqlBuilder
 		WriteExpression(w, methodCall.Arguments[0], bindings);
 		w.Write(negated ? " NOT LIKE " : " LIKE ");
 		object? pattern = ExtractConstantValue(methodCall.Arguments[1]);
-		w.WriteParameter(name => new SqlParameter { Name = name, Value = pattern });
+		w.Write(w.AddParameter(new SqlParameter { Name = w.NextParameterName, Value = pattern }));
 
 		if (methodCall.Arguments.Count == 3)
 		{

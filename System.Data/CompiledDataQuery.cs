@@ -46,6 +46,13 @@ public interface IBoundDataQuery<TData, TResult> : IDataQuery<TData, TResult>
 	SqlQueryResult BuildCount(IDataSqlBuilder builder);
 
 	/// <summary>
+	/// Returns the prepared existence test (<c>SELECT CASE WHEN EXISTS (…)</c>) with the bound arguments.
+	/// </summary>
+	/// <param name="builder">The SQL builder of the database the query runs against.</param>
+	/// <returns>The SQL and its parameters.</returns>
+	SqlQueryResult BuildExists(IDataSqlBuilder builder);
+
+	/// <summary>
 	/// Returns the DELETE statement with the bound argument values.
 	/// </summary>
 	SqlQueryResult BuildDelete(IDataSqlBuilder builder);
@@ -93,7 +100,7 @@ public abstract class CompiledDataQueryBase<TData, TResult>
 	public IDataQuery<TData, TResult> Template { get; }
 
 	/// <summary>
-	/// Produces the SELECT and COUNT statements for <paramref name="builder"/> now rather than
+	/// Produces the SELECT, COUNT and EXISTS statements for <paramref name="builder"/> now rather than
 	/// on first execution, so that an unsupported construct surfaces at start-up.
 	/// </summary>
 	/// <param name="builder">The SQL builder to prepare the statements for.</param>
@@ -103,18 +110,23 @@ public abstract class CompiledDataQueryBase<TData, TResult>
 		Plan plan = GetPlan(builder);
 		_ = plan.Select;
 		_ = plan.Count;
+		_ = plan.Exists;
 	}
 
 	private protected BoundDataQuery<TData, TResult> BindCore(object?[] arguments) => new(this, arguments);
 
+	// The plan of a builder already met is read without allocating; a new builder gets one.
 	private Plan GetPlan(IDataSqlBuilder builder) =>
-		_plans.GetValue(builder, b => new Plan(b, Template, _arity));
+		_plans.TryGetValue(builder, out Plan? plan) ? plan : _plans.GetValue(builder, b => new Plan(b, Template, _arity));
 
 	internal SqlQueryResult BindSelect(IDataSqlBuilder builder, object?[] arguments) =>
 		Bind(GetPlan(builder).Select, arguments);
 
 	internal SqlQueryResult BindCount(IDataSqlBuilder builder, object?[] arguments) =>
 		Bind(GetPlan(builder).Count, arguments);
+
+	internal SqlQueryResult BindExists(IDataSqlBuilder builder, object?[] arguments) =>
+		Bind(GetPlan(builder).Exists, arguments);
 
 	internal SqlQueryResult BindDelete(IDataSqlBuilder builder, object?[] arguments) =>
 		Bind(GetPlan(builder).Delete, arguments);
@@ -179,26 +191,27 @@ public abstract class CompiledDataQueryBase<TData, TResult>
 	{
 		private StrongBox<SqlQueryResult>? _select;
 		private StrongBox<SqlQueryResult>? _count;
+		private StrongBox<SqlQueryResult>? _exists;
 		private StrongBox<SqlQueryResult>? _delete;
 
-		public SqlQueryResult Select => Publish(ref _select, () => CheckArity(builder.BuildSelect(template), arity));
+		public SqlQueryResult Select =>
+			(Volatile.Read(ref _select) ?? Publish(ref _select, CheckArity(builder.BuildSelect(template), arity))).Value;
 
-		public SqlQueryResult Count => Publish(ref _count, () => CheckArity(builder.BuildCount(template), arity));
+		public SqlQueryResult Count =>
+			(Volatile.Read(ref _count) ?? Publish(ref _count, CheckArity(builder.BuildCount(template), arity))).Value;
 
-		public SqlQueryResult Delete => Publish(ref _delete, () => template is IDataQuery<TData, TData> identity
-			? CheckArity(builder.BuildDelete(identity), arity)
-			: throw new InvalidOperationException("Only a query projecting the entity itself can drive a DELETE."));
+		public SqlQueryResult Exists =>
+			(Volatile.Read(ref _exists) ?? Publish(ref _exists, CheckArity(builder.BuildExists(template), arity))).Value;
 
-		private static SqlQueryResult Publish(ref StrongBox<SqlQueryResult>? slot, Func<SqlQueryResult> build)
+		public SqlQueryResult Delete =>
+			(Volatile.Read(ref _delete) ?? Publish(ref _delete, template is IDataQuery<TData, TData> identity
+				? CheckArity(builder.BuildDelete(identity), arity)
+				: throw new InvalidOperationException("Only a query projecting the entity itself can drive a DELETE."))).Value;
+
+		private static StrongBox<SqlQueryResult> Publish(ref StrongBox<SqlQueryResult>? slot, SqlQueryResult built)
 		{
-			StrongBox<SqlQueryResult>? current = Volatile.Read(ref slot);
-			if (current is null)
-			{
-				var built = new StrongBox<SqlQueryResult>(build());
-				current = Interlocked.CompareExchange(ref slot, built, null) ?? built;
-			}
-
-			return current.Value;
+			var box = new StrongBox<SqlQueryResult>(built);
+			return Interlocked.CompareExchange(ref slot, box, null) ?? box;
 		}
 
 		public static SqlQueryResult CheckArity(SqlQueryResult result, int arity)
@@ -445,6 +458,8 @@ internal sealed class BoundDataQuery<TData, TResult>(CompiledDataQueryBase<TData
 	public SqlQueryResult BuildSelect(IDataSqlBuilder builder) => compiled.BindSelect(builder, arguments);
 
 	public SqlQueryResult BuildCount(IDataSqlBuilder builder) => compiled.BindCount(builder, arguments);
+
+	public SqlQueryResult BuildExists(IDataSqlBuilder builder) => compiled.BindExists(builder, arguments);
 
 	public SqlQueryResult BuildDelete(IDataSqlBuilder builder) => compiled.BindDelete(builder, arguments);
 

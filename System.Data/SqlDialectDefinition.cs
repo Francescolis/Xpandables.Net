@@ -110,6 +110,7 @@ public abstract class SqlDialectDefinition
 	/// <summary>Quotes an identifier, escaping any quote character inside it so that the name cannot end early.</summary>
 	/// <param name="identifier">The unquoted identifier.</param>
 	/// <returns>The quoted identifier.</returns>
+	/// <remarks>A builder quotes each identifier once and reuses the result: it must depend on the identifier alone.</remarks>
 	public abstract string QuoteIdentifier(string identifier);
 
 	/// <summary>Writes a table's name, qualified by its schema when it has one.</summary>

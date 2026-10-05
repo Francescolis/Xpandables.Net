@@ -17,6 +17,7 @@
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.InteropServices;
 
 namespace System.Data;
 
@@ -49,73 +50,97 @@ internal static class SqlParameterBinder
 
 		ISqlParameterTypeMapper typeMapper = SqlParameterTypeMapperFactory.GetMapper(dialect);
 
-		foreach (SqlParameter param in parameters)
+		// The parameters are read in place when the list is an array or a List<T> (a parameter is an 88-byte struct).
+		ReadOnlySpan<SqlParameter> span = parameters switch
 		{
-			if (param.IsArgument)
+			SqlParameter[] array => array,
+			List<SqlParameter> list => CollectionsMarshal.AsSpan(list),
+			_ => default,
+		};
+
+		if (span.IsEmpty)
+		{
+			for (int i = 0; i < parameters.Count; i++)
 			{
-				throw new InvalidOperationException(
-					$"Parameter '{param.Name}' is a compiled-query placeholder for argument {param.ArgumentIndex} " +
-					"and has no value. Bind the compiled query with its arguments before executing it.");
+				Apply(command, parameters[i], dialect, typeMapper);
 			}
 
-			DbParameter dbParam = command.CreateParameter();
-			dbParam.ParameterName = param.Name;
-
-			// Apply direction (Input, Output, InputOutput, ReturnValue)
-			dbParam.Direction = param.Direction;
-
-			if (param.Kind is not SqlParameterKind.Scalar)
-			{
-				// Collection payloads bypass UnwrapValue, DbType, Size, Precision and Scale entirely.
-				// Setting DbType here would clobber SqlDbType.Structured on SqlClient — its setter
-				// rewrites the internal metatype — and would defeat Npgsql's array inference, which
-				// only runs when nothing has been set.
-				ApplyCollection(dbParam, param);
-				command.Parameters.Add(dbParam);
-				continue;
-			}
-
-			object value = UnwrapValue(param.Value) ?? DBNull.Value;
-
-			// ODP.NET has no Guid (its Value setter rejects one): RAW(16) holds Guid.ToByteArray(), which the reader turns
-			// back into the Guid.
-			dbParam.Value = dialect == SqlDialect.Oracle && value is Guid guid ? guid.ToByteArray() : value;
-
-			// Determine DbType
-			if (param.Type is not null)
-			{
-				dbParam.DbType = typeMapper.MapClrTypeToDbType(param.Type);
-			}
-			else if (param.Value is not null)
-			{
-				dbParam.DbType = typeMapper.MapClrTypeToDbType(param.Value.GetType());
-			}
-
-			// Npgsql maps DbType.DateTime to timestamptz, which accepts only UTC values, and DbType.DateTime2 to timestamp,
-			// which rejects them: the kind of the value decides.
-			if (dialect == SqlDialect.PostgreSql && dbParam.Value is DateTime { Kind: not DateTimeKind.Utc } && dbParam.DbType == DbType.DateTime)
-			{
-				dbParam.DbType = DbType.DateTime2;
-			}
-
-			// Apply optional metadata only if explicitly set
-			if (param.Size > 0)
-			{
-				dbParam.Size = param.Size;
-			}
-
-			if (param.Precision > 0)
-			{
-				dbParam.Precision = param.Precision;
-			}
-
-			if (param.Scale > 0)
-			{
-				dbParam.Scale = param.Scale;
-			}
-
-			command.Parameters.Add(dbParam);
+			return;
 		}
+
+		foreach (ref readonly SqlParameter param in span)
+		{
+			Apply(command, param, dialect, typeMapper);
+		}
+	}
+
+	private static void Apply(DbCommand command, in SqlParameter param, SqlDialect dialect, ISqlParameterTypeMapper typeMapper)
+	{
+		if (param.IsArgument)
+		{
+			throw new InvalidOperationException(
+				$"Parameter '{param.Name}' is a compiled-query placeholder for argument {param.ArgumentIndex} " +
+				"and has no value. Bind the compiled query with its arguments before executing it.");
+		}
+
+		DbParameter dbParam = command.CreateParameter();
+		dbParam.ParameterName = param.Name;
+
+		// Apply direction (Input, Output, InputOutput, ReturnValue)
+		dbParam.Direction = param.Direction;
+
+		if (param.Kind is not SqlParameterKind.Scalar)
+		{
+			// Collection payloads bypass UnwrapValue, DbType, Size, Precision and Scale entirely.
+			// Setting DbType here would clobber SqlDbType.Structured on SqlClient — its setter
+			// rewrites the internal metatype — and would defeat Npgsql's array inference, which
+			// only runs when nothing has been set.
+			ApplyCollection(dbParam, param);
+			command.Parameters.Add(dbParam);
+			return;
+		}
+
+		// The value's type is read once: it decides the unwrapping and, without a declared type, the DbType.
+		object value = UnwrapValue(param.Value, out Type? valueType) ?? DBNull.Value;
+
+		// ODP.NET has no Guid (its Value setter rejects one): RAW(16) holds Guid.ToByteArray(), which the reader turns
+		// back into the Guid.
+		dbParam.Value = dialect == SqlDialect.Oracle && value is Guid guid ? guid.ToByteArray() : value;
+
+		// Determine DbType
+		if (param.Type is not null)
+		{
+			dbParam.DbType = typeMapper.MapClrTypeToDbType(param.Type);
+		}
+		else if (valueType is not null)
+		{
+			dbParam.DbType = typeMapper.MapClrTypeToDbType(valueType);
+		}
+
+		// Npgsql maps DbType.DateTime to timestamptz, which accepts only UTC values, and DbType.DateTime2 to timestamp,
+		// which rejects them: the kind of the value decides.
+		if (dialect == SqlDialect.PostgreSql && dbParam.Value is DateTime { Kind: not DateTimeKind.Utc } && dbParam.DbType == DbType.DateTime)
+		{
+			dbParam.DbType = DbType.DateTime2;
+		}
+
+		// Apply optional metadata only if explicitly set
+		if (param.Size > 0)
+		{
+			dbParam.Size = param.Size;
+		}
+
+		if (param.Precision > 0)
+		{
+			dbParam.Precision = param.Precision;
+		}
+
+		if (param.Scale > 0)
+		{
+			dbParam.Scale = param.Scale;
+		}
+
+		command.Parameters.Add(dbParam);
 	}
 
 	/// <summary>
@@ -198,7 +223,7 @@ internal static class SqlParameterBinder
 	/// The list below is exactly the set <see cref="IsAdoNetCompatible"/> admits: the primitives, plus
 	/// <see cref="string"/>, <see cref="decimal"/>, <see cref="Guid"/>, <see cref="DateTime"/>,
 	/// <see cref="DateTimeOffset"/>, <see cref="TimeSpan"/> and <see cref="byte"/><c>[]</c>. Enums never
-	/// arrive here — <see cref="ResolveElementType"/> and <see cref="UnwrapValue"/> reduce them to their
+	/// arrive here — <see cref="ResolveElementType"/> and <see cref="UnwrapValue(object?)"/> reduce them to their
 	/// underlying integer first. Anything outside the set is rejected rather than reflected over.
 	/// </para>
 	/// </remarks>
@@ -281,14 +306,23 @@ internal static class SqlParameterBinder
 	/// (<see cref="DataValueAttribute"/>) to its primitive through its generated conversion. Any other type is passed
 	/// through: some providers bind custom types through their own type handlers.
 	/// </summary>
-	private static object? UnwrapValue(object? value)
+	private static object? UnwrapValue(object? value) => UnwrapValue(value, out _);
+
+	/// <summary>Unwraps <paramref name="value"/> for the provider; <paramref name="type"/> is the type of the value given.</summary>
+	private static object? UnwrapValue(object? value, out Type? type)
 	{
-		if (value is null or DBNull)
+		if (value is null)
+		{
+			type = null;
+			return null;
+		}
+
+		type = value.GetType();
+		if (value is DBNull)
 		{
 			return value;
 		}
 
-		Type type = value.GetType();
 		if (IsAdoNetCompatible(type))
 		{
 			return value;
@@ -299,7 +333,8 @@ internal static class SqlParameterBinder
 			return Convert.ChangeType(value, Enum.GetUnderlyingType(type), CultureInfo.InvariantCulture);
 		}
 
-		return DataValues.TryUnwrap(value, out object? primitive) ? UnwrapValue(primitive) : value;
+		// A data value is bound as its primitive, typed as the primitive.
+		return DataValues.TryUnwrap(value, out object? primitive) ? UnwrapValue(primitive, out type) : value;
 	}
 
 	/// <summary>
