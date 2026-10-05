@@ -123,8 +123,13 @@ public static class IRestsExtensions
 				// Per-attempt timeout, deliberately shorter than the client's overall budget, which the
 				// RestClient enforces with its own linked CancellationTokenSource (options.Timeout).
 				// AttemptTimeout divides that budget across the attempts that may be made, so a single
-				// attempt cannot consume it and leave no time for the configured retries.
-				resilienceBuilder.AddTimeout(options.AttemptTimeout);
+				// attempt cannot consume it and leave no time for the configured retries. Without a retry and without
+				// a PerAttemptTimeout, the one attempt has the client's own budget: a second timer for the same limit
+				// would limit nothing.
+				if (options.Retry is not null || options.PerAttemptTimeout is { } perAttempt && perAttempt > TimeSpan.Zero)
+				{
+					resilienceBuilder.AddTimeout(options.AttemptTimeout);
+				}
 			}
 		});
 
