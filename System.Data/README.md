@@ -509,6 +509,8 @@ ends or stops early.
   `SELECT LAST_INSERT_ID()` on MySQL, an output parameter on Oracle).
 - `InsertAsync(entities)` splits the batch into statements within the builder's `MaxParametersPerCommand` and
   `MaxRowsPerInsert`; several statements run in a transaction of their own unless the caller has one.
+- A null value an insert or an update writes is the `NULL` literal: it binds no parameter, so a statement carries
+  only the values it needs.
 
 An `IDataCommandInterceptor` observes every command: an exception it throws never changes the command's outcome. The
 registered chain logs it (see *Interceptors*); an interceptor handed straight to a repository's constructor has its

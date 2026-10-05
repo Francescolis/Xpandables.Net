@@ -831,7 +831,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 
 	/// <summary>
 	/// Declares one parameter per column for <paramref name="entity"/> and renders the parenthesized value list in
-	/// <paramref name="row"/>, a buffer the caller reuses from row to row.
+	/// <paramref name="row"/>, a buffer the caller reuses from row to row. A null value is the <c>NULL</c> literal.
 	/// </summary>
 	private static string RenderInsertValues(SqlWriter w, object entity, InsertColumn[] columns, StringBuilder row)
 	{
@@ -840,7 +840,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		{
 			InsertColumn column = columns[i];
 			object? value = column.Metadata.GetValueObject(entity, column.Index);
-			_ = row.Append(i == 0 ? "" : ", ").Append(w.AddParameter(CreateSqlParameter(w.NextParameterName, value, column.Column)));
+			_ = row.Append(i == 0 ? "" : ", ").Append(ValueText(w, CreateSqlParameter(w.NextParameterName, value, column.Column)));
 		}
 
 		return row.Append(')').ToString();

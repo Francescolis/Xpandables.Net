@@ -35,9 +35,20 @@ public partial class DataSqlBuilder
 		WriteValueParameter(w, value, targetColumn);
 	}
 
-	/// <summary>Writes a parameter holding <paramref name="value"/>, typed like <paramref name="column"/>, without a closure.</summary>
+	/// <summary>
+	/// Writes <paramref name="value"/>, typed like <paramref name="column"/>: a parameter, or the <c>NULL</c> literal for a
+	/// null value.
+	/// </summary>
 	private static void WriteValueParameter(SqlWriter w, object? value, ColumnBinding? column) =>
-		w.Write(w.AddParameter(CreateSqlParameter(w.NextParameterName, value, column)));
+		w.Write(ValueText(w, CreateSqlParameter(w.NextParameterName, value, column)));
+
+	/// <summary>
+	/// The text of a value: <c>NULL</c> when the value to bind is null (a data value holding null included), otherwise the
+	/// placeholder of <paramref name="parameter"/>, declared now. A null binds no parameter: a statement carries only the
+	/// values it needs.
+	/// </summary>
+	private static string ValueText(SqlWriter w, in SqlParameter parameter) =>
+		parameter.Value is null ? "NULL" : w.AddParameter(parameter);
 
 	/// <summary>
 	/// Writes the placeholder of a compiled-query argument slot. The value is not known here;

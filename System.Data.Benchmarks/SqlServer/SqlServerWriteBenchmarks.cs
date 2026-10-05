@@ -74,6 +74,16 @@ public class SqlServerWriteBenchmarks
 		return await command.ExecuteNonQueryAsync().ConfigureAwait(false);
 	}
 
+	/// <summary>The same row with its null columns written as <c>NULL</c> rather than bound.</summary>
+	[BenchmarkCategory("InsertOne"), Benchmark]
+	public async Task<int> RawInsertOneNullsInlineAsync()
+	{
+		await using SqlConnection connection = await _database.OpenAsync().ConfigureAwait(false);
+		await using SqlCommand command = new($"INSERT INTO dbo.Orders ({InsertColumns}) VALUES (@p0, @p1, @p2, @p3, @p4, @p5, NULL, NULL)", connection);
+		AddOrderValues(command, NewOrder(0), "");
+		return await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+	}
+
 	[BenchmarkCategory("InsertOne"), Benchmark]
 	public async Task<int> RepositoryInsertOneAsync()
 	{
@@ -93,6 +103,25 @@ public class SqlServerWriteBenchmarks
 			_ = sql.Append(i == 0 ? "(" : ", (")
 				.Append(CultureInfo.InvariantCulture, $"@p0_{r}, @p1_{r}, @p2_{r}, @p3_{r}, @p4_{r}, @p5_{r}, @p6_{r}, @p7_{r})");
 			AddOrder(command, NewOrder(i), "_" + r);
+		}
+
+		command.CommandText = sql.ToString();
+		return await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+	}
+
+	/// <summary>The same rows with their null columns written as <c>NULL</c> rather than bound.</summary>
+	[BenchmarkCategory("InsertBatch"), Benchmark]
+	public async Task<int> RawInsertBatchNullsInlineAsync()
+	{
+		await using SqlConnection connection = await _database.OpenAsync().ConfigureAwait(false);
+		await using SqlCommand command = connection.CreateCommand();
+		var sql = new StringBuilder($"INSERT INTO dbo.Orders ({InsertColumns}) VALUES ");
+		for (int i = 0; i < Batch; i++)
+		{
+			string r = i.ToString(CultureInfo.InvariantCulture);
+			_ = sql.Append(i == 0 ? "(" : ", (")
+				.Append(CultureInfo.InvariantCulture, $"@p0_{r}, @p1_{r}, @p2_{r}, @p3_{r}, @p4_{r}, @p5_{r}, NULL, NULL)");
+			AddOrderValues(command, NewOrder(i), "_" + r);
 		}
 
 		command.CommandText = sql.ToString();
@@ -231,6 +260,17 @@ public class SqlServerWriteBenchmarks
 			DataQuery.For<Order>().Where(o => o.Id == id).Build(),
 			DataUpdater.For<Order>().SetProperty(o => o.Status, "CLOSED")).ConfigureAwait(false);
 		await transaction.CommitAsync().ConfigureAwait(false);
+	}
+
+	// The non-null columns of a new order: the two last ones are null.
+	private static void AddOrderValues(SqlCommand command, Order order, string suffix)
+	{
+		_ = command.Parameters.AddWithValue("@p0" + suffix, order.Id);
+		_ = command.Parameters.AddWithValue("@p1" + suffix, order.CustomerId);
+		_ = command.Parameters.AddWithValue("@p2" + suffix, order.Reference);
+		_ = command.Parameters.AddWithValue("@p3" + suffix, order.Amount);
+		_ = command.Parameters.AddWithValue("@p4" + suffix, order.Status);
+		_ = command.Parameters.AddWithValue("@p5" + suffix, order.CreatedOn);
 	}
 
 	private static void AddOrder(SqlCommand command, Order order, string suffix)
