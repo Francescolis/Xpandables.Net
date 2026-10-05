@@ -27,7 +27,7 @@ public class OptionalBenchmarks
 		_nullable is { } user ? await ValueTask.FromResult(user.Name).ConfigureAwait(false) : null;
 
 	[BenchmarkCategory("BindAsync"), Benchmark]
-	public Task<Optional<string>> LibraryBindAsync() => _optional.BindAsync(static user => Task.FromResult(user.Name));
+	public ValueTask<Optional<string>> LibraryBindAsync() => _optional.BindAsync(static user => Task.FromResult(user.Name));
 
 	[BenchmarkCategory("Enumerate"), Benchmark(Baseline = true)]
 	public int NativeEnumerate() => _nullable is { } user ? user.Id : 0;

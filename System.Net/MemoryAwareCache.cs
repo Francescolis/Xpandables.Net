@@ -149,8 +149,9 @@ public sealed class MemoryAwareCache<TKey, TValue> : IDisposable
 		ArgumentNullException.ThrowIfNull(value);
 		ArgumentNullException.ThrowIfNull(key);
 
-		WeakCacheEntry<TValue> entry = CreateEntry(value);
-		_ = _cache.AddOrUpdate(key, entry, (_, __) => entry);
+		// A new entry, with its own weak reference: the cleanup removes an entry it inspected by that reference, so a
+		// renewed one must not share it.
+		_cache[key] = CreateEntry(value);
 		return value;
 	}
 
