@@ -58,9 +58,9 @@ public sealed class EventPublisherSubscriber(
 
 		if (invokers.Length == 0)
 		{
+			// An event nobody consumes is a valid state: there is nothing to do.
 			if (wrappers.Count == 0)
 			{
-				Trace.WriteLine($"No handlers found for event type {eventType.Name}. Event ID: {@event.EventId}");
 				return;
 			}
 
