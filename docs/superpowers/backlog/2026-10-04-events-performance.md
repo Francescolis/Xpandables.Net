@@ -127,12 +127,17 @@ benchmark that showed the finding and kept only if it gains.
 
 ### Decisions for the owner
 
+Owner's answers (2026-10-05): **D1, option A** (one completion per run). A redelivered event is not the consumer's
+concern: a consumer registered with `AddXInboxEventConsumer` runs behind `InboxEventConsumerBehavior`, whose
+`IInboxStore.ReceiveAsync` answers `DUPLICATE` for an event already processed, so a run republished after a crash is
+absorbed by the inbox. **D2** belongs to System.Data and was fixed there first (System.Data #21: a null value an insert or
+an update writes is the `NULL` literal; on SQL Server 100 rows went from 9.6 to 6.2 ms).
+
 - **D1 (F1): complete the published events of a run in one call.** The scheduler collects the ids of the events it
   published and completes them in one `CompleteAsync` after the batch, in its own scope, as failures already are
   (`RecordFailuresAsync`). Gain: 10 events one at a time 1,465 µs to about 900 µs; 100 events 105 commands to 6.
   Cost: a process that dies between publishing and completing republishes the events of its run already published,
-  instead of the one event in flight. Delivery is at least once already (an expired lease republishes the batch), so
-  consumers are idempotent anyway. Recommended: yes.
+  instead of the one event in flight; the inbox absorbs the redelivery (see above).
 - **D2 (F2): System.Data writes `NULL` for a null value in a multi-row insert, instead of binding a parameter.** One
   internal change in `DataSqlBuilder`'s insert batch (the value is null: the literal, no parameter). Gain: 2 to 4
   parameters fewer per domain event, 7 per integration event, on every provider. Cost: the statement text varies with
@@ -156,10 +161,9 @@ benchmark that showed the finding and kept only if it gains.
 5. **F7.** `AggregateStore` replays the envelopes as they are read, without the list and the array. Test: an aggregate
    loaded from 100 events has the replayed state and version.
 6. **F8.** A static default `InboxOptions` when no monitor is registered.
-7. **D1**, if approved. Tests: a run of N events completes them in one command; an event that fails is recorded and not
+7. **D1**. Tests: a run of N events completes them in one command; an event that fails is recorded and not
    completed; a cancelled run completes what was published before the cancellation.
-8. **D2**, if approved, in System.Data with its golden SQL corpus updated. Tests: a null value is written as `NULL` with
-   no parameter, on every dialect; a row of nulls and a row of values in one batch.
+8. **D2**: done in System.Data #21.
 9. Final benchmark (three launches), results appended here, README notes where behavior changes (D1: what a crash
    republishes).
 
