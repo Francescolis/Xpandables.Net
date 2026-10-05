@@ -126,3 +126,38 @@ showed it and kept only if it gains.
 Expected: a minimal API result from 1.34x to about 1.15x the native endpoint; a 404 from 1.49x to about 1.2x; an
 invalid body from 1.33x to about 1.15x; an exception from 1.92x to about 1.4x; MVC's 404 from 1.28x and its invalid body
 from 1.18x to about 1.1x.
+
+## Results
+
+BenchmarkDotNet 0.15.8, three launches, .NET 10 in the SDK container, the same applications as the baseline; the GET
+category measured a second time (three launches), with the same ratios.
+
+| Process | Native | Before | After |
+|---|---|---|---|
+| Minimal API: GET a value | 1.24 µs, 2.44 KB | 1.34x, 2.98 KB | 1.17-1.19x, 2.77 KB |
+| Minimal API: POST a valid body, 201 | 3.45 µs, 4.64 KB | 1.11x, 5.32 KB | 1.00x, 4.52 KB |
+| Minimal API: POST an invalid body, 400 | 4.61 µs, 6.32 KB | 1.33x, 8.99 KB | 1.16x, 7.42 KB |
+| Minimal API: a failure, 404 | 1.71 µs, 3.15 KB | 1.49x, 4.41 KB | 1.19x, 3.48 KB |
+| Minimal API: an unhandled exception, 500 | 5.12 µs, 4.00 KB | 1.92x, 7.36 KB | 1.22x, 4.34 KB |
+| MVC: GET a value | 3.67 µs, 5.44 KB | 1.07x, 6.23 KB | 1.09x, 6.03 KB |
+| MVC: POST a valid body, 201 | 6.39 µs, 8.74 KB | 1.04x, 9.58 KB | 1.06x, 9.38 KB |
+| MVC: POST an invalid body, 400 | 8.47 µs, 11.09 KB | 1.18x, 14.72 KB | 1.12x, 12.36 KB |
+| MVC: a failure, 404 | 3.67 µs, 4.60 KB | 1.28x, 6.52 KB | 1.11x, 5.39 KB |
+
+The MVC GET and POST are within their noise (RatioSD 0.04-0.07); they allocate less than before.
+
+The anatomy (each step alone): the header writer of a success 94 ns and 360 B to 49 ns and 160 B (`Result.Success`
+included, 88 B); the problem details of a 404 131 ns and 472 B to 39 ns and 144 B (the problem details alone: 144 B); of
+an invalid body 308 ns and 1,048 B to 156 ns and 576 B (less than building them by hand, 648 B); MVC's model state as a
+result 458 ns and 1,872 B to 156 ns and 696 B; an exception as a result 155 ns and 872 B to 18 ns and 88 B; the endpoint
+validator on a valid argument 242 ns and 792 B to 167 ns and 552 B (the validator alone 162 ns and 488 B).
+
+The event-context middleware adds 0.26 µs and 0.15 KB to a GET (0.13 µs and 0.19 KB in the baseline). Measured again
+with the middleware registered transient, as before, it adds the same 0.26 µs: its cost is its correlation scope
+(`ICorrelationContextAccessor.BeginScope`, an async-local value set and restored, System.Net), not its lifetime; the
+singleton defaults take 0.09 µs off every library GET (1.61 to 1.51 µs, the same run's native 1.27-1.30 µs).
+
+What remains above the native endpoint is the library's own work: the result and its value, the endpoint filter's
+invocation (its context, the boxed arguments), and on a failure the result's problem details, which carry `instance` and
+`type` and pass through the problem details service.
+
