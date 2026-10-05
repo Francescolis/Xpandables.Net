@@ -130,3 +130,44 @@ were (its own PR first). Each step is measured with the benchmark that showed it
 
 Expected: a small exchange from about 2.2x to about 1.4x the native call, and 1.5 to 2 KB less per request; a 404 from
 2.4x to about 1.5x; the resilience client without retry at the plain client's cost.
+
+## Results
+
+BenchmarkDotNet 0.15.8, three launches, .NET 10 in the SDK container, the same in-memory handler for both clients. The send
+benchmarks were measured again after the review fixes; the GET object category a third time, its first measure after
+the fixes being noisy (StdDev 0.24 µs): the library's GET is 2.04-2.08 µs in the two quiet runs, against a native
+1.35-1.37 µs.
+
+| Process | Native | System.Rests before | System.Rests after |
+|---|---|---|---|
+| GET an object | 1.35 µs, 2.33 KB | 2.94 µs (2.27x), 5.73 KB | 2.07 µs (about 1.5x), 3.18 KB |
+| GET, built request | | 2.91 µs (2.25x) | 2.06 µs (about 1.5x), 3.00 KB |
+| GET, resilience client | | 3.51 µs (2.71x) | 2.35 µs (about 1.7x), 3.48 KB |
+| POST a JSON body | 1.48 µs, 2.63 KB | 3.17 µs (2.17x), 5.75 KB | 2.18 µs (1.47x), 3.16 KB |
+| 404 with problem details | 1.30-1.47 µs, 2.31 KB | 3.09 µs (2.41x), 6.42 KB | 1.88-1.93 µs (1.32-1.45x), 3.42 KB |
+| A list of 100 | 26.5 µs, 32.8 KB | 1.08x | 1.02-1.06x, 33.9 KB |
+| A stream of 100 | 32.2-32.7 µs, 26.9 KB | 1.09x | 0.98-1.02x, 27.6 KB |
+
+Every attribute and body interface, generated request against the same request on `HttpClient` (the setup checks that
+the server receives the same method, path, headers, content type and body from both):
+
+| Request | Before | After (time, memory) |
+|---|---|---|
+| PUT path and JSON body | | 1.88x, 1.41x |
+| DELETE path | | 1.75x, 1.52x |
+| PATCH path and JSON Patch body (native writes its operations per call) | 2.99x | 1.60x, 1.16x |
+| HEAD / OPTIONS / TRACE / CONNECT | | 1.60-1.77x, 1.35-1.64x |
+| Headers / cookie / basic authentication | | 1.57-1.76x, 1.33-1.63x |
+| Byte array / stream / form / multipart bodies | | 1.39-1.60x, 1.19-1.29x |
+
+Before, the attribute requests ranged from 1.76x to 2.99x; after, from 1.39x to 1.88x, each about 0.45 µs and 0.6 KB
+above the native request (the request and response factories, the result and the response object).
+
+The anatomy (no HTTP): the request factory 276 ns and 608 B (558 ns and 1,056 B before), the response factory 820 ns
+and 1,200 B (997 ns and 2,064 B before), `Result.Success` 88 B (688 B before), a typed copy 304 B (2,104 B before).
+
+What remains above the native call is the library's own work, each part measured: the request and response contexts,
+the `RestRequest` and `RestResponse` objects, the `Result` with the response headers copied into it (the native call
+reads none), and for the resilience client the resilience handler's per-request context (about 300 B, ruled: the
+handler stays, its options being read when the pipeline is built, after registration).
+
