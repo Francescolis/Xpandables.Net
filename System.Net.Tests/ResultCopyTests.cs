@@ -38,7 +38,7 @@ public sealed class ResultCopyTests
 	[Fact]
 	public void Map_ToNull_IsNull()
 	{
-		Result<string> mapped = Result.Success("seven").Map(static string? (_) => null);
+		Result<string?> mapped = Result.Success("seven").Map(static string? (_) => null);
 
 		Assert.Null(mapped.Value);
 		Assert.True(mapped.IsSuccess);

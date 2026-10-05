@@ -139,11 +139,18 @@ public sealed class OptionalTests
 		Assert.Equal(["op_Explicit"], conversions.Select(method => method.Name));
 	}
 
-	[Fact] // deferred minor N17: enumerating an empty optional allocates no iterator
-	public void GetEnumerator_Empty_ReturnsTheSharedEmptyEnumerator()
+	[Fact] // enumerating an optional allocates no iterator (OptionalPassTests measures it)
+	public void GetEnumerator_YieldsTheValueOnce_AndNothingWhenEmpty()
 	{
-		Assert.Same(Optional.Empty<int>().GetEnumerator(), Optional.Empty<int>().GetEnumerator());
+		Assert.Empty(Optional.Empty<int>());
 		Assert.Equal([3], Optional.Some(3));
+
+		Optional<int>.Enumerator enumerator = Optional.Some(3).GetEnumerator();
+		Assert.True(enumerator.MoveNext());
+		Assert.Equal(3, enumerator.Current);
+		Assert.False(enumerator.MoveNext());
+		enumerator.Reset();
+		Assert.True(enumerator.MoveNext());
 	}
 
 	[Fact]

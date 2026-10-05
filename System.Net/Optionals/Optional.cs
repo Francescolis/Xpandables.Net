@@ -95,17 +95,44 @@ public readonly partial record struct Optional<T> : IEnumerable<T>
 	[MemberNotNullWhen(true, nameof(Value), nameof(_value))]
 	public readonly bool IsNotEmpty => HasValue;
 
-	/// <inheritdoc/>
-	/// <remarks>An empty optional returns the shared empty enumerator: nothing is allocated.</remarks>
-	public readonly IEnumerator<T> GetEnumerator() =>
-		_hasValue ? EnumerateValue(_value!) : Enumerable.Empty<T>().GetEnumerator();
+	/// <summary>Enumerates the value, when there is one, without allocating.</summary>
+	public readonly Enumerator GetEnumerator() => new(this);
 
-	private static IEnumerator<T> EnumerateValue(T value)
-	{
-		yield return value;
-	}
+	readonly IEnumerator<T> IEnumerable<T>.GetEnumerator() => GetEnumerator();
 
 	readonly IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+	/// <summary>Enumerates the value of an <see cref="Optional{T}"/>: once when there is one, never otherwise.</summary>
+	public struct Enumerator : IEnumerator<T>
+	{
+		private readonly Optional<T> _optional;
+		private bool _moved;
+
+		internal Enumerator(Optional<T> optional)
+		{
+			_optional = optional;
+			_moved = false;
+		}
+
+		/// <inheritdoc/>
+		public readonly T Current => _optional._value!;
+
+		readonly object? IEnumerator.Current => Current;
+
+		/// <inheritdoc/>
+		public bool MoveNext()
+		{
+			bool first = !_moved && _optional._hasValue;
+			_moved = true;
+			return first;
+		}
+
+		/// <inheritdoc/>
+		public void Reset() => _moved = false;
+
+		/// <inheritdoc/>
+		public readonly void Dispose() { }
+	}
 
 	private string GetDebuggerDisplay()
 	{

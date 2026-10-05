@@ -423,7 +423,7 @@ User cast = (User)some;                          // explicit: throws when empty
 | `Bind<TU>(Func<T, TU>)` / `Bind<TU>(Func<T, Optional<TU>>)` | Project to another type |
 | `Empty(Func<T>)` / `Empty(Func<Optional<T>>)` / `Empty(Action)` | Run only when empty (fallback) |
 | `ToOptional<TU>()` | The value as `TU` when it is one, otherwise empty |
-| `MapAsync`, `BindAsync`, `EmptyAsync` | Async forms, on `Optional<T>` and on `Task<Optional<T>>` |
+| `MapAsync`, `BindAsync`, `EmptyAsync` | Async forms returning `ValueTask<Optional<T>>` (no allocation when the delegate's task has completed), on `Optional<T>`, `ValueTask<Optional<T>>` and `Task<Optional<T>>` |
 | `Where`, `Select`, `SelectMany`, `SelectAsync`, `SelectManyAsync` | LINQ support |
 
 ```csharp

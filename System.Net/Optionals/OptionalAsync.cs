@@ -33,17 +33,10 @@ public readonly partial record struct Optional<T>
 	///   <item><c>MapAsync(Func&lt;Task&gt;)</c> — execute a side-effect that ignores the value; the value is preserved unchanged.</item>
 	/// </list>
 	/// </remarks>
-	public readonly Task<Optional<T>> MapAsync(Func<T, Task<T>> some)
+	public readonly ValueTask<Optional<T>> MapAsync(Func<T, Task<T>> some)
 	{
 		ArgumentNullException.ThrowIfNull(some);
-		return MapCoreAsync(some);
-	}
-
-	private readonly async Task<Optional<T>> MapCoreAsync(Func<T, Task<T>> some)
-	{
-		return IsNotEmpty
-			? new Optional<T>(await some(Value).ConfigureAwait(false))
-			: this;
+		return IsEmpty ? new(this) : Run(some, Value, static (some, value) => FromTask(some(value)));
 	}
 
 	/// <summary>  
@@ -57,17 +50,10 @@ public readonly partial record struct Optional<T>
 	/// empty or non-empty, unlike the <c>Func&lt;T, Task&lt;T&gt;&gt;</c> overload which always wraps.
 	/// See <see cref="MapAsync(Func{T, Task{T}})"/> for the full overload guide.
 	/// </remarks>
-	public readonly Task<Optional<T>> MapAsync(Func<T, Task<Optional<T>>> some)
+	public readonly ValueTask<Optional<T>> MapAsync(Func<T, Task<Optional<T>>> some)
 	{
 		ArgumentNullException.ThrowIfNull(some);
-		return MapCoreAsync(some);
-	}
-
-	private readonly async Task<Optional<T>> MapCoreAsync(Func<T, Task<Optional<T>>> some)
-	{
-		return IsNotEmpty
-			? await some(Value).ConfigureAwait(false)
-			: this;
+		return IsEmpty ? new(this) : Run(some, Value, static (some, value) => new ValueTask<Optional<T>>(some(value)));
 	}
 
 	/// <summary>  
@@ -81,22 +67,10 @@ public readonly partial record struct Optional<T>
 	/// The value is captured before the task runs and re-wrapped afterward.
 	/// See <see cref="MapAsync(Func{T, Task{T}})"/> for the full overload guide.
 	/// </remarks>
-	public readonly Task<Optional<T>> MapAsync(Func<T, Task> some)
+	public readonly ValueTask<Optional<T>> MapAsync(Func<T, Task> some)
 	{
 		ArgumentNullException.ThrowIfNull(some);
-		return MapCoreAsync(some);
-	}
-
-	private readonly async Task<Optional<T>> MapCoreAsync(Func<T, Task> some)
-	{
-		if (IsNotEmpty)
-		{
-			T value = Value;
-			await some(value).ConfigureAwait(false);
-			return new Optional<T>(value);
-		}
-
-		return this;
+		return IsEmpty ? new(this) : Run(some, Value, static (some, value) => Then(some(value), new Optional<T>(value)));
 	}
 
 	/// <summary>  
@@ -108,20 +82,10 @@ public readonly partial record struct Optional<T>
 	/// This is the lightest-weight overload — it neither reads nor transforms the value.
 	/// See <see cref="MapAsync(Func{T, Task{T}})"/> for the full overload guide.
 	/// </remarks>
-	public readonly Task<Optional<T>> MapAsync(Func<Task> some)
+	public readonly ValueTask<Optional<T>> MapAsync(Func<Task> some)
 	{
 		ArgumentNullException.ThrowIfNull(some);
-		return MapCoreAsync(some);
-	}
-
-	private readonly async Task<Optional<T>> MapCoreAsync(Func<Task> some)
-	{
-		if (IsNotEmpty)
-		{
-			await some().ConfigureAwait(false);
-		}
-
-		return this;
+		return IsEmpty ? new(this) : Run(some, this, static (some, self) => Then(some(), self));
 	}
 
 	/// <summary>  
@@ -138,17 +102,10 @@ public readonly partial record struct Optional<T>
 	///   <item><c>BindAsync&lt;TU&gt;(Func&lt;T, Task&lt;Optional&lt;TU&gt;&gt;&gt;)</c> — flat-map: the function controls whether the result is empty or non-empty.</item>
 	/// </list>
 	/// </remarks>
-	public readonly Task<Optional<TU>> BindAsync<TU>(Func<T, Task<TU>> binder)
+	public readonly ValueTask<Optional<TU>> BindAsync<TU>(Func<T, Task<TU>> binder)
 	{
 		ArgumentNullException.ThrowIfNull(binder);
-		return BindCoreAsync(binder);
-	}
-
-	private readonly async Task<Optional<TU>> BindCoreAsync<TU>(Func<T, Task<TU>> binder)
-	{
-		return IsNotEmpty
-			? new Optional<TU>(await binder(Value).ConfigureAwait(false))
-			: Optional.Empty<TU>();
+		return IsEmpty ? new(Optional.Empty<TU>()) : Run(binder, Value, static (binder, value) => FromTask(binder(value)));
 	}
 
 	/// <summary>  
@@ -163,17 +120,10 @@ public readonly partial record struct Optional<T>
 	/// to signal failure, unlike the <c>Func&lt;T, Task&lt;TU&gt;&gt;</c> overload which always wraps.
 	/// See <see cref="BindAsync{TU}(Func{T, Task{TU}})"/> for the full overload guide.
 	/// </remarks>
-	public readonly Task<Optional<TU>> BindAsync<TU>(Func<T, Task<Optional<TU>>> binder)
+	public readonly ValueTask<Optional<TU>> BindAsync<TU>(Func<T, Task<Optional<TU>>> binder)
 	{
 		ArgumentNullException.ThrowIfNull(binder);
-		return BindCoreAsync(binder);
-	}
-
-	private readonly async Task<Optional<TU>> BindCoreAsync<TU>(Func<T, Task<Optional<TU>>> binder)
-	{
-		return IsNotEmpty
-			? await binder(Value).ConfigureAwait(false)
-			: Optional.Empty<TU>();
+		return IsEmpty ? new(Optional.Empty<TU>()) : Run(binder, Value, static (binder, value) => new ValueTask<Optional<TU>>(binder(value)));
 	}
 
 	/// <summary>  
@@ -190,15 +140,10 @@ public readonly partial record struct Optional<T>
 	///   <item><c>EmptyAsync(Func&lt;Task&gt;)</c> — execute a side-effect on empty; returns the current (empty) instance.</item>
 	/// </list>
 	/// </remarks>
-	public readonly Task<Optional<T>> EmptyAsync(Func<Task<T>> empty)
+	public readonly ValueTask<Optional<T>> EmptyAsync(Func<Task<T>> empty)
 	{
 		ArgumentNullException.ThrowIfNull(empty);
-		return EmptyCoreAsync(empty);
-	}
-
-	private readonly async Task<Optional<T>> EmptyCoreAsync(Func<Task<T>> empty)
-	{
-		return IsEmpty ? new Optional<T>(await empty().ConfigureAwait(false)) : this;
+		return IsNotEmpty ? new(this) : Run(empty, 0, static (empty, _) => FromTask(empty()));
 	}
 
 	/// <summary>  
@@ -211,15 +156,10 @@ public readonly partial record struct Optional<T>
 	/// Use this overload when the fallback logic can itself fail (returning <see cref="Optional.Empty{T}"/>).
 	/// See <see cref="EmptyAsync(Func{Task{T}})"/> for the full overload guide.
 	/// </remarks>
-	public readonly Task<Optional<T>> EmptyAsync(Func<Task<Optional<T>>> empty)
+	public readonly ValueTask<Optional<T>> EmptyAsync(Func<Task<Optional<T>>> empty)
 	{
 		ArgumentNullException.ThrowIfNull(empty);
-		return EmptyCoreAsync(empty);
-	}
-
-	private readonly async Task<Optional<T>> EmptyCoreAsync(Func<Task<Optional<T>>> empty)
-	{
-		return IsEmpty ? await empty().ConfigureAwait(false) : this;
+		return IsNotEmpty ? new(this) : Run(empty, 0, static (empty, _) => new ValueTask<Optional<T>>(empty()));
 	}
 
 	/// <summary>  
@@ -231,19 +171,45 @@ public readonly partial record struct Optional<T>
 	/// The optional remains empty after this call — use the value-producing overloads to provide a fallback.
 	/// See <see cref="EmptyAsync(Func{Task{T}})"/> for the full overload guide.
 	/// </remarks>
-	public readonly Task<Optional<T>> EmptyAsync(Func<Task> empty)
+	public readonly ValueTask<Optional<T>> EmptyAsync(Func<Task> empty)
 	{
 		ArgumentNullException.ThrowIfNull(empty);
-		return EmptyCoreAsync(empty);
+		return IsNotEmpty ? new(this) : Run(empty, this, static (empty, self) => Then(empty(), self));
 	}
 
-	private readonly async Task<Optional<T>> EmptyCoreAsync(Func<Task> empty)
+	/// <summary>Runs <paramref name="start"/> with <paramref name="argument"/>: an exception it throws comes back in the task,
+	/// as from an asynchronous method, surfacing when awaited.</summary>
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "Rethrown when the task is awaited, as an asynchronous method would.")]
+	private static ValueTask<Optional<TU>> Run<TDelegate, TArgument, TU>(
+		TDelegate callback, TArgument argument, Func<TDelegate, TArgument, ValueTask<Optional<TU>>> start)
 	{
-		if (IsEmpty)
+		try
 		{
-			await empty().ConfigureAwait(false);
+			return start(callback, argument);
 		}
+		catch (Exception exception)
+		{
+			return ValueTask.FromException<Optional<TU>>(exception);
+		}
+	}
 
-		return this;
+	/// <summary>The optional of a task's value: without a state machine when the task has completed.</summary>
+#pragma warning disable CA1849 // Read once completed: it does not block.
+	private static ValueTask<Optional<TU>> FromTask<TU>(Task<TU> pending) =>
+		pending.IsCompletedSuccessfully ? new(new Optional<TU>(pending.Result)) : AwaitValueAsync(pending);
+#pragma warning restore CA1849
+
+	private static async ValueTask<Optional<TU>> AwaitValueAsync<TU>(Task<TU> pending) =>
+		new(await pending.ConfigureAwait(false));
+
+	/// <summary><paramref name="result"/> once <paramref name="pending"/> completes: at once when it has.</summary>
+	private static ValueTask<Optional<T>> Then(Task pending, Optional<T> result) =>
+		pending.IsCompletedSuccessfully ? new(result) : ThenAsync(pending, result);
+
+	private static async ValueTask<Optional<T>> ThenAsync(Task pending, Optional<T> result)
+	{
+		await pending.ConfigureAwait(false);
+		return result;
 	}
 }
