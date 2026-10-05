@@ -65,6 +65,27 @@ public sealed partial class RestTypedResultTests
 		Assert.Equal(42, Assert.IsType<Result<Row>>(response.Result).Value!.Id);
 	}
 
+	[Fact]
+	public async Task ValueOfAnotherDeclaredType_IsKept()
+	{
+		IRestClient client = RestClientBehaviourTests.Client(new RestClientBehaviourTests.StubHandler((_, _) =>
+			Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+			{
+				Content = new StringContent("""["a","b"]""", Encoding.UTF8, "application/json"),
+			})));
+
+		using RestResponse response = await client.SendAsync(new OtherTypeRequest());
+
+		Assert.Equal(["a", "b"], Assert.IsType<string[]>(response.Result.GetObjectValue()));
+	}
+
 	[RestGet("/rows/1")]
 	private sealed partial class GetRowRequest : IRestRequestResult<Row>;
+
+	// Declares a result type other than its TResult: the value read is of that type.
+	[RestGet("/names")]
+	private sealed partial class OtherTypeRequest : IRestRequestResult<Row>
+	{
+		Type IRestRequestResult.ResultType => typeof(string[]);
+	}
 }

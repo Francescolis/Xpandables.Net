@@ -16,7 +16,7 @@
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Http.Headers;
-using System.Runtime.CompilerServices;
+using System.Collections.Concurrent;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -36,9 +36,10 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 {
 	private static readonly object s_secured = true;
 
-	// One plan per attribute, which is immutable: a generated request type has one static attribute, a built definition
-	// without factories one attribute for its lifetime. An entry goes with its attribute.
-	private static readonly ConditionalWeakTable<RestAttribute, RestRequestPlan> s_plans = [];
+	// The last plan per request type: a generated request type has one static attribute, planned once; a type whose
+	// attribute builder returns a new attribute per send replaces its entry, which never grows. A built definition keeps
+	// its own plan.
+	private static readonly ConcurrentDictionary<Type, RestRequestPlan> s_plans = new();
 
 	private readonly ILogger<RestRequestFactory> _logger = logger ?? NullLogger<RestRequestFactory>.Instance;
 
@@ -65,12 +66,9 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 				$"The context carries no {nameof(RestRequestContext.Services)}: composers and interceptors are resolved from the " +
 				"caller's services, which RestClient sets.", nameof(context));
 
-		RestRequestPlan plan = PlanOf(context);
-		context.Plan = plan;
-
 		try
 		{
-			Configure(context.Message, plan);
+			Configure(context.Message, PlanOf(context));
 
 			await ExecuteRequestInterceptorsAsync(context, services, cancellationToken).ConfigureAwait(false);
 			if (context.IsAborted)
@@ -116,23 +114,37 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 		}
 	}
 
-	/// <summary>The plan of the context's attribute, checked against the request's type: kept with the attribute, except
-	/// for the attribute a built definition computes for one send, planned for that send only.</summary>
+	/// <summary>The plan of the context's attribute. A request type's plan is kept for its attribute, the location rules
+	/// checked when it is made; a built definition (whose location follows from what it carries) keeps the plan of its
+	/// fixed attribute, and the attribute it computes for one send is planned for that send.</summary>
 	private static RestRequestPlan PlanOf(RestRequestContext context)
 	{
-		ArgumentNullException.ThrowIfNull(context.Attribute);
-		RestRequestPlan plan = context.Request is RequestBuilders.RestRequestDefinition { IsPerSend: true }
-			? new RestRequestPlan(context.Attribute)
-			: s_plans.GetValue(context.Attribute, static attribute => new RestRequestPlan(attribute));
-
-		// The location rules hold for a request type and an attribute: checked once for the type the plan serves.
-		Type requestType = context.Request.GetType();
-		if (plan.ValidatedFor != requestType)
+		RestAttribute attribute = context.Attribute ?? throw new ArgumentNullException(nameof(context), "The context carries no attribute.");
+		if (context.Request is RequestBuilders.RestRequestDefinition definition)
 		{
-			RestLocationValidation.Validate(context.Request, context.Attribute);
-			plan.ValidatedFor ??= requestType;
+			if (definition.IsPerSend)
+			{
+				return new RestRequestPlan(attribute);
+			}
+
+			RestRequestPlan? kept = definition.Plan;
+			if (kept is null || !ReferenceEquals(kept.Attribute, attribute))
+			{
+				definition.Plan = kept = new RestRequestPlan(attribute);
+			}
+
+			return kept;
 		}
 
+		Type requestType = context.Request.GetType();
+		if (s_plans.TryGetValue(requestType, out RestRequestPlan? plan) && ReferenceEquals(plan.Attribute, attribute))
+		{
+			return plan;
+		}
+
+		RestLocationValidation.Validate(context.Request, attribute);
+		plan = new RestRequestPlan(attribute);
+		s_plans[requestType] = plan;
 		return plan;
 	}
 
@@ -217,56 +229,69 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 }
 
 /// <summary>
-/// What a request sends that its attribute fixes: the method, the URI of its path, the <c>Accept</c> list and the
-/// content type, each checked once and kept as the text that is sent.
+/// What a request sends that its attribute fixes: the method, the URI of its path and the <c>Accept</c> list, each checked
+/// once and kept as the text that is sent. The content type is checked when a body needs it
+/// (<see cref="RequestBuilders.RestComposition.ContentTypeText"/>).
 /// </summary>
-/// <exception cref="RestConfigurationException">The path is not a valid URI or the Accept value is not a list of media
-/// types; nothing is kept, so every send throws.</exception>
 internal sealed class RestRequestPlan
 {
 	internal const string AcceptHeader = "Accept";
 	internal const string ContentTypeHeader = "Content-Type";
 
-	private readonly string _contentTypeValue;
-	private string? _contentType;
-	private string? _jsonContentType;
+	// The Accept values attributes carry, as sent: few and repeated (application/json, mostly).
+	// ponytail: capped at 256 values, beyond which a value is parsed per plan; a keyed LRU if an application has more.
+	private static readonly ConcurrentDictionary<string, string> s_acceptTexts = new(StringComparer.Ordinal);
+	private const int MaxKeptTexts = 256;
 
+	/// <exception cref="RestConfigurationException">The path is not a valid URI or the Accept value is not a list of
+	/// media types; nothing is kept, so every send throws.</exception>
 	internal RestRequestPlan(RestAttribute attribute)
 	{
+		Attribute = attribute;
 		string path = string.IsNullOrWhiteSpace(attribute.Path) ? "/" : attribute.Path;
 		RequestUri = Uri.TryCreate(path, UriKind.RelativeOrAbsolute, out Uri? requestUri)
 			? requestUri
 			: throw new RestConfigurationException($"The REST path '{path}' is not a valid URI.");
 		Method = RestRequestFactory.ResolveHttpMethod(attribute.Method);
-
-		// No Accept-Language by default: the culture of the calling thread is rarely what a request should negotiate.
-		// AddXRestAcceptLanguage() opts in, with the UI culture. A list with qualities ("application/json,
-		// text/plain;q=0.5") is parsed as a list; an invalid value is a configuration error, not a 400, since nothing was
-		// sent.
-		using var probe = new HttpRequestMessage();
-		if (!probe.Headers.Accept.TryParseAdd(attribute.Accept))
-		{
-			throw new RestConfigurationException($"The Accept value '{attribute.Accept}' is not a valid list of media types.");
-		}
-
-		Accept = probe.Headers.Accept.Count == 0 ? null : probe.Headers.Accept.ToString();
-		_contentTypeValue = attribute.ContentType;
+		string accept = AcceptText(attribute.Accept);
+		Accept = accept.Length == 0 ? null : accept;
 	}
 
-	/// <summary>The request type whose location rules were checked against the attribute.</summary>
-	internal Type? ValidatedFor { get; set; }
+	/// <summary>The attribute planned.</summary>
+	internal RestAttribute Attribute { get; }
 
 	internal Uri RequestUri { get; }
 
 	internal HttpMethod Method { get; }
 
+	/// <summary>The Accept list as sent; <see langword="null"/> when the attribute's value lists nothing.</summary>
 	internal string? Accept { get; }
 
-	/// <summary>The attribute's content type as sent, with <c>charset=utf-8</c> added when <paramref name="addCharSet"/>
-	/// and none is given. Checked when a body first needs it: a request without a body never reads it.</summary>
-	/// <exception cref="RestConfigurationException">The content type is not a media type.</exception>
-	internal string ContentType(bool addCharSet) =>
-		addCharSet
-			? _jsonContentType ??= RequestBuilders.RestComposition.ContentTypeText(_contentTypeValue, addCharSet: true)
-			: _contentType ??= RequestBuilders.RestComposition.ContentTypeText(_contentTypeValue, addCharSet: false);
+	/// <summary>The text of an Accept list as its parsed value writes it; empty when it lists nothing.</summary>
+	/// <remarks>No Accept-Language by default: the culture of the calling thread is rarely what a request should
+	/// negotiate. AddXRestAcceptLanguage() opts in, with the UI culture. A list with qualities ("application/json,
+	/// text/plain;q=0.5") is parsed as a list; an invalid value is a configuration error, not a 400, since nothing was
+	/// sent.</remarks>
+	/// <exception cref="RestConfigurationException">The value is not a list of media types.</exception>
+	private static string AcceptText(string value)
+	{
+		if (s_acceptTexts.TryGetValue(value, out string? text))
+		{
+			return text;
+		}
+
+		using var probe = new HttpRequestMessage();
+		if (!probe.Headers.Accept.TryParseAdd(value))
+		{
+			throw new RestConfigurationException($"The Accept value '{value}' is not a valid list of media types.");
+		}
+
+		text = probe.Headers.Accept.ToString();
+		if (s_acceptTexts.Count < MaxKeptTexts)
+		{
+			_ = s_acceptTexts.TryAdd(value, text);
+		}
+
+		return text;
+	}
 }

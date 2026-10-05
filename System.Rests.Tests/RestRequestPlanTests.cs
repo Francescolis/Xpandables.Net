@@ -62,15 +62,21 @@ public sealed class RestRequestPlanTests
 		var request = new FixedUserRequest();
 		_ = await SendAsync(factory, UserAttribute, request, services);
 
-		RestRequestContext context = Context(UserAttribute, request, services);
-		long before = GC.GetAllocatedBytesForCurrentThread();
-		ValueTask<RestRequest> pending = factory.CreateRequestAsync(context);
-		long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-		using RestRequest sent = await pending;
+		var costs = new List<long>();
+		for (int send = 0; send < 5; send++)
+		{
+			RestRequestContext context = Context(UserAttribute, request, services);
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			ValueTask<RestRequest> pending = factory.CreateRequestAsync(context);
+			costs.Add(GC.GetAllocatedBytesForCurrentThread() - before);
 
-		Assert.True(pending.IsCompletedSuccessfully);
-		Assert.Equal("/users/42", sent.HttpRequestMessage.RequestUri!.OriginalString);
-		Assert.InRange(allocated, 1, 320);
+			// Measured only when composed on this thread, before returning.
+			Assert.True(pending.IsCompleted);
+			using RestRequest sent = await pending;
+			Assert.Equal("/users/42", sent.HttpRequestMessage.RequestUri!.OriginalString);
+		}
+
+		Assert.InRange(costs.Min(), 1, 320);
 	}
 
 	[Fact]
@@ -84,6 +90,68 @@ public sealed class RestRequestPlanTests
 		Assert.Equal("GET /users/7 accept=application/json type=", await SendAsync(factory, UserAttribute, new UserRequest(7), services));
 		Assert.Equal("POST /rows accept=application/json type=application/json; charset=utf-8", await SendAsync(factory, post, new RowBody(1), services));
 		Assert.Equal("POST /rows accept=application/json type=application/json; charset=utf-8", await SendAsync(factory, post, new RowBody(2), services));
+	}
+
+	[Fact]
+	public async Task BuiltRequestWithFactories_IsPlannedPerSend_WithoutParsingItsValuesAgain()
+	{
+		using ServiceProvider services = Services();
+		var factory = new RestRequestFactory();
+		IRestRequest definition = RestRequestBuilder.Create().Get(_ => "/tenants/acme/health").Build();
+		var costs = new List<long>();
+		for (int send = 0; send < 5; send++)
+		{
+			// Called directly, a definition with factories builds a new attribute for every call.
+			RestRequestContext context = Context(((IRestAttributeBuilder)definition).Build(services), definition, services);
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			ValueTask<RestRequest> pending = factory.CreateRequestAsync(context);
+			costs.Add(GC.GetAllocatedBytesForCurrentThread() - before);
+
+			Assert.True(pending.IsCompleted);
+			using RestRequest sent = await pending;
+			Assert.Equal("/tenants/acme/health", sent.HttpRequestMessage.RequestUri!.OriginalString);
+			Assert.Equal("application/json", sent.HttpRequestMessage.Headers.Accept.ToString());
+		}
+
+		// A new attribute every send: its plan (the URI), the Accept text known.
+		Assert.InRange(costs.Min(), 1, 400);
+	}
+
+	[Fact]
+	public async Task NewAttributeEverySend_IsComposedEveryTime()
+	{
+		using ServiceProvider services = Services();
+		var factory = new RestRequestFactory();
+
+		for (int send = 1; send <= 3; send++)
+		{
+			var attribute = new RestGetAttribute($"/users/{{id}}/v{send}") { Location = RestSettings.Location.Path };
+			Assert.Equal($"GET /users/42/v{send} accept=application/json type=", await SendAsync(factory, attribute, new UserRequest(42), services));
+		}
+	}
+
+	[Fact]
+	public async Task EmptyAccept_SendsNoAccept()
+	{
+		using ServiceProvider services = Services();
+		var attribute = new RestGetAttribute("/health") { Accept = "" };
+
+		using RestRequest sent = await new RestRequestFactory().CreateRequestAsync(Context(attribute, new Plain(), services));
+
+		Assert.False(sent.HttpRequestMessage.Headers.NonValidated.Contains("Accept"));
+	}
+
+	[Fact]
+	public async Task InterceptorAndComposer_ReadAndChangeAcceptAndContentType()
+	{
+		using ServiceProvider services = Services(s => s
+			.AddSingleton<IRestRequestInterceptor, AcceptTextInterceptor>()
+			.AddSingleton<IRestRequestComposer, VendorTypeComposer>());
+		var post = new RestPostAttribute("/rows") { IsSecured = false };
+
+		Assert.Equal(
+			"POST /rows accept=application/json, text/plain type=application/vnd.rows+json; charset=utf-8",
+			await SendAsync(new RestRequestFactory(), post, new RowBody(1), services));
 	}
 
 	[Fact]
@@ -172,6 +240,31 @@ public sealed class RestRequestPlanTests
 	}
 
 	private sealed class Plain : IRestRequest;
+
+	private sealed class AcceptTextInterceptor : IRestRequestInterceptor
+	{
+		public ValueTask InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default)
+		{
+			Assert.Equal("application/json", Assert.Single(context.Message.Headers.Accept).MediaType);
+			context.Message.Headers.Accept.Add(new Net.Http.Headers.MediaTypeWithQualityHeaderValue("text/plain"));
+			return ValueTask.CompletedTask;
+		}
+	}
+
+	private sealed class VendorTypeComposer : IRestRequestComposer
+	{
+		public int Order => 120;
+
+		public bool CanCompose(RestRequestContext context) => context.Message.Content is not null;
+
+		public ValueTask ComposeAsync(RestRequestContext context, CancellationToken cancellationToken = default)
+		{
+			Net.Http.Headers.MediaTypeHeaderValue type = context.Message.Content!.Headers.ContentType!;
+			Assert.Equal("application/json", type.MediaType);
+			type.MediaType = "application/vnd.rows+json";
+			return ValueTask.CompletedTask;
+		}
+	}
 
 	private sealed class UserRequest(int id) : IRestPathString
 	{

@@ -165,9 +165,11 @@ public sealed class RestResponse : Response
 	/// </summary>
 	/// <remarks>The converted response takes over what this one owns — the result value when it is a
 	/// <typeparamref name="TResult"/> (or <see langword="null"/>) and, for a streaming response, the HTTP response behind
-	/// it. Dispose the converted response. A value that is not a <typeparamref name="TResult"/> is not carried over
-	/// (the converted result holds <see langword="default"/>): it stays with this response, which disposes it when
-	/// disposed.</remarks>
+	/// it. A result that is already a <see cref="Result{TValue}"/> of <typeparamref name="TResult"/> (the result of a
+	/// request declaring that type) is the converted response's result itself: both responses hold the same instance;
+	/// any other result is copied. Dispose the converted response. A value that is not a <typeparamref name="TResult"/> is
+	/// not carried over (the converted result holds <see langword="default"/>): it stays with this response, which
+	/// disposes it when disposed.</remarks>
 	/// <returns>A <see cref="RestResponse{TResult}"/> containing the status code, headers, result, exception, version, and reason
 	/// phrase from the current response.</returns>
 	public RestResponse<TResult> ToRestResponse<TResult>() =>

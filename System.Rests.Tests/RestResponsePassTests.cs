@@ -63,9 +63,10 @@ public sealed class RestResponsePassTests
 			long before = GC.GetAllocatedBytesForCurrentThread();
 			ValueTask<RestResponse> pending = factory.CreateResponseAsync(context);
 			costs.Add(GC.GetAllocatedBytesForCurrentThread() - before);
-			using RestResponse response = await pending;
 
-			Assert.True(pending.IsCompletedSuccessfully);
+			// Measured only when composed on this thread, before returning.
+			Assert.True(pending.IsCompleted);
+			using RestResponse response = await pending;
 			Assert.Equal(42, Assert.IsType<Result<Row>>(response.Result).Value!.Id);
 		}
 

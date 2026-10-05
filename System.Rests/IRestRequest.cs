@@ -79,11 +79,27 @@ public interface IRestRequestResult<TResult> : IRestRequestResult
 	Type IRestRequestResult.ResultType => ResultType;
 
 	/// <summary>A <see cref="Result{TValue}"/> of <typeparamref name="TResult"/>: the typed response is this result, not a
-	/// copy.</summary>
+	/// copy. A value of another type (a <see cref="ResultType"/> declared otherwise) is kept, as an object.</summary>
+	/// <remarks>A type implementing this interface for two result types has no single implementation of this member and
+	/// does not compile: a request has one result type.</remarks>
 	[SuppressMessage("Design", "CA1033:Interface methods should be callable by child types",
 		Justification = "An internal member of the library, called by its result composer; implementers have nothing to call.")]
-	Result IRestRequestResult.ToSuccess(object? value, HttpStatusCode statusCode) =>
-		Result.Success(value is TResult typed ? typed : default, statusCode);
+	Result IRestRequestResult.ToSuccess(object? value, HttpStatusCode statusCode)
+	{
+		// Statements, not a conditional or switch expression: a Result<T> converts implicitly from any value, which would
+		// make the expression's type Result<object> and wrap the typed result as its value.
+		if (value is TResult typed)
+		{
+			return Result.Success(typed, statusCode);
+		}
+
+		if (value is null)
+		{
+			return Result.Success<TResult>(default, statusCode);
+		}
+
+		return Result.Success(value, statusCode);
+	}
 }
 
 /// <summary>

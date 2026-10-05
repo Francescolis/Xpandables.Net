@@ -38,8 +38,9 @@ namespace System.Rests.RequestBuilders;
 /// <param name="jsonSerializerContext">The metadata for operation values that are not primitives.</param>
 public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerContext) : IRestRequestComposer
 {
-	// The operations are written into a buffer and a writer reused by the thread (the composer runs synchronously), then
-	// copied once into the body; a buffer grown past this size is not kept.
+	// The operations are written into a buffer and a writer reused by the thread, then copied once into the body. A
+	// compose takes them and gives them back cleared (a compose within a compose, from a value's converter, gets its own);
+	// a buffer grown past this size is not kept.
 	private const int MaxKeptBufferSize = 64 * 1024;
 
 	[ThreadStatic]
@@ -70,8 +71,10 @@ public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerConte
 
 		RestComposition.EnsureCanCompose(this, context);
 
-		ArrayBufferWriter<byte> body = t_buffer ??= new ArrayBufferWriter<byte>(256);
-		Utf8JsonWriter writer = t_writer ??= new Utf8JsonWriter(body);
+		ArrayBufferWriter<byte> body = t_buffer ?? new ArrayBufferWriter<byte>(256);
+		Utf8JsonWriter writer = t_writer ?? new Utf8JsonWriter(body);
+		t_buffer = null;
+		t_writer = null;
 		writer.Reset(body);
 		byte[] json;
 		try
@@ -105,11 +108,13 @@ public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerConte
 		}
 		finally
 		{
-			body.ResetWrittenCount();
-			if (body.Capacity > MaxKeptBufferSize)
+			// Cleared: the operations of one request are not kept after it.
+			body.Clear();
+			if (body.Capacity <= MaxKeptBufferSize)
 			{
-				t_buffer = null;
-				t_writer = null;
+				writer.Reset(body);
+				t_buffer = body;
+				t_writer = writer;
 			}
 		}
 

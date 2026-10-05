@@ -102,6 +102,9 @@ public sealed class RestFailureComposerTests
 			long before = GC.GetAllocatedBytesForCurrentThread();
 			ValueTask<RestResponse> pending = composer.ComposeAsync(context);
 			costs.Add(GC.GetAllocatedBytesForCurrentThread() - before);
+
+			// Measured only when composed on this thread, before returning.
+			Assert.True(pending.IsCompleted);
 			(await pending).Dispose();
 		}
 

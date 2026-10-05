@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Runtime.CompilerServices;
+
 using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Rests;
@@ -64,9 +66,9 @@ internal static class RestOrdering
 			exception);
 
 	/// <summary>The items in ascending order, stable. The container hands out one array for services that are all
-	/// singletons, the same on every call: returned as it is when already in order, otherwise sorted once into a copy
-	/// kept for that array (the last one seen per item type). Never sorted in place, and never changed by the caller.
-	/// </summary>
+	/// singletons, the same on every call: returned as it is when already in order, otherwise sorted into a copy, kept
+	/// for that array once it comes on two calls in a row (an array of transient services, new on every call, is sorted
+	/// per call and not kept). Never sorted in place, and never changed by the caller.</summary>
 	internal static T[] Sort<T>(IEnumerable<T> items, Func<T, int> order)
 	{
 		if (items is T[] source)
@@ -82,7 +84,13 @@ internal static class RestOrdering
 			}
 
 			T[] ordered = InsertionSort([.. source], order);
-			Sorted<T>.Last = new(source, ordered);
+			int identity = RuntimeHelpers.GetHashCode(source);
+			if (Sorted<T>.LastSeen == identity)
+			{
+				Sorted<T>.Last = new(source, ordered);
+			}
+
+			Sorted<T>.LastSeen = identity;
 			return ordered;
 		}
 
@@ -102,10 +110,12 @@ internal static class RestOrdering
 		return true;
 	}
 
-	// The last array sorted per item type, with its sorted copy: one reference, read and replaced whole.
+	// The last array kept per item type, with its sorted copy: one reference, read and replaced whole. LastSeen is the
+	// identity of the last array sorted (a hash: a collision only keeps a copy that is checked by reference).
 	private static class Sorted<T>
 	{
 		internal static volatile Pair<T>? Last;
+		internal static volatile int LastSeen;
 	}
 
 	private sealed record Pair<T>(T[] Source, T[] Ordered);

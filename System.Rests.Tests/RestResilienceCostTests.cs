@@ -53,8 +53,10 @@ public sealed class RestResilienceCostTests
 			long before = GC.GetAllocatedBytesForCurrentThread();
 			Task<RestResponse> pending = client.SendAsync(new PingByIdRequest());
 			long cost = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			// Measured only when sent on this thread, before returning.
+			Assert.True(pending.IsCompleted);
 			using RestResponse response = await pending;
-			Assert.True(pending.IsCompletedSuccessfully);
 			Assert.Equal(HttpStatusCode.NoContent, response.Result.StatusCode);
 			least = Math.Min(least, cost);
 		}
@@ -92,6 +94,52 @@ public sealed class RestResilienceCostTests
 		using RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(new PingByIdRequest());
 
 		Assert.Equal(HttpStatusCode.GatewayTimeout, response.Result.StatusCode);
+	}
+
+	[Fact]
+	public async Task RetryWithoutPerAttemptTimeout_StillTimesOutEachAttempt()
+	{
+		int calls = 0;
+		var firstHangs = new RestClientBehaviourTests.StubHandler(async (_, token) =>
+		{
+			if (Interlocked.Increment(ref calls) == 1)
+			{
+				await Task.Delay(Timeout.Infinite, token);
+			}
+
+			return new HttpResponseMessage(HttpStatusCode.NoContent);
+		});
+
+		// Two attempts in 2 seconds: one second each, the shortest attempt timeout.
+		using ServiceProvider provider = Provider(firstHangs, resilience: true, options =>
+		{
+			options.Timeout = TimeSpan.FromSeconds(2);
+			options.Retry = new RestRetryOptions { MaxRetryAttempts = 1, Delay = TimeSpan.Zero, MaxDelay = TimeSpan.FromMilliseconds(1), JitterFactor = 0 };
+		});
+
+		using RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(new PingByIdRequest());
+
+		Assert.Equal(HttpStatusCode.NoContent, response.Result.StatusCode);
+		Assert.Equal(2, calls);
+	}
+
+	[Fact]
+	public async Task CircuitBreakerAlone_IsLimitedByTheClientTimeout()
+	{
+		var hanging = new RestClientBehaviourTests.StubHandler(async (_, token) =>
+		{
+			await Task.Delay(Timeout.Infinite, token);
+			return new HttpResponseMessage(HttpStatusCode.OK);
+		});
+		using ServiceProvider provider = Provider(hanging, resilience: true, options =>
+		{
+			options.Timeout = TimeSpan.FromMilliseconds(200);
+			options.CircuitBreaker = new RestCircuitBreakerOptions();
+		});
+
+		using RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(new PingByIdRequest());
+
+		Assert.Equal(HttpStatusCode.RequestTimeout, response.Result.StatusCode);
 	}
 
 	[Fact]

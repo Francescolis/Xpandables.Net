@@ -54,8 +54,4 @@ public sealed class RestRequestContext
 	/// (and requires them), so that a component registered as scoped or transient sees the caller's scope rather than the
 	/// root and is never shared between callers. A composer called directly needs none.</remarks>
 	public IServiceProvider? Services { get; init; }
-
-	/// <summary>What the attribute fixes, set by <see cref="RestRequestFactory"/>; composers called outside of it read
-	/// the attribute.</summary>
-	internal RestRequestPlan? Plan { get; set; }
 }
