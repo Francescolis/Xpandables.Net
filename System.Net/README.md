@@ -260,7 +260,8 @@ Result<string> asString = result.ToResult<string>();
 ### Monadic Operations
 
 `Match`, `Switch`, `Map`, `Bind`, `Select` and `SelectMany` compose `Result<TValue>`. On failure, `Map`/`Bind` carry
-the failing result over to the new value type.
+the failing result over to the new value type. On success, `Map` keeps the result's status, title, detail, location,
+headers and extensions with the mapped value.
 
 ```csharp
 Result<User> result = FetchUser(id);

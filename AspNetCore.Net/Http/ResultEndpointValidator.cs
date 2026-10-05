@@ -155,11 +155,22 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 			: current;
 		Result merged = current.Merge(failure);
 
-		Result combined = Result
-			.Failure(owner.StatusCode)
-			.WithErrors(merged.Errors)
-			.WithHeaders(merged.Headers)
-			.WithExtensions(merged.Extensions);
+		// The merged result is the combined one's: its collections are taken through the flags, created on neither.
+		Result combined = Result.Failure(owner.StatusCode);
+		if (merged.HasErrors)
+		{
+			combined = combined.WithErrors(merged.Errors);
+		}
+
+		if (merged.HasHeaders)
+		{
+			combined = combined.WithHeaders(merged.Headers);
+		}
+
+		if (merged.HasExtensions)
+		{
+			combined = combined.WithExtensions(merged.Extensions);
+		}
 
 		if (!string.IsNullOrEmpty(owner.Title))
 		{

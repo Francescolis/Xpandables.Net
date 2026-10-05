@@ -544,8 +544,9 @@ Result<OrderSummary> summary =
 ```
 
 On a failure, `Map`, `Bind`, `Select` and `SelectMany` return the failure converted to the new value type (status,
-title, detail, location, errors, headers, extensions and exception kept). On a success, `Map` and `Select` return a new
-`200 OK` success holding only the mapped value.
+title, detail, location, errors, headers, extensions and exception kept). On a success, `Map` and `Select` return the
+success with the mapped value: its status (a `201 Created` stays 201), title, detail, location, headers and extensions
+are kept, the collections copied.
 
 ---
 

@@ -109,13 +109,23 @@ public static partial class ResultExtensions
 		if (exception is ResultException resultException)
 		{
 			Result executionResult = resultException.Result;
-			return Result
+			Result converted = Result
 				.Failure(executionResult.StatusCode)
 				.WithTitle(executionResult.StatusCode.Title)
-				.WithDetail(executionResult.StatusCode.Detail)
-				.WithErrors(executionResult.Errors)
-				.WithExtensions(executionResult.Extensions)
-				.WithHeaders(executionResult.Headers);
+				.WithDetail(executionResult.StatusCode.Detail);
+
+			// Read through the flags: a collection the source does not hold is created on neither result.
+			if (executionResult.HasErrors)
+			{
+				converted = converted.WithErrors(executionResult.Errors);
+			}
+
+			if (executionResult.HasExtensions)
+			{
+				converted = converted.WithExtensions(executionResult.Extensions);
+			}
+
+			return executionResult.HasHeaders ? converted.WithHeaders(executionResult.Headers) : converted;
 		}
 
 		statusCode ??= exception.GetHttpStatusCode();

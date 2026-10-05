@@ -165,8 +165,9 @@ public partial class Result : IEquatable<Result>
 	// An empty collection hashes to 0, as ElementCollection.GetHashCode gives for no entry.
 	private static int EntriesHash(ElementCollection? entries) => entries is null ? 0 : entries.GetHashCode();
 
+	// Pre-sized, under one lock; an empty collection is not copied (created when first used).
 	private static ElementCollection? CopyOf(ElementCollection? entries) =>
-		entries is { Count: > 0 } ? ElementCollection.With(entries) : null;
+		entries is { Count: > 0 } ? entries.Copy() : null;
 
 	private protected int CollectionsHash() => HashCode.Combine(EntriesHash(_errors), EntriesHash(_headers), EntriesHash(_extensions));
 
@@ -352,22 +353,23 @@ public partial class Result : IEquatable<Result>
 	/// <typeparam name="TValue">The type of the value to include in the result.</typeparam>
 	/// <param name="value">The value to include in the result.</param>
 	/// <returns>A Result containing the specified value and copied properties from the current instance.</returns>
-	public Result<TValue> ToResult<TValue>(object? value = null)
+	public Result<TValue> ToResult<TValue>(object? value = null) =>
+		CopyWith(value is TValue typedValue ? typedValue : Value is TValue existingValue ? existingValue : default);
+
+	/// <summary>A copy of this result carrying <paramref name="value"/>, exactly.</summary>
+	internal Result<TValue> CopyWith<TValue>(TValue? value) => new()
 	{
-		return new Result<TValue>
-		{
-			StatusCode = StatusCode,
-			Title = Title,
-			Detail = Detail,
-			Location = Location,
-			// Copies: the converted result changes its own collections, not this one's; an empty one is created when used.
-			_headers = CopyOf(_headers),
-			_errors = CopyOf(_errors),
-			Exception = Exception,
-			_extensions = CopyOf(_extensions),
-			Value = value is TValue typedValue ? typedValue : Value is TValue existingValue ? existingValue : default
-		};
-	}
+		StatusCode = StatusCode,
+		Title = Title,
+		Detail = Detail,
+		Location = Location,
+		// Copies: the converted result changes its own collections, not this one's; an empty one is created when used.
+		_headers = CopyOf(_headers),
+		_errors = CopyOf(_errors),
+		Exception = Exception,
+		_extensions = CopyOf(_extensions),
+		Value = value
+	};
 
 	/// <summary>
 	/// Creates a new ResultException that represents the current result.
@@ -527,8 +529,14 @@ public static partial class ResultExtensions
 	public static Result WithHeaders(this Result @this, ElementCollection headers)
 	{
 		ArgumentNullException.ThrowIfNull(@this);
+		ArgumentNullException.ThrowIfNull(headers);
 
-		@this.Headers.Merge(headers);
+		// An empty source adds nothing: the result's collection is not created for it.
+		if (headers.Count > 0)
+		{
+			@this.Headers.Merge(headers);
+		}
+
 		return @this;
 	}
 
@@ -558,8 +566,14 @@ public static partial class ResultExtensions
 	public static Result WithExtensions(this Result @this, ElementCollection extensions)
 	{
 		ArgumentNullException.ThrowIfNull(@this);
+		ArgumentNullException.ThrowIfNull(extensions);
 
-		@this.Extensions.Merge(extensions);
+		// An empty source adds nothing: the result's collection is not created for it.
+		if (extensions.Count > 0)
+		{
+			@this.Extensions.Merge(extensions);
+		}
+
 		return @this;
 	}
 
@@ -604,8 +618,14 @@ public static partial class ResultExtensions
 	public static Result WithErrors(this Result @this, ElementCollection errors)
 	{
 		ArgumentNullException.ThrowIfNull(@this);
+		ArgumentNullException.ThrowIfNull(errors);
 
-		@this.Errors.AddRange(errors);
+		// An empty source adds nothing: the result's collection is not created for it.
+		if (errors.Count > 0)
+		{
+			@this.Errors.AddRange(errors);
+		}
+
 		return @this;
 	}
 
@@ -713,6 +733,8 @@ public static partial class ResultExtensions
 	}
 
 	/// <summary>Transforms the value of a successful result using the specified mapper.</summary>
+	/// <remarks>The mapped result keeps everything else the result carries: its status, title, detail, location, headers
+	/// and extensions (copies). A failure is converted as it is.</remarks>
 	public static Result<TResult> Map<TValue, TResult>(
 		this Result<TValue> @this,
 		Func<TValue, TResult> mapper)
@@ -721,7 +743,7 @@ public static partial class ResultExtensions
 		ArgumentNullException.ThrowIfNull(mapper);
 
 		return @this.IsSuccess
-			? Result.Success(mapper(@this.Value))
+			? @this.CopyWith(mapper(@this.Value))
 			: @this.ToResult<TResult>();
 	}
 
