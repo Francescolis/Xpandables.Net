@@ -147,6 +147,18 @@ public partial class Result : IEquatable<Result>
 		init => _extensions = value;
 	}
 
+	/// <summary>Whether the result holds headers. Unlike <see cref="Headers"/>, it creates no collection.</summary>
+	[JsonIgnore]
+	public bool HasHeaders => _headers is { Count: > 0 };
+
+	/// <summary>Whether the result holds errors. Unlike <see cref="Errors"/>, it creates no collection.</summary>
+	[JsonIgnore]
+	public bool HasErrors => _errors is { Count: > 0 };
+
+	/// <summary>Whether the result holds extensions. Unlike <see cref="Extensions"/>, it creates no collection.</summary>
+	[JsonIgnore]
+	public bool HasExtensions => _extensions is { Count: > 0 };
+
 	private static bool SameEntries(ElementCollection? left, ElementCollection? right) =>
 		left is not { Count: > 0 } ? right is not { Count: > 0 } : right is not null && left.Equals(right);
 

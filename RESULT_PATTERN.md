@@ -178,7 +178,7 @@ catch (Exception ex)
 type unless one is given, and the status title unless a `reason` is given: the exception message never becomes the
 title by itself. Two exception types ignore `statusCode` and `reason`:
 
-- a `ValidationException` becomes a 400 failure titled "one or more validation errors occurred." with its validation
+- a `ValidationException` becomes a 400 failure titled "One or more validation errors occurred." with its validation
   errors, without the exception attached;
 - a `ResultException` becomes a new failure with the status code, errors, headers and extensions of its result, and
   the title and detail of that status code.
@@ -201,7 +201,7 @@ Each returns a success, or the exception converted with `ToResult()` (a `ResultE
 ```csharp
 IEnumerable<ValidationResult> validations = ...;   // must not be empty
 Result invalid = validations.ToResult();
-// 400, title "one or more validation errors occurred.", one error per member
+// 400, title "One or more validation errors occurred.", one error per member
 
 Result fromException = validationException.ToResult();
 ```

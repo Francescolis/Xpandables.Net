@@ -46,7 +46,7 @@ public static partial class ResultExtensions
 		var elements = validations.ToElementCollection();
 		return Result
 			.Failure()
-			.WithTitle("one or more validation errors occurred.")
+			.WithTitle("One or more validation errors occurred.")
 			.WithDetail(HttpStatusCode.BadRequest.Detail)
 			.WithErrors(elements);
 	}
@@ -76,7 +76,7 @@ public static partial class ResultExtensions
 
 		return Result
 			.Failure(statusCode)
-			.WithTitle("one or more validation errors occurred.")
+			.WithTitle("One or more validation errors occurred.")
 			.WithDetail(statusCode.Detail)
 			.WithErrors(elements);
 	}
@@ -91,7 +91,7 @@ public static partial class ResultExtensions
 	/// <para>Two exceptions are converted differently, ignoring <paramref name="statusCode"/> and
 	/// <paramref name="reason"/> and without attaching the exception: a <see cref="ResultException"/> becomes a failure
 	/// with its result's status code, that code's title and detail, and its result's errors, extensions and headers; a
-	/// <see cref="ValidationException"/> becomes a 400 titled <c>one or more validation errors occurred.</c> with its
+	/// <see cref="ValidationException"/> becomes a 400 titled <c>One or more validation errors occurred.</c> with its
 	/// validation results as errors.</para></remarks>
 	/// <param name="exception">The exception to convert into a result. Cannot be null.</param>
 	/// <param name="statusCode">The HTTP status code to associate with the operation result. If <see langword="null"/>, the status code is
@@ -126,17 +126,19 @@ public static partial class ResultExtensions
 			var result = validationException.ToResult();
 			return Result
 				.Failure(statusCode.Value)
-				.WithTitle("one or more validation errors occurred.")
+				.WithTitle("One or more validation errors occurred.")
 				.WithDetail(statusCode.Value.Detail)
 				.WithErrors(result.Errors);
 		}
 
-		return Result
+		Result failure = Result
 			.Failure(statusCode.Value)
 			.WithTitle(reason ?? statusCode.Value.Title)
 			.WithDetail(statusCode.Value.Detail)
-			.WithException(exception)
-			.WithErrors(exception.GetElementEntries());
+			.WithException(exception);
+
+		// Errors only when the exception carries some: an empty collection is not created.
+		return ExceptionExtensions.ElementEntriesOrNull(exception) is { } errors ? failure.WithErrors(errors) : failure;
 	}
 
 

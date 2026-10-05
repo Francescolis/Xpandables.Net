@@ -70,6 +70,25 @@ public static class ExceptionExtensions
 	public static ElementCollection GetElementEntries(this Exception exception)
 	{
 		ArgumentNullException.ThrowIfNull(exception);
+		return ElementEntriesOrNull(exception) ?? [];
+	}
+
+	/// <summary>The entries of <see cref="GetElementEntries"/>, or <see langword="null"/> when there are none: nothing is
+	/// created for an exception that carries none.</summary>
+	internal static ElementCollection? ElementEntriesOrNull(Exception exception)
+	{
+		// The usual exception, alone: its message is the only place to look, and most messages hold no JSON.
+		if (exception.InnerException is null && exception is not (AggregateException or ValidationException))
+		{
+			if (!JsonPayloadParser.TryGetJsonPayload(exception.Message ?? string.Empty, out _))
+			{
+				return null;
+			}
+
+			List<ElementEntry> found = [];
+			TryCollectJsonErrors(exception.Message, found);
+			return found.Count == 0 ? null : ElementCollection.With(found);
+		}
 
 		// Collect entries first, then merge once
 		var buffer = new List<ElementEntry>(capacity: 8);
@@ -139,7 +158,7 @@ public static class ExceptionExtensions
 			}
 		}
 
-		return buffer.Count == 0 ? [] : ElementCollection.With(buffer);
+		return buffer.Count == 0 ? null : ElementCollection.With(buffer);
 
 		static void TryCollectJsonErrors(string? message, List<ElementEntry> sink)
 		{

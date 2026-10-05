@@ -180,7 +180,8 @@ thrown. `IsSuccess` is true for 2xx, `IsInformational` for 1xx, and `IsFailure` 
 | `StatusCode` | The `HttpStatusCode` (default `OK`) |
 | `Title` / `Detail` | Short summary and occurrence-specific explanation |
 | `Location` | A `Uri` relevant to the outcome |
-| `Errors` / `Headers` / `Extensions` | `ElementCollection`s |
+| `Errors` / `Headers` / `Extensions` | `ElementCollection`s, created when first used |
+| `HasErrors` / `HasHeaders` / `HasExtensions` | Whether each holds entries, without creating it (never serialized) |
 | `Exception` | The exception attached (never serialized) |
 | `Value` (`Result<TValue>`) | The typed value; `default` when unset |
 | `GetObjectValue()` / `TryGetValue<T>(out T)` | Untyped access, and type-checked access without casting |
@@ -317,7 +318,7 @@ Result custom = exception.ToResult(HttpStatusCode.BadGateway, reason: "Upstream 
   The detail is the status detail. The exception is attached to the result, and the errors come from
   `exception.GetElementEntries()`, so a problem-details `errors` object carried by the message (a downstream API's
   failure) becomes the result's errors.
-- A `ValidationException` becomes a 400 titled `one or more validation errors occurred.` with its validation results
+- A `ValidationException` becomes a 400 titled `One or more validation errors occurred.` with its validation results
   as errors (a `MultipleValidationException` contributes all of them).
 - A `ResultException` becomes a failure with its result's status code, that code's title and detail, and its result's
   errors, extensions and headers.
@@ -336,7 +337,7 @@ var results = new List<ValidationResult>
 };
 
 Result validation = results.ToResult();
-// 400, title "one or more validation errors occurred.", errors { email → …, age → … }
+// 400, title "One or more validation errors occurred.", errors { email → …, age → … }
 
 Result fromException = new ValidationException("Email is required").ToResult();
 ```
@@ -558,7 +559,7 @@ bool isFailure = code.IsFailure;           // true  (not 2xx, not 1xx)
 bool isClientError = code.IsClientError;   // true  (4xx); also IsServerError, IsRedirect, IsInformational, IsValidationProblem
 bool isNotFound = code.IsNotFound;         // one predicate per common code: IsOk, IsCreated, IsConflict, IsTooManyRequests, …
 string title = code.Title;                 // "Not Found" ("Success" for 200, "Unknown" for an unlisted code)
-string detail = code.Detail;               // "Please refer to the errors property for additional details"
+string detail = code.Detail;               // "The request could not be processed." (a 401 and a 5xx have their own)
 
 code.EnsureFailure();                      // InvalidOperationException for a success or informational code
 HttpStatusCode failure = code.Failure();   // returns the code, throws for a success code
