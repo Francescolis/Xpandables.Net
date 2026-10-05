@@ -45,6 +45,25 @@ public sealed class ControllerResultTests
 
 
 	[Fact]
+	public async Task ControllerResultFilter_FailureWithoutErrors_IsPlainProblemDetails_WithErrors_MvcValidation()
+	{
+		HttpContext context = CreateContext();
+		ResultExecutingContext notFound = CreateResultContext(context, Result.Failure(HttpStatusCode.NotFound));
+		ResultExecutingContext conflict = CreateResultContext(context,
+			Result.Failure(HttpStatusCode.Conflict).WithError("name", "taken").WithExtension("code", "N1"));
+
+		await new ControllerResultFilter().OnResultExecutionAsync(notFound, () => Task.FromResult<ResultExecutedContext>(null!));
+		await new ControllerResultFilter().OnResultExecutionAsync(conflict, () => Task.FromResult<ResultExecutedContext>(null!));
+
+		Assert.IsType<ProblemDetails>(Assert.IsAssignableFrom<ObjectResult>(notFound.Result).Value);
+		ValidationProblemDetails validation = Assert.IsType<ValidationProblemDetails>(Assert.IsAssignableFrom<ObjectResult>(conflict.Result).Value);
+		Assert.Equal(["taken"], validation.Errors["name"]);
+		Assert.Equal("N1", validation.Extensions["code"]);
+		Assert.True(validation.Extensions.ContainsKey("traceId"));
+		Assert.Equal(409, validation.Status);
+	}
+
+	[Fact]
 	public async Task ControllerResultFilter_SuccessWithoutValue_SendsNoEnvelope()
 	{
 		HttpContext context = CreateContext();

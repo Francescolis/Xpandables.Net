@@ -78,7 +78,8 @@ texts, `instance` the request path, `type` `https://httpstatuses.io/{status}`, t
 minimal API path, carry a `traceId` (`Activity.Current.Id`, else `HttpContext.TraceIdentifier`) and go through
 `ProblemDetailsOptions.CustomizeProblemDetails`.
 
-A validation failure (any 4xx) is MVC's `ValidationProblemDetails`, which MVC's JSON and XML formatters both write,
+A 4xx failure carrying errors is MVC's `ValidationProblemDetails` (any other failure plain `ProblemDetails`), which
+MVC's JSON and XML formatters both write,
 whose `errors` are keyed by member, by JSON path for a body that failed to deserialize (`$.items[0].id`), and `$` for
 the model level (`ValidationResultExtensions.ObjectLevelKey`, the key of every Xpandables object-level failure).
 

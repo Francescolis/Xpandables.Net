@@ -121,91 +121,143 @@ public static class ResultExtensions
 	}
 
 	/// <summary>
-	/// The errors of <paramref name="result"/> as the problem details <c>errors</c> member: the non-blank messages of
-	/// each key, in order, and in development the exception under <c>exception</c>.
-	/// </summary>
-	private static Dictionary<string, string[]> ToValidationErrors(this Result result, bool isDevelopment)
-	{
-		Dictionary<string, string[]> errors = new(StringComparer.Ordinal);
-
-		foreach (ElementEntry entry in result.Errors)
-		{
-			string[] messages = [.. entry.Values.Where(static value => !string.IsNullOrWhiteSpace(value))!];
-			if (messages.Length > 0)
-			{
-				errors[entry.Key] = errors.TryGetValue(entry.Key, out string[]? existing) ? [.. existing, .. messages] : messages;
-			}
-		}
-
-		if (isDevelopment && result.Exception is not null)
-		{
-			errors["exception"] = [result.Exception.ToString()];
-		}
-
-		return errors;
-	}
-
-	/// <summary>
 	/// Creates a ProblemDetails instance that represents the current operation result, using information from the
 	/// specified HTTP context.
 	/// </summary>
 	/// <remarks>The title and detail are the result's, or the registered status texts (<see cref="IHttpStatusCodeExtension"/>);
 	/// <c>instance</c> is the request path (no verb, no query string) and <c>type</c> is
-	/// <c>https://httpstatuses.io/{status}</c>. The result's extensions become the problem's extensions. A validation
-	/// status carries the result's errors, keyed as the result keys them, and in development the exception under
-	/// <c>exception</c>. A validation status is any 4xx.
+	/// <c>https://httpstatuses.io/{status}</c>. The result's extensions become the problem's extensions. A 4xx failure
+	/// carrying errors is validation problem details with its errors, keyed as the result keys them (the non-blank
+	/// messages of each key, in order), and in development the exception under <c>exception</c>; any other failure is
+	/// plain problem details.
 	/// The validation type is the framework's <see cref="HttpValidationProblemDetails"/>, not MVC's
 	/// <see cref="ValidationProblemDetails"/> (which derives from it and serializes the same way): ASP.NET Core's
 	/// source-generated problem details metadata covers the former only, so a trimmed or native AOT application cannot
-	/// write the latter.</remarks>
-	/// <param name="result">The result to describe. Cannot be null.</param>
-	/// <param name="context">The current HTTP context from which request information is obtained. Cannot be null.</param>
-	/// <returns>A ProblemDetails object containing details about the operation result, including status, title, detail, and
-	/// request instance information. Returns an <see cref="HttpValidationProblemDetails"/> carrying the errors if the
-	/// status code indicates a validation problem.</returns>
-	public static ProblemDetails ToProblemDetails(this Result result, HttpContext context)
+	/// write the latter (see <see cref="ToProblemDetails{TValidationProblemDetails}"/>).</remarks>
+	/// <param name="result">The result to describe.</param>
+	/// <param name="context">The request the problem details answer.</param>
+	/// <returns>The problem details: an <see cref="HttpValidationProblemDetails"/> for a 4xx failure carrying errors.</returns>
+	public static ProblemDetails ToProblemDetails(this Result result, HttpContext context) =>
+		Build(result, context, static () => new HttpValidationProblemDetails());
+
+	/// <summary>
+	/// Creates the problem details of <paramref name="result"/> as <see cref="ToProblemDetails(Result, HttpContext)"/>
+	/// does, a failure carrying errors being a <typeparamref name="TValidationProblemDetails"/> filled directly.
+	/// </summary>
+	/// <remarks>For MVC, whose XML formatters write <see cref="ValidationProblemDetails"/>: nothing is built twice.</remarks>
+	/// <typeparam name="TValidationProblemDetails">The validation problem details to fill.</typeparam>
+	/// <param name="result">The result to describe.</param>
+	/// <param name="context">The request the problem details answer.</param>
+	/// <returns>The problem details: a <typeparamref name="TValidationProblemDetails"/> for a 4xx failure carrying
+	/// errors.</returns>
+	public static ProblemDetails ToProblemDetails<TValidationProblemDetails>(this Result result, HttpContext context)
+		where TValidationProblemDetails : HttpValidationProblemDetails, new() =>
+		Build(result, context, static () => new TValidationProblemDetails());
+
+	private static ProblemDetails Build(Result result, HttpContext context, Func<HttpValidationProblemDetails> validation)
 	{
 		ArgumentNullException.ThrowIfNull(result);
 		ArgumentNullException.ThrowIfNull(context);
 
-		IHttpStatusCodeExtension statusCodeExtension = HttpResultContext.StatusCodeExtension(context);
-		bool isDevelopment = HttpResultContext.IsDevelopment(context);
+		HttpStatusCode statusCode = result.StatusCode;
+		int status = (int)statusCode;
 
-		string title = result.Title ?? statusCodeExtension.GetTitle(result.StatusCode);
-		string detail = result.Detail ?? statusCodeExtension.GetDetail(result.StatusCode);
-		int status = (int)result.StatusCode;
+		ProblemDetails problemDetails = new();
+		if (statusCode.IsValidationProblem)
+		{
+			// In development, the exception of a 4xx is listed with its errors.
+			bool listsException = result.Exception is not null && HttpResultContext.IsDevelopment(context);
+
+			if (result.HasErrors || listsException)
+			{
+				HttpValidationProblemDetails validationProblem = validation();
+				AddErrors(validationProblem.Errors, result, listsException ? result.Exception : null);
+
+				// Errors whose messages are all blank are none.
+				if (validationProblem.Errors.Count > 0)
+				{
+					problemDetails = validationProblem;
+				}
+			}
+		}
+
+		IHttpStatusCodeExtension? statusTexts = result.Title is null || result.Detail is null
+			? HttpResultContext.StatusCodeExtension(context)
+			: null;
+		problemDetails.Title = result.Title ?? statusTexts!.GetTitle(statusCode);
+		problemDetails.Detail = result.Detail ?? statusTexts!.GetDetail(statusCode);
+		problemDetails.Status = status;
 
 		// RFC 9457 section 3.1: 'instance' is a URI reference identifying the occurrence. The HTTP
 		// verb is not part of a URI, and the query string routinely carries tokens or other data that
 		// should not be echoed into an error body.
-		string instance = context.Request.Path;
+		problemDetails.Instance = context.Request.Path;
 
 		// RFC 9457 section 3.1.1: 'type' is a URI reference, not a CLR type name, which would also expose
 		// internal implementation detail to clients.
-		string type = $"https://httpstatuses.io/{status}";
+		problemDetails.Type = TypeUri(status);
 
-		IDictionary<string, object?> extensions = result.Extensions.ToDictionaryObject();
-
-		ProblemDetails problemDetails = result.StatusCode.IsValidationProblem
-			? new HttpValidationProblemDetails(result.ToValidationErrors(isDevelopment))
+		if (result.HasExtensions)
+		{
+			foreach (ElementEntry entry in result.Extensions)
 			{
-				Title = title,
-				Detail = detail,
-				Status = status,
-				Instance = instance,
-				Type = type,
-				Extensions = extensions
+				problemDetails.Extensions[entry.Key] = entry.Values.Count switch
+				{
+					0 => string.Empty,
+					1 => entry.Values[0] ?? string.Empty,
+					_ => string.Join(' ', entry.Values.ToArray()),
+				};
 			}
-			: new ProblemDetails()
-			{
-				Title = title,
-				Detail = detail,
-				Status = status,
-				Instance = instance,
-				Type = type,
-				Extensions = extensions
-			};
+		}
 
 		return problemDetails;
 	}
+
+	/// <summary>Adds the non-blank messages of each key of <paramref name="result"/> (a key repeated adds its messages),
+	/// and <paramref name="exception"/> under <c>exception</c>.</summary>
+	private static void AddErrors(IDictionary<string, string[]> errors, Result result, Exception? exception)
+	{
+		if (result.HasErrors)
+		{
+			foreach (ElementEntry entry in result.Errors)
+			{
+				int count = 0;
+				foreach (string? value in entry.Values)
+				{
+					count += string.IsNullOrWhiteSpace(value) ? 0 : 1;
+				}
+
+				if (count == 0)
+				{
+					continue;
+				}
+
+				string[] messages = new string[count];
+				int index = 0;
+				foreach (string? value in entry.Values)
+				{
+					if (!string.IsNullOrWhiteSpace(value))
+					{
+						messages[index++] = value;
+					}
+				}
+
+				errors[entry.Key] = errors.TryGetValue(entry.Key, out string[]? existing) ? [.. existing, .. messages] : messages;
+			}
+		}
+
+		if (exception is not null)
+		{
+			errors["exception"] = [exception.ToString()];
+		}
+	}
+
+	// The type URI of each status, formatted once.
+	private static readonly string?[] s_typeUris = new string?[600];
+
+	/// <summary>The problem type of <paramref name="status"/>: <c>https://httpstatuses.io/{status}</c>.</summary>
+	internal static string TypeUri(int status) =>
+		status is >= 0 and < 600
+			? s_typeUris[status] ??= $"https://httpstatuses.io/{status}"
+			: $"https://httpstatuses.io/{status}";
 }
