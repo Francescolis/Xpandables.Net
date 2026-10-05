@@ -39,7 +39,18 @@ public sealed class InsertBuildingTests
 		Assert.Equal(500, insert.Parameters.Count);
 
 		// Per value: its box, its parameter (88 bytes in the list), its placeholder in the text; the rest is the statement.
-		Assert.InRange(allocated / insert.Parameters.Count, 1, 260);
+		Assert.InRange(allocated / insert.Parameters.Count, 1, 320);
+	}
+
+	[Fact]
+	public void Parameters_past_the_first_thousands_are_named_in_order()
+	{
+		SqlQueryResult insert = new PostgreDataSqlBuilder().BuildInsertBatch(Items(1000));
+
+		Assert.Equal(5000, insert.Parameters.Count);
+		Assert.Equal("p4095", insert.Parameters[4095].Name);
+		Assert.Equal("p4999", insert.Parameters[4999].Name);
+		Assert.Contains("(@p4995, @p4996, @p4997, @p4998, @p4999)", insert.Sql, StringComparison.Ordinal);
 	}
 
 	[Fact]

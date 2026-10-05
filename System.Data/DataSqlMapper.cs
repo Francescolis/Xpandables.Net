@@ -32,8 +32,10 @@ namespace System.Data;
 /// <para>Records (entities and declared result types) are read by the row readers generated for
 /// <see cref="DataRecordAttribute"/> types; projections to anonymous types and DTOs are compiled from the selector alone
 /// (<c>SelectorCompiler</c>). Nothing reflects over the result type. Which constructor to call and which column feeds
-/// which member is resolved once per reader and held in a plan attached to that reader, in a
-/// <see cref="ConditionalWeakTable{TKey, TValue}"/>, so the plans are collected with the reader they describe.</para>
+/// which member is resolved once per result set: by <see cref="CreateRowMapper{TData, TResult}(IDataQuery{TData, TResult}, DbDataReader, IReadOnlyList{int})"/>,
+/// which the repository calls, into the row mapper it returns; by the <c>MapToResult</c> methods, which map one row,
+/// into a plan attached to the reader in a <see cref="ConditionalWeakTable{TKey, TValue}"/>, so the plans are collected
+/// with the reader they describe.</para>
 /// </remarks>
 public sealed class DataSqlMapper : IDataSqlMapper
 {
@@ -106,31 +108,31 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		ArgumentNullException.ThrowIfNull(query);
 		ArgumentNullException.ThrowIfNull(reader);
 
-		var plans = new ReaderPlans();
+		// Each piece is resolved once, here, without the per-reader plan tables MapToResult keeps.
 		if (query.SelectorEvaluation == SelectorEvaluation.Server)
 		{
 			if (ScalarTypes.IsScalar(typeof(TResult)))
 			{
 				int ordinal = query.Selector.Body is MemberExpression scalarMember
-					? plans.GetScalarOrdinal(scalarMember, reader)
+					? ScalarOrdinal(scalarMember, reader)
 					: 0;
 				return row => DataRecordValue.Read<TResult>(row, ordinal);
 			}
 
-			return query.Selector.Body is ParameterExpression || plans.IsRecord(typeof(TResult))
-				? RecordMapper<TResult>(plans, reader)
-				: plans.GetServerReader<TResult>(query.Selector);
+			return query.Selector.Body is ParameterExpression || DataRecords.TryGet(typeof(TResult), out _)
+				? RecordMapper<TResult>(reader)
+				: SelectorCompiler.Server<TResult>(query.Selector);
 		}
 
 		if (query.Selector.Parameters.Count > 1)
 		{
-			MultiSelectorPlan multi = plans.GetMultiSelectorPlan(query.Selector, reader, projectionLayout ?? []);
+			MultiSelectorPlan multi = new ReaderPlans().GetMultiSelectorPlan(query.Selector, reader, projectionLayout ?? []);
 			return row => (TResult)multi.Invoke(row);
 		}
 
 		DataRecordMetadata<TData> metadata = DataRecords.Get<TData>();
-		DataRecordPlan plan = plans.GetRecordPlan(metadata, reader, 0, -1);
-		Func<TData, TResult>? projector = plans.GetProjector<TData, TResult>(query.Selector);
+		DataRecordPlan plan = DataRecordPlan.Create(metadata, reader, 0, -1);
+		Func<TData, TResult>? projector = SelectorCompiler.Client<TData, TResult>(query.Selector);
 		return projector is null
 			? row => (TResult)(object)metadata.Read(row, plan)
 			: row => projector(metadata.Read(row, plan));
@@ -143,14 +145,33 @@ public sealed class DataSqlMapper : IDataSqlMapper
 
 		return ScalarTypes.IsScalar(typeof(TResult))
 			? static row => DataRecordValue.Read<TResult>(row, 0)
-			: RecordMapper<TResult>(new ReaderPlans(), reader);
+			: RecordMapper<TResult>(reader);
 	}
 
-	private static Func<DbDataReader, T> RecordMapper<T>(ReaderPlans plans, DbDataReader reader)
+	private static Func<DbDataReader, T> RecordMapper<T>(DbDataReader reader)
 	{
 		DataRecordMetadata<T> metadata = DataRecords.Get<T>();
-		DataRecordPlan plan = plans.GetRecordPlan(metadata, reader, 0, -1);
+		DataRecordPlan plan = DataRecordPlan.Create(metadata, reader, 0, -1);
 		return row => metadata.Read(row, plan);
+	}
+
+	/// <summary>The ordinal of a scalar projection's member: its column name when its owner is a record, else its name.</summary>
+	private static int ScalarOrdinal(MemberExpression member, DbDataReader reader)
+	{
+		string columnName = member.Member.Name;
+		if (member.Expression is not null && DataRecords.TryGet(member.Expression.Type, out DataRecordMetadata? metadata))
+		{
+			foreach (DataColumnMetadata column in metadata.Columns)
+			{
+				if (column.PropertyName == member.Member.Name)
+				{
+					columnName = column.ColumnName;
+					break;
+				}
+			}
+		}
+
+		return reader.GetOrdinal(columnName);
 	}
 
 	/// <inheritdoc/>
@@ -296,13 +317,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			_scalarOrdinals ??= [];
 			if (!_scalarOrdinals.TryGetValue(member.Member, out int ordinal))
 			{
-				string columnName = member.Expression is not null
-					&& DataRecords.TryGet(member.Expression.Type, out DataRecordMetadata? metadata)
-					&& metadata.Columns.FirstOrDefault(column => column.PropertyName == member.Member.Name) is { } column
-						? column.ColumnName
-						: member.Member.Name;
-
-				ordinal = reader.GetOrdinal(columnName);
+				ordinal = ScalarOrdinal(member, reader);
 				_scalarOrdinals[member.Member] = ordinal;
 			}
 

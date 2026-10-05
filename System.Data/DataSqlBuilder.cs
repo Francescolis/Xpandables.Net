@@ -63,6 +63,8 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 	private const int QuotedNamesLimit = 4096;
 	private readonly ConcurrentDictionary<string, string> _quotedNames = new(StringComparer.Ordinal);
 	private readonly ConcurrentDictionary<(string Alias, string Column), string> _qualifiedColumns = new();
+	private int _quotedNamesCount;
+	private int _qualifiedColumnsCount;
 
 	/// <summary>
 	/// Initializes a builder for the dialect <paramref name="definition"/> describes.
@@ -115,9 +117,9 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		}
 
 		quoted = Definition.QuoteIdentifier(identifier);
-		if (_quotedNames.Count < QuotedNamesLimit)
+		if (Volatile.Read(ref _quotedNamesCount) < QuotedNamesLimit && _quotedNames.TryAdd(identifier, quoted))
 		{
-			_ = _quotedNames.TryAdd(identifier, quoted);
+			_ = Interlocked.Increment(ref _quotedNamesCount);
 		}
 
 		return quoted;
@@ -132,9 +134,9 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		}
 
 		qualified = $"{alias}.{QuoteIdentifier(column)}";
-		if (_qualifiedColumns.Count < QuotedNamesLimit)
+		if (Volatile.Read(ref _qualifiedColumnsCount) < QuotedNamesLimit && _qualifiedColumns.TryAdd((alias, column), qualified))
 		{
-			_ = _qualifiedColumns.TryAdd((alias, column), qualified);
+			_ = Interlocked.Increment(ref _qualifiedColumnsCount);
 		}
 
 		return qualified;
@@ -145,6 +147,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		where TEntity : class
 	{
 		ArgumentNullException.ThrowIfNull(query);
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		WriteSelect(w, query, limit: null, forExists: false, out IReadOnlyList<int>? layout);
 		return w.ToResult() with { ProjectionLayout = layout };
@@ -160,6 +163,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 			throw new ArgumentOutOfRangeException(nameof(limit), limit, "The row limit must be non-negative.");
 		}
 
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		WriteSelect(w, query, limit, forExists: false, out IReadOnlyList<int>? layout);
 		return w.ToResult() with { ProjectionLayout = layout };
@@ -170,6 +174,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		where TEntity : class
 	{
 		ArgumentNullException.ThrowIfNull(query);
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		w.Write("SELECT CASE WHEN EXISTS (");
 		WriteSelect(w, query, limit: null, forExists: true, out _);
@@ -184,6 +189,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 	internal SqlQueryResult BuildSelectWithTotal<TEntity, TResult>(IDataQuery<TEntity, TResult> query)
 		where TEntity : class
 	{
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		WriteSelect(w, query, limit: null, forExists: false, out IReadOnlyList<int>? layout, withTotal: true);
 		return w.ToResult() with { ProjectionLayout = layout };
@@ -211,6 +217,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 	{
 		ArgumentNullException.ThrowIfNull(query);
 
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		List<TableBinding> bindings = BuildTableBindings(query, GetColumnBindingsForType(typeof(TEntity)));
 		bool requiresSubquery = query.GroupBy.Count > 0 || query.IsDistinct;
@@ -255,6 +262,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		where TEntity : class
 	{
 		ArgumentNullException.ThrowIfNull(entity);
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		DataRecordMetadata<TEntity> metadata = DataRecords.Get<TEntity>();
 		int[] generated = GeneratedColumns(metadata, onUpdate: false);
@@ -318,6 +326,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 			return SqlQueryResult.Empty;
 		}
 
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		WriteInsert(w, entityList, 0, entityList.Length, GetInsertColumns(typeof(TEntity)));
 		return w.ToResult();
@@ -361,6 +370,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 
 		ThrowIfNotAFilter(query, "UPDATE");
 
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		var bindings = new List<TableBinding> { new(typeof(TEntity), "", GetColumnBindingsForType(typeof(TEntity))) };
 
@@ -416,6 +426,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 
 		ThrowIfNotAFilter(query, "DELETE");
 
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		var bindings = new List<TableBinding> { new(typeof(TEntity), "", GetColumnBindingsForType(typeof(TEntity))) };
 
@@ -438,6 +449,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 			throw new InvalidOperationException($"'{typeof(TEntity).Name}' has no column to update.");
 		}
 
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		int[] generated = GeneratedColumns(metadata, onUpdate: true);
 		if (generated.Length > 0)
@@ -518,6 +530,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		DataRecordMetadata<TEntity> metadata = DataRecords.Get<TEntity>();
 		ThrowIfKeyless(metadata);
 
+		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		w.Write("DELETE FROM ").Write(GetTableName<TEntity>()).Write(" WHERE ");
 		WriteMatchByKey(w, metadata, entity, GetColumnBindingsForType(typeof(TEntity)));

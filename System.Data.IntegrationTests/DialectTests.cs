@@ -119,7 +119,8 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 			SqlDialect.SqlServer => ("bigint", "float", "smallint"),
 			SqlDialect.PostgreSql => ("bigint", "double precision", "smallint"),
 			SqlDialect.MySql => ("bigint", "double", "smallint"),
-			_ => ("NUMBER(19)", "BINARY_DOUBLE", "NUMBER(5)"),
+			// ODP.NET reads NUMBER(10..18) as a long and NUMBER(1..4) as a short.
+			_ => ("NUMBER(18)", "BINARY_DOUBLE", "NUMBER(4)"),
 		};
 		await Db.RecreateAsync("Scalars", $"CREATE TABLE {q("Scalars")} ({q("Id")} {Db.Ddl.Int} PRIMARY KEY, {q("Big")} {big} NOT NULL, {q("Ratio")} {ratio} NOT NULL, {q("Small")} {small} NOT NULL, {q("BigOrNull")} {big} NULL, {q("RatioOrNull")} {ratio} NULL, {q("SmallOrNull")} {small} NULL)");
 		DataRepository<Scalars> scalars = Db.Repository<Scalars>();

@@ -242,6 +242,13 @@ public partial class DataSqlBuilder
 		}
 	}
 
+	/// <summary>Forgets what a statement's translation remembered when its build ends, written or failed.</summary>
+	private readonly ref struct TranslationScope
+	{
+		[SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "A using statement calls an instance Dispose.")]
+		public void Dispose() => ForgetTranslation();
+	}
+
 	private static bool ContainsParameter(Expression expression)
 	{
 		for (Expression? node = expression; ;)

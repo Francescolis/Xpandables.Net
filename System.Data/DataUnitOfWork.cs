@@ -160,6 +160,14 @@ public class DataUnitOfWork : IDataUnitOfWork
 
 		lock (_repositoryLock)
 		{
+			// Disposal empties the table under this lock after marking the unit of work disposed: a repository made in the
+			// meantime is released here rather than left out of the disposal.
+			if (_isDisposed)
+			{
+				(fresh as IDisposable)?.Dispose();
+				ThrowIfDisposed();
+			}
+
 			_repositories ??= [];
 			if (_repositories.TryGetValue(key, out object? current)
 				&& current is IDataRepository<TEntity> live

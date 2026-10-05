@@ -36,6 +36,40 @@ public sealed class UnitOfWorkRepositoryTests
 	}
 
 	[Fact]
+	public async Task A_repository_made_while_the_unit_of_work_disposes_is_disposed_and_refused()
+	{
+		await using SqliteDb db = await SqliteDb.CreateAsync("CREATE TABLE RowWidgets (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL)");
+		var unitOfWork = new GatedUnitOfWork(db);
+		Task<IDataRepository<RowWidget>> asking = Task.Run(unitOfWork.GetRepository<RowWidget>);
+		await unitOfWork.Creating.Task;
+
+		await unitOfWork.DisposeAsync();
+		unitOfWork.Release.SetResult();
+
+		_ = await Assert.ThrowsAsync<ObjectDisposedException>(() => asking);
+		_ = Assert.Throws<ObjectDisposedException>(() => unitOfWork.Made!.QueryAsync(DataQuery.For<RowWidget>().Build()));
+	}
+
+	/// <summary>A unit of work whose repository creation waits until it is released.</summary>
+	private sealed class GatedUnitOfWork(SqliteDb db) : DataUnitOfWork(db.Scope, db.Accessor)
+	{
+		public TaskCompletionSource Creating { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public IDataRepository<RowWidget>? Made { get; private set; }
+
+		protected override IDataRepository<TEntity> CreateRepository<TEntity>()
+		{
+			IDataRepository<TEntity> made = base.CreateRepository<TEntity>();
+			Made = (IDataRepository<RowWidget>)made;
+			Creating.SetResult();
+			Release.Task.Wait();
+			return made;
+		}
+	}
+
+	[Fact]
 	public async Task Disposal_disposes_every_repository_made()
 	{
 		await using SqliteDb db = await SqliteDb.CreateAsync("CREATE TABLE RowWidgets (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL)");

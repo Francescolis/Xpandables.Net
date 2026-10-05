@@ -30,10 +30,15 @@ public sealed class RowMapperTests
 	private static readonly DateTime When = new(2026, 10, 5, 12, 0, 0, DateTimeKind.Utc);
 	private readonly DataSqlMapper _mapper = new();
 
-	private static FakeRowReader Reader(int rows) => new(
+	private static object?[][] Rows(int count) =>
+		[.. Enumerable.Range(0, count).Select(i => new object?[] { i == 0 ? First : Guid.CreateVersion7(), i, i + 0.5m, When, i % 2 == 0 ? "even" : null })];
+
+	private static FakeRowReader Reader(int rows) => Reader(Rows(rows));
+
+	private static FakeRowReader Reader(object?[][] rows) => new(
 		["Id", "Count", "Amount", "When", "Name"],
 		[typeof(Guid), typeof(int), typeof(decimal), typeof(DateTime), typeof(string)],
-		[.. Enumerable.Range(0, rows).Select(i => new object?[] { i == 0 ? First : Guid.CreateVersion7(), i, i + 0.5m, When, i % 2 == 0 ? "even" : null })]);
+		rows);
 
 	private static string Shout(string? name) => (name ?? "none").ToUpperInvariant();
 
@@ -46,11 +51,11 @@ public sealed class RowMapperTests
 
 		void AssertSame<TResult, TKey>(DataQuery<RowItem, TResult> query, Func<TResult, TKey> key)
 		{
-			using FakeRowReader expected = Reader(3);
-			using FakeRowReader actual = Reader(3);
+			object?[][] rows = Rows(3);
+			using FakeRowReader expected = Reader(rows);
+			using FakeRowReader actual = Reader(rows);
 			Func<DbDataReader, TResult> map = _mapper.CreateRowMapper(query, actual, projectionLayout: null);
 
-			// Same rows: the generated ids of rows 1 and 2 differ between the two readers, the rest is equal.
 			var mapped = new List<TKey>();
 			var reference = new List<TKey>();
 			while (expected.Read() && actual.Read())
@@ -59,7 +64,7 @@ public sealed class RowMapperTests
 				mapped.Add(key(map(actual)));
 			}
 
-			Assert.Equal(reference[0], mapped[0]);
+			Assert.Equal(reference, mapped);
 			Assert.Equal(3, mapped.Count);
 		}
 	}
@@ -116,7 +121,7 @@ public sealed class RowMapperTests
 	public async Task The_repository_resolves_one_row_mapper_per_query()
 	{
 		await using SqliteDb db = await RowsAsync();
-		var mapper = new CountingMapper(withRowMapper: true);
+		var mapper = new CountingMapper();
 		using var repository = new DataRepository<RowWidget>(db.Scope, new DataSqlServiceAccessor(db.Builder, mapper));
 
 		Assert.Equal(3, await repository.QueryAsync(DataQuery.For<RowWidget>().Build()).CountAsync());
@@ -141,7 +146,7 @@ public sealed class RowMapperTests
 	public async Task Raw_queries_map_through_a_row_mapper()
 	{
 		await using SqliteDb db = await RowsAsync();
-		var mapper = new CountingMapper(withRowMapper: true);
+		var mapper = new CountingMapper();
 		using var repository = new DataRepository<RowWidget>(db.Scope, new DataSqlServiceAccessor(db.Builder, mapper));
 
 		List<RowWidget> rows = await repository.QueryRawAsync<RowWidget>("SELECT Id, Name FROM RowWidgets ORDER BY Id").ToListAsync();
@@ -158,7 +163,7 @@ public sealed class RowMapperTests
 		return db;
 	}
 
-	/// <summary>A mapper written before row mappers: it maps one row at a time and relies on the default row mapper.</summary>
+	/// <summary>A mapper that implements MapToResult only: it maps one row at a time through the default row mapper.</summary>
 	private sealed class PerRowMapper : IDataSqlMapper
 	{
 		private readonly DataSqlMapper _inner = new();
@@ -182,7 +187,7 @@ public sealed class RowMapperTests
 	}
 
 	/// <summary>A mapper that counts the row mappers the repository asks for and the rows it maps one at a time.</summary>
-	private sealed class CountingMapper(bool withRowMapper) : IDataSqlMapper
+	private sealed class CountingMapper : IDataSqlMapper
 	{
 		private readonly DataSqlMapper _inner = new();
 
@@ -215,22 +220,12 @@ public sealed class RowMapperTests
 		public Func<DbDataReader, TResult> CreateRowMapper<TData, TResult>(IDataQuery<TData, TResult> query, DbDataReader reader, IReadOnlyList<int>? projectionLayout)
 			where TData : class
 		{
-			if (!withRowMapper)
-			{
-				return row => MapToResult(query, row, projectionLayout);
-			}
-
 			RowMappers++;
 			return _inner.CreateRowMapper(query, reader, projectionLayout);
 		}
 
 		public Func<DbDataReader, TResult> CreateRowMapper<TResult>(DbDataReader reader)
 		{
-			if (!withRowMapper)
-			{
-				return MapToResult<TResult>;
-			}
-
 			RowMappers++;
 			return _inner.CreateRowMapper<TResult>(reader);
 		}

@@ -42,6 +42,18 @@ public sealed class TranslationStateTests
 	}
 
 	[Fact]
+	public void A_captured_value_is_not_held_after_a_failed_translation()
+	{
+		WeakReference captured = Translate(new MsDataSqlBuilder(), fail: true);
+
+		GC.Collect();
+		GC.WaitForPendingFinalizers();
+		GC.Collect();
+
+		Assert.False(captured.IsAlive);
+	}
+
+	[Fact]
 	public void A_captured_value_is_not_held_after_a_failed_translation_once_another_statement_is_built()
 	{
 		var builder = new MsDataSqlBuilder();

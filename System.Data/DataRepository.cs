@@ -117,8 +117,8 @@ public class DataRepository<TData>(
 #pragma warning restore CA1033 // Interface methods should be callable by child types
 
 	/// <inheritdoc />
-	/// <remarks>The query is checked and its SQL built when this method is called; the command is sent when the sequence
-	/// is enumerated.</remarks>
+	/// <remarks>The query is checked when this method is called. Its SQL is built, reading the values the query captured,
+	/// and the command sent each time the sequence is enumerated.</remarks>
 	public virtual IAsyncEnumerable<TResult> QueryAsync<TResult>(
 		IDataQuery<TData, TResult> query,
 		CancellationToken cancellationToken = default)
@@ -126,38 +126,34 @@ public class DataRepository<TData>(
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(query);
 
-		return ReadAsync(query, BuildSelect(query), CommandBehavior.Default, cancellationToken);
+		return ReadRowsAsync(() => PrepareRead(query, BuildSelect(query)), CommandBehavior.Default, cancellationToken);
 	}
 
-	private IAsyncEnumerable<TResult> ReadAsync<TResult>(
+	/// <summary>The command of a statement built for <paramref name="query"/>, and the row mapper of its reader.</summary>
+	private (DbCommand Command, DataCommandContext Context, Func<DbDataReader, Func<DbDataReader, TResult>> Mapper) PrepareRead<TResult>(
 		IDataQuery<TData, TResult> query,
-		SqlQueryResult queryResult,
-		CommandBehavior behavior,
-		CancellationToken cancellationToken) =>
-		ReadRowsAsync(
-			() => (ConnectionScope.CreateCommand(queryResult),
-				new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Reader, _entityTypeName)),
-			reader => _sqlMapper.CreateRowMapper(query, reader, queryResult.ProjectionLayout),
-			behavior,
-			cancellationToken);
+		SqlQueryResult queryResult) =>
+		(ConnectionScope.CreateCommand(queryResult),
+			new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Reader, _entityTypeName),
+			reader => _sqlMapper.CreateRowMapper(query, reader, queryResult.ProjectionLayout));
 
 	/// <summary>
-	/// The one read loop, and the only iterator a query goes through: creates the command <paramref name="prepare"/>
-	/// returns when the enumeration starts, runs it, maps each row with the row mapper <paramref name="mapper"/> returns
-	/// for the reader, then disposes the reader and the command.
+	/// The one read loop, and the only iterator a query goes through. When the enumeration starts it checks the repository
+	/// is not disposed and calls <paramref name="prepare"/> for the command and the row mapper of its reader; it runs the
+	/// command, maps each row, then closes the reader and disposes the command.
 	/// </summary>
 	private async IAsyncEnumerable<T> ReadRowsAsync<T>(
-		Func<(DbCommand Command, DataCommandContext Context)> prepare,
-		Func<DbDataReader, Func<DbDataReader, T>> mapper,
+		Func<(DbCommand Command, DataCommandContext Context, Func<DbDataReader, Func<DbDataReader, T>> Mapper)> prepare,
 		CommandBehavior behavior,
 		[EnumeratorCancellation] CancellationToken cancellationToken)
 	{
-		(DbCommand command, DataCommandContext context) = prepare();
+		ThrowIfDisposed();
+		(DbCommand command, DataCommandContext context, Func<DbDataReader, Func<DbDataReader, T>> mapper) = prepare();
 		await using (command.ConfigureAwait(false))
 		{
 			(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(command, context, behavior, cancellationToken)
 				.ConfigureAwait(false);
-			await using (new ReaderClosing(reader, observation).ConfigureAwait(false))
+			try
 			{
 				Func<DbDataReader, T>? map = null;
 				while (true)
@@ -182,6 +178,10 @@ public class DataRepository<TData>(
 					yield return item;
 				}
 			}
+			finally
+			{
+				await CloseReaderAsync(reader, observation).ConfigureAwait(false);
+			}
 		}
 	}
 
@@ -190,9 +190,8 @@ public class DataRepository<TData>(
 	/// query keeps its prepared SQL, without the limit.
 	/// </summary>
 	private IAsyncEnumerable<TResult> ReadLimitedAsync<TResult>(IDataQuery<TData, TResult> query, int limit, CancellationToken cancellationToken) =>
-		ReadAsync(
-			query,
-			query is IBoundDataQuery<TData, TResult> bound ? bound.BuildSelect(_sqlBuilder) : _sqlBuilder.BuildSelect(query, limit),
+		ReadRowsAsync(
+			() => PrepareRead(query, query is IBoundDataQuery<TData, TResult> bound ? bound.BuildSelect(_sqlBuilder) : _sqlBuilder.BuildSelect(query, limit)),
 			limit == 1 ? CommandBehavior.SingleRow : CommandBehavior.Default,
 			cancellationToken);
 
@@ -273,9 +272,8 @@ public class DataRepository<TData>(
 
 			try
 			{
-				await foreach (TResult result in ReadRowsAsync(
-					() => (ConnectionScope.CreateCommand(selectResult), selectContext),
-					reader =>
+				await foreach (TResult result in ReadRowsAsync<TResult>(
+					() => (ConnectionScope.CreateCommand(selectResult), selectContext, reader =>
 					{
 						Func<DbDataReader, TResult> map = _sqlMapper.CreateRowMapper(query, reader, selectResult.ProjectionLayout);
 						return !totalInRow ? map : row =>
@@ -288,7 +286,7 @@ public class DataRepository<TData>(
 							_ = settledHere.TrySetResult();
 							return map(row);
 						};
-					},
+					}),
 					CommandBehavior.Default,
 					token).ConfigureAwait(false))
 				{
@@ -511,8 +509,7 @@ public class DataRepository<TData>(
 		ArgumentException.ThrowIfNullOrWhiteSpace(sql);
 
 		return ReadRowsAsync(
-			() => PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader),
-			_sqlMapper.CreateRowMapper<TResult>,
+			() => PrepareRawRead(sql, parameters, _sqlMapper.CreateRowMapper<TResult>),
 			CommandBehavior.Default,
 			cancellationToken);
 	}
@@ -531,8 +528,7 @@ public class DataRepository<TData>(
 		ArgumentNullException.ThrowIfNull(mapper);
 
 		return ReadRowsAsync(
-			() => PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader),
-			_ => mapper,
+			() => PrepareRawRead<TResult>(sql, parameters, _ => mapper),
 			CommandBehavior.Default,
 			cancellationToken);
 	}
@@ -553,13 +549,12 @@ public class DataRepository<TData>(
 		// The SQL is the caller's: its columns are the entity's, so the selector always runs on the materialised entity.
 		Func<TData, TResult> project = SelectorCompiler.Client<TData, TResult>(selector) ?? (entity => (TResult)(object)entity);
 
-		return ReadRowsAsync<TResult>(
-			() => PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader),
-			reader =>
+		return ReadRowsAsync(
+			() => PrepareRawRead<TResult>(sql, parameters, reader =>
 			{
 				Func<DbDataReader, TData> read = _sqlMapper.CreateRowMapper<TData>(reader);
 				return row => project(read(row));
-			},
+			}),
 			CommandBehavior.Default,
 			cancellationToken);
 	}
@@ -1034,22 +1029,19 @@ public class DataRepository<TData>(
 	/// Closes a reader and ends its command: after the last row, or when the consumer stops early. A reader failing while
 	/// it closes (an error of a trailing statement) fails the command; a success after a failure is a no-op.
 	/// </summary>
-	private readonly struct ReaderClosing(DbDataReader reader, CommandObservation observation) : IAsyncDisposable
+	private static async ValueTask CloseReaderAsync(DbDataReader reader, CommandObservation observation)
 	{
-		public async ValueTask DisposeAsync()
+		try
 		{
-			try
-			{
-				await reader.DisposeAsync().ConfigureAwait(false);
-			}
-			catch (Exception exception)
-			{
-				await observation.FailAsync(exception).ConfigureAwait(false);
-				throw;
-			}
-
-			await observation.SucceedAsync(rowsAffected: null, CancellationToken.None).ConfigureAwait(false);
+			await reader.DisposeAsync().ConfigureAwait(false);
 		}
+		catch (Exception exception)
+		{
+			await observation.FailAsync(exception).ConfigureAwait(false);
+			throw;
+		}
+
+		await observation.SucceedAsync(rowsAffected: null, CancellationToken.None).ConfigureAwait(false);
 	}
 
 	/// <summary>
@@ -1130,8 +1122,19 @@ public class DataRepository<TData>(
 		}
 	}
 
-	private ValueTask ObserveAsync(ValueTask callback, DataCommandContext context) =>
-		callback.IsCompletedSuccessfully ? default : AwaitCallbackAsync(callback, context);
+	[SuppressMessage("Performance", "CA1849:Call async methods when in an async method",
+		Justification = "The callback has completed: reading its result consumes it and does not block.")]
+	private ValueTask ObserveAsync(ValueTask callback, DataCommandContext context)
+	{
+		if (!callback.IsCompletedSuccessfully)
+		{
+			return AwaitCallbackAsync(callback, context);
+		}
+
+		// Consumed even when complete: a callback backed by a reused source completes again only once its result is read.
+		callback.GetAwaiter().GetResult();
+		return default;
+	}
 
 	[SuppressMessage("Design", "CA1031:Do not catch general exception types",
 		Justification = "An interceptor observes a command: whatever it throws must not change the command's outcome.")]
@@ -1177,10 +1180,29 @@ public class DataRepository<TData>(
 		IReadOnlyList<SqlParameter> paramList = parameters as IReadOnlyList<SqlParameter> ?? [.. parameters ?? []];
 
 		DbCommand command = ConnectionScope.CreateCommand();
-		command.CommandText = sql;
-		ApplyParameters(command, paramList);
+		try
+		{
+			command.CommandText = sql;
+			ApplyParameters(command, paramList);
+		}
+		catch
+		{
+			// A parameter that cannot be bound fails the call before the command is handed out: it is released here.
+			command.Dispose();
+			throw;
+		}
 
 		return (command, new DataCommandContext(sql, paramList, operationType, _entityTypeName));
+	}
+
+	/// <summary>The command of a raw query, read on each enumeration, and the row mapper of its reader.</summary>
+	private (DbCommand Command, DataCommandContext Context, Func<DbDataReader, Func<DbDataReader, T>> Mapper) PrepareRawRead<T>(
+		string sql,
+		IEnumerable<SqlParameter>? parameters,
+		Func<DbDataReader, Func<DbDataReader, T>> mapper)
+	{
+		(DbCommand command, DataCommandContext context) = PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader);
+		return (command, context, mapper);
 	}
 
 	/// <summary>

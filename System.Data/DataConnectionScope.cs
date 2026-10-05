@@ -301,8 +301,18 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	public DbCommand CreateCommand(SqlQueryResult queryResult)
 	{
 		DbCommand command = CreateCommand();
-		command.CommandText = queryResult.Sql;
-		queryResult.ApplyParameters(command, Dialect);
+		try
+		{
+			command.CommandText = queryResult.Sql;
+			queryResult.ApplyParameters(command, Dialect);
+		}
+		catch
+		{
+			// A parameter that cannot be bound fails the call before the command is handed out: it is released here.
+			command.Dispose();
+			throw;
+		}
+
 		return command;
 	}
 

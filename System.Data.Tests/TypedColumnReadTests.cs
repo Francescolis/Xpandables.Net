@@ -35,7 +35,7 @@ public sealed class TypedColumnReadTests
 	[Fact]
 	public void A_value_of_the_field_type_is_read_with_the_typed_getter()
 	{
-		Assert.Equal(true, Read<bool>(typeof(bool), true));
+		Assert.True(Read<bool>(typeof(bool), true));
 		Assert.Equal((byte)7, Read<byte>(typeof(byte), (byte)7));
 		Assert.Equal((short)7, Read<short>(typeof(short), (short)7));
 		Assert.Equal(7, Read<int>(typeof(int), 7));
@@ -75,6 +75,20 @@ public sealed class TypedColumnReadTests
 		Assert.Equal(DayOfWeek.Friday, DataRecordValue.Read<DayOfWeek>(Reader(typeof(int), 5), 0));
 		Assert.Equal(Key, DataRecordValue.Read<Guid>(Reader(typeof(string), Key.ToString()), 0));
 		Assert.Equal(7.5, DataRecordValue.Read<double>(Reader(typeof(decimal), 7.5m), 0));
+	}
+
+	[Fact]
+	public void A_null_of_the_field_type_is_the_default_or_refused_for_a_constructor_argument()
+	{
+		var reader = new FakeRowReader(["Value"], [typeof(int)], [[null]]);
+		Assert.True(reader.Read());
+
+		Assert.Equal(0, DataRecordValue.Read<int>(reader, 0));
+		Assert.Null(DataRecordValue.Read<int?>(reader, 0));
+		Assert.Null(DataRecordValue.ReadArgument<int?>(reader, 0, "value"));
+		InvalidCastException refused = Assert.Throws<InvalidCastException>(() => DataRecordValue.ReadArgument<int>(reader, 0, "value"));
+		Assert.Contains("'value'", refused.Message, StringComparison.Ordinal);
+		Assert.Equal(0, reader.UntypedReads);
 	}
 
 	[Fact]

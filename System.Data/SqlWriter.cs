@@ -185,8 +185,7 @@ public sealed partial class SqlWriter
 					Write(", ");
 				}
 
-				object? value = values.Values[offset + i];
-				WriteParameter(name => values.CreateParameter(name, value));
+				Write(AddParameter(values.CreateParameter(NextParameterName, values.Values[offset + i])));
 			}
 
 			Write("))");
@@ -226,13 +225,13 @@ public sealed partial class SqlWriter
 	internal string AddParameter(in SqlParameter parameter)
 	{
 		int index = Parameters.Count;
-		if (!string.Equals(parameter.Name, ParameterNames.Name(index), StringComparison.Ordinal))
+		if (!ParameterNames.Names(parameter.Name, index))
 		{
 			throw new ArgumentException($"The parameter must be named '{ParameterNames.Name(index)}', the name it was given.", nameof(parameter));
 		}
 
 		Parameters.Add(parameter);
-		return ParameterNames.Reference(ParameterPrefix, index);
+		return ParameterNames.Reference(ParameterPrefix, index, parameter.Name);
 	}
 
 	/// <summary>The parameter names (<c>p0</c>, <c>p1</c>…) and their placeholders, made once for the first indexes.</summary>
@@ -246,15 +245,31 @@ public sealed partial class SqlWriter
 			index >= Cached ? Create(index)
 			: _names[index] ??= Create(index);
 
-		public static string Reference(string prefix, int index)
+		/// <summary>Whether <paramref name="name"/> is the name of the parameter at <paramref name="index"/>, read without allocating.</summary>
+		public static bool Names(string? name, int index)
+		{
+			if (index < Cached)
+			{
+				return string.Equals(name, Name(index), StringComparison.Ordinal);
+			}
+
+			Span<char> expected = stackalloc char[12];
+			expected[0] = 'p';
+			return index.TryFormat(expected[1..], out int written, provider: CultureInfo.InvariantCulture)
+				&& name is not null
+				&& name.AsSpan().SequenceEqual(expected[..(written + 1)]);
+		}
+
+		/// <summary>The placeholder of the parameter named <paramref name="name"/> at <paramref name="index"/>.</summary>
+		public static string Reference(string prefix, int index, string name)
 		{
 			if (index >= Cached)
 			{
-				return prefix + Name(index);
+				return prefix + name;
 			}
 
 			string?[] references = _references.GetOrAdd(prefix, static _ => new string?[Cached]);
-			return references[index] ??= prefix + Name(index);
+			return references[index] ??= prefix + name;
 		}
 
 		private static string Create(int index) => string.Create(CultureInfo.InvariantCulture, $"p{index}");
@@ -357,9 +372,7 @@ public sealed partial class SqlWriter
 				return match.Value;
 			}
 
-			string name = string.Create(CultureInfo.InvariantCulture, $"p{Parameters.Count}");
-			Parameters.Add(Parameters[index] with { Name = name });
-			return ParameterPrefix + name;
+			return AddParameter(Parameters[index] with { Name = NextParameterName });
 		}));
 	}
 

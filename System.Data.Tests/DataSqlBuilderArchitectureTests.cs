@@ -87,33 +87,33 @@ public sealed class DataSqlBuilderArchitectureTests
 	}
 
 	[Fact]
-	public void OrChain_IsWrittenOnce() => OnLargeStack(() =>
+	public void OrChain_IsWrittenOnce() => OnLargeStack(() => AssertLinear(terms =>
 	{
 		ParameterExpression order = Expression.Parameter(typeof(GoldenOrder), "o");
 		Expression? body = null;
-		for (int i = 0; i < 10_000; i++)
+		for (int i = 0; i < terms; i++)
 		{
 			Expression term = Expression.Equal(Expression.Property(order, nameof(GoldenOrder.Quantity)), Expression.Constant(i));
 			body = body is null ? term : Expression.OrElse(body, term);
 		}
 
-		AssertLinear(DataQuery.For<GoldenOrder>().Where(Expression.Lambda<Func<GoldenOrder, bool>>(body!, order)).Select(o => o.Id));
-	});
+		return DataQuery.For<GoldenOrder>().Where(Expression.Lambda<Func<GoldenOrder, bool>>(body!, order)).Select(o => o.Id);
+	}));
 
 	[Fact]
-	public void NestedConcat_IsWrittenOnce() => OnLargeStack(() =>
+	public void NestedConcat_IsWrittenOnce() => OnLargeStack(() => AssertLinear(terms =>
 	{
 		MethodInfo concat = typeof(string).GetMethod(nameof(string.Concat), [typeof(string), typeof(string)])!;
 		ParameterExpression order = Expression.Parameter(typeof(GoldenOrder), "o");
 		Expression text = Expression.Property(order, nameof(GoldenOrder.Name));
-		for (int i = 0; i < 10_000; i++)
+		for (int i = 0; i < terms; i++)
 		{
 			text = Expression.Add(text, Expression.Constant("a"), concat);
 		}
 
 		Expression body = Expression.Equal(text, Expression.Constant("x"));
-		AssertLinear(DataQuery.For<GoldenOrder>().Where(Expression.Lambda<Func<GoldenOrder, bool>>(body, order)).Select(o => o.Id));
-	});
+		return DataQuery.For<GoldenOrder>().Where(Expression.Lambda<Func<GoldenOrder, bool>>(body, order)).Select(o => o.Id);
+	}));
 
 	[Fact]
 	public void RightJoin_OnSqlite_Throws()
@@ -124,16 +124,24 @@ public sealed class DataSqlBuilderArchitectureTests
 		Assert.Equal("SQLite does not support 'Right' joins. Use INNER JOIN, LEFT JOIN, or CROSS JOIN instead.", exception.Message);
 	}
 
-	private static void AssertLinear(IDataQuery<GoldenOrder, int> query)
+	// A tree twice as large costs about twice as much to write: a cost per node that grew with the tree (writing the text
+	// again at each node) would make it four times as much.
+	private static void AssertLinear(Func<int, IDataQuery<GoldenOrder, int>> query)
 	{
 		var builder = new LiteDataSqlBuilder();
-		long before = GC.GetAllocatedBytesForCurrentThread();
-		string sql = builder.BuildSelect(query).Sql;
-		long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+		_ = builder.BuildSelect(query(100));
 
-		// Writing the text once costs a few times its size (the text, the builder's chunks, a parameter and a fragment per
-		// value); writing it again for each node of a 10,000-node tree would cost thousands of times its size.
-		Assert.InRange(allocated, 2L * sql.Length, 64L * sql.Length);
+		long half = Allocated(query(5_000));
+		long full = Allocated(query(10_000));
+
+		Assert.InRange(full, half, (long)(2.5 * half));
+
+		long Allocated(IDataQuery<GoldenOrder, int> built)
+		{
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			_ = builder.BuildSelect(built);
+			return GC.GetAllocatedBytesForCurrentThread() - before;
+		}
 	}
 
 	private static void OnLargeStack(Action body)

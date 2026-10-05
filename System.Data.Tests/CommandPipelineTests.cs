@@ -17,6 +17,7 @@
 using System.Data.Tests.Support;
 using System.Diagnostics;
 using System.Text;
+using System.Threading.Tasks.Sources;
 
 namespace System.Data.Tests;
 
@@ -81,6 +82,62 @@ public sealed class CommandPipelineTests
 	}
 
 	[Fact]
+	public async Task A_captured_value_is_read_when_the_sequence_is_enumerated()
+	{
+		await using SqliteDb db = await RowsAsync();
+		int above = 2;
+		IAsyncEnumerable<RowWidget> rows = db.Repository<RowWidget>().QueryAsync(DataQuery.For<RowWidget>().Where(w => w.Id > above).Build());
+
+		above = 0;
+		Assert.Equal(3, await rows.CountAsync());
+		above = 1;
+		Assert.Equal(2, await rows.CountAsync());
+	}
+
+	[Fact]
+	public async Task A_query_of_a_repository_disposed_before_its_enumeration_throws()
+	{
+		await using SqliteDb db = await RowsAsync();
+		var interceptor = new Counting();
+		DataRepository<RowWidget> repository = db.Repository<RowWidget>(interceptor);
+		IAsyncEnumerable<RowWidget> rows = repository.QueryAsync(DataQuery.For<RowWidget>().Build());
+		IAsyncEnumerable<RowWidget> raw = repository.QueryRawAsync<RowWidget>("SELECT Id, Name FROM RowWidgets");
+
+		await repository.DisposeAsync();
+
+		_ = await Assert.ThrowsAsync<ObjectDisposedException>(async () => await rows.CountAsync());
+		_ = await Assert.ThrowsAsync<ObjectDisposedException>(async () => await raw.CountAsync());
+		Assert.Equal(0, interceptor.Executing);
+	}
+
+	[Fact]
+	public async Task A_callback_completed_at_once_is_consumed()
+	{
+		await using SqliteDb db = await RowsAsync();
+		var interceptor = new PooledCallbacks();
+
+		Assert.Equal(3, await db.Repository<RowWidget>(interceptor).QueryAsync(DataQuery.For<RowWidget>().Build()).CountAsync());
+		Assert.Equal(3, await db.Repository<RowWidget>(interceptor).QueryAsync(DataQuery.For<RowWidget>().Build()).CountAsync());
+
+		// Each callback reuses one source: it can complete again only once its last result was consumed.
+		Assert.Equal(4, interceptor.Consumed);
+	}
+
+	[Fact]
+	public async Task A_command_whose_parameters_cannot_be_bound_is_disposed()
+	{
+		var connection = new FakeRepoConnection();
+		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
+		using var repository = new DataRepository<RepoEntity>(scope, new DataSqlServiceAccessor(new MsDataSqlBuilder(), new DataSqlMapper()));
+		SqlParameter unbound = new() { Name = "p0", ArgumentIndex = 0 };
+
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+			await repository.QueryRawAsync<RepoEntity>("SELECT 1", [unbound]).CountAsync());
+
+		Assert.True(Assert.Single(connection.CreatedCommands).IsDisposed);
+	}
+
+	[Fact]
 	public async Task A_query_sends_nothing_until_it_is_enumerated_and_honours_the_enumeration_token()
 	{
 		await using SqliteDb db = await RowsAsync();
@@ -115,6 +172,51 @@ public sealed class CommandPipelineTests
 		{
 			Executed++;
 			return default;
+		}
+	}
+
+	/// <summary>Callbacks completed at once from one reused source each, as a pooled implementation completes them.</summary>
+	private sealed class PooledCallbacks : DataCommandInterceptor
+	{
+		private readonly Source _executing = new();
+		private readonly Source _executed = new();
+
+		public int Consumed => _executing.Consumed + _executed.Consumed;
+
+		public override ValueTask CommandExecutingAsync(DataCommandContext context, CancellationToken cancellationToken = default) =>
+			_executing.Complete();
+
+		public override ValueTask CommandExecutedAsync(DataCommandContext context, TimeSpan duration, int? rowsAffected, CancellationToken cancellationToken = default) =>
+			_executed.Complete();
+
+		private sealed class Source : IValueTaskSource
+		{
+			private ManualResetValueTaskSourceCore<bool> _core;
+			private bool _pending;
+
+			public int Consumed { get; private set; }
+
+			public ValueTask Complete()
+			{
+				// A source whose last result was never consumed cannot be completed again.
+				Assert.False(_pending, "The previous result of this callback was not consumed.");
+				_core.Reset();
+				_pending = true;
+				_core.SetResult(true);
+				return new ValueTask(this, _core.Version);
+			}
+
+			public void GetResult(short token)
+			{
+				_core.GetResult(token);
+				_pending = false;
+				Consumed++;
+			}
+
+			public ValueTaskSourceStatus GetStatus(short token) => _core.GetStatus(token);
+
+			public void OnCompleted(Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags) =>
+				_core.OnCompleted(continuation, state, token, flags);
 		}
 	}
 

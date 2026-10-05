@@ -311,13 +311,18 @@ internal static class SqlParameterBinder
 	/// <summary>Unwraps <paramref name="value"/> for the provider; <paramref name="type"/> is the type of the value given.</summary>
 	private static object? UnwrapValue(object? value, out Type? type)
 	{
-		type = null;
-		if (value is null or DBNull)
+		if (value is null)
+		{
+			type = null;
+			return null;
+		}
+
+		type = value.GetType();
+		if (value is DBNull)
 		{
 			return value;
 		}
 
-		type = value.GetType();
 		if (IsAdoNetCompatible(type))
 		{
 			return value;
@@ -328,7 +333,8 @@ internal static class SqlParameterBinder
 			return Convert.ChangeType(value, Enum.GetUnderlyingType(type), CultureInfo.InvariantCulture);
 		}
 
-		return DataValues.TryUnwrap(value, out object? primitive) ? UnwrapValue(primitive) : value;
+		// A data value is bound as its primitive, typed as the primitive.
+		return DataValues.TryUnwrap(value, out object? primitive) ? UnwrapValue(primitive, out type) : value;
 	}
 
 	/// <summary>
