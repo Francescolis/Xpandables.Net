@@ -562,17 +562,19 @@ public static class IRestsExtensions
 	public static IServiceCollection AddXRestRequestComposers(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestPatchComposer>());
+		// Registered in their Order (path, query, cookie, basic authentication, the bodies, headers): the container's
+		// array needs no sorting.
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestPathStringComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestQueryStringComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestCookieComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestHeaderComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestBasicAuthComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestPatchComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestByteArrayComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestFormUrlEncodedComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestMultipartComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestStreamComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestPathStringComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestStringComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestHeaderComposer>());
 		return services;
 	}
 

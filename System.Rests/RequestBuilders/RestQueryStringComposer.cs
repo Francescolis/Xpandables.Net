@@ -45,6 +45,11 @@ public sealed class RestQueryStringComposer : IRestRequestComposer
         RestComposition.EnsureCanCompose(this, context);
 
         IDictionary<string, string?>? queryString = ((IRestQueryString)context.Request).GetQueryString();
+        if (queryString is not { Count: > 0 })
+        {
+            // Nothing to append (a built GET without parameters): the URI stays as it is.
+            return ValueTask.CompletedTask;
+        }
 
         // The running URI, not the attribute template: it keeps the substitution performed by
         // RestPathStringComposer, which runs earlier, so a request implementing both

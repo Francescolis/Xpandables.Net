@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Encodings.Web;
 
@@ -34,15 +36,62 @@ public static class RestUriExtensions
 		ArgumentNullException.ThrowIfNull(path);
 		ArgumentNullException.ThrowIfNull(pathString);
 
-		foreach (KeyValuePair<string, string> parameter in pathString)
+		// A dictionary is enumerated without boxing its enumerator.
+		if (pathString is Dictionary<string, string> values)
 		{
-			path = path.Replace(
-				string.Concat("{", parameter.Key, "}"),
-				Uri.EscapeDataString(parameter.Value ?? string.Empty),
-				StringComparison.OrdinalIgnoreCase);
+			foreach (KeyValuePair<string, string> parameter in values)
+			{
+				path = ReplacePlaceholder(path, parameter.Key, parameter.Value);
+			}
+		}
+		else
+		{
+			foreach (KeyValuePair<string, string> parameter in pathString)
+			{
+				path = ReplacePlaceholder(path, parameter.Key, parameter.Value);
+			}
 		}
 
 		return path;
+	}
+
+	/// <summary>Replaces every <c>{key}</c> of <paramref name="path"/> with the encoded value, without building the
+	/// placeholder; the path itself when it has none.</summary>
+	private static string ReplacePlaceholder(string path, string key, string? value)
+	{
+		int index = IndexOfPlaceholder(path, key, 0);
+		if (index < 0)
+		{
+			return path;
+		}
+
+		string encoded = Uri.EscapeDataString(value ?? string.Empty);
+		var result = new DefaultInterpolatedStringHandler(0, 0, CultureInfo.InvariantCulture, stackalloc char[256]);
+		int copied = 0;
+		while (index >= 0)
+		{
+			result.AppendFormatted(path.AsSpan(copied, index - copied));
+			result.AppendFormatted(encoded);
+			copied = index + key.Length + 2;
+			index = IndexOfPlaceholder(path, key, copied);
+		}
+
+		result.AppendFormatted(path.AsSpan(copied));
+		return result.ToStringAndClear();
+	}
+
+	private static int IndexOfPlaceholder(string path, string key, int from)
+	{
+		for (int index = path.IndexOf('{', from); index >= 0 && index + key.Length + 1 < path.Length; index = path.IndexOf('{', index + 1))
+		{
+			if (path[index + key.Length + 1] == '}'
+				&& path.AsSpan(index + 1, key.Length).Equals(key, StringComparison.OrdinalIgnoreCase))
+			{
+				return index;
+			}
+		}
+
+		return -1;
 	}
 
 	/// <summary>Appends <paramref name="queryString"/> to <paramref name="path"/>, before any fragment; null values are

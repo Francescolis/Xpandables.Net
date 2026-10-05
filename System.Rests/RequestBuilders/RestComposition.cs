@@ -49,10 +49,31 @@ internal static class RestComposition
 	internal static string RunningPath(RestRequestContext context) =>
 		context.Message.RequestUri?.OriginalString ?? context.Attribute.Path ?? "/";
 
-	/// <summary>Parses a content type, parameters included (<c>application/json; charset=utf-8</c>).</summary>
+	/// <summary>Sets the attribute's content type on <paramref name="content"/>, as the text its parsed value gives (with
+	/// <c>charset=utf-8</c> when <paramref name="addCharSet"/> and none is given); parsed again only if read.</summary>
+	/// <exception cref="RestConfigurationException">The content type is not a media type.</exception>
+	internal static void SetContentType(RestRequestContext context, HttpContent content, bool addCharSet)
+	{
+		string value = context.Plan?.ContentType(addCharSet) ?? ContentTypeText(context.Attribute.ContentType, addCharSet);
+		_ = content.Headers.Remove(RestRequestPlan.ContentTypeHeader);
+		_ = content.Headers.TryAddWithoutValidation(RestRequestPlan.ContentTypeHeader, value);
+	}
+
+	/// <summary>A content type, parameters included (<c>application/json; charset=utf-8</c>), as its parsed value writes
+	/// it.</summary>
 	/// <exception cref="RestConfigurationException"><paramref name="value"/> is not a media type.</exception>
-	internal static MediaTypeHeaderValue MediaType(string value) =>
-		MediaTypeHeaderValue.TryParse(value, out MediaTypeHeaderValue? parsed)
-			? parsed
-			: throw new RestConfigurationException($"The content type '{value}' is not a valid media type.");
+	internal static string ContentTypeText(string value, bool addCharSet)
+	{
+		if (!MediaTypeHeaderValue.TryParse(value, out MediaTypeHeaderValue? parsed))
+		{
+			throw new RestConfigurationException($"The content type '{value}' is not a valid media type.");
+		}
+
+		if (addCharSet)
+		{
+			parsed.CharSet ??= "utf-8";
+		}
+
+		return parsed.ToString();
+	}
 }

@@ -61,11 +61,57 @@ internal static class RestOrdering
 				: $"The {typeof(T).Name} services could not be built: {exception.Message}",
 			exception);
 
-	/// <summary>A stable insertion sort into a new array (never the container's): the lists hold a handful of items,
-	/// and LINQ's OrderBy would allocate an ordered enumerable, keys and a map on every send.</summary>
+	/// <summary>The items in ascending order, stable. The container hands out one array for services that are all
+	/// singletons, the same on every call: returned as it is when already in order, otherwise sorted once into a copy
+	/// kept for that array (the last one seen per item type). Never sorted in place, and never changed by the caller.
+	/// </summary>
 	internal static T[] Sort<T>(IEnumerable<T> items, Func<T, int> order)
 	{
-		T[] array = [.. items];
+		if (items is T[] source)
+		{
+			if (InOrder(source, order))
+			{
+				return source;
+			}
+
+			if (Sorted<T>.Last is { } last && ReferenceEquals(last.Source, source))
+			{
+				return last.Ordered;
+			}
+
+			T[] ordered = InsertionSort([.. source], order);
+			Sorted<T>.Last = new(source, ordered);
+			return ordered;
+		}
+
+		return InsertionSort([.. items], order);
+	}
+
+	private static bool InOrder<T>(T[] items, Func<T, int> order)
+	{
+		for (int i = 1; i < items.Length; i++)
+		{
+			if (order(items[i - 1]) > order(items[i]))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	// The last array sorted per item type, with its sorted copy: one reference, read and replaced whole.
+	private static class Sorted<T>
+	{
+		internal static volatile Pair<T>? Last;
+	}
+
+	private sealed record Pair<T>(T[] Source, T[] Ordered);
+
+	/// <summary>A stable insertion sort in place: the lists hold a handful of items, and LINQ's OrderBy would allocate an
+	/// ordered enumerable, keys and a map.</summary>
+	private static T[] InsertionSort<T>(T[] array, Func<T, int> order)
+	{
 		for (int i = 1; i < array.Length; i++)
 		{
 			T current = array[i];

@@ -87,7 +87,7 @@ public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerConte
 		}
 
 		ByteArrayContent content = new(body.ToArray());
-		content.Headers.ContentType = RestComposition.MediaType(context.Attribute.ContentType);
+		RestComposition.SetContentType(context, content, addCharSet: false);
 
 		RestComposition.SetBody(context, content);
 		return ValueTask.CompletedTask;

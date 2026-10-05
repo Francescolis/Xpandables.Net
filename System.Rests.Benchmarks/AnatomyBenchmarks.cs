@@ -58,7 +58,7 @@ public class AnatomyBenchmarks
 	{
 		using var message = new HttpRequestMessage(HttpMethod.Get, new Uri($"/users/{42}", UriKind.Relative));
 		message.Headers.Accept.Add(AcceptJson);
-		return message.Headers.Accept.Count;
+		return message.Headers.NonValidated.Count;
 	}
 
 	[BenchmarkCategory("Request"), Benchmark]
@@ -73,7 +73,7 @@ public class AnatomyBenchmarks
 			Services = _provider,
 		};
 		using RestRequest request = await _requests.CreateRequestAsync(context).ConfigureAwait(false);
-		return request.HttpRequestMessage.Headers.Accept.Count;
+		return request.HttpRequestMessage.Headers.NonValidated.Count;
 	}
 
 	// ---- The response -------------------------------------------------------------------------
