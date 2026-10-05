@@ -139,4 +139,10 @@ public sealed partial class Scheduler
         Level = LogLevel.Error,
         Message = "Failed to record {Count} failed events in the outbox; they are reclaimed when their lease expires")]
     private static partial void LogFailuresNotRecorded(ILogger logger, Exception exception, int count);
+
+    [LoggerMessage(
+        EventId = 1026,
+        Level = LogLevel.Error,
+        Message = "Failed to complete {Count} published events in the outbox; they are published again when their lease expires")]
+    private static partial void LogCompletionsNotRecorded(ILogger logger, Exception exception, int count);
 }
