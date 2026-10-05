@@ -99,7 +99,7 @@ public sealed partial class InboxStore<
 		ArgumentException.ThrowIfNullOrWhiteSpace(consumer);
 
 		DateTime now = UtcNow;
-		TimeSpan lease = visibilityTimeout ?? (_inboxOptions?.CurrentValue ?? new InboxOptions()).Lease;
+		TimeSpan lease = visibilityTimeout ?? Options.Lease;
 		Guid eventId = @event.EventId;
 
 		IDataQuery<TDataEventInbox, TDataEventInbox> query = RowOf.Bind(eventId, consumer);
@@ -278,7 +278,12 @@ public sealed partial class InboxStore<
 			_ => new InboxReceiveResult(eventId, EventStatus.DUPLICATE)
 		};
 
-	private int MaxAttempts => Math.Max(1, _inboxOptions?.CurrentValue.MaxAttempts ?? new InboxOptions().MaxAttempts);
+	private int MaxAttempts => Math.Max(1, Options.MaxAttempts);
+
+	// Without an options monitor, the defaults: one instance for every call.
+	private static readonly InboxOptions DefaultOptions = new();
+
+	private InboxOptions Options => _inboxOptions?.CurrentValue ?? DefaultOptions;
 
 	// Due for a new attempt: failed with its retry time reached (or unknown: a null NextAttemptOn), or processing
 	// with an expired lease.
