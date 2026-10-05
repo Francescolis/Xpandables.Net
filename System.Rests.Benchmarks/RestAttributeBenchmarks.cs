@@ -1,6 +1,6 @@
+using System.Buffers;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
 
 using BenchmarkDotNet.Attributes;
@@ -21,10 +21,8 @@ namespace System.Rests.Benchmarks;
 public class RestAttributeBenchmarks
 {
 	private static readonly MediaTypeHeaderValue Json = new("application/json") { CharSet = "utf-8" };
-	// The library sends a JSON Patch body without a charset (a JSON body gets charset=utf-8).
-	private static readonly MediaTypeHeaderValue JsonPatch = new("application/json-patch+json");
+	private static readonly MediaTypeHeaderValue JsonPatch = new("application/json-patch+json") { CharSet = "utf-8" };
 	private static readonly MediaTypeHeaderValue Octets = new("application/octet-stream");
-	private static readonly byte[] PatchBody = Encoding.UTF8.GetBytes("""[{"op":"replace","path":"/name","value":"Jane"},{"op":"test","path":"/version","value":2}]""");
 
 	private ServiceProvider _provider = null!;
 	private IRestClient _rest = null!;
@@ -118,7 +116,30 @@ public class RestAttributeBenchmarks
 	public Task<HttpStatusCode> RestDeleteAsync() => RestAsync(new DeleteItemRequest(7));
 
 	[BenchmarkCategory("Patch"), Benchmark(Baseline = true)]
-	public Task<HttpStatusCode> NativePatchAsync() => NativeAsync(HttpMethod.Patch, "/items/7", Bytes(PatchBody, JsonPatch));
+	public Task<HttpStatusCode> NativePatchAsync() => NativeAsync(HttpMethod.Patch, "/items/7", Bytes(PatchBody(), JsonPatch));
+
+	// Written on every call, as the library writes the operations of every request.
+	private static byte[] PatchBody()
+	{
+		var body = new ArrayBufferWriter<byte>(128);
+		using (var writer = new Utf8JsonWriter(body))
+		{
+			writer.WriteStartArray();
+			writer.WriteStartObject();
+			writer.WriteString("op"u8, "replace");
+			writer.WriteString("path"u8, "/name");
+			writer.WriteString("value"u8, "Jane");
+			writer.WriteEndObject();
+			writer.WriteStartObject();
+			writer.WriteString("op"u8, "test");
+			writer.WriteString("path"u8, "/version");
+			writer.WriteNumber("value"u8, 2);
+			writer.WriteEndObject();
+			writer.WriteEndArray();
+		}
+
+		return body.WrittenSpan.ToArray();
+	}
 
 	[BenchmarkCategory("Patch"), Benchmark]
 	public Task<HttpStatusCode> RestPatchAsync() => RestAsync(new PatchItemRequest(7));
