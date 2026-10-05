@@ -186,7 +186,7 @@ with `Produces400BadRequest()`, `Produces404NotFound()`…
 ### Result Header Writer
 
 ```csharp
-builder.Services.AddXResultHeaderWriter();                     // TryAdd (scoped): keeps one registered earlier
+builder.Services.AddXResultHeaderWriter();                     // TryAdd (singleton): keeps one registered earlier
 builder.Services.AddXResultHeaderWriter<CustomHeaderWriter>(); // Replace (scoped)
 ```
 
@@ -210,11 +210,13 @@ Result failure = badHttpRequestException.ToResult(httpContext);
 ```
 
 `ToProblemDetails` uses the result's title and detail, or the registered status texts; `instance` is the request path
-and `type` is `https://httpstatuses.io/{status}`; the result's extensions become the problem's extensions. A 4xx status
-gives an `HttpValidationProblemDetails` whose `errors` are the result's non-blank messages, keyed as the result keys
-them (`$` for the object level), plus the exception under `exception` in development. It is the framework's
-`HttpValidationProblemDetails`, whose metadata ASP.NET Core source-generates, so a trimmed or Native AOT application can
-write it.
+and `type` is `https://httpstatuses.io/{status}`; the result's extensions become the problem's extensions. A 4xx failure carrying errors gives an
+`HttpValidationProblemDetails` whose `errors` are the result's non-blank messages, keyed as the result keys them (`$`
+for the object level), plus the exception under `exception` in development (where a 4xx carrying an exception without
+errors is validation problem details too); any other failure (a 404 without errors, a 5xx) gives plain `ProblemDetails`,
+without `errors`. It is the framework's `HttpValidationProblemDetails`, whose metadata
+ASP.NET Core source-generates, so a trimmed or Native AOT application can write it; `ToProblemDetails<T>` fills another
+validation type (MVC's `ValidationProblemDetails`) directly.
 
 ### Logging
 
@@ -344,7 +346,7 @@ The parameterless methods apply to any `IEndpointConventionBuilder` (a route gro
 
 ```csharp
 builder.Services.AddXEventContextAccessor();     // ICorrelationContextAccessor (Xpandables.Events)
-builder.Services.AddXEventContextMiddleware();   // EventContextMiddleware, transient
+builder.Services.AddXEventContextMiddleware();   // EventContextMiddleware, singleton (the accessor must be a singleton too)
 // or: builder.Services.AddXEventContextMiddleware<CustomEventContextMiddleware>();
 
 // Header names, read on each request (IOptionsMonitor: a change applies to the next request)
@@ -500,14 +502,14 @@ first read of `Lazy<T>.Value`, which must happen while the resolving scope is al
 | `AddXServicesGenerated()` / `AddXServicesGenerated(configuration)` | — | (generated) Runs the application's `IAddService` implementations |
 | `AddXResultMiddleware()` | singleton | Registers `ResultMiddleware` |
 | `AddXResultProblemDetails()` | singleton | `AddProblemDetails()`, then the result-aware `IProblemDetailsService` (replace) |
-| `AddXResultHeaderWriter()` / `AddXResultHeaderWriter<T>()` | scoped | Header writer (TryAdd / replace) |
+| `AddXResultHeaderWriter()` / `AddXResultHeaderWriter<T>()` | singleton / scoped | Header writer (TryAdd / replace) |
 | `AddXResultEndpointValidator()` / `AddXResultEndpointValidator<T>()` | scoped | Endpoint argument validator (TryAdd / replace); the parameterless one adds the validator provider and the header writer |
 | `AddXValidationBehavior<TRequest>()` / `<TRequest, TResponse>()` | scoped | Closed validation behavior (void / response request) |
 | `AddXStreamValidationBehavior<TRequest, TResponse>()` / `AddXStreamPagedValidationBehavior<TRequest, TResponse>()` | scoped | Closed validation behavior (stream / paged request) |
 | `AddXDataUnitOfWorkBehavior<TRequest>()` / `<TRequest, TResponse>()` | scoped | Closed unit-of-work behavior (void / response request) |
 | `AddXHttpContextPrincipalAccessor()` | singleton | `IPipelinePrincipalAccessor` over `HttpContext.User` (TryAdd) |
 | `AddXAuthorizationPolicyEvaluator()` | scoped | `IPipelinePolicyEvaluator` over `IAuthorizationService` (TryAdd; adds the authorization services) |
-| `AddXEventContextMiddleware()` / `AddXEventContextMiddleware<T>()` | transient | Registers the event context middleware |
+| `AddXEventContextMiddleware()` / `AddXEventContextMiddleware<T>()` | singleton / transient | Registers the event context middleware |
 | `AddXLazyResolved()` | transient | Registers `Lazy<T>` resolution |
 | `WithXResultSupport()` | — | Adds `ResultEndpointFilter` and the result response metadata to an endpoint |
 | `WithXValidationSupport()` | — | Adds `ResultEndpointValidationFilter` to an endpoint |

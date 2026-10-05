@@ -47,31 +47,28 @@ public static class MvcResultExtensions
 	{
 		ArgumentNullException.ThrowIfNull(modelState);
 
-		Dictionary<string, List<string>> errors = new(StringComparer.Ordinal);
+		Result result = Result.Failure(statusCode);
 		foreach (KeyValuePair<string, ModelStateEntry> pair in modelState)
 		{
-			if (pair.Value.Errors.Count == 0)
+			ModelErrorCollection errors = pair.Value.Errors;
+			if (errors.Count == 0)
 			{
 				continue;
 			}
 
-			string key = pair.Key.Length == 0 ? ValidationResultExtensions.ObjectLevelKey : pair.Key;
-			if (!errors.TryGetValue(key, out List<string>? messages))
-			{
-				errors[key] = messages = [];
-			}
-
-			foreach (ModelError error in pair.Value.Errors)
+			string[] messages = new string[errors.Count];
+			for (int index = 0; index < messages.Length; index++)
 			{
 				// A blank message would be dropped from the problem details, the error with it.
-				messages.Add(string.IsNullOrWhiteSpace(error.ErrorMessage) ? DefaultErrorMessage : error.ErrorMessage);
+				string message = errors[index].ErrorMessage;
+				messages[index] = string.IsNullOrWhiteSpace(message) ? DefaultErrorMessage : message;
 			}
+
+			// The model level and the JSON root share a key: the collection merges their messages.
+			result.Errors.Add(new ElementEntry(pair.Key.Length == 0 ? ValidationResultExtensions.ObjectLevelKey : pair.Key, messages));
 		}
 
-		return Result
-			.Failure()
-			.WithStatusCode(statusCode)
-			.WithErrors(ElementCollection.With([.. errors.Select(static pair => new ElementEntry(pair.Key, pair.Value.ToArray()))]));
+		return result;
 	}
 
 	/// <summary>The message MVC gives a model error without one (its <c>SerializableError_DefaultError</c>).</summary>

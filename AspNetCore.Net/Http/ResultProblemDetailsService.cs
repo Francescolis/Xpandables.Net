@@ -63,16 +63,21 @@ public sealed class ResultProblemDetailsService(IEnumerable<IProblemDetailsWrite
 		}
 		else
 		{
-			IHttpStatusCodeExtension statusCodeExtension = HttpResultContext.StatusCodeExtension(context.HttpContext);
 			HttpStatusCode statusCode = (HttpStatusCode?)context.ProblemDetails.Status ?? HttpStatusCode.BadRequest;
 			context.ProblemDetails.Status ??= (int)statusCode;
-			context.ProblemDetails.Title ??= statusCodeExtension.GetTitle(statusCode);
-			context.ProblemDetails.Detail ??= statusCodeExtension.GetDetail(statusCode);
+
+			// The status texts only for what is missing: problem details built from a result have both.
+			if (context.ProblemDetails.Title is null || context.ProblemDetails.Detail is null)
+			{
+				IHttpStatusCodeExtension statusCodeExtension = HttpResultContext.StatusCodeExtension(context.HttpContext);
+				context.ProblemDetails.Title ??= statusCodeExtension.GetTitle(statusCode);
+				context.ProblemDetails.Detail ??= statusCodeExtension.GetDetail(statusCode);
+			}
 
 			// RFC 9457: both are URI references. 'instance' is the path alone (no HTTP verb, no query string,
 			// which may carry tokens); 'type' is a status URI, present in every environment.
 			context.ProblemDetails.Instance ??= context.HttpContext.Request.Path;
-			context.ProblemDetails.Type ??= $"https://httpstatuses.io/{context.ProblemDetails.Status}";
+			context.ProblemDetails.Type ??= ResultExtensions.TypeUri(context.ProblemDetails.Status.Value);
 		}
 
 		context.HttpContext.Response.StatusCode = context.ProblemDetails.Status ?? StatusCodes.Status500InternalServerError;

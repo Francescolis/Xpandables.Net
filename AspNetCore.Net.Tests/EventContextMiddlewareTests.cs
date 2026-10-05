@@ -41,7 +41,7 @@ public sealed class EventContextMiddlewareTests
 		Assert.Equal(activity.Id, seen.CorrelationId);
 	}
 
-	[Fact] // the middleware is transient: it subscribed to OnChange on every request, and missed the changes it did not see
+	[Fact] // read per request: a subscription per request would leak, and miss the changes it did not see
 	public async Task Options_AreReadPerRequest_WithoutSubscribing()
 	{
 		AsyncLocalCorrelationContextAccessor accessor = new();

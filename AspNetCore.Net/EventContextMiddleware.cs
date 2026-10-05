@@ -62,8 +62,8 @@ public sealed class EventContextMiddleware : IMiddleware
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(next);
 
-		// Read per request rather than subscribed to: the middleware is transient, and a change subscription would be
-		// made, and leaked, on every request.
+		// Read per request rather than subscribed to: a change applies from the next request, and a custom middleware
+		// registered transient makes no subscription per request.
 		EventContextOptions options = _options.CurrentValue;
 
 		// activity.Id is the W3C "traceparent" when the id format is W3C.

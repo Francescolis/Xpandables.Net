@@ -40,19 +40,48 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(nextDelegate);
 
-		List<ArgumentDescriptor> arguments = GetArgumentDescriptors(context);
+		// The usual endpoint has one argument to validate, or none: found without collecting anything.
+		IList<object?> values = context.Arguments;
+		int first = -1;
+		int count = 0;
+		for (int index = 0; index < values.Count; index++)
+		{
+			if (values[index] is IRequiresValidation)
+			{
+				first = count++ == 0 ? index : first;
+			}
+		}
 
-		if (arguments.Count == 0)
+		if (count == 0)
 		{
 			return await nextDelegate(context).ConfigureAwait(false);
 		}
 
-		List<ValidatorDescriptor> validators = GetAppropriateValidators(arguments, validatorProvider);
-
 		// The validators receive RequestAborted, so a validator that queries a database stops once the client has
-		// gone away.
-		Result? failure = await ApplyValidationAsync(validators, context.HttpContext.RequestAborted)
-			.ConfigureAwait(false);
+		// gone away. Every validator is resolved before any runs: a missing one fails before a validation has run.
+		Result? failure;
+		if (count == 1)
+		{
+			var argument = (IRequiresValidation)values[first]!;
+			Type argumentType = argument.GetType();
+			ValidatorDescriptor descriptor = new()
+			{
+				ArgumentIndex = first,
+				ArgumentType = argumentType,
+				Argument = argument,
+				Validator = validatorProvider.GetRequiredValidator(argumentType),
+			};
+			failure = await ApplyValidationAsync(descriptor, null, context.HttpContext.RequestAborted).ConfigureAwait(false);
+		}
+		else
+		{
+			List<ValidatorDescriptor> validators = GetAppropriateValidators(GetArgumentDescriptors(context), validatorProvider);
+			failure = null;
+			foreach (ValidatorDescriptor descriptor in validators)
+			{
+				failure = await ApplyValidationAsync(descriptor, failure, context.HttpContext.RequestAborted).ConfigureAwait(false);
+			}
+		}
 
 		if (failure is not null)
 		{
@@ -65,63 +94,50 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 	}
 
 	/// <summary>
-	/// Runs the validators and returns the merged failure, or <see langword="null"/> when every argument is valid.
+	/// Runs one validator and returns the failures so far merged with its own, or <paramref name="failure"/> when the
+	/// argument is valid.
 	/// </summary>
 	/// <remarks>Any validation result, and any validation or result exception, is a failure — whether or not it
 	/// names a member; the first status other than 400 is kept (a <see cref="ResultException"/> carrying 409 stays
 	/// 409 whatever its position), with the title and detail of the failure that set it, and every failure adds its
-	/// errors.</remarks>
-	private static async Task<Result?> ApplyValidationAsync(
-		List<ValidatorDescriptor> validators,
+	/// errors. A failure can carry a title, detail or status without any per-member errors — a ResultException, or an
+	/// IValidatableObject result that names no member: any failure stops the endpoint, whatever its Errors count.</remarks>
+	private static async ValueTask<Result?> ApplyValidationAsync(
+		ValidatorDescriptor descriptor,
+		Result? failure,
 		CancellationToken cancellationToken)
 	{
-		Result? failureResult = null;
-
-		foreach (ValidatorDescriptor descriptor in validators)
+		try
 		{
-			try
-			{
-				cancellationToken.ThrowIfCancellationRequested();
+			cancellationToken.ThrowIfCancellationRequested();
 
-				IReadOnlyCollection<ValidationResult> validationResults = await descriptor.Validator
-					.ValidateAsync(descriptor.Argument, cancellationToken)
-					.ConfigureAwait(false);
+			IReadOnlyCollection<ValidationResult> validationResults = await descriptor.Validator
+				.ValidateAsync(descriptor.Argument, cancellationToken)
+				.ConfigureAwait(false);
 
-				if (validationResults.Count == 0)
-				{
-					continue;
-				}
-
-				failureResult = Combine(failureResult, validationResults.ToResult());
-
-			}
-			catch (ValidationException validationException)
-			{
-				failureResult = Combine(failureResult, validationException.ToResult());
-			}
-			catch (ResultException executionException)
-			{
-				failureResult = Combine(failureResult, executionException.Result);
-			}
-			catch (OperationCanceledException)
-			{
-				// Cancellation is not a validation failure. The general handler below would wrap it in
-				// InvalidOperationException, turning an aborted request into a 500.
-				throw;
-			}
-			catch (Exception exception)
-			{
-				throw new InvalidOperationException(
-					$"An error occurred while validating the argument " +
-					$"'{descriptor.ArgumentType.Name}' at index '{descriptor.ArgumentIndex}'.",
-					exception);
-			}
+			return validationResults.Count == 0 ? failure : Combine(failure, validationResults.ToResult());
 		}
-
-		// A failure can carry a title, detail or status without any per-member errors — a ResultException,
-		// or an IValidatableObject result that names no member. Any failure stops the endpoint, whatever its
-		// Errors count.
-		return failureResult;
+		catch (ValidationException validationException)
+		{
+			return Combine(failure, validationException.ToResult());
+		}
+		catch (ResultException executionException)
+		{
+			return Combine(failure, executionException.Result);
+		}
+		catch (OperationCanceledException)
+		{
+			// Cancellation is not a validation failure. The general handler below would wrap it in
+			// InvalidOperationException, turning an aborted request into a 500.
+			throw;
+		}
+		catch (Exception exception)
+		{
+			throw new InvalidOperationException(
+				$"An error occurred while validating the argument " +
+				$"'{descriptor.ArgumentType.Name}' at index '{descriptor.ArgumentIndex}'.",
+				exception);
+		}
 	}
 
 	/// <summary>Merges <paramref name="failure"/> into the failures so far: errors, headers and extensions accumulate;

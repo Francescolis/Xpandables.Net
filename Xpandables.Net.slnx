@@ -3,6 +3,9 @@
     <Platform Name="Any CPU" />
     <Platform Name="x64" />
   </Configurations>
+  <Project Path="AspNetCore.Benchmarks/AspNetCore.Benchmarks.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
   <Project Path="AspNetCore.AsyncPaged.Tests/AspNetCore.AsyncPaged.Tests.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
