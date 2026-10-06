@@ -62,10 +62,11 @@ await app.RunAsync();
   `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()` and `AddX{Assembly}Handlers(behaviors)` are emitted in
   your application by Xpandables.Generators; nothing is discovered by scanning assemblies.
 - **JSON metadata.** `AddXJsonSerializerOptions` adds the library's own source-generated metadata
-  (`ResultJsonContext`, `ElementCollectionContext`, `ElementEntryContext`) to the HTTP JSON options, then applies your
+  (`ElementCollectionContext`, `ElementEntryContext`) to the HTTP JSON options, then applies your
   configuration, and registers those options as `JsonSerializerOptions` and as an `IJsonSerializerContext` (TryAdd).
-  Add your own context for your payloads, including every `Result<T>` an endpoint returns: the Request Delegate
-  Generator asks for that metadata when it builds the endpoint.
+  Add your own context for your payloads, including every `Result` and `Result<T>` an endpoint returns: a result is never
+  written (the result filter writes its value or its problem details), but the Request Delegate Generator asks for the
+  metadata of the declared return type when it builds the endpoint.
 
   ```csharp
   [JsonSerializable(typeof(CreateOrder))]

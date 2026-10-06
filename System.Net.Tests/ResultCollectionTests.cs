@@ -144,6 +144,20 @@ public sealed class ResultCollectionTests
 		Assert.True(result.HasErrors);
 	}
 
+	[Fact] // a result is an outcome, not a payload: the library declares no JSON metadata for it
+	public void Result_IsNotAJsonContract()
+	{
+		Type[] contexts = [.. typeof(Result).Assembly.GetTypes()
+			.Where(static type => type.IsSubclassOf(typeof(System.Text.Json.Serialization.JsonSerializerContext)))];
+
+		Assert.NotEmpty(contexts);
+		Assert.DoesNotContain(
+			contexts.SelectMany(static context => context.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)),
+			static property => property.PropertyType.IsGenericType
+				&& property.PropertyType.GetGenericArguments()[0] is { } type
+				&& (type == typeof(Result) || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Result<>))));
+	}
+
 	[Fact]
 	public void ProblemDetails_RepeatedExactKey_TakesTheLast()
 	{

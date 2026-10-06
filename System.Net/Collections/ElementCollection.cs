@@ -29,9 +29,9 @@ namespace System.Collections;
 /// keys, allowing addition, removal and merging of entries.
 /// </summary>
 /// <remarks>
-/// <para>Every read and write takes an internal lock. Enumeration runs over an immutable snapshot of the entries that
-/// is cached until the next write, so enumerating while other threads write never throws and repeated reads do not
-/// copy the entries again.</para>
+/// <para>Writes and key lookups take an internal lock; the count and the enumeration read an immutable snapshot of the
+/// entries, published under the lock and replaced by the next write, so enumerating while other threads write never
+/// throws and repeated reads do not copy the entries again.</para>
 /// <para><see cref="Add(ElementEntry)"/> merges the values of an entry whose key is already present (compared with
 /// <see cref="StringComparer.OrdinalIgnoreCase"/>) instead of adding a second entry.</para>
 /// <para>Equality is content-based and ignores entry order; the hash code combines the case-insensitive keys. The
@@ -41,7 +41,7 @@ namespace System.Collections;
 [JsonConverter(typeof(ElementCollectionJsonConverterFactory))]
 public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEquatable<ElementCollection>
 {
-	private readonly Lock _lock = new();
+	// The entries, in insertion order; also the lock of every read and write (private: nothing else locks on it).
 	private readonly List<ElementEntry> _entries;
 
 	// OrdinalIgnoreCase, not Ordinal: the collection's primary cargo is HTTP header entries,
@@ -50,12 +50,15 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 	// reverse proxy (Caddy, Traefik), which canonicalises "ReturnToken" to "Returntoken" on
 	// HTTP/1.1 and to "returntoken" on HTTP/2. An Ordinal index would make every such lookup
 	// miss, so a client behind the proxy would read null headers from responses that carry them.
-	// Add() merges through this index, so a collection can never hold two keys differing
+	// Add() merges through this comparison, so a collection can never hold two keys differing
 	// only in case - which keeps ToDictionary conversions collision-free.
-	private readonly Dictionary<string, int> _index;
+	// Built past IndexThreshold entries: below it, comparing the keys is faster than hashing them, and costs no dictionary.
+	private Dictionary<string, int>? _index;
+	private const int IndexThreshold = 8;
 
-	// Invalidated by every write; rebuilt by the next read that needs it.
-	private ElementEntry[]? _snapshot;
+	// Invalidated by every write; rebuilt by the next read that needs it. Read without the lock once published: it is never
+	// changed, a write replaces it.
+	private volatile ElementEntry[]? _snapshot;
 
 	/// <summary>
 	/// Initializes a new, empty instance of the <see cref="ElementCollection"/> class.
@@ -67,7 +70,7 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 	private ElementCollection(int capacity)
 	{
 		_entries = new List<ElementEntry>(capacity);
-		_index = new Dictionary<string, int>(capacity, StringComparer.OrdinalIgnoreCase);
+		_index = capacity > IndexThreshold ? new Dictionary<string, int>(capacity, StringComparer.OrdinalIgnoreCase) : null;
 	}
 
 	internal ElementCollection(ElementEntry entry) : this(1)
@@ -80,11 +83,15 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 	{
 	}
 
-	internal ElementCollection(IEnumerable<ElementEntry> entries) : this(0)
+	internal ElementCollection(IEnumerable<ElementEntry> entries) : this(entries.TryGetNonEnumeratedCount(out int count) ? count : 0)
 	{
 		foreach (ElementEntry entry in entries)
 		{
-			Add(entry);
+			ArgumentNullException.ThrowIfNull(entry);
+			ArgumentException.ThrowIfNullOrEmpty(entry.Key);
+
+			// Not published yet: no other thread can observe it, so its lock is not needed.
+			AddCore(entry);
 		}
 	}
 
@@ -95,7 +102,12 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 	{
 		get
 		{
-			lock (_lock)
+			if (_snapshot is { } snapshot)
+			{
+				return snapshot.Length;
+			}
+
+			lock (_entries)
 			{
 				return _entries.Count;
 			}
@@ -195,9 +207,10 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 	/// <returns><c>true</c> if the collection contains an entry with the specified key; otherwise, <c>false</c>.</returns>
 	public bool TryGetEntry(string key, [NotNullWhen(true)] out ElementEntry? entry)
 	{
-		lock (_lock)
+		lock (_entries)
 		{
-			if (_index.TryGetValue(key, out int index))
+			int index = IndexOf(key);
+			if (index >= 0)
 			{
 				entry = _entries[index];
 				return true;
@@ -386,9 +399,9 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 	/// <returns><c>true</c> if the collection contains an entry with the specified key; otherwise, <c>false</c>.</returns>
 	public bool ContainsKey(string key)
 	{
-		lock (_lock)
+		lock (_entries)
 		{
-			return _index.ContainsKey(key);
+			return IndexOf(key) >= 0;
 		}
 	}
 
@@ -404,7 +417,7 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 		ArgumentNullException.ThrowIfNull(entry);
 		ArgumentException.ThrowIfNullOrEmpty(entry.Key);
 
-		lock (_lock)
+		lock (_entries)
 		{
 			AddCore(entry);
 		}
@@ -479,20 +492,15 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 	{
 		ArgumentException.ThrowIfNullOrEmpty(key);
 
-		lock (_lock)
+		lock (_entries)
 		{
-			if (!_index.Remove(key, out int index))
+			int index = IndexOf(key);
+			if (index < 0)
 			{
 				return false;
 			}
 
-			_entries.RemoveAt(index);
-			for (int i = index; i < _entries.Count; i++)
-			{
-				_index[_entries[i].Key] = i;
-			}
-
-			_snapshot = null;
+			RemoveAtCore(index);
 			return true;
 		}
 	}
@@ -511,11 +519,47 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 
 		ElementEntry[] entries = collection.Snapshot();
 
-		lock (_lock)
+		lock (_entries)
 		{
 			foreach (ElementEntry entry in entries)
 			{
 				AddCore(entry);
+			}
+		}
+	}
+
+	/// <summary>Merges the entries of <paramref name="source"/> under one lock, a key already present handled by
+	/// <paramref name="strategy"/>: concatenated, kept, replaced (moved last), or refused.</summary>
+	/// <exception cref="InvalidOperationException"><paramref name="strategy"/> is <see cref="Results.MergeStrategy.Throw"/>
+	/// and a key is present.</exception>
+	internal void MergeFrom(ElementCollection source, Results.MergeStrategy strategy)
+	{
+		ElementEntry[] entries = source.Snapshot();
+
+		lock (_entries)
+		{
+			foreach (ElementEntry entry in entries)
+			{
+				int index = IndexOf(entry.Key);
+				if (index < 0 || strategy is Results.MergeStrategy.Concat)
+				{
+					AddCore(entry);
+				}
+				else if (strategy is Results.MergeStrategy.Throw)
+				{
+					throw new InvalidOperationException(
+						$"Duplicate key '{entry.Key}' encountered during merge with MergeStrategy.Throw.");
+				}
+				else if (strategy is Results.MergeStrategy.Replace)
+				{
+					RemoveAtCore(index);
+					AddCore(entry);
+				}
+				else if (strategy is not Results.MergeStrategy.KeepExisting)
+				{
+					// Any other value concatenates, as the default strategy does.
+					AddCore(entry);
+				}
 			}
 		}
 	}
@@ -525,10 +569,10 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 	/// </summary>
 	public void Clear()
 	{
-		lock (_lock)
+		lock (_entries)
 		{
 			_entries.Clear();
-			_index.Clear();
+			_index = null;
 			_snapshot = null;
 		}
 	}
@@ -551,10 +595,40 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 		return copy;
 	}
 
-	/// <inheritdoc/>
-	public IEnumerator<ElementEntry> GetEnumerator() => ((IEnumerable<ElementEntry>)Snapshot()).GetEnumerator();
+	/// <summary>Enumerates the entries as they are when the enumeration starts, without allocating: later writes do not
+	/// change it.</summary>
+	public Enumerator GetEnumerator() => new(Snapshot());
+
+	IEnumerator<ElementEntry> IEnumerable<ElementEntry>.GetEnumerator() => GetEnumerator();
 
 	IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+	/// <summary>Enumerates the entries of an <see cref="ElementCollection"/> as they were when the enumeration started.</summary>
+	public struct Enumerator : IEnumerator<ElementEntry>
+	{
+		private readonly ElementEntry[] _entries;
+		private int _index;
+
+		internal Enumerator(ElementEntry[] entries)
+		{
+			_entries = entries;
+			_index = -1;
+		}
+
+		/// <inheritdoc/>
+		public readonly ElementEntry Current => _entries[_index];
+
+		readonly object IEnumerator.Current => Current;
+
+		/// <inheritdoc/>
+		public bool MoveNext() => _entries is not null && ++_index < _entries.Length;
+
+		/// <inheritdoc/>
+		public void Reset() => _index = -1;
+
+		/// <inheritdoc/>
+		public readonly void Dispose() { }
+	}
 
 	/// <summary>
 	/// Determines whether the specified collection holds the same entries as the current collection, in any order.
@@ -587,19 +661,11 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 			return true;
 		}
 
-		// Take the other collection's snapshot once (a single lock acquisition, above), rather than
-		// locking it again for every entry via TryGetEntry - the two collections' locks are never held
-		// at the same time.
-		var otherByKey = new Dictionary<string, StringValues>(otherEntries.Length, StringComparer.OrdinalIgnoreCase);
-		foreach (ElementEntry otherEntry in otherEntries)
-		{
-			otherByKey[otherEntry.Key] = otherEntry.Values;
-		}
-
+		// Each entry found through the other collection's lookup (its lock taken alone: the two collections' locks are
+		// never held at the same time); values compared as values, in order.
 		foreach (ElementEntry entry in entries)
 		{
-			if (!otherByKey.TryGetValue(entry.Key, out StringValues otherValues)
-				|| !entry.Values.SequenceEqual(otherValues))
+			if (!other.TryGetEntry(entry.Key, out ElementEntry? otherEntry) || !StringValues.Equals(entry.Values, otherEntry.Values))
 			{
 				return false;
 			}
@@ -789,7 +855,7 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 
 			if (entry.Values.Count > 0)
 			{
-				builder.Append(entry.Values.StringJoin(","));
+				builder.Append(entry.Values.ToString());
 			}
 		}
 
@@ -829,21 +895,53 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 
 	private ElementEntry[] Snapshot()
 	{
-		lock (_lock)
+		if (_snapshot is { } snapshot)
+		{
+			return snapshot;
+		}
+
+		lock (_entries)
 		{
 			return _snapshot ??= [.. _entries];
 		}
 	}
 
-	// Caller holds _lock, or owns the instance exclusively (Copy).
+	/// <summary>An empty collection sized for <paramref name="capacity"/> entries.</summary>
+	internal static ElementCollection WithCapacity(int capacity) => new(capacity);
+
+	/// <summary>Adds <paramref name="entry"/> to a collection its caller has just created and not yet handed out: no other
+	/// thread can observe it, so the lock is not needed.</summary>
+	internal void AddWhileOwned(ElementEntry entry) => AddCore(entry);
+
+	// Caller holds the lock, or owns the instance exclusively (Copy): the index of key, or -1.
+	private int IndexOf(string key)
+	{
+		if (_index is not null)
+		{
+			return _index.TryGetValue(key, out int index) ? index : -1;
+		}
+
+		for (int index = 0; index < _entries.Count; index++)
+		{
+			if (string.Equals(_entries[index].Key, key, StringComparison.OrdinalIgnoreCase))
+			{
+				return index;
+			}
+		}
+
+		return -1;
+	}
+
+	// Caller holds the lock, or owns the instance exclusively (Copy).
 	private void AddCore(ElementEntry entry)
 	{
-		if (_index.TryGetValue(entry.Key, out int existingIndex))
+		int existingIndex = IndexOf(entry.Key);
+		if (existingIndex >= 0)
 		{
 			ElementEntry existing = _entries[existingIndex];
 
 			// Merge only if the new values are not already present in the existing entry, to avoid duplicates.
-			if (entry.Values.Count > 0 && !existing.Values.SequenceEqual(entry.Values))
+			if (entry.Values.Count > 0 && !StringValues.Equals(existing.Values, entry.Values))
 			{
 				_entries[existingIndex] = existing with { Values = StringValues.Concat(existing.Values, entry.Values) };
 				_snapshot = null;
@@ -852,8 +950,36 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 			return;
 		}
 
-		_index[entry.Key] = _entries.Count;
 		_entries.Add(entry);
+		if (_index is not null)
+		{
+			_index[entry.Key] = _entries.Count - 1;
+		}
+		else if (_entries.Count > IndexThreshold)
+		{
+			_index = new Dictionary<string, int>(_entries.Count * 2, StringComparer.OrdinalIgnoreCase);
+			for (int index = 0; index < _entries.Count; index++)
+			{
+				_index[_entries[index].Key] = index;
+			}
+		}
+
+		_snapshot = null;
+	}
+
+	// Caller holds the lock.
+	private void RemoveAtCore(int index)
+	{
+		if (_index is not null)
+		{
+			_ = _index.Remove(_entries[index].Key);
+			for (int following = index + 1; following < _entries.Count; following++)
+			{
+				_index[_entries[following].Key] = following - 1;
+			}
+		}
+
+		_entries.RemoveAt(index);
 		_snapshot = null;
 	}
 }
@@ -865,10 +991,10 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 /// ElementEntry and StringValues types, and their array, list and dictionary variants. The metadata of
 /// <see cref="ElementCollection"/> and <see cref="ElementEntry"/> uses their own converters
 /// (<see cref="ElementCollectionJsonConverter"/> and <see cref="ElementEntryJsonConverter"/>, declared on the types with
-/// <see cref="JsonConverterAttribute"/>). The context writes indented, camel-cased JSON, omits <see langword="null"/>
+/// <see cref="JsonConverterAttribute"/>). The context writes compact, camel-cased JSON, omits <see langword="null"/>
 /// values, reads property names case-insensitively and writes enums as strings.</remarks>
 [JsonSourceGenerationOptions(
-	WriteIndented = true,
+	WriteIndented = false,
 	PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
 	DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
 	PropertyNameCaseInsensitive = true,

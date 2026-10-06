@@ -16,6 +16,8 @@
 ********************************************************************************/
 using System.Net.Http.Headers;
 
+using Microsoft.Extensions.Primitives;
+
 namespace System.Collections;
 
 /// <summary>
@@ -43,8 +45,10 @@ public static class HttpHeadersExtensions
 
 			// NonValidated: the values as received, through a struct enumerator. The validated view parses every
 			// header of every response (and normalises its value) only to copy it.
-			ElementCollection collection = [];
-			foreach (KeyValuePair<string, HeaderStringValues> header in headers.NonValidated)
+			// Sized for every header; a header of one value is added without an array.
+			HttpHeadersNonValidated nonValidated = headers.NonValidated;
+			ElementCollection collection = ElementCollection.WithCapacity(nonValidated.Count);
+			foreach (KeyValuePair<string, HeaderStringValues> header in nonValidated)
 			{
 				// An entry needs a value: a header without one adds nothing.
 				if (header.Value.Count == 0)
@@ -52,7 +56,9 @@ public static class HttpHeadersExtensions
 					continue;
 				}
 
-				collection.Add(header.Key, [.. header.Value]);
+				collection.AddWhileOwned(new ElementEntry(
+					header.Key,
+					header.Value.Count == 1 ? new StringValues(header.Value.ToString()) : new StringValues([.. header.Value])));
 			}
 
 			return collection;

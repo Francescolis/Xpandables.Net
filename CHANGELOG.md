@@ -25,7 +25,7 @@ None of these libraries falls back to reflection.
 - Utilities: `Disposable`/`DisposableAsync`, `MimeTypes`, `MemoryAwareCache<TKey, TValue>`, `TextCryptography`
   (AES-256-GCM encryption with a passphrase, PBKDF2-HMAC-SHA256 password hashing), random text generation, string
   formatting helpers.
-- Source-generated JSON contexts (`ResultJsonContext`, `ElementCollectionContext`, `ElementEntryContext`) and
+- Source-generated JSON contexts (`ElementCollectionContext`, `ElementEntryContext`) and
   `AddXJsonSerializerContext`.
 - Compile-time service discovery: `AddXServicesGenerated` for `IAddService` implementations and
   `AddXCacheTypesGenerated` for the `ICacheTypeResolver` name-to-type map (`[CacheType]`, `[EventName]`).

@@ -14,10 +14,14 @@
  * limitations under the License.
  *
  ********************************************************************************/
+using System.Buffers;
 using System.Collections;
 using System.ComponentModel.DataAnnotations;
 using System.Net;
+using System.Text;
 using System.Text.Json;
+
+using Microsoft.Extensions.Primitives;
 
 namespace System.Results;
 
@@ -109,13 +113,23 @@ public static partial class ResultExtensions
 		if (exception is ResultException resultException)
 		{
 			Result executionResult = resultException.Result;
-			return Result
+			Result converted = Result
 				.Failure(executionResult.StatusCode)
 				.WithTitle(executionResult.StatusCode.Title)
-				.WithDetail(executionResult.StatusCode.Detail)
-				.WithErrors(executionResult.Errors)
-				.WithExtensions(executionResult.Extensions)
-				.WithHeaders(executionResult.Headers);
+				.WithDetail(executionResult.StatusCode.Detail);
+
+			// Read through the flags: a collection the source does not hold is created on neither result.
+			if (executionResult.HasErrors)
+			{
+				converted = converted.WithErrors(executionResult.Errors);
+			}
+
+			if (executionResult.HasExtensions)
+			{
+				converted = converted.WithExtensions(executionResult.Extensions);
+			}
+
+			return executionResult.HasHeaders ? converted.WithHeaders(executionResult.Headers) : converted;
 		}
 
 		statusCode ??= exception.GetHttpStatusCode();
@@ -321,27 +335,16 @@ public static partial class ResultExtensions
 			return CreateDefaultFailure(message);
 		}
 
-		Result result = Result
-			.Failure(statusCode)
-			.WithTitle(title)
-			.WithDetail(detail);
-
-		if (errors is not null)
+		// The collections read are the result's own: handed over, not copied (null: none, created when first used).
+		return new Result
 		{
-			result = result.WithErrors(errors);
-		}
-
-		if (location is not null)
-		{
-			result = result.WithLocation(location);
-		}
-
-		if (extensions is not null)
-		{
-			result = result.WithExtensions(extensions);
-		}
-
-		return result;
+			StatusCode = statusCode,
+			Title = title,
+			Detail = detail,
+			Location = location,
+			Errors = errors!,
+			Extensions = extensions!,
+		};
 	}
 
 	private static bool TryParseProblemDetails(
@@ -365,56 +368,67 @@ public static partial class ResultExtensions
 			return false;
 		}
 
+		// Read once, as UTF-8, from a pooled buffer of the payload's size, cleared before it goes back (problem details carry
+		// what users sent): the known members' values are kept as ranges of it and read after the pass, every other member
+		// becomes an extension as it is met. Text that is not valid UTF-16 is not problem details.
+		byte[]? buffer = null;
+		int written = 0;
 #pragma warning disable CA1031 // Do not catch general exception types
 		try
 		{
-			using var document = JsonDocument.Parse(jsonPayload);
-			JsonElement root = document.RootElement;
-			if (root.ValueKind != JsonValueKind.Object)
+			buffer = ArrayPool<byte>.Shared.Rent(StrictUtf8.GetByteCount(jsonPayload));
+			written = StrictUtf8.GetBytes(jsonPayload, buffer);
+			ReadOnlySpan<byte> json = buffer.AsSpan(0, written);
+			var reader = new Utf8JsonReader(json);
+			if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
 			{
 				return false;
 			}
 
 			// One pass: each known field is taken from its first match ignoring case, unless a match of its exact name
 			// comes, which wins (the last one, when the name is repeated); every other property is an extension.
-			ProblemFields fields = default;
+			Span<Range> fields = stackalloc Range[KnownFields.Length];
 			Span<byte> found = stackalloc byte[KnownFields.Length];
-			foreach (JsonProperty property in root.EnumerateObject())
+			while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
 			{
-				string name = property.Name;
-				int field = KnownField(name);
+				int field = KnownField(ref reader, out bool exact);
+				string? name = field < 0 ? reader.GetString() : null;
+				Range value = ReadValue(ref reader);
 				if (field < 0)
 				{
-					AddEntry(ref extensions, name, property.Value, includeNonStringValues: true);
-					continue;
+					AddEntry(ref extensions, name!, json[value], includeNonStringValues: true);
 				}
-
-				bool exact = string.Equals(name, KnownFields[field], StringComparison.Ordinal);
-				if (found[field] == 0 || exact)
+				else if (found[field] == 0 || exact)
 				{
-					fields[field] = property.Value;
+					fields[field] = value;
 					found[field] = exact ? (byte)2 : (byte)1;
 				}
 			}
 
-			statusCode = found[StatusField] != 0 && TryGetStatusCode(fields[StatusField], out HttpStatusCode parsedStatusCode)
+			// The whole payload is one object: anything after it is not problem details.
+			if (reader.TokenType != JsonTokenType.EndObject || reader.Read())
+			{
+				return false;
+			}
+
+			statusCode = found[StatusField] != 0 && TryGetStatusCode(json[fields[StatusField]], out HttpStatusCode parsedStatusCode)
 				? parsedStatusCode
 				: TryExtractStatusCodeFromPrefix(message, out HttpStatusCode prefixStatusCode)
 					? prefixStatusCode
 					: HttpStatusCode.BadRequest;
-			title = found[TitleField] != 0 && NonBlankString(fields[TitleField]) is { } parsedTitle
+			title = found[TitleField] != 0 && NonBlankString(json[fields[TitleField]]) is { } parsedTitle
 				? parsedTitle
 				: statusCode.Title;
-			detail = found[DetailField] != 0 && NonBlankString(fields[DetailField]) is { } parsedDetail
+			detail = found[DetailField] != 0 && NonBlankString(json[fields[DetailField]]) is { } parsedDetail
 				? parsedDetail
 				: statusCode.Detail;
-			if (found[ErrorsField] != 0 && fields[ErrorsField].ValueKind == JsonValueKind.Object)
+			if (found[ErrorsField] != 0)
 			{
-				errors = ReadEntries(fields[ErrorsField], includeNonStringValues: false);
+				errors = ReadEntries(json[fields[ErrorsField]]);
 			}
 
 			if (found[InstanceField] != 0
-				&& NonBlankString(fields[InstanceField]) is { } instance
+				&& NonBlankString(json[fields[InstanceField]]) is { } instance
 				&& Uri.TryCreate(instance, UriKind.RelativeOrAbsolute, out Uri? uri))
 			{
 				location = uri;
@@ -426,41 +440,74 @@ public static partial class ResultExtensions
 		{
 			return false;
 		}
+		finally
+		{
+			if (buffer is not null)
+			{
+				buffer.AsSpan(0, written).Clear();
+				ArrayPool<byte>.Shared.Return(buffer);
+			}
+		}
 #pragma warning restore CA1031 // Do not catch general exception types
 	}
 
+	// Throws on text that is not valid UTF-16 (a lone surrogate), as JsonDocument does.
+	private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
 	// The problem-details fields, in the order of the indexes below; "type" is known so that it is not an extension.
 	private static readonly string[] KnownFields = ["type", "title", "status", "detail", "instance", "errors"];
+	private static readonly byte[][] KnownFieldsUtf8 = [.. KnownFields.Select(static field => Encoding.UTF8.GetBytes(field))];
 	private const int TitleField = 1;
 	private const int StatusField = 2;
 	private const int DetailField = 3;
 	private const int InstanceField = 4;
 	private const int ErrorsField = 5;
 
-	/// <summary>The values of the known fields of one problem-details body, on the stack.</summary>
-	[System.Runtime.CompilerServices.InlineArray(6)]
-	private struct ProblemFields
+	/// <summary>The known field the current property name is, ignoring case (<paramref name="exact"/> when the casing is
+	/// the field's own), or -1: compared as UTF-8, read as a string only when escaped.</summary>
+	private static int KnownField(ref Utf8JsonReader reader, out bool exact)
 	{
-		private JsonElement _first;
-	}
-
-	private static int KnownField(string name)
-	{
+		string? name = reader.ValueIsEscaped || reader.HasValueSequence ? reader.GetString() : null;
 		for (int index = 0; index < KnownFields.Length; index++)
 		{
-			if (string.Equals(name, KnownFields[index], StringComparison.OrdinalIgnoreCase))
+			exact = name is null ? reader.ValueSpan.SequenceEqual(KnownFieldsUtf8[index]) : string.Equals(name, KnownFields[index], StringComparison.Ordinal);
+			if (exact
+				|| (name is null
+					? Ascii.EqualsIgnoreCase(reader.ValueSpan, KnownFieldsUtf8[index])
+					: Ascii.EqualsIgnoreCase(name, KnownFields[index])))
 			{
 				return index;
 			}
 		}
 
+		exact = false;
 		return -1;
 	}
 
-	private static string? NonBlankString(JsonElement element) =>
-		element.ValueKind == JsonValueKind.String && element.GetString() is { } text && !string.IsNullOrWhiteSpace(text)
+	/// <summary>Moves past the value of the current property and returns its range: its JSON text, as written.</summary>
+	private static Range ReadValue(ref Utf8JsonReader reader)
+	{
+		_ = reader.Read();
+		int start = (int)reader.TokenStartIndex;
+		reader.Skip();
+		return start..(int)reader.BytesConsumed;
+	}
+
+	/// <summary>Positions a reader on the first token of <paramref name="value"/>.</summary>
+	private static Utf8JsonReader ValueReader(ReadOnlySpan<byte> value)
+	{
+		var reader = new Utf8JsonReader(value);
+		_ = reader.Read();
+		return reader;
+	}
+
+	private static string? NonBlankString(ReadOnlySpan<byte> value)
+	{
+		Utf8JsonReader reader = ValueReader(value);
+		return reader.TokenType == JsonTokenType.String && reader.GetString() is { } text && !string.IsNullOrWhiteSpace(text)
 			? text
 			: null;
+	}
 
 	private static Result CreateDefaultFailure(string message) =>
 		Result
@@ -468,10 +515,14 @@ public static partial class ResultExtensions
 			.WithTitle(message)
 			.WithDetail(HttpStatusCode.BadRequest.Detail);
 
-	private static bool TryGetStatusCode(JsonElement statusElement, out HttpStatusCode statusCode)
+	/// <summary>
+	/// Reads an HTTP status code from a status value: a number that names a defined <see cref="HttpStatusCode"/>.
+	/// </summary>
+	private static bool TryGetStatusCode(ReadOnlySpan<byte> value, out HttpStatusCode statusCode)
 	{
 		statusCode = HttpStatusCode.BadRequest;
-		if (statusElement.ValueKind == JsonValueKind.Number && statusElement.TryGetInt32(out int statusValue)
+		Utf8JsonReader reader = ValueReader(value);
+		if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int statusValue)
 			&& Enum.IsDefined((HttpStatusCode)statusValue))
 		{
 			statusCode = (HttpStatusCode)statusValue;
@@ -482,38 +533,47 @@ public static partial class ResultExtensions
 	}
 
 	/// <summary>
-	/// Reads the properties of a JSON object into an <see cref="ElementCollection"/>, created with its first entry
-	/// (<see cref="AddEntry"/> says which values are kept).
+	/// Reads the members of an <c>errors</c> object into an <see cref="ElementCollection"/>, created with its first entry
+	/// (<see cref="AddEntry"/> says which values are kept); anything other than an object holds none.
 	/// </summary>
-	private static ElementCollection? ReadEntries(JsonElement element, bool includeNonStringValues)
+	private static ElementCollection? ReadEntries(ReadOnlySpan<byte> value)
 	{
-		ElementCollection? entries = null;
-		foreach (JsonProperty property in element.EnumerateObject())
+		Utf8JsonReader reader = ValueReader(value);
+		if (reader.TokenType != JsonTokenType.StartObject)
 		{
-			AddEntry(ref entries, property.Name, property.Value, includeNonStringValues);
+			return null;
+		}
+
+		ElementCollection? entries = null;
+		while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+		{
+			string name = reader.GetString()!;
+			Range member = ReadValue(ref reader);
+			AddEntry(ref entries, name, value[member], includeNonStringValues: false);
 		}
 
 		return entries;
 	}
 
 	/// <summary>
-	/// Adds one property to <paramref name="entries"/>, created when the first is added. String values and arrays are
+	/// Adds one member to <paramref name="entries"/>, created when the first is added. String values and arrays are
 	/// kept; blank names and blank values are skipped. When <paramref name="includeNonStringValues"/> is
-	/// <see langword="true"/>, numbers, booleans and objects (and non-string array items) are kept as raw JSON text;
+	/// <see langword="true"/>, numbers, booleans and objects (and non-string array items) are kept as their JSON text;
 	/// otherwise they are skipped.
 	/// </summary>
-	private static void AddEntry(ref ElementCollection? entries, string name, JsonElement value, bool includeNonStringValues)
+	private static void AddEntry(ref ElementCollection? entries, string name, ReadOnlySpan<byte> value, bool includeNonStringValues)
 	{
 		if (string.IsNullOrWhiteSpace(name))
 		{
 			return;
 		}
 
-		switch (value.ValueKind)
+		Utf8JsonReader reader = ValueReader(value);
+		switch (reader.TokenType)
 		{
-			case JsonValueKind.String:
+			case JsonTokenType.String:
 			{
-				string? text = value.GetString();
+				string? text = reader.GetString();
 				if (!string.IsNullOrWhiteSpace(text))
 				{
 					(entries ??= []).Add(new ElementEntry(name, text));
@@ -521,33 +581,54 @@ public static partial class ResultExtensions
 
 				break;
 			}
-			case JsonValueKind.Array:
+			case JsonTokenType.StartArray:
 			{
+				string? first = null;
 				List<string>? values = null;
-				foreach (JsonElement item in value.EnumerateArray())
+				while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
 				{
-					string? itemText = item.ValueKind == JsonValueKind.String
-						? item.GetString()
-						: includeNonStringValues ? item.GetRawText() : null;
-					if (!string.IsNullOrWhiteSpace(itemText))
+					string? itemText;
+					if (reader.TokenType == JsonTokenType.String)
 					{
-						(values ??= []).Add(itemText);
+						itemText = reader.GetString();
+					}
+					else
+					{
+						int start = (int)reader.TokenStartIndex;
+						reader.Skip();
+						itemText = includeNonStringValues ? Encoding.UTF8.GetString(value[start..(int)reader.BytesConsumed]) : null;
+					}
+
+					if (string.IsNullOrWhiteSpace(itemText))
+					{
+						continue;
+					}
+
+					// One value is kept without a list or an array.
+					if (first is null)
+					{
+						first = itemText;
+					}
+					else
+					{
+						(values ??= [first]).Add(itemText);
 					}
 				}
 
-				if (values is not null)
+				if (first is not null)
 				{
-					(entries ??= []).Add(new ElementEntry(name, values.ToArray()));
+					(entries ??= []).Add(new ElementEntry(name, values is null ? new StringValues(first) : new StringValues([.. values])));
 				}
 
 				break;
 			}
-			case JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False or JsonValueKind.Object
+			case JsonTokenType.Number or JsonTokenType.True or JsonTokenType.False or JsonTokenType.StartObject
 				when includeNonStringValues:
-				(entries ??= []).Add(new ElementEntry(name, value.GetRawText()));
+				(entries ??= []).Add(new ElementEntry(name, Encoding.UTF8.GetString(value)));
 				break;
 		}
 	}
+
 
 	private static bool TryExtractStatusCodeFromPrefix(string message, out HttpStatusCode statusCode)
 	{

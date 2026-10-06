@@ -77,7 +77,7 @@ using Microsoft.Extensions.DependencyInjection;
 // source-generated resolver on them (see "AOT Compatibility").
 services.AddSingleton(new JsonSerializerOptions
 {
-    TypeInfoResolverChain = { AppJsonContext.Default, ResultJsonContext.Default, OptionalJsonContext.Default },
+    TypeInfoResolverChain = { AppJsonContext.Default, OptionalJsonContext.Default },
 });
 services.AddXJsonSerializerContext();
 services.AddXHttpStatusCodeExtension();
@@ -260,7 +260,8 @@ Result<string> asString = result.ToResult<string>();
 ### Monadic Operations
 
 `Match`, `Switch`, `Map`, `Bind`, `Select` and `SelectMany` compose `Result<TValue>`. On failure, `Map`/`Bind` carry
-the failing result over to the new value type.
+the failing result over to the new value type. On success, `Map` keeps everything the result carries (status, title,
+detail, location, errors, headers, extensions and exception) with the mapped value.
 
 ```csharp
 Result<User> result = FetchUser(id);
@@ -422,7 +423,7 @@ User cast = (User)some;                          // explicit: throws when empty
 | `Bind<TU>(Func<T, TU>)` / `Bind<TU>(Func<T, Optional<TU>>)` | Project to another type |
 | `Empty(Func<T>)` / `Empty(Func<Optional<T>>)` / `Empty(Action)` | Run only when empty (fallback) |
 | `ToOptional<TU>()` | The value as `TU` when it is one, otherwise empty |
-| `MapAsync`, `BindAsync`, `EmptyAsync` | Async forms, on `Optional<T>` and on `Task<Optional<T>>` |
+| `MapAsync`, `BindAsync`, `EmptyAsync` | Async forms returning `ValueTask<Optional<T>>` (no allocation when the delegate's task has completed, the three-argument `SelectManyAsync` aside), on `Optional<T>`, `ValueTask<Optional<T>>` and `Task<Optional<T>>` |
 | `Where`, `Select`, `SelectMany`, `SelectAsync`, `SelectManyAsync` | LINQ support |
 
 ```csharp
@@ -480,8 +481,9 @@ var multi = new ElementEntry("roles", new StringValues(["admin", "user"]));
 
 ### ElementCollection
 
-- **Thread-safe**: every read and write takes an internal lock; enumeration walks an immutable snapshot cached until
-  the next write, so enumerating while other threads write never throws.
+- **Thread-safe**: writes and key lookups take an internal lock; the count and the enumeration read an immutable
+  snapshot, published under the lock and replaced by the next write, so enumerating while other threads write never
+  throws.
 - **Insertion-ordered, case-insensitive keys** (`OrdinalIgnoreCase`, as HTTP header names are).
 - **`Add` merges** into an existing key (its values are appended unless they are identical); a null or empty key
   throws.
@@ -527,7 +529,7 @@ string text = errors.ToString();                           // "key=v1,v2" lines
 `Converter<StringValues, T>`; type the lambda parameter to pick one. `GetValue`, `GetEntry`, `GetStringEntry` and
 `GetStringValues` throw `KeyNotFoundException` for an absent key; a `null` or empty key throws `ArgumentException`.
 
-Related extensions: `IEnumerable<ElementEntry>.ToJsonString()` (indented JSON, for any sequence of entries),
+Related extensions: `IEnumerable<ElementEntry>.ToJsonString()` (compact JSON, for any sequence of entries),
 `ToDictionaryObject()` and `ToDictionaryString()` (values joined by spaces); `HttpHeaders.ToElementCollection()` (header
 values as received; a header without a value adds no entry); `string.ToElementCollection()`
 (deserializes the JSON form); `IEnumerable<T>.StringJoin(separator)`.
@@ -880,24 +882,16 @@ at construction when there is none, so JSON never falls back to reflection.
 
 | Context | Types |
 |---------|-------|
-| `ResultJsonContext` | `Result`, `Result<TValue>` (for `object`, `string`, `int`, `long`, `bool`, `Guid`, `DateTime`, `DateTimeOffset`), `ElementCollection`, `ElementEntry` |
 | `OptionalJsonContext` | `Optional<T>` and `T` for the built-in value types and `string` |
 | `ElementCollectionContext` | `ElementCollection`, `ElementEntry`, `StringValues`, array, list and dictionary variants |
 | `ElementEntryContext` | `ElementEntry`, `StringValues`, array and list variants |
 
-`ElementCollectionContext`, `ElementEntryContext` and `OptionalJsonContext` write indented JSON. `ResultJsonContext`
-uses camel case and omits `null` values. Reading a result back restores the status code, title, detail, location,
-errors, headers, extensions and, on `Result<TValue>`, the value; the exception is never serialized. Declare other
-`Result<TValue>` variants on your own
-context and put it in the resolver chain next to the library's (a partial class cannot span assemblies):
+`ElementCollectionContext`, `ElementEntryContext` and `OptionalJsonContext` write compact JSON.
 
-```csharp
-[JsonSerializable(typeof(Result<MyCustomType>))]
-internal sealed partial class AppJsonContext : JsonSerializerContext;
-
-options.TypeInfoResolverChain.Add(AppJsonContext.Default);
-options.TypeInfoResolverChain.Add(ResultJsonContext.Default);
-```
+A `Result` is an outcome, not a payload: the library declares no JSON metadata for it, and its integrations never write
+one (ASP.NET Core writes its value or its problem details; System.Rests reads a response into one). A Native AOT minimal
+API lists each `Result` and `Result<T>` its endpoints return on its own context all the same: the Request Delegate Generator asks
+for the metadata of the declared return type when it builds the endpoint.
 
 `JsonTypeInfoExtensions`, `JsonSerializerOptionsExtensions` (`GetReadOnlyTypeInfo`) and
 `JsonSerializerContextExtensions` (`GetRequiredTypeInfo`, which throws `InvalidOperationException` for an unknown
@@ -909,7 +903,7 @@ type) are small helpers over `JsonTypeInfo` resolution.
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Results` | `Result`, `Result<TValue>`, `MergeStrategy`, `ResultException`, `ResultExtensions`, `ResultJsonContext` |
+| `System.Results` | `Result`, `Result<TValue>`, `MergeStrategy`, `ResultException`, `ResultExtensions` |
 | `System.Optionals` | `Optional<T>`, `Optional`, `OptionalExtensions`, `EnumerableExtensions`, `OptionalJsonConverter<T>`, `OptionalJsonConverterFactory`, `OptionalJsonConverters`, `OptionalJsonContext` |
 | `System.Collections` | `ElementCollection`, `ElementEntry`, their JSON converters and contexts, `ElementCollectionExtensions`, `HttpHeadersExtensions`, `ValidationResultExtensions`, `EnumerableExtensions` |
 | `System.States` | `IState`, `IState<T>`, `State`, `State<T>`, `IStateContext`, `IStateContext<T>`, `StateContext<T>`, `StateTransitionEventArgs`, `IOriginator`, `IMemento` |

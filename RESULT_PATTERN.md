@@ -544,8 +544,9 @@ Result<OrderSummary> summary =
 ```
 
 On a failure, `Map`, `Bind`, `Select` and `SelectMany` return the failure converted to the new value type (status,
-title, detail, location, errors, headers, extensions and exception kept). On a success, `Map` and `Select` return a new
-`200 OK` success holding only the mapped value.
+title, detail, location, errors, headers, extensions and exception kept). On a success, `Map` and `Select` return the
+success with the mapped value: everything else it carries is kept (its status, a `201 Created` staying 201, its title,
+detail, location, errors, headers, extensions and exception), the collections copied.
 
 ---
 
@@ -640,23 +641,13 @@ can still change.
 
 ## Serialization
 
-`ResultJsonContext` (source-generated) serializes `Result`, `Result<TValue>` for `object`, `string`, `int`, `long`,
-`bool`, `Guid`, `DateTime` and `DateTimeOffset`, `ElementCollection` and `ElementEntry`. Declare other
-`Result<TValue>` types on your own context and chain it next to the library's:
+A `Result` is an outcome, not a payload: it is not serialized. ASP.NET Core writes its value, or its problem details;
+System.Rests reads a response's value and problem details into one. A Native AOT minimal API lists each `Result` and
+`Result<T>` its endpoints return on its own source-generated context, because the Request Delegate Generator asks for the metadata
+of the declared return type when it builds the endpoint; that metadata is never used to write the result.
 
-```csharp
-[JsonSerializable(typeof(Result<Product>))]
-internal sealed partial class AppJsonContext : JsonSerializerContext;
-
-var options = new JsonSerializerOptions();
-options.TypeInfoResolverChain.Add(AppJsonContext.Default);
-options.TypeInfoResolverChain.Add(ResultJsonContext.Default);
-```
-
-`ElementCollection` serializes as an array of `{ "key": ..., "values": [...] }` objects. A result read back from JSON
-keeps its status code, title, detail, location, errors, headers, extensions and, on `Result<TValue>`, the value (always
-set after reading: the default one when the original had none); the exception and the value of a non-generic `Result`
-are not serialized.
+`ElementCollection` serializes on its own (`ElementCollectionContext`) as an array of
+`{ "key": ..., "values": [...] }` objects.
 
 ---
 

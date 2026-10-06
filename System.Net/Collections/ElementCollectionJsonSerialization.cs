@@ -68,7 +68,8 @@ public sealed class ElementCollectionJsonConverter : JsonConverter<ElementCollec
 			throw new JsonException("ElementCollection must be serialized as a JSON array.");
 		}
 
-		var entries = new List<ElementEntry>();
+		// Built as it is read: not handed out yet, so filled without its lock.
+		ElementCollection collection = [];
 
 		while (reader.Read())
 		{
@@ -79,7 +80,7 @@ public sealed class ElementCollectionJsonConverter : JsonConverter<ElementCollec
 
 			if (reader.TokenType == JsonTokenType.StartObject)
 			{
-				entries.Add(s_entryConverter.Read(ref reader, typeof(ElementEntry), options));
+				collection.AddWhileOwned(s_entryConverter.Read(ref reader, typeof(ElementEntry), options));
 			}
 			else
 			{
@@ -88,7 +89,7 @@ public sealed class ElementCollectionJsonConverter : JsonConverter<ElementCollec
 			}
 		}
 
-		return ElementCollection.With(entries);
+		return collection;
 	}
 
 	/// <inheritdoc/>

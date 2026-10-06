@@ -35,7 +35,7 @@ public static class ElementCollectionExtensions
 		/// Serializes the element collection to a JSON-formatted string.
 		/// </summary>
 		/// <remarks>The source (an <see cref="ElementCollection"/>, an array, a list) is serialized with
-		/// <see cref="ElementCollectionContext"/>: the JSON is an indented array of <c>{"key":…,"values":[…]}</c>
+		/// <see cref="ElementCollectionContext"/>: the JSON is a compact array of <c>{"key":…,"values":[…]}</c>
 		/// objects.</remarks>
 		/// <returns>A string containing the JSON representation of the element collection.</returns>
 		public string ToJsonString() => JsonSerializer.Serialize(source, ElementCollectionContext.Default.IEnumerableElementEntry);

@@ -101,7 +101,7 @@ public sealed class OptionalJsonConverter<T> : JsonConverter<Optional<T>>
 /// <c>T</c> has to be declared with <c>[JsonSerializable]</c> on the caller's own context.
 /// </remarks>
 [JsonSourceGenerationOptions(
-	WriteIndented = true,
+	WriteIndented = false,
 	PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
 	DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
 	PropertyNameCaseInsensitive = true,

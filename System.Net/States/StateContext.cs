@@ -86,15 +86,17 @@ public abstract class StateContext<TState> : IStateContext<TState>
 				$"Invalid state transition from {previousState?.GetType().Name ?? "null"} to {state.GetType().Name}");
 		}
 
-		var transitionArgs = new StateTransitionEventArgs
-		{
-			PreviousState = previousState,
-			NewState = state,
-			TransitionTime = DateTimeOffset.UtcNow
-		};
+		// Built (and the clock read) when the transition starts, for the events' subscribers only, once for both events; a
+		// subscriber added during the transition gets them when its event is raised.
+		StateTransitionEventArgs? transitionArgs = StateTransitioning is null && StateTransitioned is null
+			? null
+			: TransitionArgs(previousState, state);
 
 		OnStateTransitioning(previousState, state);
-		StateTransitioning?.Invoke(this, transitionArgs);
+		if (StateTransitioning is { } transitioning)
+		{
+			transitioning.Invoke(this, transitionArgs ??= TransitionArgs(previousState, state));
+		}
 
 		if (!ReferenceEquals(_currentState, previousState))
 		{
@@ -112,8 +114,18 @@ public abstract class StateContext<TState> : IStateContext<TState>
 		state.EnterStateContext(this);
 
 		OnStateTransitioned(previousState, state);
-		StateTransitioned?.Invoke(this, transitionArgs);
+		if (StateTransitioned is { } transitioned)
+		{
+			transitioned.Invoke(this, transitionArgs ?? TransitionArgs(previousState, state));
+		}
 	}
+
+	private static StateTransitionEventArgs TransitionArgs(TState? previousState, TState state) => new()
+	{
+		PreviousState = previousState,
+		NewState = state,
+		TransitionTime = DateTimeOffset.UtcNow
+	};
 
 	private static InvalidOperationException CreateConcurrentTransitionException(
 		TState? previousState, TState state, TState? actualState) =>

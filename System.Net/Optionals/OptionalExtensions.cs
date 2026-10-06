@@ -128,16 +128,13 @@ public static class OptionalExtensions
 	/// <param name="selector">A transform function to apply to the value.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains an optional containing the transformed value.</returns>
-	public static Task<Optional<TU>> SelectAsync<T, TU>(this Task<Optional<T>> optional, Func<T, Task<TU>> selector)
+	/// <remarks>Continued at once when the optional is already there.</remarks>
+	public static ValueTask<Optional<TU>> SelectAsync<T, TU>(this ValueTask<Optional<T>> optional, Func<T, Task<TU>> selector)
 	{
-		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(selector);
-		return SelectCoreAsync(optional, selector);
-	}
-
-	private static async Task<Optional<TU>> SelectCoreAsync<T, TU>(Task<Optional<T>> optional, Func<T, Task<TU>> selector)
-	{
-		return await optional.BindAsync(selector).ConfigureAwait(false);
+		return optional.IsCompletedSuccessfully
+			? optional.Result.BindAsync(selector)
+			: AwaitThenAsync(optional, selector, static (o, a) => o.BindAsync(a));
 	}
 
 	/// <summary>
@@ -149,16 +146,43 @@ public static class OptionalExtensions
 	/// <param name="selector">A transform function to apply to the value.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains an optional containing the transformed value.</returns>
-	public static Task<Optional<TU>> SelectManyAsync<T, TU>(this Task<Optional<T>> optional, Func<T, Task<Optional<TU>>> selector)
+	public static ValueTask<Optional<TU>> SelectAsync<T, TU>(this Task<Optional<T>> optional, Func<T, Task<TU>> selector)
 	{
 		ArgumentNullException.ThrowIfNull(optional);
-		ArgumentNullException.ThrowIfNull(selector);
-		return SelectManyCoreAsync(optional, selector);
+		return new ValueTask<Optional<T>>(optional).SelectAsync(selector);
 	}
 
-	private static async Task<Optional<TU>> SelectManyCoreAsync<T, TU>(Task<Optional<T>> optional, Func<T, Task<Optional<TU>>> selector)
+	/// <summary>
+	/// Projects the value of the optional to a new form asynchronously.
+	/// </summary>
+	/// <typeparam name="T">The type of the value.</typeparam>
+	/// <param name="optional">The optional value.</param>
+	/// <typeparam name="TU">The type of the result.</typeparam>
+	/// <param name="selector">A transform function to apply to the value.</param>
+	/// <returns>A task that represents the asynchronous operation. 
+	/// The task result contains an optional containing the transformed value.</returns>
+	/// <remarks>Continued at once when the optional is already there.</remarks>
+	public static ValueTask<Optional<TU>> SelectManyAsync<T, TU>(this ValueTask<Optional<T>> optional, Func<T, Task<Optional<TU>>> selector)
 	{
-		return await optional.BindAsync(selector).ConfigureAwait(false);
+		ArgumentNullException.ThrowIfNull(selector);
+		return optional.IsCompletedSuccessfully
+			? optional.Result.BindAsync(selector)
+			: AwaitThenAsync(optional, selector, static (o, a) => o.BindAsync(a));
+	}
+
+	/// <summary>
+	/// Projects the value of the optional to a new form asynchronously.
+	/// </summary>
+	/// <typeparam name="T">The type of the value.</typeparam>
+	/// <param name="optional">The optional value.</param>
+	/// <typeparam name="TU">The type of the result.</typeparam>
+	/// <param name="selector">A transform function to apply to the value.</param>
+	/// <returns>A task that represents the asynchronous operation. 
+	/// The task result contains an optional containing the transformed value.</returns>
+	public static ValueTask<Optional<TU>> SelectManyAsync<T, TU>(this Task<Optional<T>> optional, Func<T, Task<Optional<TU>>> selector)
+	{
+		ArgumentNullException.ThrowIfNull(optional);
+		return new ValueTask<Optional<T>>(optional).SelectManyAsync(selector);
 	}
 
 	/// <summary>
@@ -174,19 +198,33 @@ public static class OptionalExtensions
 	/// intermediate result.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains an optional containing the transformed value.</returns>
-	public static Task<Optional<TU>> SelectManyAsync<T, TR, TU>(this Task<Optional<T>> optional, Func<T, Task<Optional<TR>>> selector, Func<T, TR, Task<TU>> resultSelector)
+	/// <remarks>Continued at once when the optional is already there.</remarks>
+	public static ValueTask<Optional<TU>> SelectManyAsync<T, TR, TU>(this ValueTask<Optional<T>> optional, Func<T, Task<Optional<TR>>> selector, Func<T, TR, Task<TU>> resultSelector)
 	{
-		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(selector);
 		ArgumentNullException.ThrowIfNull(resultSelector);
-		return SelectManyCoreAsync(optional, selector, resultSelector);
+		return optional.IsCompletedSuccessfully
+			? optional.Result.BindAsync(x => selector(x).BindAsync(y => resultSelector(x, y)).AsTask())
+			: AwaitThenAsync(optional, (selector, resultSelector), static (o, a) => o.BindAsync(x => a.selector(x).BindAsync(y => a.resultSelector(x, y)).AsTask()));
 	}
 
-	private static async Task<Optional<TU>> SelectManyCoreAsync<T, TR, TU>(Task<Optional<T>> optional, Func<T, Task<Optional<TR>>> selector, Func<T, TR, Task<TU>> resultSelector)
+	/// <summary>
+	/// Projects the value of the optional to a new form asynchronously using a
+	/// specified function and a result selector.
+	/// </summary>
+	/// <typeparam name="T">The type of the value.</typeparam>
+	/// <param name="optional">The optional value.</param>
+	/// <typeparam name="TR">The type of the intermediate result.</typeparam>
+	/// <typeparam name="TU">The type of the result.</typeparam>
+	/// <param name="selector">A transform function to apply to the value.</param>
+	/// <param name="resultSelector">A transform function to apply to the 
+	/// intermediate result.</param>
+	/// <returns>A task that represents the asynchronous operation. 
+	/// The task result contains an optional containing the transformed value.</returns>
+	public static ValueTask<Optional<TU>> SelectManyAsync<T, TR, TU>(this Task<Optional<T>> optional, Func<T, Task<Optional<TR>>> selector, Func<T, TR, Task<TU>> resultSelector)
 	{
-		return await optional.BindAsync(x =>
-			selector(x).BindAsync(y =>
-				resultSelector(x, y))).ConfigureAwait(false);
+		ArgumentNullException.ThrowIfNull(optional);
+		return new ValueTask<Optional<T>>(optional).SelectManyAsync(selector, resultSelector);
 	}
 
 	/// <summary>
@@ -197,17 +235,13 @@ public static class OptionalExtensions
 	/// <param name="some">The function to apply if the value is present.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains the mapped optional value.</returns>
-	public static Task<Optional<T>> MapAsync<T>(this Task<Optional<T>> optional, Func<T, Task<T>> some)
+	/// <remarks>Continued at once when the optional is already there.</remarks>
+	public static ValueTask<Optional<T>> MapAsync<T>(this ValueTask<Optional<T>> optional, Func<T, Task<T>> some)
 	{
-		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(some);
-		return MapCoreAsync(optional, some);
-	}
-
-	private static async Task<Optional<T>> MapCoreAsync<T>(Task<Optional<T>> optional, Func<T, Task<T>> some)
-	{
-		return await (await optional.ConfigureAwait(false))
-			.MapAsync(some).ConfigureAwait(false);
+		return optional.IsCompletedSuccessfully
+			? optional.Result.MapAsync(some)
+			: AwaitThenAsync(optional, some, static (o, a) => o.MapAsync(a));
 	}
 
 	/// <summary>
@@ -218,17 +252,10 @@ public static class OptionalExtensions
 	/// <param name="some">The function to apply if the value is present.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains the mapped optional value.</returns>
-	public static Task<Optional<T>> MapAsync<T>(this Task<Optional<T>> optional, Func<T, Task<Optional<T>>> some)
+	public static ValueTask<Optional<T>> MapAsync<T>(this Task<Optional<T>> optional, Func<T, Task<T>> some)
 	{
 		ArgumentNullException.ThrowIfNull(optional);
-		ArgumentNullException.ThrowIfNull(some);
-		return MapCoreAsync(optional, some);
-	}
-
-	private static async Task<Optional<T>> MapCoreAsync<T>(Task<Optional<T>> optional, Func<T, Task<Optional<T>>> some)
-	{
-		return await (await optional.ConfigureAwait(false))
-			.MapAsync(some).ConfigureAwait(false);
+		return new ValueTask<Optional<T>>(optional).MapAsync(some);
 	}
 
 	/// <summary>
@@ -239,17 +266,58 @@ public static class OptionalExtensions
 	/// <param name="some">The function to apply if the value is present.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains the mapped optional value.</returns>
-	public static Task<Optional<T>> MapAsync<T>(this Task<Optional<T>> optional, Func<T, Task> some)
+	/// <remarks>Continued at once when the optional is already there.</remarks>
+	public static ValueTask<Optional<T>> MapAsync<T>(this ValueTask<Optional<T>> optional, Func<T, Task<Optional<T>>> some)
 	{
-		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(some);
-		return MapCoreAsync(optional, some);
+		return optional.IsCompletedSuccessfully
+			? optional.Result.MapAsync(some)
+			: AwaitThenAsync(optional, some, static (o, a) => o.MapAsync(a));
 	}
 
-	private static async Task<Optional<T>> MapCoreAsync<T>(Task<Optional<T>> optional, Func<T, Task> some)
+	/// <summary>
+	/// Asynchronously maps the value of the optional if it is present.
+	/// </summary>
+	/// <typeparam name="T">The type of the value.</typeparam>
+	/// <param name="optional">The optional value.</param>
+	/// <param name="some">The function to apply if the value is present.</param>
+	/// <returns>A task that represents the asynchronous operation. 
+	/// The task result contains the mapped optional value.</returns>
+	public static ValueTask<Optional<T>> MapAsync<T>(this Task<Optional<T>> optional, Func<T, Task<Optional<T>>> some)
 	{
-		return await (await optional.ConfigureAwait(false))
-			.MapAsync(some).ConfigureAwait(false);
+		ArgumentNullException.ThrowIfNull(optional);
+		return new ValueTask<Optional<T>>(optional).MapAsync(some);
+	}
+
+	/// <summary>
+	/// Asynchronously maps the value of the optional if it is present.
+	/// </summary>
+	/// <typeparam name="T">The type of the value.</typeparam>
+	/// <param name="optional">The optional value.</param>
+	/// <param name="some">The function to apply if the value is present.</param>
+	/// <returns>A task that represents the asynchronous operation. 
+	/// The task result contains the mapped optional value.</returns>
+	/// <remarks>Continued at once when the optional is already there.</remarks>
+	public static ValueTask<Optional<T>> MapAsync<T>(this ValueTask<Optional<T>> optional, Func<T, Task> some)
+	{
+		ArgumentNullException.ThrowIfNull(some);
+		return optional.IsCompletedSuccessfully
+			? optional.Result.MapAsync(some)
+			: AwaitThenAsync(optional, some, static (o, a) => o.MapAsync(a));
+	}
+
+	/// <summary>
+	/// Asynchronously maps the value of the optional if it is present.
+	/// </summary>
+	/// <typeparam name="T">The type of the value.</typeparam>
+	/// <param name="optional">The optional value.</param>
+	/// <param name="some">The function to apply if the value is present.</param>
+	/// <returns>A task that represents the asynchronous operation. 
+	/// The task result contains the mapped optional value.</returns>
+	public static ValueTask<Optional<T>> MapAsync<T>(this Task<Optional<T>> optional, Func<T, Task> some)
+	{
+		ArgumentNullException.ThrowIfNull(optional);
+		return new ValueTask<Optional<T>>(optional).MapAsync(some);
 	}
 
 	/// <summary>
@@ -261,17 +329,13 @@ public static class OptionalExtensions
 	/// <param name="some">The function to apply if the value is present.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains the bound optional value.</returns>
-	public static Task<Optional<TU>> BindAsync<T, TU>(this Task<Optional<T>> optional, Func<T, Task<TU>> some)
+	/// <remarks>Continued at once when the optional is already there.</remarks>
+	public static ValueTask<Optional<TU>> BindAsync<T, TU>(this ValueTask<Optional<T>> optional, Func<T, Task<TU>> some)
 	{
-		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(some);
-		return BindCoreAsync(optional, some);
-	}
-
-	private static async Task<Optional<TU>> BindCoreAsync<T, TU>(Task<Optional<T>> optional, Func<T, Task<TU>> some)
-	{
-		return await (await optional.ConfigureAwait(false))
-			.BindAsync(some).ConfigureAwait(false);
+		return optional.IsCompletedSuccessfully
+			? optional.Result.BindAsync(some)
+			: AwaitThenAsync(optional, some, static (o, a) => o.BindAsync(a));
 	}
 
 	/// <summary>
@@ -283,17 +347,43 @@ public static class OptionalExtensions
 	/// <param name="some">The function to apply if the value is present.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains the bound optional value.</returns>
-	public static Task<Optional<TU>> BindAsync<T, TU>(this Task<Optional<T>> optional, Func<T, Task<Optional<TU>>> some)
+	public static ValueTask<Optional<TU>> BindAsync<T, TU>(this Task<Optional<T>> optional, Func<T, Task<TU>> some)
 	{
 		ArgumentNullException.ThrowIfNull(optional);
+		return new ValueTask<Optional<T>>(optional).BindAsync(some);
+	}
+
+	/// <summary>
+	/// Asynchronously binds the value of the optional if it is present.
+	/// </summary>
+	/// <typeparam name="T">The type of the value.</typeparam>
+	/// <param name="optional">The optional value.</param>
+	/// <typeparam name="TU">The type of the result value.</typeparam>
+	/// <param name="some">The function to apply if the value is present.</param>
+	/// <returns>A task that represents the asynchronous operation. 
+	/// The task result contains the bound optional value.</returns>
+	/// <remarks>Continued at once when the optional is already there.</remarks>
+	public static ValueTask<Optional<TU>> BindAsync<T, TU>(this ValueTask<Optional<T>> optional, Func<T, Task<Optional<TU>>> some)
+	{
 		ArgumentNullException.ThrowIfNull(some);
-		return BindCoreAsync(optional, some);
+		return optional.IsCompletedSuccessfully
+			? optional.Result.BindAsync(some)
+			: AwaitThenAsync(optional, some, static (o, a) => o.BindAsync(a));
 	}
 
-	private static async Task<Optional<TU>> BindCoreAsync<T, TU>(Task<Optional<T>> optional, Func<T, Task<Optional<TU>>> some)
+	/// <summary>
+	/// Asynchronously binds the value of the optional if it is present.
+	/// </summary>
+	/// <typeparam name="T">The type of the value.</typeparam>
+	/// <param name="optional">The optional value.</param>
+	/// <typeparam name="TU">The type of the result value.</typeparam>
+	/// <param name="some">The function to apply if the value is present.</param>
+	/// <returns>A task that represents the asynchronous operation. 
+	/// The task result contains the bound optional value.</returns>
+	public static ValueTask<Optional<TU>> BindAsync<T, TU>(this Task<Optional<T>> optional, Func<T, Task<Optional<TU>>> some)
 	{
-		return await (await optional.ConfigureAwait(false))
-			.BindAsync(some).ConfigureAwait(false);
+		ArgumentNullException.ThrowIfNull(optional);
+		return new ValueTask<Optional<T>>(optional).BindAsync(some);
 	}
 
 	/// <summary>
@@ -304,17 +394,13 @@ public static class OptionalExtensions
 	/// <param name="empty">The function to apply if the value is empty.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains the optional value.</returns>
-	public static Task<Optional<T>> EmptyAsync<T>(this Task<Optional<T>> optional, Func<Task<T>> empty)
+	/// <remarks>Continued at once when the optional is already there.</remarks>
+	public static ValueTask<Optional<T>> EmptyAsync<T>(this ValueTask<Optional<T>> optional, Func<Task<T>> empty)
 	{
-		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(empty);
-		return EmptyCoreAsync(optional, empty);
-	}
-
-	private static async Task<Optional<T>> EmptyCoreAsync<T>(Task<Optional<T>> optional, Func<Task<T>> empty)
-	{
-		return await (await optional.ConfigureAwait(false))
-			.EmptyAsync(empty).ConfigureAwait(false);
+		return optional.IsCompletedSuccessfully
+			? optional.Result.EmptyAsync(empty)
+			: AwaitThenAsync(optional, empty, static (o, a) => o.EmptyAsync(a));
 	}
 
 	/// <summary>
@@ -325,17 +411,10 @@ public static class OptionalExtensions
 	/// <param name="empty">The function to apply if the value is empty.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains the optional value.</returns>
-	public static Task<Optional<T>> EmptyAsync<T>(this Task<Optional<T>> optional, Func<Task<Optional<T>>> empty)
+	public static ValueTask<Optional<T>> EmptyAsync<T>(this Task<Optional<T>> optional, Func<Task<T>> empty)
 	{
 		ArgumentNullException.ThrowIfNull(optional);
-		ArgumentNullException.ThrowIfNull(empty);
-		return EmptyCoreAsync(optional, empty);
-	}
-
-	private static async Task<Optional<T>> EmptyCoreAsync<T>(Task<Optional<T>> optional, Func<Task<Optional<T>>> empty)
-	{
-		return await (await optional.ConfigureAwait(false))
-			.EmptyAsync(empty).ConfigureAwait(false);
+		return new ValueTask<Optional<T>>(optional).EmptyAsync(empty);
 	}
 
 	/// <summary>
@@ -346,16 +425,62 @@ public static class OptionalExtensions
 	/// <param name="empty">The function to apply if the value is empty.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains the optional value.</returns>
-	public static Task<Optional<T>> EmptyAsync<T>(this Task<Optional<T>> optional, Func<Task> empty)
+	/// <remarks>Continued at once when the optional is already there.</remarks>
+	public static ValueTask<Optional<T>> EmptyAsync<T>(this ValueTask<Optional<T>> optional, Func<Task<Optional<T>>> empty)
 	{
-		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(empty);
-		return EmptyCoreAsync(optional, empty);
+		return optional.IsCompletedSuccessfully
+			? optional.Result.EmptyAsync(empty)
+			: AwaitThenAsync(optional, empty, static (o, a) => o.EmptyAsync(a));
 	}
 
-	private static async Task<Optional<T>> EmptyCoreAsync<T>(Task<Optional<T>> optional, Func<Task> empty)
+	/// <summary>
+	/// Asynchronously handles the empty state of the optional if it is empty.
+	/// </summary>
+	/// <typeparam name="T">The type of the value.</typeparam>
+	/// <param name="optional">The optional value.</param>
+	/// <param name="empty">The function to apply if the value is empty.</param>
+	/// <returns>A task that represents the asynchronous operation. 
+	/// The task result contains the optional value.</returns>
+	public static ValueTask<Optional<T>> EmptyAsync<T>(this Task<Optional<T>> optional, Func<Task<Optional<T>>> empty)
 	{
-		return await (await optional.ConfigureAwait(false))
-			.EmptyAsync(empty).ConfigureAwait(false);
+		ArgumentNullException.ThrowIfNull(optional);
+		return new ValueTask<Optional<T>>(optional).EmptyAsync(empty);
 	}
+
+	/// <summary>
+	/// Asynchronously handles the empty state of the optional if it is empty.
+	/// </summary>
+	/// <typeparam name="T">The type of the value.</typeparam>
+	/// <param name="optional">The optional value.</param>
+	/// <param name="empty">The function to apply if the value is empty.</param>
+	/// <returns>A task that represents the asynchronous operation. 
+	/// The task result contains the optional value.</returns>
+	/// <remarks>Continued at once when the optional is already there.</remarks>
+	public static ValueTask<Optional<T>> EmptyAsync<T>(this ValueTask<Optional<T>> optional, Func<Task> empty)
+	{
+		ArgumentNullException.ThrowIfNull(empty);
+		return optional.IsCompletedSuccessfully
+			? optional.Result.EmptyAsync(empty)
+			: AwaitThenAsync(optional, empty, static (o, a) => o.EmptyAsync(a));
+	}
+
+	/// <summary>
+	/// Asynchronously handles the empty state of the optional if it is empty.
+	/// </summary>
+	/// <typeparam name="T">The type of the value.</typeparam>
+	/// <param name="optional">The optional value.</param>
+	/// <param name="empty">The function to apply if the value is empty.</param>
+	/// <returns>A task that represents the asynchronous operation. 
+	/// The task result contains the optional value.</returns>
+	public static ValueTask<Optional<T>> EmptyAsync<T>(this Task<Optional<T>> optional, Func<Task> empty)
+	{
+		ArgumentNullException.ThrowIfNull(optional);
+		return new ValueTask<Optional<T>>(optional).EmptyAsync(empty);
+	}
+
+	// The optional of a task not yet completed, awaited, then continued.
+	private static async ValueTask<Optional<TU>> AwaitThenAsync<T, TArgument, TU>(
+		ValueTask<Optional<T>> optional, TArgument argument, Func<Optional<T>, TArgument, ValueTask<Optional<TU>>> next) =>
+		await next(await optional.ConfigureAwait(false), argument).ConfigureAwait(false);
 }

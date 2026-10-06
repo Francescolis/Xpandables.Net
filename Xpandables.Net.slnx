@@ -84,6 +84,9 @@
   <Project Path="System.Handlers/System.Handlers.csproj" Id="0f04dc87-0b37-4b6e-b8d3-de15bc7e1b21">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
+  <Project Path="System.Net.Benchmarks/System.Net.Benchmarks.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
   <Project Path="System.Net.Tests/System.Net.Tests.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>

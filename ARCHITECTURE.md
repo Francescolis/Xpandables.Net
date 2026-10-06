@@ -614,18 +614,17 @@ Native AOT compilation improves:
 
 **1. Source-Generated JSON**
 ```csharp
-// The library's contexts cover Result, Result<T> for common T, ElementCollection and ElementEntry
-var json = JsonSerializer.Serialize(result, ResultJsonContext.Default.Result);
+// The library's contexts cover ElementCollection, ElementEntry and Optional<T>; a Result is not serialized
+var json = JsonSerializer.Serialize(headers, ElementCollectionContext.Default.ElementCollection);
 ```
 
-**2. Your own Result<T> types**
+**2. Result<T> on a minimal API endpoint**
 ```csharp
-// Declare other Result<TValue> variants on your own context and chain it next to the library's
-[JsonSerializable(typeof(Result<MyCustomType>))]
+// The Request Delegate Generator asks for the metadata of each declared return type when it builds the endpoint
+// (the result filter writes the value or the problem details, never the result)
+[JsonSerializable(typeof(Order))]
+[JsonSerializable(typeof(Result<Order>))]
 internal sealed partial class AppJsonContext : JsonSerializerContext;
-
-options.TypeInfoResolverChain.Add(AppJsonContext.Default);
-options.TypeInfoResolverChain.Add(ResultJsonContext.Default);
 ```
 
 **3. Generated registrations**
