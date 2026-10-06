@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 
@@ -229,8 +229,7 @@ public sealed class SqlParameterBinderCollectionTests
 	/// <c>Array.CreateInstance</c>, because the reflective call needs the runtime to hold <c>T[]</c>
 	/// metadata and NativeAOT only guarantees that for statically reachable array types — so it would
 	/// throw at run time, on a path whose callers get no build-time warning. This test pins the chain to
-	/// the set <c>IsAdoNetCompatible</c> accepts; a type admitted there but missing from the chain is the
-	/// regression it is meant to catch.
+	/// the set <c>IsAdoNetCompatible</c> accepts; a type admitted there but missing from the chain fails it.
 	/// </remarks>
 	[Theory]
 	[InlineData(typeof(byte), typeof(byte[]))]

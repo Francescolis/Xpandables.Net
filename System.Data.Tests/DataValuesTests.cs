@@ -12,7 +12,7 @@ public readonly record struct Unregistered(int Value)
 	public static implicit operator int(Unregistered value) => value.Value;
 }
 
-/// <summary>Value objects are converted through the <see cref="DataValues"/> registry, never by reflection (System.Data review D3c).</summary>
+/// <summary>Value objects are converted through the <see cref="DataValues"/> registry, never by reflection.</summary>
 public sealed class DataValuesTests
 {
 	private static readonly Guid G = Guid.Parse("7c9e6679-7425-40de-944b-e07fc1f90ae7");

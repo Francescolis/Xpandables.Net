@@ -4,7 +4,7 @@ using System.Data.Tests.Support;
 
 namespace System.Data.Tests;
 
-/// <summary>P1: the paged total comes from <c>COUNT(*) OVER()</c> on the page itself, or from a COUNT when it cannot.</summary>
+/// <summary>The paged total comes from <c>COUNT(*) OVER()</c> on the page itself, or from a COUNT when it cannot.</summary>
 public sealed class DataRepositoryPagedTests
 {
 	private sealed class Recorder : DataCommandInterceptor

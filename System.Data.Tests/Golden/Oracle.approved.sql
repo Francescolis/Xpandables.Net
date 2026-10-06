@@ -109,13 +109,13 @@ FROM "Orders" t0 INNER JOIN "sales"."Customers" t1 ON (t0."CustomerId" = t1."Id"
 ORDER BY t1."Name" ASC
 === top
 SELECT t0."Id"
-FROM "Orders" t0 ORDER BY NULL OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY
+FROM "Orders" t0 OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY
 === take
 SELECT t0."Id"
-FROM "Orders" t0 ORDER BY NULL OFFSET 0 ROWS FETCH NEXT 5 ROWS ONLY
+FROM "Orders" t0 OFFSET 0 ROWS FETCH NEXT 5 ROWS ONLY
 === skip
 SELECT t0."Id"
-FROM "Orders" t0 ORDER BY NULL OFFSET 20 ROWS
+FROM "Orders" t0 OFFSET 20 ROWS
 === skip.take.ordered
 SELECT t0."Id"
 FROM "Orders" t0
@@ -126,10 +126,10 @@ FROM "Orders" t0
 ORDER BY t0."Id" ASC OFFSET 50 ROWS FETCH NEXT 25 ROWS ONLY
 === page.zero.unordered
 SELECT t0."Id"
-FROM "Orders" t0 ORDER BY NULL OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY
+FROM "Orders" t0 OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY
 === limit
 SELECT t0."Id"
-FROM "Orders" t0 ORDER BY NULL OFFSET 0 ROWS FETCH NEXT 3 ROWS ONLY
+FROM "Orders" t0 OFFSET 0 ROWS FETCH NEXT 3 ROWS ONLY
 === exists
 SELECT CASE WHEN EXISTS (SELECT t0."Id",
     t0."Name",
@@ -750,7 +750,7 @@ WHERE (TO_NUMBER(TO_CHAR(t0."Created", 'DDD')) = :p0)
 === date.dayofweek
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (MOD(TRUNC(t0."Created") - DATE '1970-01-04', 7) = :p0)
+WHERE (MOD(MOD(TRUNC(t0."Created") - DATE '1970-01-04', 7) + 7, 7) = :p0)
   p0 = 1
 === date.date
 SELECT t0."Id"
@@ -1015,7 +1015,7 @@ ORDER BY t0."Id" ASC OFFSET :p0 ROWS FETCH NEXT :p1 ROWS ONLY
   p1 = 20 (Int32)
 === compiled.top
 SELECT t0."Id"
-FROM "Orders" t0 ORDER BY NULL OFFSET 0 ROWS FETCH NEXT :p0 ROWS ONLY
+FROM "Orders" t0 OFFSET 0 ROWS FETCH NEXT :p0 ROWS ONLY
   p0 = 3 (Int32)
 === compiled.nullable.string
 SELECT t0."Id"

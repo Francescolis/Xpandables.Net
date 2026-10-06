@@ -525,9 +525,8 @@ public sealed class ServiceCollectionExtensionsTests
 
 		using ServiceProvider provider = services.BuildServiceProvider();
 
-		// Resolve the repository inside a request scope, then end the scope. The repository owns its
-		// dedicated connection scope (Func-based constructor), so disposal must reach the connection
-		// and return it to the pool. Before the fix, the scope was orphaned and the connection leaked.
+		// The repository owns its dedicated connection scope (Func-based constructor): ending the request scope disposes
+		// the connection.
 		using (IServiceScope scope = provider.CreateScope())
 		{
 			var repository = scope.ServiceProvider.GetRequiredService<IDataRepository<DiEntity>>();
@@ -554,9 +553,8 @@ public sealed class ServiceCollectionExtensionsTests
 
 		using ServiceProvider provider = services.BuildServiceProvider();
 
-		// Transient repository: several resolutions in one scope each get their own connection, and
-		// all must be released when the scope ends — this is the exact "one leaked connection per
-		// request" pattern from the report, at repository granularity.
+		// Transient repository: several resolutions in one scope each get their own connection, all released when the
+		// scope ends.
 		using (IServiceScope scope = provider.CreateScope())
 		{
 			for (int i = 0; i < 5; i++)
@@ -567,6 +565,31 @@ public sealed class ServiceCollectionExtensionsTests
 
 		Assert.Equal(5, connections.Count);
 		Assert.All(connections, c => Assert.Equal(1, c.DisposeCount));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void AddXDataRepository_Implementation_With_Factory_OwnsTheScope(bool keyed)
+	{
+		var services = new ServiceCollection();
+		services.AddSingleton<IDataSqlServiceAccessor>(new DataSqlServiceAccessor(new MsDataSqlBuilder(), new DataSqlMapper()));
+
+		var connection = new TrackingDiConnection();
+		Func<IServiceProvider, IDataConnectionScope> factory = _ => new DataConnectionScope(connection, SqlDialect.SqlServer);
+		_ = keyed
+			? services.AddXDataRepositoryKeyed<IDataRepository<DiEntity>, DataRepository<DiEntity>>("k", factory)
+			: services.AddXDataRepository<IDataRepository<DiEntity>, DataRepository<DiEntity>>(factory);
+
+		using ServiceProvider provider = services.BuildServiceProvider();
+		using (IServiceScope scope = provider.CreateScope())
+		{
+			_ = keyed
+				? scope.ServiceProvider.GetRequiredKeyedService<IDataRepository<DiEntity>>("k")
+				: scope.ServiceProvider.GetRequiredService<IDataRepository<DiEntity>>();
+		}
+
+		Assert.Equal(1, connection.DisposeCount);
 	}
 
 	[Fact]

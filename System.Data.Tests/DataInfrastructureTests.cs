@@ -61,6 +61,25 @@ public sealed class DataInfrastructureTests
 	}
 
 	[Fact]
+	public void Factory_IsKeptAcrossAReload_AndRebuiltWhenItsStringChanges()
+	{
+		DbProviders.RegisterIfNotExists("Microsoft.Data.Sqlite", SqliteFactory.Instance);
+		IConfigurationRoot configuration = new ConfigurationBuilder()
+			.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Db"] = "Data Source=:memory:;Provider=Microsoft.Data.Sqlite" })
+			.Build();
+		using var provider = new DataConnectionFactoryProvider(configuration);
+		IDataConnectionFactory first = provider.GetFactory("Db");
+
+		configuration.Reload();
+		Assert.Same(first, provider.GetFactory("Db"));
+
+		configuration["ConnectionStrings:Db"] = "Data Source=other;Mode=Memory;Provider=Microsoft.Data.Sqlite";
+		IDataConnectionFactory changed = provider.GetFactory("Db");
+		Assert.NotSame(first, changed);
+		Assert.Contains("other", changed.ConnectionString, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void KeyedRepository_IsKeyed()
 	{
 		var services = new ServiceCollection();

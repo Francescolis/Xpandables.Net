@@ -27,6 +27,20 @@ public sealed class SqlBuilderInCollectionTests
 	}
 
 	[Fact]
+	public void ArrayElement_NumericConversion_BindsTheConvertedValue()
+	{
+		byte first = 1;
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
+			.Where(e => new int[] { first, 2 }.Contains(e.Id))
+			.Build();
+
+		SqlQueryResult result = new MsDataSqlBuilder().BuildSelect(spec);
+
+		Assert.Equal(2, result.Parameters.Count);
+		Assert.All(result.Parameters, p => Assert.IsType<int>(p.Value));
+	}
+
+	[Fact]
 	public void Empty_Collection_Should_Emit_False_Predicate()
 	{
 		var builder = new MsDataSqlBuilder();

@@ -254,10 +254,13 @@ public partial class DataSqlBuilder
 			throw new InvalidOperationException($"Property '{propertyName}' is not mapped to a column.");
 		}
 
-		return string.IsNullOrEmpty(binding.Alias)
-			? QuoteIdentifier(column.Name)
-			: QualifyColumn(binding.Alias, column.Name);
+		return ColumnReference(binding, column.Name);
 	}
+
+	/// <summary>The column <paramref name="column"/> of <paramref name="binding"/>'s table, quoted, and qualified by its
+	/// alias when it has one.</summary>
+	private string ColumnReference(TableBinding binding, string column) =>
+		string.IsNullOrEmpty(binding.Alias) ? QuoteIdentifier(column) : QualifyColumn(binding.Alias, column);
 
 	/// <summary>
 	/// Resolves an expression to a qualified, quoted column reference when it denotes a mapped column of a query parameter,
@@ -274,10 +277,7 @@ public partial class DataSqlBuilder
 			return false;
 		}
 
-		column = string.IsNullOrEmpty(binding.Alias)
-			? QuoteIdentifier(mapped.Name)
-			: $"{binding.Alias}.{QuoteIdentifier(mapped.Name)}";
-
+		column = ColumnReference(binding, mapped.Name);
 		return true;
 	}
 
@@ -436,7 +436,7 @@ public partial class DataSqlBuilder
 			}
 
 			first = false;
-			w.Write(binding.Alias).Write('.').Write(QuoteIdentifier(column.Name));
+			w.Write(ColumnReference(binding, column.Name));
 		}
 
 		return first;

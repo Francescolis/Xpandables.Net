@@ -20,7 +20,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Primitives;
 
 namespace System.Data;
 
@@ -28,94 +27,38 @@ namespace System.Data;
 /// Provides a factory for creating database connection instances based on configuration settings.
 /// </summary>
 /// <remarks>This class manages a collection of database connection factories, allowing retrieval based on
-/// connection string names and provider invariant names. It automatically clears the factory cache when the
-/// configuration changes, ensuring that the latest settings are used.</remarks>
+/// connection string names and provider invariant names. Each request reads the connection string from the
+/// configuration: a factory is built once per provider and connection string, so a reload that changes a string gets a
+/// new factory, and one that changes nothing keeps the factory and its connection pool.</remarks>
 public sealed class DataConnectionFactoryProvider : IDataConnectionFactoryProvider, IDisposable
 {
 	private readonly IConfiguration _configuration;
-	private readonly ConcurrentDictionary<string, Lazy<IDataConnectionFactory>> _factories;
-	private readonly ConcurrentBag<Lazy<IDataConnectionFactory>> _built = [];
-	private readonly IDisposable _reloadSubscription;
+	private readonly ConcurrentDictionary<(string Provider, string ConnectionString), Lazy<IDataConnectionFactory>> _factories = new();
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="DataConnectionFactoryProvider"/> class.
 	/// </summary>
 	/// <param name="configuration">The application configuration.</param>
-	public DataConnectionFactoryProvider(IConfiguration configuration)
-	{
+	public DataConnectionFactoryProvider(IConfiguration configuration) =>
 		_configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-		_factories = new ConcurrentDictionary<string, Lazy<IDataConnectionFactory>>(StringComparer.OrdinalIgnoreCase);
-
-		_reloadSubscription = ChangeToken.OnChange(
-			() => _configuration.GetReloadToken(),
-			() => _factories.Clear());
-	}
 
 	/// <inheritdoc />
-	public IDataConnectionFactory GetFactory(string name)
-	{
-		ArgumentNullException.ThrowIfNull(name);
-		if (TryGetFactory(name, out IDataConnectionFactory? factory))
-		{
-			return factory;
-		}
-
-		throw new InvalidOperationException($"No connection string named '{name}' was found.");
-	}
+	public IDataConnectionFactory GetFactory(string name) => Find(name, null);
 
 	/// <inheritdoc />
 	public IDataConnectionFactory GetFactory(string name, string providerInvariantName)
 	{
-		ArgumentNullException.ThrowIfNull(name);
 		ArgumentException.ThrowIfNullOrWhiteSpace(providerInvariantName);
-
-		if (!TryGetFactory(name, providerInvariantName, out IDataConnectionFactory? factory))
-		{
-			throw new InvalidOperationException($"No connection string named '{name}' was found.");
-		}
-
-		return factory;
+		return Find(name, providerInvariantName);
 	}
 
 	/// <inheritdoc />
-	public bool TryGetFactory(string name, [NotNullWhen(true)] out IDataConnectionFactory? factory)
-	{
-		ArgumentNullException.ThrowIfNull(name);
-
-		string? connectionString = _configuration.GetConnectionString(name);
-		if (string.IsNullOrWhiteSpace(connectionString))
-		{
-			factory = null;
-			return false;
-		}
-
-		(string resolvedProvider, string providerConnectionString) = ResolveProvider(name, connectionString, null);
-		string cacheKey = $"{name}|{resolvedProvider}";
-
-		factory = Cached(cacheKey, () => new DataConnectionFactory(resolvedProvider, providerConnectionString));
-
-		return true;
-	}
+	public bool TryGetFactory(string name, [NotNullWhen(true)] out IDataConnectionFactory? factory) =>
+		TryFind(name, null, out factory);
 
 	/// <inheritdoc />
-	public bool TryGetFactory(string name, string providerInvariantName, [NotNullWhen(true)] out IDataConnectionFactory? factory)
-	{
-		ArgumentNullException.ThrowIfNull(name);
-
-		string? connectionString = _configuration.GetConnectionString(name);
-		if (string.IsNullOrWhiteSpace(connectionString))
-		{
-			factory = null;
-			return false;
-		}
-
-		(string resolvedProvider, string providerConnectionString) = ResolveProvider(name, connectionString, providerInvariantName);
-		string cacheKey = $"{name}|{resolvedProvider}";
-
-		factory = Cached(cacheKey, () => new DataConnectionFactory(resolvedProvider, providerConnectionString));
-
-		return true;
-	}
+	public bool TryGetFactory(string name, string providerInvariantName, [NotNullWhen(true)] out IDataConnectionFactory? factory) =>
+		TryFind(name, providerInvariantName, out factory);
 
 	/// <inheritdoc />
 	/// <remarks>
@@ -124,8 +67,7 @@ public sealed class DataConnectionFactoryProvider : IDataConnectionFactoryProvid
 	/// </remarks>
 	public void Dispose()
 	{
-		_reloadSubscription.Dispose();
-		foreach (Lazy<IDataConnectionFactory> factory in _built)
+		foreach (Lazy<IDataConnectionFactory> factory in _factories.Values)
 		{
 			if (factory.IsValueCreated && factory.Value is IDisposable disposable)
 			{
@@ -134,16 +76,27 @@ public sealed class DataConnectionFactoryProvider : IDataConnectionFactoryProvid
 		}
 	}
 
-	/// <summary>Builds a factory once per key, even when two callers ask at the same time.</summary>
-	private IDataConnectionFactory Cached(string cacheKey, Func<IDataConnectionFactory> create)
+	private IDataConnectionFactory Find(string name, string? providerInvariantName) =>
+		TryFind(name, providerInvariantName, out IDataConnectionFactory? factory)
+			? factory
+			: throw new InvalidOperationException($"No connection string named '{name}' was found.");
+
+	private bool TryFind(string name, string? providerInvariantName, [NotNullWhen(true)] out IDataConnectionFactory? factory)
 	{
-		Lazy<IDataConnectionFactory> factory = _factories.GetOrAdd(cacheKey, _ =>
+		ArgumentNullException.ThrowIfNull(name);
+
+		string? connectionString = _configuration.GetConnectionString(name);
+		if (string.IsNullOrWhiteSpace(connectionString))
 		{
-			var built = new Lazy<IDataConnectionFactory>(create, LazyThreadSafetyMode.ExecutionAndPublication);
-			_built.Add(built);
-			return built;
-		});
-		return factory.Value;
+			factory = null;
+			return false;
+		}
+
+		// Built once per key, even when two callers ask at the same time: only the Lazy that GetOrAdd keeps is created.
+		(string Provider, string ConnectionString) key = ResolveProvider(name, connectionString, providerInvariantName);
+		factory = _factories.GetOrAdd(key, static resolved => new Lazy<IDataConnectionFactory>(
+			() => new DataConnectionFactory(resolved.Provider, resolved.ConnectionString), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+		return true;
 	}
 
 	/// <summary>

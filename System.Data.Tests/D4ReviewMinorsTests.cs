@@ -5,10 +5,10 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Data.Tests;
 
-/// <summary>The minor findings of the System.Data D4 final review, each pinned by the scenario that exposed it.</summary>
+/// <summary>Savepoint limits, reader failures, date and time sets, table sources, telemetry and paging slots.</summary>
 public sealed class D4ReviewMinorsTests
 {
-	[Fact] // M-a: a custom dialect's savepoint limit, given to the scope directly
+	[Fact] // a custom dialect's savepoint limit, given to the scope directly
 	public void CustomDialect_SavepointLimit_IsHonouredByTheScope()
 	{
 		using var scope = new DataConnectionScope(new SqliteConnection("Data Source=:memory:"), new ShortSavepoints());
@@ -18,7 +18,7 @@ public sealed class D4ReviewMinorsTests
 		using IDataTransaction accepted = scope.BeginSavepoint("abcde");
 	}
 
-	[Fact] // M-a: and through DataBuilder.UseSqlDialect
+	[Fact] // and through DataBuilder.UseSqlDialect
 	public void CustomDialect_SavepointLimit_ReachesTheScope_ThroughDataBuilder()
 	{
 		var services = new ServiceCollection();
@@ -33,7 +33,7 @@ public sealed class D4ReviewMinorsTests
 		Assert.Throws<ArgumentException>(() => scope.BeginSavepoint("abcdef"));
 	}
 
-	[Fact] // M-c: a reader failing while it closes fails the command
+	[Fact] // a reader failing while it closes fails the command
 	public async Task Reader_FailingWhileItCloses_ReportsTheFailure()
 	{
 		var connection = new FakeRepoConnection();
@@ -59,7 +59,7 @@ public sealed class D4ReviewMinorsTests
 		Assert.Equal(0, interceptor.Executed);
 	}
 
-	[Theory] // M-e: DateOnly and TimeOnly sets, as table-valued and array parameters
+	[Theory] // DateOnly and TimeOnly sets, as table-valued and array parameters
 	[InlineData(SqlParameterKind.TableValued)]
 	[InlineData(SqlParameterKind.Array)]
 	public void DateOnlyAndTimeOnly_Sets_Bind(SqlParameterKind kind)
@@ -91,7 +91,7 @@ public sealed class D4ReviewMinorsTests
 		}
 	}
 
-	[Fact] // M-f: an explicit InTable needs the binder; the option that turns the threshold path off does not help it
+	[Fact] // an explicit InTable needs the binder; the option that turns the threshold path off does not help it
 	public void MissingBinder_Message_FitsTheCase()
 	{
 		int[] ids = [1, 2, 3];
@@ -119,7 +119,7 @@ public sealed class D4ReviewMinorsTests
 		Assert.Equal(DbType.Binary, command.Parameters[0].DbType);
 	}
 
-	[Fact] // M-g: an explicit table source follows the dialect's schema rule
+	[Fact] // an explicit table source follows the dialect's schema rule
 	public void TableSource_OnSqlite_IsBare()
 	{
 		string lite = new LiteDataSqlBuilder().BuildSelect(DataQuery.For<SourceProduct>(DataQuerySource.Table("vw_Active", schema: "reporting")).Build()).Sql;
@@ -129,7 +129,7 @@ public sealed class D4ReviewMinorsTests
 		Assert.Contains("[reporting].[vw_Active]", ms, StringComparison.Ordinal);
 	}
 
-	[Fact] // M-h: the chain's telemetry survives any registration in between
+	[Fact] // the chain's telemetry survives any registration in between
 	public void FlatInterceptor_AfterAnotherDirectRegistration_KeepsTheTelemetryOptions()
 	{
 		var services = new ServiceCollection();
@@ -145,7 +145,7 @@ public sealed class D4ReviewMinorsTests
 		Assert.True(chain.Telemetry.RecordCommandText);
 	}
 
-	[Fact] // M-i: a paging slot is a literal fragment declared outside it; a dialect writing it twice still repeats nothing
+	[Fact] // a paging slot is a literal fragment declared outside it; a dialect writing it twice still repeats nothing
 	public void Oracle_PagingSlotWrittenTwice_GetsItsOwnParameter()
 	{
 		CompiledDataQuery<SourceProduct, int, SourceProduct> compiled = DataQuery.Compile<SourceProduct, int, SourceProduct>(args =>

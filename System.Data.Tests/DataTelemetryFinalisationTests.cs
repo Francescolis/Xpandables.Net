@@ -1,4 +1,4 @@
-using System.Data.Tests.Support;
+﻿using System.Data.Tests.Support;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
@@ -7,13 +7,13 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Data.Tests;
 
-/// <summary>Interceptors and telemetry closed by System.Data D4 (backlog M3, M7, M8).</summary>
+/// <summary>How interceptors and telemetry finish a command: success, failure, and a failure while reading.</summary>
 public sealed class DataTelemetryFinalisationTests
 {
 	private static Task<SqliteDb> NotesAsync() =>
 		SqliteDb.CreateAsync("CREATE TABLE Notes (Id INTEGER PRIMARY KEY, Text TEXT NOT NULL)", "INSERT INTO Notes (Id, Text) VALUES (1, 'a'), (2, 'b')");
 
-	[Fact] // M3
+	[Fact]
 	public void FlatInterceptor_AfterAddXData_KeepsTheTelemetryOptions()
 	{
 		var services = new ServiceCollection();
@@ -28,7 +28,7 @@ public sealed class DataTelemetryFinalisationTests
 		Assert.True(chain.Telemetry.RecordCommandText);
 	}
 
-	[Fact] // M7
+	[Fact]
 	public async Task Reader_EndsItsCommand_WhenTheReaderCloses()
 	{
 		await using SqliteDb db = await NotesAsync();
@@ -49,7 +49,7 @@ public sealed class DataTelemetryFinalisationTests
 		Assert.Equal(1, interceptor.Executed);
 	}
 
-	[Fact] // Review Focus 5
+	[Fact]
 	public async Task Reader_AbandonedMidStream_EndsTheCommandOnce()
 	{
 		await using SqliteDb db = await NotesAsync();
@@ -64,7 +64,7 @@ public sealed class DataTelemetryFinalisationTests
 		Assert.Equal(0, interceptor.Failed);
 	}
 
-	[Fact] // M7: a failure while reading
+	[Fact] // a failure while reading
 	public async Task Reader_FailingWhileReading_ReportsTheFailure()
 	{
 		await using SqliteDb db = await NotesAsync();
@@ -83,7 +83,7 @@ public sealed class DataTelemetryFinalisationTests
 		Assert.Equal(0, interceptor.Executed);
 	}
 
-	[Fact] // M8
+	[Fact]
 	public async Task ThrowingActivityListener_DoesNotSkipTheDurationHistogram()
 	{
 		// Scoped to an entity no other test uses: a throwing listener hides the stop from the listeners after it.

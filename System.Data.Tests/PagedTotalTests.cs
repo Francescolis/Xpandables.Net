@@ -1,4 +1,4 @@
-using System.Data.Tests.Support;
+﻿using System.Data.Tests.Support;
 
 namespace System.Data.Tests;
 
@@ -25,7 +25,7 @@ public sealed class PagedTotalTests
 		Assert.Equal(3, (await pagination.WaitAsync(TimeSpan.FromSeconds(10))).TotalCount);
 	}
 
-	[Fact] // Review Focus 4
+	[Fact]
 	public async Task Pagination_WhenTheReaderFailsBeforeItsFirstRow_Counts()
 	{
 		await using SqliteDb db = await NotesAsync();
@@ -44,7 +44,7 @@ public sealed class PagedTotalTests
 		Assert.Equal(3, pagination.TotalCount);
 	}
 
-	[Fact] // final review M-d: a second enumeration must not steal the first one's settlement
+	[Fact] // a second enumeration must not steal the first one's settlement
 	public async Task Pagination_WaitingOnAPage_WhileASecondEnumerationRuns_Completes()
 	{
 		await using SqliteDb db = await NotesAsync();

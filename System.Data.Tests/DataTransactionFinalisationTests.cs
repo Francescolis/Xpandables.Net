@@ -4,12 +4,12 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace System.Data.Tests;
 
-/// <summary>The transaction rules closed by System.Data D4 (backlog M5, M6, M9).</summary>
+/// <summary>How transactions, participants and savepoints finish.</summary>
 public sealed class DataTransactionFinalisationTests
 {
 	private static Task<SqliteDb> CreateAsync() => SqliteDb.CreateAsync("CREATE TABLE Notes (Id INTEGER PRIMARY KEY, Text TEXT NOT NULL)");
 
-	[Fact] // M5
+	[Fact]
 	public async Task Participant_AfterItsOuterCompleted_RollbackThrows_DisposeDoesNothing()
 	{
 		await using SqliteDb db = await CreateAsync();
@@ -24,7 +24,7 @@ public sealed class DataTransactionFinalisationTests
 		Assert.False(inner.IsRolledBack);
 	}
 
-	[Fact] // final review M-b: an ambient transaction the connection never joined does not refuse a local savepoint
+	[Fact] // an ambient transaction the connection never joined does not refuse a local savepoint
 	public async Task LocalTransaction_UnderAnUnjoinedAmbient_StillTakesASavepoint()
 	{
 		await using SqliteDb db = await CreateAsync();
@@ -39,7 +39,7 @@ public sealed class DataTransactionFinalisationTests
 		await local.CommitAsync();
 	}
 
-	[Fact] // M6
+	[Fact]
 	public void RollbackOnlyCommit_WhoseRollbackFails_KeepsTheMessage_WithTheFailureInside()
 	{
 		using var scope = new DataConnectionScope(new StubConnection(failRollback: true), SqlDialect.SqlServer);
@@ -52,7 +52,7 @@ public sealed class DataTransactionFinalisationTests
 		Assert.Equal("rollback failed", error.InnerException?.Message);
 	}
 
-	[Theory] // M9
+	[Theory]
 	[InlineData(SqlDialect.SqlServer, 32)]
 	[InlineData(SqlDialect.PostgreSql, 63)]
 	[InlineData(SqlDialect.MySql, 64)]

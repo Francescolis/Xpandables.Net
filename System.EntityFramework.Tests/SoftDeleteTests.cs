@@ -21,7 +21,36 @@ public sealed class SoftDeleteTests
 		Assert.True(order.CreatedOn >= before);
 	}
 
-	[Fact] // review: an untracked entity attached with Update() fired Tracked as Modified, never StateChanged: no stamp
+	[Fact]
+	public void Stamps_ComeFromTheContextsTimeProvider()
+	{
+		var clock = new FixedClock(new DateTimeOffset(2030, 1, 2, 3, 4, 5, TimeSpan.Zero));
+		using SqliteConnection connection = Shop.OpenConnection();
+		using ClockedContext context = Shop.Create(connection, options => new ClockedContext(options, clock));
+		Ticket ticket = new() { KeyId = 1 };
+
+		context.Tickets.Add(ticket);
+		context.SaveChanges();
+		context.Entry(ticket).State = EntityState.Modified;
+		context.SaveChanges();
+		context.Tickets.Remove(ticket);
+		context.SaveChanges();
+
+		DateTime now = clock.GetUtcNow().UtcDateTime;
+		Assert.Equal((now, now, now), (ticket.CreatedOn, ticket.UpdatedOn, ticket.DeletedOn));
+	}
+
+	private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+	{
+		public override DateTimeOffset GetUtcNow() => now;
+	}
+
+	private sealed class ClockedContext(DbContextOptions options, TimeProvider clock) : DataContext(options, clock)
+	{
+		public DbSet<Ticket> Tickets => Set<Ticket>();
+	}
+
+	[Fact] // an untracked entity attached with Update() is stamped
 	public void Update_UntrackedEntity_SetsUpdatedOn()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -37,7 +66,7 @@ public sealed class SoftDeleteTests
 		Assert.NotNull(check.Orders.Single().UpdatedOn);
 	}
 
-	[Fact] // review focus 4: a stub removed without being loaded must not blank the row
+	[Fact] // a stub removed without being loaded does not blank the row
 	public void Remove_UntrackedEntity_KeepsTheRowAndItsColumns()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -73,7 +102,7 @@ public sealed class SoftDeleteTests
 		Assert.Equal(2, check.Orders.IgnoreQueryFilters([SoftDeleteQueryFilter.Name]).Count());
 	}
 
-	[Fact] // P1: a cascade applied at Remove() nulled the foreign keys of the dependents of an entity that stays
+	[Fact] // a cascade applied at Remove() would null the foreign keys of the dependents of an entity that stays
 	public void Remove_KeepsTheForeignKeysOfItsDependents()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -89,7 +118,7 @@ public sealed class SoftDeleteTests
 		Assert.Equal(1, check.Notes.Single().OrderId);
 	}
 
-	[Fact] // review focus 2
+	[Fact]
 	public void Remove_DerivedEntity_IsHiddenThroughTheRootFilter()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -106,7 +135,7 @@ public sealed class SoftDeleteTests
 		Assert.Single(check.Orders.IgnoreQueryFilters().OfType<SpecialOrder>());
 	}
 
-	[Fact] // review focus 1
+	[Fact]
 	public void Stamps_AreSavedWithAutomaticChangeDetectionOff()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -128,7 +157,7 @@ public sealed class SoftDeleteTests
 		Assert.True(rows[1].IsDeleted);
 	}
 
-	[Fact] // review focus 5
+	[Fact]
 	public async Task SaveChangesAsync_StampsAsSaveChangesDoes()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -145,7 +174,7 @@ public sealed class SoftDeleteTests
 		Assert.True((await check.Orders.IgnoreQueryFilters().SingleAsync()).IsDeleted);
 	}
 
-	[Fact] // review focus 3: the documented hard delete
+	[Fact] // the documented hard delete
 	public void ExecuteDelete_StillDeletesTheRow()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -157,7 +186,7 @@ public sealed class SoftDeleteTests
 		Assert.Empty(context.Orders.IgnoreQueryFilters());
 	}
 
-	[Fact] // final review: the documented purge must bypass the filter, or it deletes nothing once the row is soft-deleted
+	[Fact] // the documented purge bypasses the filter, or it would delete nothing once the row is soft-deleted
 	public void ExecuteDelete_WithoutTheSoftDeleteFilter_PurgesASoftDeletedRow()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -172,7 +201,7 @@ public sealed class SoftDeleteTests
 		Assert.Empty(context.Orders.IgnoreQueryFilters());
 	}
 
-	[Fact] // final review: a soft-deleted entity stayed tracked, so Find and Local still returned it
+	[Fact] // Find and Local do not return it
 	public void SoftDeletedEntity_IsDetachedAfterTheSave()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -193,7 +222,7 @@ public sealed class SoftDeleteTests
 		Assert.Equal(1, check.Notes.Single().OrderId);
 	}
 
-	[Fact] // final review: a type soft-deleted by the stamping but never filtered reappeared in queries
+	[Fact] // a type the filter does not hide would reappear in queries if soft-deleted
 	public void Remove_EntityWithoutTheFilter_IsDeleted()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -209,7 +238,7 @@ public sealed class SoftDeleteTests
 		Assert.Empty(check.Documents.IgnoreQueryFilters());
 	}
 
-	[Fact] // final review 9a: with detection off, only the stamp is added to a partial change
+	[Fact] // with detection off, only the stamp is added to a partial change
 	public void PartialChange_WithDetectionOff_IsStamped()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -230,7 +259,7 @@ public sealed class SoftDeleteTests
 		Assert.NotNull(row.UpdatedOn);
 	}
 
-	[Fact] // final review 9b
+	[Fact]
 	public void TrackedChange_SetsUpdatedOn()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -246,7 +275,7 @@ public sealed class SoftDeleteTests
 		Assert.NotNull(check.Orders.Single().UpdatedOn);
 	}
 
-	[Fact] // final review 9c: a soft delete is not an update
+	[Fact] // a soft delete is not an update
 	public void Remove_LeavesUpdatedOnNull()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -262,7 +291,7 @@ public sealed class SoftDeleteTests
 		Assert.Null(check.Orders.IgnoreQueryFilters().Single().UpdatedOn);
 	}
 
-	[Fact] // final review 9d: the concurrency token is still checked by a soft delete
+	[Fact] // the concurrency token is still checked by a soft delete
 	public void Remove_WithAStaleConcurrencyToken_Throws()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -276,7 +305,7 @@ public sealed class SoftDeleteTests
 		Assert.Throws<DbUpdateConcurrencyException>(() => context.SaveChanges());
 	}
 
-	[Fact] // the Dispose override unsubscribed the handlers, so a pooled context lost them on its next lease
+	[Fact] // a pooled context keeps soft-deleting on its next lease
 	public void PooledContext_SecondLease_StillSoftDeletes()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -303,7 +332,7 @@ public sealed class SoftDeleteTests
 		Assert.Equal(1, check.Notes.Single().OrderId);
 	}
 
-	[Fact] // spec: an application's own named filter coexists with the soft-delete filter
+	[Fact] // an application's own named filter coexists with the soft-delete filter
 	public void ANamedApplicationFilter_CoexistsWithTheSoftDeleteFilter()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();

@@ -155,32 +155,13 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 	}
 
 	/// <summary>
-	/// Protected implementation of Dispose pattern.
-	/// When overridden in derived classes, this method get 
-	/// called when the instance will be disposed.
+	/// Releases the unit of work; a derived class overrides it to release what it holds.
 	/// </summary>
-	/// <param name="disposing"><see langword="true"/> to 
-	/// release both managed and unmanaged resources;
-	/// <see langword="false"/> to release only unmanaged resources.
-	/// </param>
-	/// <remarks>
-	/// The base implementation marks the unit of work disposed (<see cref="IsDisposed"/>); it does not dispose the
-	/// context, which belongs to the container that created it.
-	/// <list type="bulleted">
-	/// <see cref="Dispose(bool)"/> executes in two distinct scenarios.
-	/// <item>If <paramref name="disposing"/> equals <c>true</c>, 
-	/// the method has been called directly
-	/// or indirectly by a user's code. Managed and unmanaged 
-	/// resources can be disposed.</item>
-	/// <item>If <paramref name="disposing"/> equals <c>false</c>, 
-	/// the method has been called
-	/// by the runtime from inside the finalizer and you should 
-	/// not reference other objects.
-	/// Only unmanaged resources can be disposed.</item></list>
-	/// </remarks>
-	protected virtual void Dispose(bool disposing) =>
-		// The context belongs to the container that created it: it is not disposed here.
-		IsDisposed = true;
+	/// <param name="disposing"><see langword="true"/> when called from <see cref="Dispose()"/>; <see langword="false"/>
+	/// from a finalizer a derived class declares, when managed resources are not touched.</param>
+	/// <remarks>The base implementation marks the unit of work disposed (<see cref="IsDisposed"/>); it does not dispose
+	/// the context, which belongs to the container that created it.</remarks>
+	protected virtual void Dispose(bool disposing) => IsDisposed = true;
 
 	/// <inheritdoc/>
 	public async ValueTask DisposeAsync()
@@ -200,7 +181,6 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 	/// <returns>A ValueTask that represents the asynchronous dispose operation.</returns>
 	protected virtual ValueTask DisposeAsync(bool disposing)
 	{
-		// The context belongs to the container that created it: it is not disposed here.
 		IsDisposed = true;
 		return ValueTask.CompletedTask;
 	}

@@ -183,6 +183,40 @@ public sealed class DataConnectionScopeTests
 		Assert.Throws<ObjectDisposedException>(() => scope.Connection);
 		Assert.Throws<ObjectDisposedException>(() => scope.CreateCommand());
 	}
+
+	[Fact]
+	public void ScopeFactory_DefinitionOfAnotherDialect_ThrowsBeforeAnyConnection()
+	{
+		var connections = new CountingConnectionFactory();
+
+		Assert.Throws<InvalidOperationException>(() =>
+			new DataConnectionScopeFactory(connections, SqlDialectDefinition.PostgreSql).CreateOpenScope());
+		Assert.Equal(0, connections.Created);
+	}
+
+	private sealed class CountingConnectionFactory : IDataConnectionFactory
+	{
+		public int Created { get; private set; }
+		public string ProviderInvariantName => DbProviders.MsSqlServer.InvariantName;
+		public string ConnectionString => string.Empty;
+		public SqlDialect Dialect => SqlDialect.SqlServer;
+
+		public DbConnection CreateConnection()
+		{
+			Created++;
+			return new FakeConnection();
+		}
+
+		public DbConnection CreateOpenConnection()
+		{
+			DbConnection connection = CreateConnection();
+			connection.Open();
+			return connection;
+		}
+
+		public Task<DbConnection> CreateOpenConnectionAsync(CancellationToken cancellationToken = default) =>
+			Task.FromResult(CreateOpenConnection());
+	}
 }
 
 internal sealed class FakeConnection : DbConnection

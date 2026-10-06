@@ -48,14 +48,7 @@ public class MySqlDialect : SqlDialectDefinition
 	public override int MaxRowsPerInsert => int.MaxValue;
 
 	/// <inheritdoc/>
-	public override string QuoteIdentifier(string identifier)
-	{
-		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
-
-		// Remove any existing backticks, then escape an inner backtick so the identifier cannot end early.
-		identifier = identifier.Trim('`').Replace("`", "``", StringComparison.Ordinal);
-		return $"`{identifier}`";
-	}
+	public override string QuoteIdentifier(string identifier) => Quote(identifier, '`', '`');
 
 	/// <inheritdoc/>
 	/// <remarks>MySQL requires <c>LIMIT</c> with <c>OFFSET</c>: an offset alone gets the largest possible limit.</remarks>
@@ -247,16 +240,5 @@ public class MySqlDialect : SqlDialectDefinition
 		}
 
 		base.WriteLike(writer, kind, comparison, operand, pattern, value);
-	}
-
-	/// <inheritdoc/>
-	/// <remarks>MySQL's default <c>LIKE</c> escape character is the backslash.</remarks>
-	public override string EscapeLikePattern(string value)
-	{
-		ArgumentNullException.ThrowIfNull(value);
-		return value
-			.Replace("\\", "\\\\", StringComparison.Ordinal)
-			.Replace("%", "\\%", StringComparison.Ordinal)
-			.Replace("_", "\\_", StringComparison.Ordinal);
 	}
 }
