@@ -8,7 +8,9 @@ internal static class JsonPayloadParser
 	/// </summary>
 	/// <remarks>One pass over the message, every candidate start at once: the open delimiters of the candidates still
 	/// running are on one stack. A closing delimiter that matches closes the latest candidate; one that does not match
-	/// ends every running candidate. A <c>{</c> or <c>[</c> inside a string of a running candidate is not a candidate.</remarks>
+	/// ends every running candidate. A <c>{</c> or <c>[</c> inside a string of a running candidate is not a candidate, so
+	/// a pass that ends with a candidate still open and none closed scans again from after that candidate's start, at most
+	/// <see cref="MaxPasses"/> times: a stray <c>{</c> opening a string that never closes hides no payload after it.</remarks>
 	public static bool TryGetJsonPayload(string message, out string payload)
 	{
 		ReadOnlySpan<char> trimmed = message.AsSpan().Trim();
@@ -26,12 +28,39 @@ internal static class JsonPayloadParser
 		}
 
 		Stack<(char Delimiter, int Start)>? open = null;
+		for (int pass = 0, from = 0; pass < MaxPasses && from < message.Length; pass++)
+		{
+			if (TryScan(message, from, ref open, out payload, out int unclosed))
+			{
+				return true;
+			}
+
+			if (unclosed < 0)
+			{
+				break;
+			}
+
+			from = unclosed + 1;
+		}
+
+		payload = string.Empty;
+		return false;
+	}
+
+	/// <summary>The passes over a message whose candidates stay open: each one starts after the previous one's first
+	/// candidate, so a few stray delimiters are skipped while the scan stays linear.</summary>
+	internal const int MaxPasses = 4;
+
+	private static bool TryScan(
+		string message, int from, ref Stack<(char Delimiter, int Start)>? open, out string payload, out int unclosed)
+	{
+		open?.Clear();
 		Range closed = default;
 		bool hasClosed = false;
 		bool inString = false;
 		bool isEscaped = false;
 
-		for (int i = 0; i < message.Length; i++)
+		for (int i = from; i < message.Length; i++)
 		{
 			char current = message[i];
 
@@ -72,6 +101,7 @@ internal static class JsonPayloadParser
 						if (hasClosed)
 						{
 							payload = message[closed];
+							unclosed = -1;
 							return true;
 						}
 
@@ -82,6 +112,7 @@ internal static class JsonPayloadParser
 					if (open.Count == 0)
 					{
 						payload = message[start..(i + 1)];
+						unclosed = -1;
 						return true;
 					}
 
@@ -97,6 +128,7 @@ internal static class JsonPayloadParser
 		}
 
 		payload = hasClosed ? message[closed] : string.Empty;
+		unclosed = !hasClosed && open is { Count: > 0 } ? open.Last().Start : -1;
 		return hasClosed;
 	}
 }

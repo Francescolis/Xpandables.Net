@@ -145,4 +145,26 @@ public sealed class ProblemDetailsReadTests
 
 		Assert.Equal("taken", errors["name"]!.Values.ToString());
 	}
+
+	[Fact]
+	public void EmbeddedProblem_AfterAStrayBraceOpeningAString_IsFound()
+	{
+		ElementCollection errors = """Unexpected character "{" at position 3; response: {"errors":{"x":["y"]}}""".ToErrors();
+
+		Assert.Equal("y", errors["x"]!.Values.ToString());
+	}
+
+	[Fact]
+	public void StrayBracesOpeningStrings_AreScannedABoundedNumberOfTimes()
+	{
+		string message = "x" + string.Concat(Enumerable.Repeat("{\"", 20_000));
+		_ = message.ToErrors();
+
+		long before = GC.GetAllocatedBytesForCurrentThread();
+		ElementCollection errors = message.ToErrors();
+		long cost = GC.GetAllocatedBytesForCurrentThread() - before;
+
+		Assert.True(errors.IsEmpty);
+		Assert.InRange(cost, 0, 1_000_000);
+	}
 }
