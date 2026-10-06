@@ -88,14 +88,10 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 			// Result.Headers is application-supplied and may carry values derived from user input.
 			// A name or value containing CR/LF would split the response (header injection), and a name that is
 			// not a token or a value outside visible ASCII makes Kestrel throw: anything malformed is dropped.
-			if (!IsValidHeaderName(header.Key) || !header.Values.All(IsValidHeaderValue))
+			if (IsValidHeaderName(header.Key) && AreValidHeaderValues(header.Values))
 			{
-				continue;
+				context.Response.Headers.Append(header.Key, header.Values);
 			}
-
-			context.Response.Headers.Append(
-				header.Key,
-				new StringValues([.. header.Values]));
 		}
 
 		return Task.CompletedTask;
@@ -119,8 +115,18 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 	private static bool IsValidHeaderName(string? name) =>
 		!string.IsNullOrEmpty(name) && !name.AsSpan().ContainsAnyExcept(s_tokenChars);
 
-	private static bool IsValidHeaderValue(string? value) =>
-		value is null || !value.AsSpan().ContainsAnyExcept(s_valueChars);
+	private static bool AreValidHeaderValues(StringValues values)
+	{
+		foreach (string? value in values)
+		{
+			if (value is not null && value.AsSpan().ContainsAnyExcept(s_valueChars))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
 
 	/// <summary>
 	/// <paramref name="location"/> as a header value: visible ASCII only, as Kestrel requires. An absolute URI is its

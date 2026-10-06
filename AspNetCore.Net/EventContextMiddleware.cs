@@ -28,11 +28,12 @@ namespace Microsoft.AspNetCore;
 /// </summary>
 /// <remarks>EventContextMiddleware reads correlation and causation IDs from incoming HTTP headers or the current
 /// activity, and makes them available via ICorrelationContextAccessor for the duration of the request. It also ensures the
-/// correlation ID is included in the response headers if present. This middleware is typically used to enable
-/// end-to-end tracing and event correlation across distributed systems. Thread safety is ensured for per-request
-/// context. Register this middleware early in the pipeline to ensure downstream components have access to the event
-/// context. Identifiers longer than 100 characters (the width of the event tables' columns) or with characters outside
-/// visible ASCII are ignored: the correlation falls back to the current activity's id.</remarks>
+/// correlation ID is included in the response headers if present, set again when the response starts, so an error
+/// response written after a <c>Response.Clear()</c> (the exception handler's) carries it too. This middleware is
+/// typically used to enable end-to-end tracing and event correlation across distributed systems. Register this
+/// middleware early in the pipeline to ensure downstream components have access to the event context. Identifiers
+/// longer than 100 characters (the width of the event tables' columns) or with characters outside visible ASCII are
+/// ignored: the correlation falls back to the current activity's id.</remarks>
 public sealed class EventContextMiddleware : IMiddleware
 {
 	/// <summary>The width of the event tables' <c>CorrelationId</c> and <c>CausationId</c> columns (Xpandables.Events).</summary>
@@ -84,6 +85,14 @@ public sealed class EventContextMiddleware : IMiddleware
 		if (correlationValue is not null)
 		{
 			context.Response.Headers[options.CorrelationIdHeaderName] = correlationValue;
+			context.Response.OnStarting(
+				static state =>
+				{
+					(HttpResponse response, string name, string value) = ((HttpResponse, string, string))state;
+					response.Headers[name] = value;
+					return Task.CompletedTask;
+				},
+				(context.Response, options.CorrelationIdHeaderName, correlationValue));
 		}
 
 		await next(context).ConfigureAwait(false);

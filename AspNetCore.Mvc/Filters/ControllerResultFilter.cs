@@ -19,6 +19,7 @@ using System.Results;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Microsoft.AspNetCore.Mvc.Filters;
@@ -29,14 +30,12 @@ namespace Microsoft.AspNetCore.Mvc.Filters;
 /// </summary>
 /// <remarks>It acts on an <see cref="ObjectResult"/> whose value is a <see cref="Result"/> and leaves any other action
 /// result alone. The headers are written by the registered <see cref="IResultHeaderWriter"/>, or by
-/// <see cref="ResultHeaderWriter"/> when none is registered. As an <see cref="IAsyncAlwaysRunResultFilter"/>, it runs
-/// even when another filter short-circuits the action. <c>AddXControllerResultMvcOptions()</c> registers it as a global
+/// <see cref="ResultHeaderWriter"/> when none is registered. A failure is logged as the minimal API path logs it, a
+/// warning in the <c>ResultMiddleware</c> category. As an <see cref="IAsyncAlwaysRunResultFilter"/>, it runs even when
+/// another filter short-circuits the action. <c>AddXControllerResultMvcOptions()</c> registers it as a global
 /// filter.</remarks>
 public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 {
-	// The header writer used when none is registered: stateless, shared.
-	private static readonly ResultHeaderWriter s_defaultHeaderWriter = new();
-
 	/// <inheritdoc/>
 	/// <remarks>A failure becomes problem details with its status, as on the minimal API path; a success without a
 	/// value becomes an empty response with its status; a success with a value is written as that value. The
@@ -48,10 +47,8 @@ public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 
 		if (context.Result is ObjectResult { Value: Result result } objectResult)
 		{
-			IResultHeaderWriter headerWriter = context.HttpContext.RequestServices.GetService<IResultHeaderWriter>()
-				?? s_defaultHeaderWriter;
-
-			await headerWriter
+			await ResultFailureWriter
+				.HeaderWriter(context.HttpContext)
 				.WriteAsync(context.HttpContext, result)
 				.ConfigureAwait(false);
 
@@ -59,6 +56,11 @@ public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 
 			if (!result.IsSuccess)
 			{
+				if (context.HttpContext.RequestServices.GetService<ILoggerFactory>() is { } loggerFactory)
+				{
+					ResultLog.Failure(loggerFactory.CreateLogger(ResultLog.CategoryName), context.HttpContext, result);
+				}
+
 				context.Result = new ObjectResult(ToProblemDetails(context.HttpContext, result))
 				{
 					StatusCode = statusCode

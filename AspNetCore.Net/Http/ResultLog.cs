@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Net;
+using System.Results;
 
 using Microsoft.Extensions.Logging;
 
@@ -23,12 +24,27 @@ namespace Microsoft.AspNetCore.Http;
 /// <summary>
 /// Provides high-performance structured log messages for the Result middleware pipeline.
 /// </summary>
-/// <remarks>Both <see cref="ResultMiddleware"/> and <see cref="ResultEndpointFilter"/>
-/// share this class to avoid duplicating <c>[LoggerMessage]</c> definitions.
-/// All messages use the <c>"ResultMiddleware"</c> category name.</remarks>
+/// <remarks>Shared by <see cref="ResultMiddleware"/>, <see cref="ResultEndpointFilter"/> and the MVC result filter
+/// (Xpandables.AspNetCore.Mvc). All messages use the <c>"ResultMiddleware"</c> category name.</remarks>
 internal static partial class ResultLog
 {
 	internal const string CategoryName = "ResultMiddleware";
+
+	/// <summary>Logs the failure <paramref name="result"/> answered to the request: its exception, or every error.</summary>
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1873:Avoid potentially expensive logging", Justification = "The argument is built under IsEnabled(LogLevel.Warning), the level LogResultFailure declares; the analyzer does not read the level of a source-generated log method.")]
+	internal static void Failure(ILogger logger, HttpContext context, Result result)
+	{
+		// The message renders the exception or every error: built only when it will be written.
+		if (logger.IsEnabled(LogLevel.Warning))
+		{
+			LogResultFailure(
+				logger,
+				context.Request.Method,
+				context.Request.Path,
+				result.StatusCode,
+				result.Exception?.ToString() ?? (result.HasErrors ? result.Errors.ToString() : string.Empty));
+		}
+	}
 
 	[LoggerMessage(
 		EventId = 1,

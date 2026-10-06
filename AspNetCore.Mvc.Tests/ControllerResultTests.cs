@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace AspNetCore.Mvc.Tests;
@@ -43,6 +44,24 @@ public sealed class ControllerResultTests
 		Assert.Equal(StatusCodes.Status404NotFound, problem.Status);
 	}
 
+
+	[Fact]
+	public async Task ControllerResultFilter_Failure_IsLoggedAsOnTheMinimalApiPath()
+	{
+		RecordingLoggerFactory loggers = new();
+		HttpContext context = CreateContext(services => services.AddSingleton<ILoggerFactory>(loggers));
+		context.Request.Method = "GET";
+		context.Request.Path = "/orders/42";
+		ResultExecutingContext executing = CreateResultContext(context, Result.Failure(HttpStatusCode.NotFound).WithDetail("No order 42."));
+
+		await new ControllerResultFilter().OnResultExecutionAsync(executing, () => Task.FromResult<ResultExecutedContext>(null!));
+
+		(string category, LogLevel level, EventId eventId, string message) = Assert.Single(loggers.Entries);
+		Assert.Equal("ResultMiddleware", category);
+		Assert.Equal(LogLevel.Warning, level);
+		Assert.Equal(1, eventId.Id);
+		Assert.StartsWith("Request GET /orders/42 produced a failure result: NotFound", message, StringComparison.Ordinal);
+	}
 
 	[Fact]
 	public async Task ControllerResultFilter_FailureWithoutErrors_IsPlainProblemDetails_WithErrors_MvcValidation()
@@ -240,6 +259,28 @@ public sealed class ControllerResultTests
 			[],
 			new ObjectResult(result),
 			controller: new object());
+
+	private sealed class RecordingLoggerFactory : ILoggerFactory
+	{
+		public List<(string Category, LogLevel Level, EventId EventId, string Message)> Entries { get; } = [];
+
+		public void AddProvider(ILoggerProvider provider) { }
+
+		public ILogger CreateLogger(string categoryName) => new RecordingLogger(this, categoryName);
+
+		public void Dispose() { }
+
+		private sealed class RecordingLogger(RecordingLoggerFactory factory, string category) : ILogger
+		{
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+			public bool IsEnabled(LogLevel logLevel) => true;
+
+			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+				Func<TState, Exception?, string> formatter) =>
+				factory.Entries.Add((category, logLevel, eventId, formatter(state, exception)));
+		}
+	}
 
 	private sealed class TestEnvironment : IWebHostEnvironment
 	{

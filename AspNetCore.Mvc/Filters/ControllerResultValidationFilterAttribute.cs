@@ -30,18 +30,14 @@ namespace Microsoft.AspNetCore.Mvc.Filters;
 /// receive consistent error responses for invalid input.</remarks>
 public sealed class ControllerResultValidationFilterAttribute : ActionFilterAttribute
 {
-	/// <inheritdoc/>  
+	/// <inheritdoc/>
 	public override void OnActionExecuting(ActionExecutingContext context)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 
-		if (context.ModelState.IsValid)
+		if (!context.ModelState.IsValid)
 		{
-			return;
+			context.Result = context.ModelState.ToBadRequestResult();
 		}
-
-		var result = context.ModelState.ToResult();
-
-		context.Result = new BadRequestObjectResult(result);
 	}
 }

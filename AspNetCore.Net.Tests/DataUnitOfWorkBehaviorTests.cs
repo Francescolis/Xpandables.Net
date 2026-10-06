@@ -9,7 +9,7 @@ public sealed class DataUnitOfWorkBehaviorTests
     [Fact]
     public async Task HandleAsync_ThrowsArgumentNullException_WhenContextIsNull()
     {
-        var sut = new DataUnitOfWorkBehavior<TestRequest, string>();
+        var sut = new DataUnitOfWorkBehavior<TestRequest, string>(new TestUnitOfWork(new TestTransaction()));
 
 		ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(() =>
             sut.HandleAsync(null!, () => new ValueTask<string>("ok"), CancellationToken.None).AsTask());
@@ -19,7 +19,7 @@ public sealed class DataUnitOfWorkBehaviorTests
     [Fact]
     public async Task HandleAsync_ThrowsArgumentNullException_WhenNextHandlerIsNull()
     {
-        var sut = new DataUnitOfWorkBehavior<TestRequest, string>();
+        var sut = new DataUnitOfWorkBehavior<TestRequest, string>(new TestUnitOfWork(new TestTransaction()));
         var request = new TestRequest();
 
 		ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(() =>
@@ -28,17 +28,10 @@ public sealed class DataUnitOfWorkBehaviorTests
     }
 
     [Fact]
-    public async Task HandleAsync_ExecutesNextHandler_WhenUnitOfWorkIsNull()
+    public void Constructor_ThrowsArgumentNullException_WhenUnitOfWorkIsNull()
     {
-        var sut = new DataUnitOfWorkBehavior<TestRequest, string>();
-        var request = new TestRequest();
-
-        var result = await sut.HandleAsync(
-            request,
-            () => new ValueTask<string>("no-uow"),
-            CancellationToken.None);
-
-        Assert.Equal("no-uow", result);
+        ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() => new DataUnitOfWorkBehavior<TestRequest, string>(null!));
+        Assert.Equal("unitOfWork", exception.ParamName);
     }
 
     [Fact]
