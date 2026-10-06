@@ -112,3 +112,39 @@ library: each step runs every dependent suite and the AOT probes.
 Expected: a result's JSON at about 1.3x the record's; a failure mapped at a few tens of nanoseconds; a collection built
 at about 1.8x and read at about 2x the dictionary (the lock remains); headers copied at about 1.4x; an asynchronous bind
 without allocation; a transition at about 10 ns; a cache update at about 20 ns.
+
+## Results
+
+BenchmarkDotNet 0.15.8, three launches, .NET 10 in the SDK container. The JSON of a result is not measured: a result is not
+serialized (D1).
+
+| Area | Process | .NET | Before | After |
+|---|---|---|---|---|
+| Results | A success with a value | 8.1 ns, 32 B | 1.38x, 88 B | 1.27x, 88 B |
+| | A failure with a title and two errors | 64 ns, 328 B | 2.28x, 544 B | 1.24x, 280 B |
+| | Map a success (D2: the result's members kept) | 9.6 ns, 32 B | 1.58x, 88 B | 3.06x, 88 B |
+| | Map a failure (two errors) | 5.6 ns, 32 B | 21x, 480 B | 8.2x, 200 B |
+| | An exception as a failure | 6.0 ns, 48 B | 2.73x, 88 B | 2.46x, 88 B |
+| | Problem details read from JSON | 903 ns, 1,216 B | 1.89x, 1,712 B | 1.10x, 520 B |
+| | Equals / GetHashCode / Merge of two failures | | 120 ns, 312 B / 34 ns / 319 ns, 576 B | 37 ns, 0 B / 24 ns / 92 ns, 216 B |
+| Collections | Build five entries | 144 ns, 464 B | 2.82x, 888 B | 2.43x, 376 B |
+| | A lookup | 4.7 ns | 3.35x | 3.23x |
+| | An enumeration of five entries | 5.1 ns | 3.92x | 0.82x |
+| | Copy six response headers | 180 ns, 544 B | 2.23x, 1,160 B | 0.93x, 416 B |
+| | JSON of five entries | 264 ns, 184 B | 1.56x, 392 B | 1.23x, 360 B |
+| Optionals | Bind asynchronously (a completed task) | 7.9 ns | 2.76x, 152 B | 2.34x, 72 B (the benchmark's Task.FromResult; the library adds none) |
+| | Enumerate a value | 0 ns | 10.0 ns, 40 B | 1.5 ns, 0 B |
+| States | A transition without subscribers | 4.4 ns | 9.1x | 4.2x |
+| Cache | Add or update | 17.8 ns | 9.4x, 112 B | 8.0x, 80 B (a weak reference per entry and the dictionary's node) |
+| Unchanged | Correlation and request-services scopes, a cache hit, a MIME type, a status title, a decorated service, cryptography | | | 0.48x-1.04x; the decorated service 2.45x (a keyed resolution); cryptography the cost of PBKDF2 |
+
+The time of a lookup and of a build stays above the dictionary's: the collection is safe across threads and keeps its
+lock for writes and lookups (a ruling). `Map` of a success copies what the result carries (D2), which a bare record does
+not. What the review found (twelve minors, none critical or important) is fixed, each defect with a test that failed
+first: the problem-details buffer cleared and sized to the payload, invalid UTF-16 refused, the transition time read at
+the start, an undefined merge strategy concatenating, ASCII-only name matching, a default enumerator enumerating nothing.
+
+A consequence of D1 for applications: a Native AOT minimal API lists every result type its endpoints declare (`Result`,
+`Result<string>`, `Result<int>`, `Result<T>`) on its own source-generated context, for the Request Delegate Generator;
+the library provided `Result` and `Result<T>` for the common `T` before. The AOT web probe lists them.
+
