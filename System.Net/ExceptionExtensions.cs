@@ -17,10 +17,10 @@
 using System.Collections;
 using System.ComponentModel.DataAnnotations;
 using System.Net;
+using System.Results;
 using System.Security;
 using System.Security.Authentication;
 using System.Text;
-using System.Text.Json;
 
 namespace System;
 
@@ -77,26 +77,16 @@ public static class ExceptionExtensions
 	/// created for an exception that carries none.</summary>
 	internal static ElementCollection? ElementEntriesOrNull(Exception exception)
 	{
-		// The usual exception, alone: its message is the only place to look, and most messages hold no JSON.
+		// The usual exception, alone: its message is the only place to look.
 		if (exception.InnerException is null && exception is not (AggregateException or ValidationException))
 		{
-			if (!JsonPayloadParser.TryGetJsonPayload(exception.Message ?? string.Empty, out _))
-			{
-				return null;
-			}
-
-			List<ElementEntry> found = [];
-			TryCollectJsonErrors(exception.Message, found);
-			return found.Count == 0 ? null : ElementCollection.With(found);
+			return ResultExtensions.ErrorsOrNull(exception.Message);
 		}
 
-		// Collect entries first, then merge once
 		var buffer = new List<ElementEntry>(capacity: 8);
-
 		var stack = new Stack<Exception>();
 		var visited = new HashSet<Exception>();
 
-		// Seed traversal with AggregateException flattened if needed
 		if (exception is AggregateException agg)
 		{
 			foreach (Exception? ex in agg.Flatten().InnerExceptions)
@@ -117,34 +107,17 @@ public static class ExceptionExtensions
 				continue;
 			}
 
-			if (current is MultipleValidationException multiEx)
+			if (current is ValidationException validationException)
 			{
-				var coll = multiEx.ValidationResults.ToElementCollection();
-				if (!coll.IsEmpty)
-				{
-					foreach (ElementEntry entry in coll)
-					{
-						buffer.Add(entry);
-					}
-				}
+				buffer.AddRange(validationException is MultipleValidationException multiple
+					? multiple.ValidationResults.ToElementCollection()
+					: validationException.ValidationResult.ToElementCollection());
 			}
-			else if (current is ValidationException validationException)
+			else if (ResultExtensions.ErrorsOrNull(current.Message) is { } errors)
 			{
-				var coll = validationException.ValidationResult.ToElementCollection();
-				if (!coll.IsEmpty)
-				{
-					foreach (ElementEntry entry in coll)
-					{
-						buffer.Add(entry);
-					}
-				}
-			}
-			else
-			{
-				TryCollectJsonErrors(current.Message, buffer);
+				buffer.AddRange(errors);
 			}
 
-			// Traverse children
 			if (current is AggregateException currentAgg)
 			{
 				foreach (Exception inner in currentAgg.Flatten().InnerExceptions)
@@ -159,84 +132,6 @@ public static class ExceptionExtensions
 		}
 
 		return buffer.Count == 0 ? null : ElementCollection.With(buffer);
-
-		static void TryCollectJsonErrors(string? message, List<ElementEntry> sink)
-		{
-			if (string.IsNullOrWhiteSpace(message))
-			{
-				return;
-			}
-
-			if (!JsonPayloadParser.TryGetJsonPayload(message, out string jsonPayload))
-			{
-				return;
-			}
-
-			try
-			{
-				using var doc = JsonDocument.Parse(jsonPayload);
-				JsonElement root = doc.RootElement;
-
-				if (root.ValueKind != JsonValueKind.Object)
-				{
-					return;
-				}
-
-				if (!JsonPayloadParser.TryGetPropertyIgnoreCase(root, "errors", out JsonElement errorsProp))
-				{
-					return;
-				}
-
-				if (errorsProp.ValueKind != JsonValueKind.Object)
-				{
-					return;
-				}
-
-				foreach (JsonProperty property in errorsProp.EnumerateObject())
-				{
-					string key = property.Name;
-					if (string.IsNullOrWhiteSpace(key))
-					{
-						continue;
-					}
-
-					JsonElement value = property.Value;
-					if (value.ValueKind == JsonValueKind.String)
-					{
-						string? s = value.GetString();
-						if (!string.IsNullOrWhiteSpace(s))
-						{
-							sink.Add(new ElementEntry(key, s!));
-						}
-					}
-					else if (value.ValueKind == JsonValueKind.Array)
-					{
-						List<string>? list = null;
-						foreach (JsonElement item in value.EnumerateArray())
-						{
-							if (item.ValueKind == JsonValueKind.String)
-							{
-								string? s = item.GetString();
-								if (!string.IsNullOrWhiteSpace(s))
-								{
-									list ??= [];
-									list.Add(s!);
-								}
-							}
-						}
-
-						if (list is { Count: > 0 })
-						{
-							sink.Add(new ElementEntry(key, list.ToArray()));
-						}
-					}
-				}
-			}
-			catch (JsonException)
-			{
-				// The segment looked like JSON but is not: there are no entries to collect.
-			}
-		}
 	}
 
 	// Non-standard "client closed request" (nginx). HttpStatusCode has no member for it.

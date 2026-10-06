@@ -31,6 +31,8 @@ namespace System.Results;
 /// </summary>
 public static partial class ResultExtensions
 {
+	private const string ValidationErrorsTitle = "One or more validation errors occurred.";
+
 	/// <summary>
 	/// Converts a collection of validation results into a structured Result object that represents a bad request.
 	/// </summary>
@@ -40,17 +42,18 @@ public static partial class ResultExtensions
 	/// <param name="validations">The collection of validation results to be processed. Cannot be null or empty.</param>
 	/// <returns>A Result object that encapsulates the bad request status, including a title, detail message, and any associated
 	/// validation errors.</returns>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0011:Add braces", Justification = "<Pending>")]
 	public static Result ToResult(this IEnumerable<ValidationResult> validations)
 	{
 		ArgumentNullException.ThrowIfNull(validations);
 		if (!validations.Any())
+		{
 			throw new ArgumentOutOfRangeException(nameof(validations), "Validations cannot be empty.");
+		}
 
 		var elements = validations.ToElementCollection();
 		return Result
 			.Failure()
-			.WithTitle("One or more validation errors occurred.")
+			.WithTitle(ValidationErrorsTitle)
 			.WithDetail(HttpStatusCode.BadRequest.Detail)
 			.WithErrors(elements);
 	}
@@ -80,7 +83,7 @@ public static partial class ResultExtensions
 
 		return Result
 			.Failure(statusCode)
-			.WithTitle("One or more validation errors occurred.")
+			.WithTitle(ValidationErrorsTitle)
 			.WithDetail(statusCode.Detail)
 			.WithErrors(elements);
 	}
@@ -132,19 +135,12 @@ public static partial class ResultExtensions
 			return executionResult.HasHeaders ? converted.WithHeaders(executionResult.Headers) : converted;
 		}
 
-		statusCode ??= exception.GetHttpStatusCode();
-
 		if (exception is ValidationException validationException)
 		{
-			statusCode = validationException.GetHttpStatusCode();
-			var result = validationException.ToResult();
-			return Result
-				.Failure(statusCode.Value)
-				.WithTitle("One or more validation errors occurred.")
-				.WithDetail(statusCode.Value.Detail)
-				.WithErrors(result.Errors);
+			return validationException.ToResult();
 		}
 
+		statusCode ??= exception.GetHttpStatusCode();
 		Result failure = Result
 			.Failure(statusCode.Value)
 			.WithTitle(reason ?? statusCode.Value.Title)
@@ -301,19 +297,13 @@ public static partial class ResultExtensions
 	public static ElementCollection ToErrors(this string message)
 	{
 		ArgumentNullException.ThrowIfNull(message);
-
-		return TryParseProblemDetails(
-			message,
-			out _,
-			out _,
-			out _,
-			out ElementCollection? errors,
-			out _,
-			out _)
-			&& errors is not null
-			? errors
-			: [];
+		return ErrorsOrNull(message) ?? [];
 	}
+
+	/// <summary>The errors of <see cref="ToErrors"/>, or <see langword="null"/> when there are none.</summary>
+	internal static ElementCollection? ErrorsOrNull(string message) =>
+		TryParseProblemDetails(message, out _, out _, out _, out ElementCollection? errors, out _, out _) ? errors : null;
+
 	/// <summary>
 	/// Creates a <see cref="Result"/> from a plain message or an embedded problem-details JSON payload.
 	/// </summary>
@@ -373,7 +363,6 @@ public static partial class ResultExtensions
 		// becomes an extension as it is met. Text that is not valid UTF-16 is not problem details.
 		byte[]? buffer = null;
 		int written = 0;
-#pragma warning disable CA1031 // Do not catch general exception types
 		try
 		{
 			buffer = ArrayPool<byte>.Shared.Rent(StrictUtf8.GetByteCount(jsonPayload));
@@ -436,8 +425,9 @@ public static partial class ResultExtensions
 
 			return true;
 		}
-		catch
+		catch (Exception exception) when (exception is JsonException or ArgumentException or InvalidOperationException)
 		{
+			// Invalid JSON, text that is not valid UTF-16 (EncoderFallbackException), or a value of an unexpected kind.
 			return false;
 		}
 		finally
@@ -448,7 +438,6 @@ public static partial class ResultExtensions
 				ArrayPool<byte>.Shared.Return(buffer);
 			}
 		}
-#pragma warning restore CA1031 // Do not catch general exception types
 	}
 
 	// Throws on text that is not valid UTF-16 (a lone surrogate), as JsonDocument does.

@@ -25,6 +25,7 @@ namespace System.Collections;
 public static class EnumerableExtensions
 {
 	/// <summary>
+	/// Provides extension methods for <see cref="IEnumerable{T}"/> sequences.
 	/// </summary>
 	/// <typeparam name="TSource">The type of the elements of <paramref name="source"/>.</typeparam>
 	/// <param name="source">The sequence to act on.</param>

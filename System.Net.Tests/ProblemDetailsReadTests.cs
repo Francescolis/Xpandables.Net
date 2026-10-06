@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Net;
 using System.Results;
 
@@ -121,5 +122,27 @@ public sealed class ProblemDetailsReadTests
 		}
 
 		Assert.InRange(least, 1, 800);
+	}
+
+	[Fact]
+	public void UnclosedBraces_AreScannedOnce()
+	{
+		string message = "x" + new string('{', 20_000);
+		_ = message.ToErrors();
+
+		long before = GC.GetAllocatedBytesForCurrentThread();
+		ElementCollection errors = message.ToErrors();
+		long cost = GC.GetAllocatedBytesForCurrentThread() - before;
+
+		Assert.True(errors.IsEmpty);
+		Assert.InRange(cost, 0, 1_000_000);
+	}
+
+	[Fact]
+	public void EmbeddedProblem_AfterAnUnclosedBrace_IsFound()
+	{
+		ElementCollection errors = """Failed { see {"errors":{"name":"taken"}}""".ToErrors();
+
+		Assert.Equal("taken", errors["name"]!.Values.ToString());
 	}
 }

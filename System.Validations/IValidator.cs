@@ -63,12 +63,19 @@ public interface IValidator
 	/// object is valid.</returns>
 	ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(
 		object instance,
-		CancellationToken cancellationToken = default)
+		CancellationToken cancellationToken = default) =>
+		ValidateSynchronously(this, instance, cancellationToken);
+
+	/// <summary>The default asynchronous validation: <see cref="Validate(object)"/> as a completed task, unless the token
+	/// is already cancelled.</summary>
+	[SuppressMessage("Performance", "CA1849:Call async methods when in an async method", Justification = "The default asynchronous form of a validator with no asynchronous work: the synchronous validation is that work, and ValidateAsync would call back here.")]
+	internal static ValueTask<IReadOnlyCollection<ValidationResult>> ValidateSynchronously(
+		IValidator validator,
+		object instance,
+		CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-
-		IReadOnlyCollection<ValidationResult> result = Validate(instance);
-		return new ValueTask<IReadOnlyCollection<ValidationResult>>(result);
+		return new ValueTask<IReadOnlyCollection<ValidationResult>>(validator.Validate(instance));
 	}
 }
 

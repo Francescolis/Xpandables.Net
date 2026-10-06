@@ -27,6 +27,7 @@ namespace System.Collections;
 public static class ElementCollectionExtensions
 {
 	/// <summary>
+	/// Provides extension methods for sequences of <see cref="ElementEntry"/>.
 	/// </summary>
 	/// <param name="source">The sequence to act on.</param>
 	extension(IEnumerable<ElementEntry> source)

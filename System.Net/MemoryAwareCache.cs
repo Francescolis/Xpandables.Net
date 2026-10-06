@@ -202,7 +202,6 @@ public sealed class MemoryAwareCache<TKey, TValue> : IDisposable
 			{
 				WeakCacheEntry<TValue> entry = kvp.Value;
 
-				// Remove if expired or garbage collected
 				if (entry.IsExpired(_maxAge, utcNow) || !entry.TryGetValue(out _))
 				{
 					(entriesToRemove ??= []).Add(kvp);

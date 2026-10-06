@@ -57,8 +57,15 @@ public abstract class StateContext<TState> : IStateContext<TState>
 	/// class with the specified initial state.
 	/// </summary>
 	/// <param name="initialState">The initial state.</param>
-	protected StateContext(TState initialState) =>
-		TransitionToState(initialState);
+	/// <remarks>The initial state is not a transition: no hook runs and no event is raised (a derived class is not
+	/// constructed yet); the state only enters its context.</remarks>
+	/// <exception cref="ArgumentNullException">Thrown when the initial state is null.</exception>
+	protected StateContext(TState initialState)
+	{
+		ArgumentNullException.ThrowIfNull(initialState);
+		_currentState = initialState;
+		initialState.EnterStateContext(this);
+	}
 
 	/// <summary>
 	/// Transitions to the specified state with thread-safety and validation.

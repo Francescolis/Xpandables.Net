@@ -45,7 +45,7 @@ public sealed class ValidatorResolverTests
     [Fact]
     public void TargetType_ReturnsExpectedType()
     {
-        var resolver = new ValidatorResolver<TestEntity>();
+        IValidatorResolver resolver = new ValidatorResolver<TestEntity>();
 
         Assert.Equal(typeof(TestEntity), resolver.TargetType);
     }

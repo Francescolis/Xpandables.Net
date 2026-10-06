@@ -241,9 +241,10 @@ Result result = Result
 ```csharp
 Result<Product> result = FetchProduct(id);
 
-if (result.IsSuccess)            // [MemberNotNullWhen]: Value is not null here
+// A success may carry no value (NoContent, Accepted, Success(null)): Value is read as maybe null
+if (result.IsSuccess && result.Value is { } found)
 {
-    Console.WriteLine(result.Value.Name);
+    Console.WriteLine(found.Name);
 }
 
 // Type-checked access on any Result, without casting
@@ -261,27 +262,28 @@ Result<string> asString = result.ToResult<string>();
 
 `Match`, `Switch`, `Map`, `Bind`, `Select` and `SelectMany` compose `Result<TValue>`. On failure, `Map`/`Bind` carry
 the failing result over to the new value type. On success, `Map` keeps everything the result carries (status, title,
-detail, location, errors, headers, extensions and exception) with the mapped value.
+detail, location, errors, headers, extensions and exception) with the mapped value. Their delegates receive a
+`TValue?`: a success may carry no value (`NoContent`, `Accepted`), and then receives the default one.
 
 ```csharp
 Result<User> result = FetchUser(id);
 
 string message = result.Match(
-    ok: user => $"Found: {user.Name}",
+    ok: user => $"Found: {user?.Name}",
     fail: r => $"Error: {r.StatusCode}");
 
-Result<string> name = result.Map(user => user.Name);
-Result<Order> order = result.Bind(user => FetchOrder(user.Id));
+Result<string?> name = result.Map(user => user?.Name);
+Result<Order> order = result.Bind(user => user is null ? Result.NotFound<Order>("user", "No user.") : FetchOrder(user.Id));
 
 result.Switch(
-    ok: user => Console.WriteLine(user.Name),
+    ok: user => Console.WriteLine(user?.Name),
     fail: r => Console.WriteLine(r.StatusCode));
 
 // LINQ query syntax
 Result<OrderSummary> summary =
     from user in FetchUser(id)
-    from o in FetchOrder(user.Id)
-    select new OrderSummary(user.Name, o.Total);
+    from o in FetchOrder(user!.Id)        // FetchUser never succeeds without a user
+    select new OrderSummary(user.Name, o!.Total);
 ```
 
 ### Implicit Conversion

@@ -135,7 +135,8 @@ public abstract record Specification
 	}
 
 	/// <summary>
-	/// Creates a specification that combines multiple specifications using logical AND.
+	/// Creates a specification that combines multiple specifications using logical AND, with short-circuit
+	/// (<see cref="ExpressionType.AndAlso"/>): a specification is evaluated only when the ones before it are satisfied.
 	/// </summary>
 	/// <typeparam name="TSource">The type of object to which the specification is applied.</typeparam>
 	/// <param name="specifications">The specifications to combine.</param>
@@ -152,13 +153,14 @@ public abstract record Specification
 		ISpecification<TSource> result = specifications[0];
 		for (int i = 1; i < specifications.Length; i++)
 		{
-			result = result.And(specifications[i]);
+			result = AndAlso(result, specifications[i]);
 		}
 		return result;
 	}
 
 	/// <summary>
-	/// Creates a specification that combines multiple specifications using logical OR.
+	/// Creates a specification that combines multiple specifications using logical OR, with short-circuit
+	/// (<see cref="ExpressionType.OrElse"/>): a specification is evaluated only when the ones before it are not satisfied.
 	/// </summary>
 	/// <typeparam name="TSource">The type of object to which the specification is applied.</typeparam>
 	/// <param name="specifications">The specifications to combine.</param>
@@ -175,7 +177,7 @@ public abstract record Specification
 		ISpecification<TSource> result = specifications[0];
 		for (int i = 1; i < specifications.Length; i++)
 		{
-			result = result.Or(specifications[i]);
+			result = OrElse(result, specifications[i]);
 		}
 		return result;
 	}
@@ -321,7 +323,8 @@ public abstract record Specification
 	}
 
 	/// <summary>
-	/// Creates a specification that checks if a comparable value is greater than the specified value.
+	/// Creates a specification that checks if a comparable value is greater than the specified value: with the type's
+	/// <c>&gt;</c> operator, or <c>CompareTo(value) &gt; 0</c> for a type that has none (<see cref="string"/>).
 	/// </summary>
 	/// <typeparam name="TSource">The type of object to which the specification is applied.</typeparam>
 	/// <typeparam name="TValue">The type of the comparable value.</typeparam>
@@ -332,14 +335,12 @@ public abstract record Specification
 		where TValue : IComparable<TValue>
 	{
 		ArgumentNullException.ThrowIfNull(selector);
-		ParameterExpression parameter = selector.Parameters[0];
-		BinaryExpression greaterThan = Expression.GreaterThan(selector.Body, Expression.Constant(value, typeof(TValue)));
-		var lambda = Expression.Lambda<Func<TSource, bool>>(greaterThan, parameter);
-		return new Specification<TSource>(lambda);
+		return Compare(selector, value, ExpressionType.GreaterThan);
 	}
 
 	/// <summary>
-	/// Creates a specification that checks if a comparable value is less than the specified value.
+	/// Creates a specification that checks if a comparable value is less than the specified value: with the type's
+	/// <c>&lt;</c> operator, or <c>CompareTo(value) &lt; 0</c> for a type that has none (<see cref="string"/>).
 	/// </summary>
 	/// <typeparam name="TSource">The type of object to which the specification is applied.</typeparam>
 	/// <typeparam name="TValue">The type of the comparable value.</typeparam>
@@ -350,10 +351,32 @@ public abstract record Specification
 		where TValue : IComparable<TValue>
 	{
 		ArgumentNullException.ThrowIfNull(selector);
-		ParameterExpression parameter = selector.Parameters[0];
-		BinaryExpression lessThan = Expression.LessThan(selector.Body, Expression.Constant(value, typeof(TValue)));
-		var lambda = Expression.Lambda<Func<TSource, bool>>(lessThan, parameter);
-		return new Specification<TSource>(lambda);
+		return Compare(selector, value, ExpressionType.LessThan);
+	}
+
+	/// <summary>The selected value compared with <paramref name="value"/>: through the type's operator, which query
+	/// providers translate, else through <see cref="IComparable{T}.CompareTo(T)"/> against zero.</summary>
+	private static Specification<TSource> Compare<TSource, TValue>(
+		Expression<Func<TSource, TValue>> selector,
+		TValue value,
+		ExpressionType comparison)
+		where TValue : IComparable<TValue>
+	{
+		Expression constant = Expression.Constant(value, typeof(TValue));
+		Expression body;
+		try
+		{
+			body = Expression.MakeBinary(comparison, selector.Body, constant);
+		}
+		catch (InvalidOperationException)
+		{
+			// The type defines no such operator. The method is taken from a compiled expression: no reflection.
+			Expression<Func<TValue, TValue, int>> compareTo = static (left, right) => left.CompareTo(right);
+			MethodInfo method = ((MethodCallExpression)compareTo.Body).Method;
+			body = Expression.MakeBinary(comparison, Expression.Call(selector.Body, method, constant), Expression.Constant(0));
+		}
+
+		return new Specification<TSource>(Expression.Lambda<Func<TSource, bool>>(body, selector.Parameters[0]));
 	}
 
 	internal static Expression<Func<TSource, bool>> AndExpression<TSource>(
@@ -552,8 +575,8 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	}
 
 	/// <summary>
-	/// Combines the current specification with an additional predicate using a logical AND with short-circuit
-	/// (<see cref="ExpressionType.AndAlso"/>).
+	/// Combines the current specification with an additional predicate using a logical AND, without short-circuit
+	/// (<see cref="ExpressionType.And"/>).
 	/// </summary>
 	/// <remarks>The resulting specification is satisfied only if both the current specification and the
 	/// provided expression are satisfied for a given candidate.</remarks>
@@ -563,7 +586,7 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	public ISpecification<TSource> And(Expression<Func<TSource, bool>> expression)
 	{
 		ArgumentNullException.ThrowIfNull(expression);
-		return new Specification<TSource>(this, expression, ExpressionType.AndAlso);
+		return new Specification<TSource>(this, expression, ExpressionType.And);
 	}
 
 	/// <summary>
@@ -600,7 +623,7 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	}
 
 	/// <summary>
-	/// Creates a new specification that represents the logical OR, with short-circuit (<see cref="ExpressionType.OrElse"/>),
+	/// Creates a new specification that represents the logical OR, without short-circuit (<see cref="ExpressionType.Or"/>),
 	/// of the current specification and the provided expression.
 	/// </summary>
 	/// <param name="expression">An expression that defines the additional condition to combine with the current specification using a logical
@@ -610,7 +633,7 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	public ISpecification<TSource> Or(Expression<Func<TSource, bool>> expression)
 	{
 		ArgumentNullException.ThrowIfNull(expression);
-		return new Specification<TSource>(this, expression, ExpressionType.OrElse);
+		return new Specification<TSource>(this, expression, ExpressionType.Or);
 	}
 
 	/// <summary>
