@@ -41,6 +41,7 @@ internal sealed partial class PollingSubscription<TEntity> : IAsyncDisposable
 	private readonly ILogger _logger;
 	private readonly CancellationTokenSource _cts;
 	private readonly Task _loop;
+	private int _disposed;
 
 	/// <param name="lastPosition">The position of the last delivered event (the first delivered is after it).</param>
 	/// <param name="fetch">Reads the next batch of events after a position.</param>
@@ -122,6 +123,11 @@ internal sealed partial class PollingSubscription<TEntity> : IAsyncDisposable
 	/// <inheritdoc />
 	public async ValueTask DisposeAsync()
 	{
+		if (Interlocked.Exchange(ref _disposed, 1) != 0)
+		{
+			return;
+		}
+
 		await _cts.CancelAsync().ConfigureAwait(false);
 
 		// The loop never faults: it returns on cancellation and catches everything else.

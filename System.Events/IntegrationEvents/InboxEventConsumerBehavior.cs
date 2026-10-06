@@ -38,7 +38,7 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 	private readonly ILogger<InboxEventConsumerBehavior<TEvent, TEventConsumer>> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
 	/// <inheritdoc />
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Must catch all to record failure in inbox before rethrowing")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A consumer failure is recorded before it is rethrown; a failing recording or completion is logged, the claim expires.")]
 	public async Task ConsumeAsync(TEvent @event, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(@event);
@@ -73,19 +73,13 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 		try
 		{
 			await _inner.ConsumeAsync(@event, cancellationToken).ConfigureAwait(false);
-
-			await _inbox.CompleteAsync(
-				cancellationToken,
-				new CompletedInboxEvent(@event.EventId, consumer) { ClaimId = receiveResult.ClaimId }).ConfigureAwait(false);
 		}
 		catch (Exception exception)
 		{
 			try
 			{
-				// CancellationToken.None: this is a compensating action. When the failure *is* the
-				// cancellation, the caller's token would make FailAsync throw immediately, leaving
-				// the row stuck in PROCESSING until its visibility timeout expired. The scheduler
-				// records its completions, failures and releases the same way.
+				// CancellationToken.None: when the failure is the cancellation, the caller's token would fail the
+				// recording too, leaving the row in PROCESSING until its lease expires.
 				await _inbox.FailAsync(
 					CancellationToken.None,
 					new FailedInboxEvent(@event.EventId, consumer, exception.ToString()) { ClaimId = receiveResult.ClaimId }).ConfigureAwait(false);
@@ -97,6 +91,19 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 
 			throw;
 		}
+
+		// The consumer's side effects are done: neither a cancellation now nor a failing completion may mark the event
+		// failed and run it again. As the scheduler does, a completion that fails is logged and the claim left to expire.
+		try
+		{
+			await _inbox.CompleteAsync(
+				CancellationToken.None,
+				new CompletedInboxEvent(@event.EventId, consumer) { ClaimId = receiveResult.ClaimId }).ConfigureAwait(false);
+		}
+		catch (Exception exception)
+		{
+			LogInboxCompleteError(_logger, exception, @event.EventId, consumer);
+		}
 	}
 
 	[LoggerMessage(Level = LogLevel.Debug, Message = "Inbox skipped handling for event {EventId} (consumer {Consumer}) with status {Status}")]
@@ -107,4 +114,7 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 
 	[LoggerMessage(Level = LogLevel.Error, Message = "Failed to mark inbox event {EventId} as failed for consumer {Consumer}")]
 	private static partial void LogInboxFailError(ILogger logger, Exception exception, Guid eventId, string consumer);
+
+	[LoggerMessage(Level = LogLevel.Error, Message = "Failed to mark inbox event {EventId} as processed for consumer {Consumer}; its claim expires")]
+	private static partial void LogInboxCompleteError(ILogger logger, Exception exception, Guid eventId, string consumer);
 }

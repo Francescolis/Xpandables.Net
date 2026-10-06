@@ -169,6 +169,22 @@ public sealed class SubscriptionTests : IDisposable
 	}
 
 	[Fact]
+	public async Task Subscription_DisposedTwice_DoesNotThrow()
+	{
+		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
+		IAsyncDisposable subscription = scope.ServiceProvider.GetRequiredService<IEventStore>().SubscribeToStream(new SubscribeToStreamRequest
+		{
+			StreamId = Guid.CreateVersion7(),
+			FromVersion = 0,
+			PollingInterval = Poll,
+			OnEvent = _ => ValueTask.CompletedTask,
+		});
+
+		await subscription.DisposeAsync();
+		await subscription.DisposeAsync();
+	}
+
+	[Fact]
 	public async Task AllStreams_CommitLag_HidesAYoungerRow()
 	{
 		Guid id = Guid.CreateVersion7();

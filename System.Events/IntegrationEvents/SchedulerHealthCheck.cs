@@ -43,15 +43,15 @@ public sealed class SchedulerHealthCheck(
 	IOptionsMonitor<SchedulerOptions> options,
 	IServiceScopeFactory? scopeFactory = null) : IHealthCheck
 {
+	private readonly IScheduler _scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
+	private readonly IOptionsMonitor<SchedulerOptions> _options = options ?? throw new ArgumentNullException(nameof(options));
+
 	/// <inheritdoc />
 	public async Task<HealthCheckResult> CheckHealthAsync(
 		HealthCheckContext context,
 		CancellationToken cancellationToken = default)
 	{
-		ArgumentNullException.ThrowIfNull(scheduler);
-		ArgumentNullException.ThrowIfNull(options);
-
-		SchedulerOptions current = options.CurrentValue;
+		SchedulerOptions current = _options.CurrentValue;
 
 		if (!current.EnableHealthChecks)
 		{
@@ -63,7 +63,7 @@ public sealed class SchedulerHealthCheck(
 			return HealthCheckResult.Healthy("Scheduler is disabled.");
 		}
 
-		int failures = scheduler.ConsecutiveFailures;
+		int failures = _scheduler.ConsecutiveFailures;
 
 		var data = new Dictionary<string, object>(StringComparer.Ordinal)
 		{

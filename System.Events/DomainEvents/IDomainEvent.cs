@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -103,7 +104,10 @@ public interface IDomainEvent : IEvent
     /// Adds metadata to the event.
     /// </summary>
     /// <param name="key">The metadata key.</param>
-    /// <param name="value">The metadata value (must be JSON-serializable).</param>
+    /// <param name="value">The metadata value: <see langword="null"/>, a string, a boolean, a number, a character, a
+    /// <see cref="Guid"/>, or a date, time or duration (<see cref="DateTime"/>, <see cref="DateTimeOffset"/>,
+    /// <see cref="DateOnly"/>, <see cref="TimeOnly"/>, <see cref="TimeSpan"/>). Numbers are read back as
+    /// <see cref="long"/> or <see cref="double"/>; the other values, except booleans, as invariant strings.</param>
     /// <returns>The event domain with the added metadata.</returns>
     IDomainEvent WithMetadata(string key, object? value);
 }
@@ -193,8 +197,7 @@ public sealed class DomainEventMetaDataJsonStringConverter : JsonConverter<IRead
             string propertyName = reader.GetString()!;
             reader.Read();
 
-            object? value = ReadValue(ref reader, options);
-            dictionary[propertyName] = value;
+            dictionary[propertyName] = ReadValue(ref reader);
         }
 
         return dictionary;
@@ -214,57 +217,93 @@ public sealed class DomainEventMetaDataJsonStringConverter : JsonConverter<IRead
         foreach (KeyValuePair<string, object?> kvp in value)
         {
             writer.WritePropertyName(kvp.Key);
-            WriteValue(writer, kvp.Value, options);
+            WriteValue(writer, kvp.Value);
         }
 
         writer.WriteEndObject();
     }
 
-    private static object? ReadValue(ref Utf8JsonReader reader, JsonSerializerOptions options) =>
+    private static object? ReadValue(ref Utf8JsonReader reader) =>
         reader.TokenType switch
         {
             JsonTokenType.String => reader.GetString(),
-            JsonTokenType.Number => reader.TryGetInt64(out long longValue) ? longValue : reader.GetDouble(),
+            JsonTokenType.Number => reader.TryGetInt64(out long longValue) ? longValue : (object)reader.GetDouble(),
             JsonTokenType.True => true,
             JsonTokenType.False => false,
             JsonTokenType.Null => null,
             _ => throw new JsonException($"Unsupported token type: {reader.TokenType}")
         };
 
-    private static void WriteValue(Utf8JsonWriter writer, object? value, JsonSerializerOptions options)
+    // Numbers are written as JSON numbers; dates, times, identifiers and characters as invariant strings.
+    private static void WriteValue(Utf8JsonWriter writer, object? value)
     {
-        if (value is null)
+        switch (value)
         {
-            writer.WriteNullValue();
-        }
-        else
-        {
-            switch (value)
-            {
-                case string str:
-                    writer.WriteStringValue(str);
-                    break;
-                case long l:
-                    writer.WriteNumberValue(l);
-                    break;
-                case int i:
-                    writer.WriteNumberValue(i);
-                    break;
-                case double d:
-                    writer.WriteNumberValue(d);
-                    break;
-                case float f:
-                    writer.WriteNumberValue(f);
-                    break;
-                case decimal dec:
-                    writer.WriteNumberValue(dec);
-                    break;
-                case bool b:
-                    writer.WriteBooleanValue(b);
-                    break;
-                default:
-                    throw new JsonException($"Unsupported value type: {value.GetType()}");
-            }
+            case null:
+                writer.WriteNullValue();
+                break;
+            case string text:
+                writer.WriteStringValue(text);
+                break;
+            case bool boolean:
+                writer.WriteBooleanValue(boolean);
+                break;
+            case long number:
+                writer.WriteNumberValue(number);
+                break;
+            case int number:
+                writer.WriteNumberValue(number);
+                break;
+            case short number:
+                writer.WriteNumberValue(number);
+                break;
+            case sbyte number:
+                writer.WriteNumberValue(number);
+                break;
+            case ulong number:
+                writer.WriteNumberValue(number);
+                break;
+            case uint number:
+                writer.WriteNumberValue(number);
+                break;
+            case ushort number:
+                writer.WriteNumberValue(number);
+                break;
+            case byte number:
+                writer.WriteNumberValue(number);
+                break;
+            case double number:
+                writer.WriteNumberValue(number);
+                break;
+            case float number:
+                writer.WriteNumberValue(number);
+                break;
+            case decimal number:
+                writer.WriteNumberValue(number);
+                break;
+            case char character:
+                writer.WriteStringValue(new ReadOnlySpan<char>(in character));
+                break;
+            case Guid guid:
+                writer.WriteStringValue(guid);
+                break;
+            case DateTime dateTime:
+                writer.WriteStringValue(dateTime);
+                break;
+            case DateTimeOffset dateTimeOffset:
+                writer.WriteStringValue(dateTimeOffset);
+                break;
+            case DateOnly date:
+                writer.WriteStringValue(date.ToString("O", CultureInfo.InvariantCulture));
+                break;
+            case TimeOnly time:
+                writer.WriteStringValue(time.ToString("O", CultureInfo.InvariantCulture));
+                break;
+            case TimeSpan span:
+                writer.WriteStringValue(span.ToString("c", CultureInfo.InvariantCulture));
+                break;
+            default:
+                throw new JsonException($"Unsupported value type: {value.GetType()}");
         }
     }
 }

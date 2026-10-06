@@ -24,10 +24,13 @@ public sealed class PostgreSqlEventTableScripts : IEventTableScriptProvider
 	/// <inheritdoc />
 	public string GetCreateAllTablesScript(
 		string schema = "Event",
-		string? eventDomain = "EventDomain",
-		string? eventInbox = "EventInbox",
-		string? eventOutbox = "EventOutbox",
-		string? eventSnapshot = "EventSnapshot") => $$"""
+		string eventDomain = "EventDomain",
+		string eventInbox = "EventInbox",
+		string eventOutbox = "EventOutbox",
+		string eventSnapshot = "EventSnapshot")
+	{
+		EventTableScriptProviders.ThrowIfInvalidNames(schema, eventDomain, eventInbox, eventOutbox, eventSnapshot);
+		return $$"""
 CREATE SCHEMA IF NOT EXISTS "{{schema}}";
 
 CREATE TABLE IF NOT EXISTS "{{schema}}"."{{eventDomain}}" (
@@ -113,17 +116,22 @@ CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Sequence" ON "{{schema}}"."{{even
 
 CREATE INDEX IF NOT EXISTS "IX_{{eventSnapshot}}_OwnerId_Sequence" ON "{{schema}}"."{{eventSnapshot}}" ("OwnerId", "Sequence" DESC);
 """;
+	}
 
 	/// <inheritdoc />
 	public string GetDropAllTablesScript(
 		string schema = "Event",
-		string? eventDomain = "EventDomain",
-		string? eventInbox = "EventInbox",
-		string? eventOutbox = "EventOutbox",
-		string? eventSnapshot = "EventSnapshot") => $$"""
+		string eventDomain = "EventDomain",
+		string eventInbox = "EventInbox",
+		string eventOutbox = "EventOutbox",
+		string eventSnapshot = "EventSnapshot")
+	{
+		EventTableScriptProviders.ThrowIfInvalidNames(schema, eventDomain, eventInbox, eventOutbox, eventSnapshot);
+		return $$"""
 DROP TABLE IF EXISTS "{{schema}}"."{{eventSnapshot}}";
 DROP TABLE IF EXISTS "{{schema}}"."{{eventOutbox}}";
 DROP TABLE IF EXISTS "{{schema}}"."{{eventInbox}}";
 DROP TABLE IF EXISTS "{{schema}}"."{{eventDomain}}";
 """;
+	}
 }

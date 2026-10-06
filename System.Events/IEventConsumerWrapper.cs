@@ -39,7 +39,6 @@ public interface IEventConsumerWrapper
 	/// <param name="event">The object instance to be consumed. Cannot be null.</param>
 	/// <param name="cancellationToken">A token that can be used to request cancellation of the asynchronous operation.</param>
 	/// <returns>A task that represents the asynchronous consumption operation.</returns>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
 	Task ConsumeAsync(object @event, CancellationToken cancellationToken = default);
 }
 

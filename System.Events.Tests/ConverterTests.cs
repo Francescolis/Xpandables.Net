@@ -11,7 +11,7 @@ public sealed class ConverterTests
 		new CacheTypeResolver(new Dictionary<string, Type> { [nameof(SqliteDeposited)] = typeof(SqliteDeposited) }),
 		new DefaultJsonSerializerContext(new JsonSerializerOptions { TypeInfoResolver = SqliteEventsJsonContext.Default }));
 
-	[Fact] // guard
+	[Fact]
 	public void Domain_RoundTrips()
 	{
 		var deposited = new SqliteDeposited { StreamId = Guid.CreateVersion7(), StreamVersion = 3, Amount = 4.5m };
@@ -21,7 +21,54 @@ public sealed class ConverterTests
 		Assert.Equal((deposited.EventId, deposited.StreamId, 3L, 4.5m), (read.EventId, read.StreamId, read.StreamVersion, read.Amount));
 	}
 
-	[Fact] // guard
+	[Fact]
+	public void Domain_MetadataOfThePrimitives_IsWrittenAsJsonValues()
+	{
+		var id = new Guid("0199b0a4-7c3e-7d2a-9f10-1a2b3c4d5e6f");
+		IDomainEvent deposited = new SqliteDeposited { StreamId = Guid.CreateVersion7(), Amount = 1m }
+			.WithMetadata("guid", id)
+			.WithMetadata("dateTime", new DateTime(2026, 10, 6, 10, 30, 0, DateTimeKind.Utc))
+			.WithMetadata("dateTimeOffset", new DateTimeOffset(2026, 10, 6, 12, 30, 0, TimeSpan.FromHours(2)))
+			.WithMetadata("dateOnly", new DateOnly(2026, 10, 6))
+			.WithMetadata("timeOnly", new TimeOnly(12, 30))
+			.WithMetadata("timeSpan", TimeSpan.FromMinutes(90))
+			.WithMetadata("char", 'x')
+			.WithMetadata("byte", (byte)1)
+			.WithMetadata("sbyte", (sbyte)-2)
+			.WithMetadata("short", (short)-3)
+			.WithMetadata("ushort", (ushort)4)
+			.WithMetadata("uint", 5u)
+			.WithMetadata("ulong", 6ul)
+			.WithMetadata("double", 1.5);
+
+		IDomainEvent read = Domain.ConvertDataToEvent(Domain.ConvertEventToData(deposited));
+
+		var expected = new Dictionary<string, object?>
+			{
+				["guid"] = "0199b0a4-7c3e-7d2a-9f10-1a2b3c4d5e6f",
+				["dateTime"] = "2026-10-06T10:30:00Z",
+				["dateTimeOffset"] = "2026-10-06T12:30:00+02:00",
+				["dateOnly"] = "2026-10-06",
+				["timeOnly"] = "12:30:00.0000000",
+				["timeSpan"] = "01:30:00",
+				["char"] = "x",
+				["byte"] = 1L,
+				["sbyte"] = -2L,
+				["short"] = -3L,
+				["ushort"] = 4L,
+				["uint"] = 5L,
+				["ulong"] = 6L,
+				["double"] = 1.5,
+			};
+
+		Assert.Equal(expected.Count, read.Metadata.Count);
+		foreach ((string key, object? value) in expected)
+		{
+			Assert.Equal((key, value), (key, read.Metadata[key]));
+		}
+	}
+
+	[Fact]
 	public void Domain_UnknownEventName_ThrowsInvalidOperation()
 	{
 		DataEventDomain written = Domain.ConvertEventToData(new SqliteDeposited { StreamId = Guid.CreateVersion7(), Amount = 1m });

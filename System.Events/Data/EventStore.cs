@@ -343,19 +343,7 @@ public sealed class EventStore<
 
 		await foreach (TDataEventDomain? entity in _domainRepository.QueryAsync(query, cancellationToken).ConfigureAwait(false))
 		{
-			yield return new EnvelopeResult
-			{
-				Event = _domainConverter.ConvertDataToEvent(entity),
-				EventId = entity.KeyId,
-				EventName = entity.EventName,
-				GlobalPosition = entity.Sequence,
-				OccurredOn = StoredTime.ToOffset(entity.CreatedOn),
-				StreamId = entity.StreamId,
-				StreamName = entity.StreamName,
-				StreamVersion = entity.StreamVersion,
-				CausationId = entity.CausationId,
-				CorrelationId = entity.CorrelationId
-			};
+			yield return ToEnvelope(entity);
 		}
 	}
 
@@ -370,21 +358,23 @@ public sealed class EventStore<
 
 		await foreach (TDataEventDomain? entity in _domainRepository.QueryAsync(query, cancellationToken).ConfigureAwait(false))
 		{
-			yield return new EnvelopeResult
-			{
-				Event = _domainConverter.ConvertDataToEvent(entity),
-				EventId = entity.KeyId,
-				EventName = entity.EventName,
-				GlobalPosition = entity.Sequence,
-				OccurredOn = StoredTime.ToOffset(entity.CreatedOn),
-				StreamId = entity.StreamId,
-				StreamName = entity.StreamName,
-				StreamVersion = entity.StreamVersion,
-				CausationId = entity.CausationId,
-				CorrelationId = entity.CorrelationId
-			};
+			yield return ToEnvelope(entity);
 		}
 	}
+
+	private EnvelopeResult ToEnvelope(TDataEventDomain entity) => new()
+	{
+		Event = _domainConverter.ConvertDataToEvent(entity),
+		EventId = entity.KeyId,
+		EventName = entity.EventName,
+		GlobalPosition = entity.Sequence,
+		OccurredOn = StoredTime.ToOffset(entity.CreatedOn),
+		StreamId = entity.StreamId,
+		StreamName = entity.StreamName,
+		StreamVersion = entity.StreamVersion,
+		CausationId = entity.CausationId,
+		CorrelationId = entity.CorrelationId
+	};
 
 	/// <inheritdoc/>
 	public async Task<bool> StreamExistsAsync(Guid streamId, CancellationToken cancellationToken = default)

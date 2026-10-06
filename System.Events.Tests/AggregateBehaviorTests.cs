@@ -61,7 +61,7 @@ public sealed class AggregateBehaviorTests
 		Assert.Equal(-1, failing.StreamVersion);
 	}
 
-	[Fact] // pin: a throwing handler takes back the business version of its event and of the events it raised
+	[Fact] // a throwing handler takes back the business version of its event and of the events it raised
 	public void ThrowingHandler_AfterANestedEvent_RestoresTheBusinessVersion()
 	{
 		var aggregate = new SignificantFailing();
@@ -95,6 +95,16 @@ public sealed class AggregateBehaviorTests
 		shop.Start(Guid.CreateVersion7());
 
 		Assert.Throws<ArgumentException>(() => shop.AppendEvent(new CascadeFollowed { StreamId = Guid.CreateVersion7() }));
+	}
+
+	[Fact]
+	public void EventWithoutAHandler_ThrowsInvalidOperation()
+	{
+		var shop = new Cascade();
+		var unhandled = new FailingEvent { StreamId = Guid.CreateVersion7() };
+
+		Assert.Throws<InvalidOperationException>(() => shop.AppendEvent(unhandled));
+		Assert.Throws<InvalidOperationException>(() => shop.LoadFromHistory([unhandled]));
 	}
 
 	[Fact]

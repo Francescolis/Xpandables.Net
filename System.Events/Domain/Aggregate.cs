@@ -75,13 +75,6 @@ public abstract class Aggregate : IAggregate
 	}
 
 	/// <inheritdoc />
-	public void Replay(IEnumerable<IDomainEvent> history)
-	{
-		ArgumentNullException.ThrowIfNull(history);
-		LoadFromHistory(history);
-	}
-
-	/// <inheritdoc />
 	public void LoadFromHistory(IEnumerable<IDomainEvent> events)
 	{
 		ArgumentNullException.ThrowIfNull(events);
@@ -226,7 +219,6 @@ public abstract class Aggregate : IAggregate
 	/// not depend on the order, as a count does.
 	/// </summary>
 	/// <param name="event">The domain event being applied.</param>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
 	protected virtual void UpdateBusinessVersionFromEvent(IDomainEvent @event)
 	{
 		ArgumentNullException.ThrowIfNull(@event);
@@ -241,7 +233,6 @@ public abstract class Aggregate : IAggregate
 	/// Determines if an event represents a significant business change.
 	/// </summary>
 	/// <param name="event">The domain event to evaluate.</param>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
 	protected virtual bool IsSignificantBusinessEvent(IDomainEvent @event) => false;
 
 	private void Apply(IDomainEvent @event)
@@ -255,11 +246,7 @@ public abstract class Aggregate : IAggregate
 			}
 		}
 
-		if (!_eventHandlers.TryGetValue(@event.GetType(), out Action<IDomainEvent>? handler))
-		{
-			throw new UnauthorizedAccessException(
-				$"The submitted event {@event.GetType().Name} is not authorized.");
-		}
+		Action<IDomainEvent> handler = GetHandler(@event);
 
 		// The version is taken and the event queued before the handler runs, so that an event the handler raises gets
 		// the next version, after this one. A handler that throws takes back this event and everything it raised.
@@ -305,20 +292,20 @@ public abstract class Aggregate : IAggregate
 
 	private void Mutate(IDomainEvent @event)
 	{
-		if (_eventHandlers.TryGetValue(@event.GetType(), out Action<IDomainEvent>? handler))
-		{
-			// Capture identity at first application.
-			if (StreamId == Guid.Empty && @event.StreamId != Guid.Empty)
-			{
-				StreamId = @event.StreamId;
-			}
+		Action<IDomainEvent> handler = GetHandler(@event);
 
-			handler(@event);
-		}
-		else
+		// Capture identity at first application.
+		if (StreamId == Guid.Empty && @event.StreamId != Guid.Empty)
 		{
-			throw new UnauthorizedAccessException(
-				$"The submitted event {@event.GetType().Name} is not authorized.");
+			StreamId = @event.StreamId;
 		}
+
+		handler(@event);
 	}
+
+	private Action<IDomainEvent> GetHandler(IDomainEvent @event) =>
+		_eventHandlers.TryGetValue(@event.GetType(), out Action<IDomainEvent>? handler)
+			? handler
+			: throw new InvalidOperationException(
+				$"{GetType().Name} has no handler for the event {@event.GetType().Name}: register one with On<{@event.GetType().Name}>.");
 }

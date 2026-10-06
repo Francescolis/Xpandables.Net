@@ -52,7 +52,7 @@ public sealed class EventsReflectionFreeTests
 		counter.Increment(id);
 
 		Assert.Equal(2, counter.Count);
-		Assert.Throws<UnauthorizedAccessException>(() => counter.Unhandled(id));
+		Assert.Throws<InvalidOperationException>(() => counter.Unhandled(id));
 	}
 
 	[Fact]

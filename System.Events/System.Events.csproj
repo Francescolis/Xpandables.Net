@@ -9,6 +9,10 @@
     <RootNamespace>System.Events</RootNamespace>
     <PackageId>Xpandables.Events</PackageId>
     <PackageTags>events, event-sourcing, outbox, inbox, aggregate, domain-events, integration-events, IEventPublisher, aot</PackageTags>
+
+    <!-- CA1716: the parameters carrying an event are named "event" across the public API (@event in C#). It is the
+         domain's word, and a keyword only for overriders in C# and Visual Basic, who escape or rename it. -->
+    <NoWarn>$(NoWarn);CA1716</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

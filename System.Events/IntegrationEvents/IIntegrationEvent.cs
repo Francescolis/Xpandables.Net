@@ -116,14 +116,12 @@ public abstract record IntegrationEvent<TDomainEvent> : IntegrationEvent, IInteg
 	IDomainEvent IDomainEventCarrier.CarriedDomainEvent => DomainEvent;
 
 	/// <inheritdoc/>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0047:Remove unnecessary parentheses", Justification = "<Pending>")]
 	public override IIntegrationEvent<TDomainEvent> WithCausation(string causationId) =>
-		(IIntegrationEvent<TDomainEvent>)(base.WithCausation(causationId));
+		(IIntegrationEvent<TDomainEvent>)base.WithCausation(causationId);
 
 	/// <inheritdoc/>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0047:Remove unnecessary parentheses", Justification = "<Pending>")]
 	public override IIntegrationEvent<TDomainEvent> WithCorrelation(string correlationId) =>
-		(IIntegrationEvent<TDomainEvent>)(base.WithCorrelation(correlationId));
+		(IIntegrationEvent<TDomainEvent>)base.WithCorrelation(correlationId);
 }
 
 /// <summary>
