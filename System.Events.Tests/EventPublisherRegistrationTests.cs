@@ -120,5 +120,57 @@ public sealed class EventPublisherRegistrationTests
         Assert.Same(publisher, subscriber);
     }
 
+    [Fact]
+    public void AddXEventPublisher_Twice_RegistersOneSubscriberAndOneRegistry()
+    {
+        var services = new ServiceCollection();
+        services.AddXEventPublisher();
+        services.AddXEventPublisher();
+
+        Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IEventSubscriber));
+        Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IEventConsumerRegistry));
+    }
+
+    [Fact]
+    public void AddXEventPublisher_KeepsAnEarlierRegistry()
+    {
+        var registry = new DynamicEventConsumerRegistry();
+        var services = new ServiceCollection();
+        services.AddSingleton<IEventConsumerRegistry>(registry);
+        services.AddXEventPublisher(EventRegistryMode.Static);
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        Assert.Same(registry, provider.GetRequiredService<IEventConsumerRegistry>());
+    }
+
+    [Fact]
+    public void AddXHostedScheduler_Twice_KeepsTheFirstSchedulerAndOneHostedService()
+    {
+        var services = new ServiceCollection();
+        services.AddXHostedScheduler<IdleHostedScheduler>();
+        services.AddXHostedScheduler();
+
+        Assert.Equal(
+            typeof(IdleHostedScheduler),
+            Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IHostedScheduler)).ImplementationType);
+        Assert.Single(services, descriptor => descriptor.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService));
+    }
+
+    private sealed class IdleHostedScheduler : IHostedScheduler
+    {
+        public int ConsecutiveFailures => 0;
+
+        public Task ScheduleAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public void Dispose()
+        {
+        }
+    }
+
     private sealed record TestIntegrationEvent : IntegrationEvent;
 }

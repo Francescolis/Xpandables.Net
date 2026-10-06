@@ -37,10 +37,10 @@ public static class EventTableScriptExporter
 		IEventTableScriptProvider provider,
 		string directory,
 		string schema = "Event",
-		string? eventDomain = "EventDomain",
-		string? eventInbox = "EventInbox",
-		string? eventOutbox = "EventOutbox",
-		string? eventSnapshot = "EventSnapshot")
+		string eventDomain = "EventDomain",
+		string eventInbox = "EventInbox",
+		string eventOutbox = "EventOutbox",
+		string eventSnapshot = "EventSnapshot")
 	{
 		ArgumentNullException.ThrowIfNull(provider);
 		ArgumentException.ThrowIfNullOrWhiteSpace(directory);

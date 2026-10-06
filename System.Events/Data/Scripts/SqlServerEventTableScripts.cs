@@ -25,10 +25,13 @@ public sealed class SqlServerEventTableScripts : IEventTableScriptProvider
 	/// <inheritdoc />
 	public string GetCreateAllTablesScript(
 		string schema = "Event",
-		string? eventDomain = "EventDomain",
-		string? eventInbox = "EventInbox",
-		string? eventOutbox = "EventOutbox",
-		string? eventSnapshot = "EventSnapshot") => $$"""
+		string eventDomain = "EventDomain",
+		string eventInbox = "EventInbox",
+		string eventOutbox = "EventOutbox",
+		string eventSnapshot = "EventSnapshot")
+	{
+		EventTableScriptProviders.ThrowIfInvalidNames(schema, eventDomain, eventInbox, eventOutbox, eventSnapshot);
+		return $$"""
 IF NOT EXISTS (SELECT * FROM sys.schemas WHERE name = '{{schema}}')
     EXEC('CREATE SCHEMA [{{schema}}]');
 
@@ -137,17 +140,22 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventSnapshot}}_Sequ
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventSnapshot}}_OwnerId_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventSnapshot}}]'))
     CREATE INDEX [IX_{{eventSnapshot}}_OwnerId_Sequence] ON [{{schema}}].[{{eventSnapshot}}] ([OwnerId], [Sequence] DESC);
 """;
+	}
 
 	/// <inheritdoc />
 	public string GetDropAllTablesScript(
 		string schema = "Event",
-		string? eventDomain = "EventDomain",
-		string? eventInbox = "EventInbox",
-		string? eventOutbox = "EventOutbox",
-		string? eventSnapshot = "EventSnapshot") => $$"""
+		string eventDomain = "EventDomain",
+		string eventInbox = "EventInbox",
+		string eventOutbox = "EventOutbox",
+		string eventSnapshot = "EventSnapshot")
+	{
+		EventTableScriptProviders.ThrowIfInvalidNames(schema, eventDomain, eventInbox, eventOutbox, eventSnapshot);
+		return $$"""
 DROP TABLE IF EXISTS [{{schema}}].[{{eventSnapshot}}];
 DROP TABLE IF EXISTS [{{schema}}].[{{eventOutbox}}];
 DROP TABLE IF EXISTS [{{schema}}].[{{eventInbox}}];
 DROP TABLE IF EXISTS [{{schema}}].[{{eventDomain}}];
 """;
+	}
 }

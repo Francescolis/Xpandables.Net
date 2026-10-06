@@ -128,71 +128,80 @@ public sealed partial class AggregateStore<TAggregate>(
 			return AppendResult.Empty;
 		}
 
-		IDomainEvent[] enriched = [.. pending.Select(_eventEnricher.Enrich)];
-		long expectedVersion = aggregate.ExpectedStreamVersion;
-
-		IDataTransaction transaction = await _unitOfWork
-			.BeginTransactionAsync(cancellationToken: cancellationToken)
-			.ConfigureAwait(false);
-
+		IDataTransaction? transaction = null;
 		AppendResult result = AppendResult.Empty;
 		IIntegrationEvent[] outgoing;
-		await using (transaction.ConfigureAwait(false))
+		try
 		{
-			try
+			IDomainEvent[] enriched = [.. pending.Select(_eventEnricher.Enrich)];
+			long expectedVersion = aggregate.ExpectedStreamVersion;
+
+			transaction = await _unitOfWork
+				.BeginTransactionAsync(cancellationToken: cancellationToken)
+				.ConfigureAwait(false);
+
+			if (enriched.Length > 0)
 			{
-				if (enriched.Length > 0)
+				result = await _eventStore
+					.AppendToStreamAsync(
+						new AppendRequest { StreamId = aggregate.StreamId, Events = enriched, ExpectedVersion = expectedVersion },
+						cancellationToken)
+					.ConfigureAwait(false);
+
+				await AppendSnapshotIfDueAsync(aggregate, expectedVersion, cancellationToken).ConfigureAwait(false);
+
+				// The consumers run in this store's scope, so that what they queue lands in this transaction; without an
+				// ambient request scope they would get a scope of their own.
+				using (RequestScopeAccessor.Current is null && _serviceProvider is not null
+					? RequestScopeAccessor.BeginScope(_serviceProvider)
+					: null)
 				{
-					result = await _eventStore
-						.AppendToStreamAsync(
-							new AppendRequest { StreamId = aggregate.StreamId, Events = enriched, ExpectedVersion = expectedVersion },
-							cancellationToken)
-						.ConfigureAwait(false);
-
-					await AppendSnapshotIfDueAsync(aggregate, expectedVersion, cancellationToken).ConfigureAwait(false);
-
-					// The consumers run in this store's scope, so that what they queue lands in this transaction; without an
-					// ambient request scope they would get a scope of their own.
-					using (RequestScopeAccessor.Current is null && _serviceProvider is not null
-						? RequestScopeAccessor.BeginScope(_serviceProvider)
-						: null)
+					foreach (IDomainEvent enrichedEvent in enriched)
 					{
-						foreach (IDomainEvent enrichedEvent in enriched)
-						{
-							await _publisher
-								.PublishAsync(enrichedEvent, cancellationToken)
-								.ConfigureAwait(false);
-						}
+						await _publisher
+							.PublishAsync(enrichedEvent, cancellationToken)
+							.ConfigureAwait(false);
 					}
 				}
+			}
 
-				// Drained after publishing: integration events added by domain consumers belong to this transaction.
-				outgoing = [.. integrationEvents, .. carried, .. _pendingIntegrationEvents.Drain()];
-				if (outgoing.Length > 0)
-				{
-					await _outboxStore
-						.EnqueueAsync(outgoing, cancellationToken)
-						.ConfigureAwait(false);
-				}
-
-				await transaction
-					.CommitAsync(cancellationToken)
+			// Drained after publishing: integration events added by domain consumers belong to this transaction.
+			outgoing = [.. integrationEvents, .. carried, .. _pendingIntegrationEvents.Drain()];
+			if (outgoing.Length > 0)
+			{
+				await _outboxStore
+					.EnqueueAsync(outgoing, cancellationToken)
 					.ConfigureAwait(false);
 			}
-			catch
+
+			await transaction
+				.CommitAsync(cancellationToken)
+				.ConfigureAwait(false);
+		}
+		catch
+		{
+			// The aggregate keeps its uncommitted events and the carried integration events go back, whatever failed (the
+			// enricher and the transaction's start included); those the consumers added are dropped, a retry publishes again
+			// and they add them again.
+			_ = _pendingIntegrationEvents.Drain().Count();
+			if (carried.Length > 0)
 			{
-				// The aggregate keeps its uncommitted events and the carried integration events go back; those the consumers
-				// added are dropped, a retry publishes again and they add them again.
-				_ = _pendingIntegrationEvents.Drain().Count();
-				if (carried.Length > 0)
-				{
-					_pendingIntegrationEvents.AddRange(carried);
-				}
+				_pendingIntegrationEvents.AddRange(carried);
+			}
 
-				// A cancelled operation must still roll back; a failing rollback must not hide the failure that caused it.
+			// A cancelled operation must still roll back; a failing rollback must not hide the failure that caused it.
+			if (transaction is not null)
+			{
 				await RollbackKeepingTheFailureAsync(transaction).ConfigureAwait(false);
+			}
 
-				throw;
+			throw;
+		}
+		finally
+		{
+			if (transaction is not null)
+			{
+				await transaction.DisposeAsync().ConfigureAwait(false);
 			}
 		}
 

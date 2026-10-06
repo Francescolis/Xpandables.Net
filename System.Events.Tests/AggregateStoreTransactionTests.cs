@@ -50,6 +50,41 @@ public sealed class AggregateStoreTransactionTests
 	}
 
 	[Fact]
+	public async Task AppendAsync_BeginTransactionFails_PutsTheCarriedIntegrationEventsBack()
+	{
+		var beginFailure = new InvalidOperationException("begin failed");
+		var pending = new PendingIntegrationEvents();
+		var carried = new InboxProbeEvent();
+		pending.Add(carried);
+		AggregateStore<ProbeCounter> store = Create(
+			new FakeUnitOfWork(active: false) { BeginFailure = beginFailure }, new CountingTrigger(), new ListOutbox(), pending: pending);
+		var counter = new ProbeCounter();
+		counter.Increment(Guid.CreateVersion7());
+
+		InvalidOperationException thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => store.AppendAsync(counter));
+
+		Assert.Same(beginFailure, thrown);
+		Assert.Same(carried, Assert.Single(pending.Snapshot()));
+	}
+
+	[Fact]
+	public async Task AppendAsync_EnricherFails_PutsTheCarriedIntegrationEventsBack()
+	{
+		var pending = new PendingIntegrationEvents();
+		var carried = new InboxProbeEvent();
+		pending.Add(carried);
+		var unitOfWork = new FakeUnitOfWork(active: false);
+		AggregateStore<ProbeCounter> store = Create(unitOfWork, new CountingTrigger(), new ListOutbox(), pending: pending, enricher: new FailingEnricher());
+		var counter = new ProbeCounter();
+		counter.Increment(Guid.CreateVersion7());
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() => store.AppendAsync(counter));
+
+		Assert.Same(carried, Assert.Single(pending.Snapshot()));
+		Assert.Null(unitOfWork.Last);
+	}
+
+	[Fact]
 	public async Task AppendAsync_InsideAnActiveTransaction_SignalsOnlyAfterTheOuterCommit()
 	{
 		var trigger = new CountingTrigger();
@@ -102,15 +137,17 @@ public sealed class AggregateStoreTransactionTests
 		FakeUnitOfWork unitOfWork,
 		CountingTrigger trigger,
 		ListOutbox outbox,
-		Microsoft.Extensions.Logging.ILogger<AggregateStore<ProbeCounter>>? logger = null) =>
+		Microsoft.Extensions.Logging.ILogger<AggregateStore<ProbeCounter>>? logger = null,
+		IPendingIntegrationEvents? pending = null,
+		IDomainEventEnricher? enricher = null) =>
 		new(
 			new FakeEventStore(),
-			new IdentityEnricher(),
+			enricher ?? new IdentityEnricher(),
 			Options.Create(new SnapshotOptions()),
 			outbox,
 			new NoPublisher(),
 			unitOfWork,
-			new PendingIntegrationEvents(),
+			pending ?? new PendingIntegrationEvents(),
 			trigger,
 			logger: logger);
 
@@ -194,6 +231,8 @@ public sealed class AggregateStoreTransactionTests
 
 		public Exception? RollbackFailure { get; init; }
 
+		public Exception? BeginFailure { get; init; }
+
 		public IDataConnectionScope ConnectionScope => throw new NotSupportedException();
 
 		public IDataTransaction? CurrentTransaction => Last;
@@ -205,6 +244,11 @@ public sealed class AggregateStoreTransactionTests
 
 		public Task<IDataTransaction> BeginTransactionAsync(IsolationLevel isolationLevel = IsolationLevel.Unspecified, CancellationToken cancellationToken = default)
 		{
+			if (BeginFailure is not null)
+			{
+				throw BeginFailure;
+			}
+
 			Last = new RecordingTransaction(joined: active) { CommitFailure = CommitFailure, RollbackFailure = RollbackFailure };
 			return Task.FromResult<IDataTransaction>(Last);
 		}
@@ -291,5 +335,11 @@ public sealed class AggregateStoreTransactionTests
 	{
 		public TDomainEvent Enrich<TDomainEvent>(TDomainEvent @event)
 			where TDomainEvent : class, IDomainEvent => @event;
+	}
+
+	private sealed class FailingEnricher : IDomainEventEnricher
+	{
+		public TDomainEvent Enrich<TDomainEvent>(TDomainEvent @event)
+			where TDomainEvent : class, IDomainEvent => throw new InvalidOperationException("enrich failed");
 	}
 }

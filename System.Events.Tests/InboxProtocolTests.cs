@@ -104,6 +104,35 @@ public sealed class InboxProtocolTests : IDisposable
 	}
 
 	[Fact]
+	public async Task Behavior_CancelledAfterTheConsumerRan_CompletesAndRecordsNoFailure()
+	{
+		var inbox = new RecordingInbox();
+		using var cancellation = new CancellationTokenSource();
+		var behavior = new InboxEventConsumerBehavior<SqliteShipped, CancellingConsumer>(
+			new CancellingConsumer(cancellation), inbox, NullLogger<InboxEventConsumerBehavior<SqliteShipped, CancellingConsumer>>.Instance);
+
+		await behavior.ConsumeAsync(New(), cancellation.Token);
+
+		Assert.Single(inbox.Completed);
+		Assert.Empty(inbox.Failed);
+	}
+
+	[Fact]
+	public async Task Behavior_CompletionFails_LogsItAndRecordsNoFailure()
+	{
+		var inbox = new RecordingInbox { CompletionFailure = new InvalidOperationException("complete failed") };
+		var logger = new ListLogger<InboxEventConsumerBehavior<SqliteShipped, CountingConsumer>>();
+		var consumer = new CountingConsumer();
+		var behavior = new InboxEventConsumerBehavior<SqliteShipped, CountingConsumer>(consumer, inbox, logger);
+
+		await behavior.ConsumeAsync(New());
+
+		Assert.Equal(1, consumer.Calls);
+		Assert.Empty(inbox.Failed);
+		Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Error);
+	}
+
+	[Fact]
 	public async Task Receive_FailedRowBackingOff_ReportsOnErrorWithTheRetryTime()
 	{
 		SqliteShipped shipped = New();
@@ -255,22 +284,46 @@ public sealed class InboxProtocolTests : IDisposable
 		}
 	}
 
+	// The consumer's side effects are done when the caller cancels.
+	internal sealed class CancellingConsumer(CancellationTokenSource cancellation) : IEventConsumer<SqliteShipped>, IInboxConsumer
+	{
+		public string Consumer => "cancelling";
+
+		public Task ConsumeAsync(SqliteShipped @event, CancellationToken cancellationToken = default) => cancellation.CancelAsync();
+	}
+
+	// Like the stores: a cancelled token fails the call.
 	private sealed class RecordingInbox : IInboxStore
 	{
 		public static readonly Guid Claim = Guid.NewGuid();
 
+		public Exception? CompletionFailure { get; init; }
+
 		public List<CompletedInboxEvent> Completed { get; } = [];
+
+		public List<FailedInboxEvent> Failed { get; } = [];
 
 		public Task<InboxReceiveResult> ReceiveAsync(IIntegrationEvent @event, string consumer, TimeSpan? visibilityTimeout = default, CancellationToken cancellationToken = default) =>
 			Task.FromResult(new InboxReceiveResult(@event.EventId, EventStatus.ACCEPTED) { ClaimId = Claim });
 
 		public Task CompleteAsync(CancellationToken cancellationToken, params CompletedInboxEvent[] events)
 		{
+			cancellationToken.ThrowIfCancellationRequested();
+			if (CompletionFailure is not null)
+			{
+				throw CompletionFailure;
+			}
+
 			Completed.AddRange(events);
 			return Task.CompletedTask;
 		}
 
-		public Task FailAsync(CancellationToken cancellationToken, params FailedInboxEvent[] failures) => Task.CompletedTask;
+		public Task FailAsync(CancellationToken cancellationToken, params FailedInboxEvent[] failures)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			Failed.AddRange(failures);
+			return Task.CompletedTask;
+		}
 	}
 
 	private sealed class FixedInbox(EventStatus status, DateTime? retryAfter) : IInboxStore
