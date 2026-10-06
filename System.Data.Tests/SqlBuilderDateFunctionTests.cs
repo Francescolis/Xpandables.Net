@@ -1,8 +1,7 @@
-namespace System.Data.Tests;
+﻿namespace System.Data.Tests;
 
 /// <summary>
-/// Covers date and time translation, which did not exist before: every component access previously
-/// reached the "cannot extract value from member expression" throw.
+/// Covers date and time translation: component access, truncation and arithmetic per dialect.
 /// </summary>
 public sealed class SqlBuilderDateFunctionTests
 {

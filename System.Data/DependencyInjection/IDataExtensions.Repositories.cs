@@ -71,19 +71,8 @@ public static partial class IDataExtensions
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(factory);
 
-		// Pass the scope through the Func-based constructor so the repository owns and disposes it.
-		// The scope produced here is dedicated to a single repository resolution and shared with
-		// nobody; created inside this delegate it is invisible to the container, so without an owner
-		// it — and the connection it rents — would leak once per resolution.
-		ObjectFactory<DataRepository<TData>> objectFactory =
-			ActivatorUtilities.CreateFactory<DataRepository<TData>>([typeof(Func<IDataConnectionScope>)]);
-
-		services.Add(new ServiceDescriptor(typeof(IDataRepository<TData>), provider =>
-		{
-			Func<IDataConnectionScope> scopeFactory = () => factory(provider);
-			return objectFactory(provider, [scopeFactory]);
-		}, serviceLifetime));
-
+		Func<IServiceProvider, DataRepository<TData>> create = RepositoryOver<DataRepository<TData>>(factory);
+		services.Add(new ServiceDescriptor(typeof(IDataRepository<TData>), create, serviceLifetime));
 		return services;
 	}
 
@@ -147,17 +136,8 @@ public static partial class IDataExtensions
 		ArgumentNullException.ThrowIfNull(key);
 		ArgumentNullException.ThrowIfNull(factory);
 
-		// See the non-keyed overload: the Func-based constructor gives the dedicated scope an owner
-		// so it is disposed with the repository instead of leaking.
-		ObjectFactory<DataRepository<TData>> objectFactory =
-			ActivatorUtilities.CreateFactory<DataRepository<TData>>([typeof(Func<IDataConnectionScope>)]);
-
-		services.Add(new ServiceDescriptor(typeof(IDataRepository<TData>), key, (provider, _) =>
-		{
-			Func<IDataConnectionScope> scopeFactory = () => factory(provider);
-			return objectFactory(provider, [scopeFactory]);
-		}, serviceLifetime));
-
+		Func<IServiceProvider, DataRepository<TData>> create = RepositoryOver<DataRepository<TData>>(factory);
+		services.Add(new ServiceDescriptor(typeof(IDataRepository<TData>), key, (provider, _) => create(provider), serviceLifetime));
 		return services;
 	}
 
@@ -224,11 +204,10 @@ public static partial class IDataExtensions
 	/// created with the appropriate database connection scope. It is important that the factory function does not return
 	/// null.</para>
 	/// <para>The scope produced by <paramref name="factory"/> is created per resolution and is invisible to the
-	/// container, so <typeparamref name="TImplementation"/> must dispose it (for example from its own
-	/// <see cref="IDisposable.Dispose"/>); otherwise the connection it holds leaks. The built-in
-	/// <see cref="DataRepository{TData}"/> does this when constructed through its
-	/// <see cref="DataRepository{TData}(Func{IDataConnectionScope}, IDataSqlServiceAccessor, IDataCommandInterceptor?)"/>
-	/// constructor.</para></remarks>
+	/// container. A <typeparamref name="TImplementation"/> with a constructor taking a
+	/// <see cref="Func{TResult}"/> of <see cref="IDataConnectionScope"/> is built through it and owns the scope, as
+	/// <see cref="DataRepository{TData}"/> does; any other is given the scope and must dispose it (for example from its
+	/// own <see cref="IDisposable.Dispose"/>), or the connection it holds leaks.</para></remarks>
 	/// <typeparam name="TRepository">The type of the data repository interface that the implementation will adhere to.</typeparam>
 	/// <typeparam name="TImplementation">The concrete implementation type of the data repository that will be instantiated.</typeparam>
 	/// <param name="factory">A factory function that provides an instance of IDataConnectionScope, which is used to manage database
@@ -246,15 +225,8 @@ public static partial class IDataExtensions
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(factory);
 
-		ObjectFactory<TImplementation> objectFactory =
-			ActivatorUtilities.CreateFactory<TImplementation>([typeof(IDataConnectionScope)]);
-
-		services.Add(new ServiceDescriptor(typeof(TRepository), provider =>
-		{
-			IDataConnectionScope dbConnectionScope = factory(provider);
-			return objectFactory(provider, [dbConnectionScope]);
-		}, serviceLifetime));
-
+		Func<IServiceProvider, TImplementation> create = RepositoryOver<TImplementation>(factory);
+		services.Add(new ServiceDescriptor(typeof(TRepository), create, serviceLifetime));
 		return services;
 	}
 
@@ -266,7 +238,9 @@ public static partial class IDataExtensions
 	/// <remarks>Use this method to register multiple implementations of the same repository interface, each
 	/// distinguished by a unique key. Ensure that each key is unique within the service collection to prevent conflicts.
 	/// The factory parameter allows for custom creation of database connection scopes for each repository
-	/// instance; <typeparamref name="TImplementation"/> must dispose that scope, which no one else owns.</remarks>
+	/// instance. A <typeparamref name="TImplementation"/> with a constructor taking a <see cref="Func{TResult}"/> of
+	/// <see cref="IDataConnectionScope"/> is built through it and owns the scope, as <see cref="DataRepository{TData}"/>
+	/// does; any other is given the scope and must dispose it, as no one else owns it.</remarks>
 	/// <typeparam name="TRepository">The type of the data repository interface to register. Must implement IDataRepository.</typeparam>
 	/// <typeparam name="TImplementation">The concrete implementation type of the repository. Must be a class and derive from TRepository.</typeparam>
 	/// <param name="key">The unique key used to identify the registered repository service. Must not be null.</param>
@@ -287,16 +261,33 @@ public static partial class IDataExtensions
 		ArgumentNullException.ThrowIfNull(key);
 		ArgumentNullException.ThrowIfNull(factory);
 
-		ObjectFactory<TImplementation> objectFactory =
-			ActivatorUtilities.CreateFactory<TImplementation>([typeof(IDataConnectionScope)]);
-
-		services.Add(new ServiceDescriptor(typeof(TRepository), key, (provider, _) =>
-		{
-			IDataConnectionScope dbConnectionScope = factory(provider);
-			return objectFactory(provider, [dbConnectionScope]);
-		}, serviceLifetime));
-
+		Func<IServiceProvider, TImplementation> create = RepositoryOver<TImplementation>(factory);
+		services.Add(new ServiceDescriptor(typeof(TRepository), key, (provider, _) => create(provider), serviceLifetime));
 		return services;
+	}
+
+	/// <summary>
+	/// Builds a repository over a scope of its own, created by <paramref name="factory"/> once per resolution: through a
+	/// constructor taking the scope's <see cref="Func{TResult}"/> when there is one, so that the repository owns and
+	/// disposes the scope, the container being unaware of it; else through one taking the scope.
+	/// </summary>
+	private static Func<IServiceProvider, TImplementation> RepositoryOver<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(
+		Func<IServiceProvider, IDataConnectionScope> factory)
+		where TImplementation : class
+	{
+		try
+		{
+			ObjectFactory<TImplementation> owning =
+				ActivatorUtilities.CreateFactory<TImplementation>([typeof(Func<IDataConnectionScope>)]);
+			return provider => owning(provider, [(Func<IDataConnectionScope>)(() => factory(provider))]);
+		}
+		catch (InvalidOperationException)
+		{
+			// No constructor takes the scope's factory: the repository is given the scope.
+		}
+
+		ObjectFactory<TImplementation> borrowing = ActivatorUtilities.CreateFactory<TImplementation>([typeof(IDataConnectionScope)]);
+		return provider => borrowing(provider, [factory(provider)]);
 	}
 
 	/// <summary>

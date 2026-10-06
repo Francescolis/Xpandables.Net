@@ -120,7 +120,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	/// This implementation uses a <see cref="SemaphoreSlim"/> to ensure only one
 	/// concurrent caller opens the connection, making it safe for use from
 	/// multiple async code paths.
-	/// </remarks>/// 
+	/// </remarks>
 	public void EnsureOpen()
 	{
 		ObjectDisposedException.ThrowIf(_isDisposed, this);

@@ -819,7 +819,9 @@ namespace System.Data
         protected virtual System.Data.IDataRepository<TEntity> CreateRepository<TEntity>()
             where TEntity :  class { }
         public void Dispose() { }
+        protected virtual void Dispose(bool disposing) { }
         public System.Threading.Tasks.ValueTask DisposeAsync() { }
+        protected virtual System.Threading.Tasks.ValueTask DisposeAsyncCore() { }
         public virtual System.Data.IDataRepository<TEntity> GetRepository<TEntity>()
             where TEntity :  class { }
         protected void ThrowIfDisposed() { }
@@ -1142,7 +1144,6 @@ namespace System.Data
         public override int MaxSavepointNameLength { get; }
         public override string ParameterPrefix { get; }
         public override bool SelectsInsertedRowByKey { get; }
-        public override string EscapeLikePattern(string value) { }
         public override string EscapeStringLiteral(string value) { }
         public override string QuoteIdentifier(string identifier) { }
         public override void WriteConcat(System.Data.SqlWriter writer, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
@@ -1181,7 +1182,6 @@ namespace System.Data
         public override int MaxRowsPerInsert { get; }
         public override int MaxSavepointNameLength { get; }
         public override string ParameterPrefix { get; }
-        public override string EscapeLikePattern(string value) { }
         public override string QuoteIdentifier(string identifier) { }
         public override void WriteBitwise(System.Data.SqlWriter writer, System.Data.SqlBitwiseKind kind, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
         public override void WriteConcat(System.Data.SqlWriter writer, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
@@ -1224,7 +1224,6 @@ namespace System.Data
         public override int MaxSavepointNameLength { get; }
         public override string ParameterPrefix { get; }
         public override string TrueLiteral { get; }
-        public override string EscapeLikePattern(string value) { }
         public override string QuoteIdentifier(string identifier) { }
         public override void WriteBitwise(System.Data.SqlWriter writer, System.Data.SqlBitwiseKind kind, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
         public override void WriteCollectionMembership(System.Data.SqlWriter writer, System.Data.SqlFragment column, System.Data.SqlValueSet values, System.Data.DataSqlBuilderOptions options) { }
@@ -1330,6 +1329,7 @@ namespace System.Data
         public virtual void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
         public virtual void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
         protected static bool IsCaseInsensitive(System.StringComparison? comparison) { }
+        protected static string Quote(string identifier, char open, char close) { }
         protected static void WriteReturnedColumns(System.Data.SqlWriter writer, System.Collections.Generic.IReadOnlyList<System.Data.SqlReturnedColumn> columns, string? prefix = null) { }
     }
     public readonly struct SqlFragment : System.IEquatable<System.Data.SqlFragment>
@@ -1486,7 +1486,6 @@ namespace System.Data
         public override string ParameterPrefix { get; }
         public bool SchemaAsAttachedDatabase { get; init; }
         public override bool SupportsRightAndFullJoins { get; }
-        public override string EscapeLikePattern(string value) { }
         public override string QualifyTable(string? schema, string table) { }
         public override string QuoteIdentifier(string identifier) { }
         public override void WriteConcat(System.Data.SqlWriter writer, System.Data.SqlFragment left, System.Data.SqlFragment right) { }

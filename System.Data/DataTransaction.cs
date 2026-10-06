@@ -81,12 +81,6 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 			case State.RolledBack:
 				throw new InvalidOperationException("The transaction has been rolled back: its work will not be committed.");
 			default:
-				if (_isDisposed)
-				{
-					// Disposed while active: its rollback failed, and the provider discarded the work.
-					throw new InvalidOperationException("The transaction was disposed without a commit: its work will not be committed.");
-				}
-
 				(_committedCallbacks ??= []).Add(callback);
 				break;
 		}
@@ -199,8 +193,15 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 		{
 			try
 			{
-				_transaction.Rollback();
-				Complete(State.RolledBack);
+				try
+				{
+					_transaction.Rollback();
+				}
+				finally
+				{
+					// Rolled back even when the rollback failed: the provider discards the work when disposed.
+					Complete(State.RolledBack);
+				}
 			}
 			catch (Exception)
 			{
@@ -224,8 +225,15 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 		{
 			try
 			{
-				await _transaction.RollbackAsync().ConfigureAwait(false);
-				Complete(State.RolledBack);
+				try
+				{
+					await _transaction.RollbackAsync().ConfigureAwait(false);
+				}
+				finally
+				{
+					// Rolled back even when the rollback failed: the provider discards the work when disposed.
+					Complete(State.RolledBack);
+				}
 			}
 			catch (Exception)
 			{

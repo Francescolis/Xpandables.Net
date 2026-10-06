@@ -24,7 +24,7 @@ using PublicApiGenerator;
 namespace System.Data.Tests;
 
 /// <summary>
-/// Pins the public API of Xpandables.Data (System.Data review D1, spec Lot 1). On a mismatch the test writes
+/// Pins the public API of Xpandables.Data. On a mismatch the test writes
 /// <c>PublicApi/Xpandables.Data.received.txt</c> next to the approved file and fails: review the
 /// difference, then copy the received file over the approved one.
 /// </summary>

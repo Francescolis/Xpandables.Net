@@ -55,14 +55,7 @@ public class PostgreSqlDialect : SqlDialectDefinition
 	public override int MaxRowsPerInsert => int.MaxValue;
 
 	/// <inheritdoc/>
-	public override string QuoteIdentifier(string identifier)
-	{
-		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
-
-		// Remove any existing quotes, then escape an inner quote so the identifier cannot end early.
-		identifier = identifier.Trim('"').Replace("\"", "\"\"", StringComparison.Ordinal);
-		return $"\"{identifier}\"";
-	}
+	public override string QuoteIdentifier(string identifier) => Quote(identifier, '"', '"');
 
 	/// <inheritdoc/>
 	public override void WritePaging(SqlWriter writer, SqlFragment? skip, SqlFragment? take, bool hasOrderBy)
@@ -244,17 +237,6 @@ public class PostgreSqlDialect : SqlDialectDefinition
 	{
 		ArgumentNullException.ThrowIfNull(writer);
 		writer.Write('(').Write(operand).Write(IsCaseInsensitive(comparison) ? " ILIKE " : " LIKE ").Write(pattern).Write(')');
-	}
-
-	/// <inheritdoc/>
-	/// <remarks>PostgreSQL's default <c>LIKE</c> escape character is the backslash.</remarks>
-	public override string EscapeLikePattern(string value)
-	{
-		ArgumentNullException.ThrowIfNull(value);
-		return value
-			.Replace("\\", "\\\\", StringComparison.Ordinal)
-			.Replace("%", "\\%", StringComparison.Ordinal)
-			.Replace("_", "\\_", StringComparison.Ordinal);
 	}
 
 	/// <inheritdoc/>

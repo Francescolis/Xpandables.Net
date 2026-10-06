@@ -2,7 +2,7 @@
 
 namespace System.Data.Tests;
 
-/// <summary>Oracle reads the empty string as NULL: comparisons and string tests with <c>""</c> follow C# (System.Data review D3b).</summary>
+/// <summary>Oracle reads the empty string as NULL: comparisons and string tests with <c>""</c> follow C#.</summary>
 public sealed class OracleEmptyStringTests
 {
 	private const string N = "t0.\"Name\"";

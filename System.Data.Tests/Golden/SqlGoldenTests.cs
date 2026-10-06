@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace System.Data.Tests;
 
 /// <summary>
-/// Pins the SQL every dialect produces for every construct the translator supports (System.Data review D3b): the builder
+/// Pins the SQL every dialect produces for every construct the translator supports: the builder
 /// architecture changes, the SQL does not. On a mismatch the test writes <c>Golden/{dialect}.received.sql</c> next to the
 /// approved file and fails: review the difference, then copy the received file over the approved one.
 /// </summary>

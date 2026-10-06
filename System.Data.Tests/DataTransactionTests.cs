@@ -175,6 +175,32 @@ public sealed class DataTransactionTests
 
         Assert.True(invoked);
     }
+
+    [Fact]
+    public void Dispose_RollbackThrows_CompletesAsRolledBack()
+    {
+        int completed = 0;
+        var dbTrans = new FakeDbTransaction { FailRollback = true };
+        var transaction = new DataTransaction(dbTrans, () => completed++);
+
+        transaction.Dispose();
+
+        Assert.True(transaction.IsRolledBack);
+        Assert.Equal(1, completed);
+    }
+
+    [Fact]
+    public async Task DisposeAsync_RollbackThrows_CompletesAsRolledBack()
+    {
+        int completed = 0;
+        var dbTrans = new FakeDbTransaction { FailRollback = true };
+        var transaction = new DataTransaction(dbTrans, () => completed++);
+
+        await transaction.DisposeAsync();
+
+        Assert.True(transaction.IsRolledBack);
+        Assert.Equal(1, completed);
+    }
 }
 
 internal sealed class FakeDbTransaction : DbTransaction
@@ -182,6 +208,7 @@ internal sealed class FakeDbTransaction : DbTransaction
     private bool _disposed;
 
     public bool WasRolledBack { get; private set; }
+    public bool FailRollback { get; init; }
     public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
 
     protected override DbConnection? DbConnection => null;
@@ -194,6 +221,7 @@ internal sealed class FakeDbTransaction : DbTransaction
     public override void Rollback()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (FailRollback) throw new InvalidOperationException("The connection is broken.");
         WasRolledBack = true;
     }
 
@@ -224,6 +252,7 @@ internal sealed class FakeDbTransaction : DbTransaction
     public override Task RollbackAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (FailRollback) throw new InvalidOperationException("The connection is broken.");
         WasRolledBack = true;
         return Task.CompletedTask;
     }

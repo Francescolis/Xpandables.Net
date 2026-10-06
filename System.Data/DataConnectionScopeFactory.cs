@@ -33,6 +33,8 @@ namespace System.Data;
 /// <param name="connectionFactory">The factory used to create database connections.</param>
 /// <param name="definition">The application's dialect definition (<c>DataBuilder.UseSqlDialect</c>), or <see langword="null"/> for the built-in one; its dialect is the connection's.</param>
 /// <exception cref="ArgumentNullException">Thrown when <paramref name="connectionFactory"/> is null.</exception>
+/// <exception cref="InvalidOperationException">Thrown when <paramref name="definition"/> writes another dialect than the
+/// connection's.</exception>
 public sealed class DataConnectionScopeFactory(IDataConnectionFactory connectionFactory, SqlDialectDefinition? definition = null)
 	: IDataConnectionScopeFactory
 {
@@ -40,13 +42,16 @@ public sealed class DataConnectionScopeFactory(IDataConnectionFactory connection
 		?? throw new ArgumentNullException(nameof(connectionFactory));
 
 	// A custom definition (DataBuilder.UseSqlDialect) reaches the scope too: its savepoint name limit applies.
+	private readonly SqlDialectDefinition? _definition =
+		definition is null || definition.Dialect == connectionFactory.Dialect
+			? definition
+			: throw new InvalidOperationException(
+				$"The SQL dialect definition '{definition.GetType().Name}' writes {definition.Dialect}, but the database is {connectionFactory.Dialect}.");
+
 	private DataConnectionScope Scope(DbConnection connection) =>
-		definition is null
+		_definition is null
 			? new DataConnectionScope(connection, _connectionFactory.Dialect)
-			: definition.Dialect == _connectionFactory.Dialect
-				? new DataConnectionScope(connection, definition)
-				: throw new InvalidOperationException(
-					$"The SQL dialect definition '{definition.GetType().Name}' writes {definition.Dialect}, but the database is {_connectionFactory.Dialect}.");
+			: new DataConnectionScope(connection, _definition);
 
 	/// <inheritdoc />
 	public async Task<IDataConnectionScope> CreateScopeAsync(CancellationToken cancellationToken = default)

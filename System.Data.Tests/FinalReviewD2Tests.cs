@@ -8,7 +8,7 @@ using System.Data.Tests.Support;
 
 namespace System.Data.Tests;
 
-/// <summary>The findings of the final D2 review, each pinned by the scenario that exposed it.</summary>
+/// <summary>Ambient transactions, savepoints after the outer commit, keyed repositories, factory disposal and directly registered interceptors.</summary>
 public sealed class FinalReviewD2Tests
 {
 	private static async Task<SqliteDb> CreateAsync() => await SqliteDb.CreateAsync("CREATE TABLE Notes (Id INTEGER PRIMARY KEY, Text TEXT NOT NULL)");
