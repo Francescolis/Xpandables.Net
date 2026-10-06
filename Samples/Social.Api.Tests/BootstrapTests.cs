@@ -1,5 +1,7 @@
 using System.Net;
 
+using Microsoft.Extensions.DependencyInjection;
+
 using Npgsql;
 
 namespace Social.Api.Tests;
@@ -33,5 +35,17 @@ public sealed class BootstrapTests(ApiFixture api)
 		command.Parameters.AddWithValue(table);
 
 		Assert.Equal(1L, (long)(await command.ExecuteScalarAsync())!);
+	}
+
+	[Fact] // the event store binds 200 ids or more as an array (= ANY): the API's data source must write Guid[]
+	public async Task DataSource_BindsGuidArrays()
+	{
+		NpgsqlDataSource dataSource = api.Services.GetRequiredService<NpgsqlDataSource>();
+		Guid[] ids = [Guid.CreateVersion7(), Guid.CreateVersion7()];
+		await using NpgsqlCommand command = dataSource.CreateCommand("SELECT $1::uuid = ANY($2)");
+		command.Parameters.AddWithValue(ids[1]);
+		command.Parameters.AddWithValue(ids);
+
+		Assert.True((bool)(await command.ExecuteScalarAsync())!);
 	}
 }

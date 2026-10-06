@@ -17,6 +17,8 @@ public sealed class ApiFixture : IAsyncLifetime
 
 	public HttpClient CreateClient() => _factory!.CreateClient();
 
+	public IServiceProvider Services => _factory!.Services;
+
 	public async Task InitializeAsync()
 	{
 		await _database.StartAsync();

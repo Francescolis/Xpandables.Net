@@ -24,7 +24,8 @@ WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(args);
 
 string connectionString = builder.Configuration.GetConnectionString("Social")
 	?? throw new InvalidOperationException("ConnectionStrings:Social is required.");
-NpgsqlDataSource dataSource = new NpgsqlSlimDataSourceBuilder(connectionString).Build();
+// The trimming-friendly builder, with arrays: the event store binds 200 ids or more as one array parameter.
+NpgsqlDataSource dataSource = new NpgsqlSlimDataSourceBuilder(connectionString).EnableArrays().Build();
 builder.Services.AddSingleton(dataSource);
 
 builder.Services.AddOptions<SecurityOptions>().Bind(builder.Configuration.GetSection("Security")).ValidateOnStart();
