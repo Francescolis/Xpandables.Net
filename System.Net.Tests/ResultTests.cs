@@ -626,7 +626,7 @@ public sealed class ResultTests
 	public void Match_NullOk_ThrowsArgumentNullException()
 	{
 		Assert.Throws<ArgumentNullException>(() =>
-			Result.Success("a").Match((Func<string, string>)null!, fail => "x"));
+			Result.Success("a").Match((Func<string?, string>)null!, fail => "x"));
 	}
 
 	[Fact]
@@ -746,7 +746,7 @@ public sealed class ResultTests
 	{
 		var result = Result.Success("hello");
 
-		Result<int> selected = result.Select(s => s.Length);
+		Result<int> selected = result.Select(s => s?.Length ?? 0);
 
 		Assert.True(selected.IsSuccess);
 		Assert.Equal(5, selected.Value);
@@ -757,7 +757,7 @@ public sealed class ResultTests
 	{
 		var result = Result.Failure<string>(HttpStatusCode.InternalServerError);
 
-		Result<int> selected = result.Select(s => s.Length);
+		Result<int> selected = result.Select(s => s?.Length ?? 0);
 
 		Assert.True(selected.IsFailure);
 		Assert.Equal(HttpStatusCode.InternalServerError, selected.StatusCode);
@@ -1029,5 +1029,17 @@ public sealed class ResultTests
 
 		Assert.Equal(first, second);
 		Assert.Equal(first.GetHashCode(), second.GetHashCode());
+	}
+
+	[Fact]
+	public void IsSuccess_DoesNotPromiseAValue()
+	{
+		Result<string> noContent = Result.NoContent<string>();
+
+		Assert.True(noContent.IsSuccess);
+		Assert.Null(noContent.Value);
+		Assert.DoesNotContain(
+			typeof(Result<string>).GetProperties().Where(property => property.Name == nameof(Result.IsSuccess)),
+			property => property.IsDefined(typeof(System.Diagnostics.CodeAnalysis.MemberNotNullWhenAttribute), inherit: true));
 	}
 }

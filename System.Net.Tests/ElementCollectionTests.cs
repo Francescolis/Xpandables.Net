@@ -396,4 +396,17 @@ public sealed class ElementCollectionTests
 		Assert.Single(collection);
 		Assert.Equal("PENDING,ACTIVATED", collection.GetStringEntry("STATUS"));
 	}
+
+	[Theory]
+	[InlineData(1)]
+	[InlineData(9)]
+	public void Key_lookups_refuse_a_null_or_empty_key_whatever_the_size(int count)
+	{
+		var collection = ElementCollection.With(Enumerable.Range(0, count).Select(index => new ElementEntry($"key{index}", "value")));
+
+		Assert.Throws<ArgumentNullException>(() => collection.TryGetEntry(null!, out _));
+		Assert.Throws<ArgumentException>(() => collection.TryGetEntry(string.Empty, out _));
+		Assert.Throws<ArgumentNullException>(() => collection.ContainsKey(null!));
+		Assert.Throws<ArgumentException>(() => collection.ContainsKey(string.Empty));
+	}
 }

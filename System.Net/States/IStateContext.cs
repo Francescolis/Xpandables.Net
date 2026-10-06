@@ -21,7 +21,7 @@ namespace System.States;
 /// <summary>
 /// Event arguments for state transition events.
 /// </summary>
-[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "<Pending>")]
+[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "Event arguments of the transition events, as the suffix says; a readonly record struct instead of an EventArgs subclass so that raising them allocates nothing (EventHandler<T> takes any T).")]
 public readonly record struct StateTransitionEventArgs
 {
 	/// <summary>

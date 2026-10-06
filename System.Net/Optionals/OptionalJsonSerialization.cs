@@ -107,7 +107,6 @@ public sealed class OptionalJsonConverter<T> : JsonConverter<Optional<T>>
 	PropertyNameCaseInsensitive = true,
 	UseStringEnumConverter = true,
 	Converters = [typeof(OptionalJsonConverterFactory)])]
-// Optional types
 [JsonSerializable(typeof(Optional<string>))]
 [JsonSerializable(typeof(Optional<int>))]
 [JsonSerializable(typeof(Optional<long>))]

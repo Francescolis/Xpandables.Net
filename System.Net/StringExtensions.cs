@@ -31,6 +31,7 @@ namespace System;
 public static partial class StringExtensions
 {
 	/// <summary>
+	/// Provides extension methods for <see cref="string"/> values.
 	/// </summary>
 	/// <param name="value">The string value.</param>
 	extension(string value)
@@ -328,16 +329,12 @@ public static partial class StringExtensions
 		/// <remarks>This method is useful for formatting type names for display or analysis, especially
 		/// when working with names that use PascalCase, camelCase, or include acronyms and digits.</remarks>
 		/// <returns>A string containing the separated parts of the type name, joined by spaces.</returns>
-		/// <exception cref="InvalidOperationException">Thrown if the regular expression used to split the type name fails to produce matches.</exception>
 		public string SplitTypeName()
 		{
 			ArgumentNullException.ThrowIfNull(value);
 
-			// Regex to split on transitions: lowercase?uppercase, acronym?normal, letter?digit, digit?letter
-			MatchCollection parts = TypeNameFormaterRegex().Matches(value)
-							 ?? throw new InvalidOperationException("Regex failed");
-
-			return string.Join(" ", parts);
+			// Splits on transitions: lowercase to uppercase, acronym to word, letter to digit, digit to letter.
+			return string.Join(" ", TypeNameFormaterRegex().Matches(value));
 		}
 	}
 

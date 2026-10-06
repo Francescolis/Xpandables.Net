@@ -22,7 +22,7 @@ namespace System.Results;
 public partial class Result
 {
 	/// <summary>
-	/// Creates a successful <see cref="Result"/> instance representing an result that completed without
+	/// Creates a successful <see cref="Result"/> instance representing an operation that completed without
 	/// errors.
 	/// </summary>
 	/// <param name="statusCode">The HTTP status code to associate with the successful result. Defaults to OK (200) if not specified.</param>
@@ -36,20 +36,20 @@ public partial class Result
 	/// <param name="value">The value to include in the successful result.</param>
 	/// <param name="statusCode">The HTTP status code to associate with the successful result. Defaults to OK (200) if not specified.</param>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
-	/// <typeparam name="TValue">The type of the value to include in the  result.</typeparam>
-	/// <returns>An <see cref="Result{TValue}"/> representing a successful  containing the specified
+	/// <typeparam name="TValue">The type of the value to include in the result.</typeparam>
+	/// <returns>An <see cref="Result{TValue}"/> representing a successful operation containing the specified
 	/// value.</returns>
 	public static Result<TValue> Success<TValue>(TValue? value, HttpStatusCode statusCode = HttpStatusCode.OK) => new() { StatusCode = statusCode, Value = value };
 
 	/// <summary>
-	/// Creates a result builder that represents a successful  with an HTTP 201 Created status code.
+	/// Creates a result builder that represents a successful operation with an HTTP 201 Created status code.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <returns>An <see cref="Result"/> configured with the HTTP 201 Created status code.</returns>
 	public static Result Created() => new() { StatusCode = HttpStatusCode.Created };
 
 	/// <summary>
-	/// Creates a successful  result with an HTTP 201 Created status code.
+	/// Creates a successful result with an HTTP 201 Created status code.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <typeparam name="TValue">The type of the result value to include in the result.</typeparam>
@@ -58,7 +58,7 @@ public partial class Result
 	public static Result<TValue> Created<TValue>(TValue value) => new() { StatusCode = HttpStatusCode.Created, Value = value };
 
 	/// <summary>
-	/// Creates a result builder that represents a successful  with no content to return.
+	/// Creates a result builder that represents a successful operation with no content to return.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <returns>An <see cref="Result"/> configured with an HTTP 204 No Content status, indicating
@@ -66,26 +66,26 @@ public partial class Result
 	public static Result NoContent() => new() { StatusCode = HttpStatusCode.NoContent };
 
 	/// <summary>
-	/// Creates a successful  result with an HTTP 204 No Content status, indicating that the 
+	/// Creates a successful result with an HTTP 204 No Content status, indicating that the operation
 	/// completed successfully but does not return any content.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
-	/// <typeparam name="TValue">The type of the result associated with the . No content will be returned for this type.</typeparam>
+	/// <typeparam name="TValue">The type of the result associated with the operation. No content will be returned for this type.</typeparam>
 	/// <returns>An <see cref="Result{TValue}"/> representing a successful result with no content.</returns>
 	public static Result<TValue> NoContent<TValue>() => new() { StatusCode = HttpStatusCode.NoContent, Value = default };
 
 	/// <summary>
-	/// Creates a result that represents a successful  with an HTTP 202 Accepted status.
+	/// Creates a result that represents a successful operation with an HTTP 202 Accepted status.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <returns>An <see cref="Result"/> indicating that the request has been accepted for processing.</returns>
 	public static Result Accepted() => new() { StatusCode = HttpStatusCode.Accepted };
 
 	/// <summary>
-	/// Creates an  result that represents an HTTP 202 Accepted response with no content.
+	/// Creates a result that represents an HTTP 202 Accepted response with no content.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
-	/// <typeparam name="TValue">The type of the result value associated with the  result.</typeparam>
+	/// <typeparam name="TValue">The type of the result value associated with the result.</typeparam>
 	/// <returns>An <see cref="Result{TValue}"/> indicating that the request was accepted for processing, but no
 	/// result content is provided.</returns>
 	public static Result<TValue> Accepted<TValue>() => new() { StatusCode = HttpStatusCode.Accepted, Value = default };
@@ -123,11 +123,11 @@ public partial class Result
 	}
 
 	/// <summary>
-	/// Creates an  result indicating that the requested resource was not found, and attaches an error with
+	/// Creates a failure result indicating that the requested resource was not found, and attaches an error with
 	/// the specified key and message.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
-	/// <typeparam name="TValue">The type of the result value associated with the  result.</typeparam>
+	/// <typeparam name="TValue">The type of the result value associated with the result.</typeparam>
 	/// <param name="key">The error key that identifies the type or source of the not found error. Cannot be null.</param>
 	/// <param name="message">The error message that describes the not found condition. Cannot be null.</param>
 	/// <returns>An <see cref="Result{TValue}"/> representing a not found result, containing the specified error
@@ -141,7 +141,7 @@ public partial class Result
 	}
 
 	/// <summary>
-	/// Creates an  result that represents a conflict error with a specified key and message.
+	/// Creates a failure result that represents a conflict error with a specified key and message.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <param name="key">The error key that identifies the source or type of the conflict. Cannot be null.</param>
@@ -156,10 +156,10 @@ public partial class Result
 	}
 
 	/// <summary>
-	/// Creates an  result that represents a conflict error with the specified key and message.
+	/// Creates a failure result that represents a conflict error with the specified key and message.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
-	/// <typeparam name="TValue">The type of the result value associated with the  result.</typeparam>
+	/// <typeparam name="TValue">The type of the result value associated with the result.</typeparam>
 	/// <param name="key">A string that identifies the error. Cannot be null.</param>
 	/// <param name="message">A descriptive message explaining the nature of the conflict. Cannot be null.</param>
 	/// <returns>A <see cref="Result{TValue}"/> representing a conflict error containing the specified key and
@@ -173,7 +173,7 @@ public partial class Result
 	}
 
 	/// <summary>
-	/// Creates an  result representing an internal server error and associates it with the specified
+	/// Creates a failure result representing an internal server error and associates it with the specified
 	/// exception.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
@@ -203,14 +203,14 @@ public partial class Result
 	}
 
 	/// <summary>
-	/// Creates a failure result indicating that the  was unauthorized.
+	/// Creates a failure result indicating that the request was unauthorized.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <returns>A <see cref="Result"/> representing an unauthorized failure result.</returns>
 	public static Result Unauthorized() => new() { StatusCode = HttpStatusCode.Unauthorized };
 
 	/// <summary>
-	/// Creates a failure result indicating that the  was unauthorized.
+	/// Creates a failure result indicating that the request was unauthorized.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <typeparam name="TValue">The type of the result value associated with the failure.</typeparam>
@@ -218,7 +218,7 @@ public partial class Result
 	public static Result<TValue> Unauthorized<TValue>() => new() { StatusCode = HttpStatusCode.Unauthorized };
 
 	/// <summary>
-	/// Creates a failure result indicating that the  is forbidden.
+	/// Creates a failure result indicating that the request is forbidden.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <returns>A <see cref="Result"/> representing a failure with HTTP status code 403
@@ -226,7 +226,7 @@ public partial class Result
 	public static Result Forbidden() => new() { StatusCode = HttpStatusCode.Forbidden };
 
 	/// <summary>
-	/// Creates a failure result indicating that the  is forbidden (HTTP 403).
+	/// Creates a failure result indicating that the request is forbidden (HTTP 403).
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <typeparam name="TValue">The type of the result value associated with the failure.</typeparam>

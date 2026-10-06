@@ -92,31 +92,9 @@ public abstract class DisposableAsync : IAsyncDisposable
 	/// not reference other objects.
 	/// Only unmanaged resources can be disposed.</item></list>
 	/// </remarks>
-	protected virtual async ValueTask DisposeAsync(bool disposing)
+	protected virtual ValueTask DisposeAsync(bool disposing)
 	{
-		if (_isDisposed)
-		{
-			return;
-		}
-
-		if (disposing)
-		{
-			// Release all managed resources here
-			// Need to unregister/detach yourself from the events.
-			// Always make sure the object is not null first before trying to
-			// unregister/detach them!
-			// Failure to unregister can be a BIG source of memory leaks
-		}
-
-		// Release all unmanaged resources here and override a finalizer below.
-		// Set large fields to null.
-
-		// Dispose has been called.
 		_isDisposed = true;
-
-		// If it is available, make the call to the
-		// base class's DisposeAsync(boolean) method
-
-		await Task.CompletedTask.ConfigureAwait(false);
+		return ValueTask.CompletedTask;
 	}
 }
