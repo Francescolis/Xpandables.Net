@@ -25,5 +25,8 @@ internal sealed class AccountRoutes : IMinimalEndpointRoute
 
 		me.MapGet("/", (ClaimsPrincipal user, IMediator mediator, CancellationToken cancellationToken) =>
 			mediator.SendAsync<GetMe, Result<AccountDto>>(new GetMe(user.CallerId()), cancellationToken));
+
+		me.MapDelete("/", (ClaimsPrincipal user, IMediator mediator, CancellationToken cancellationToken) =>
+			mediator.SendAsync<DeleteAccount, Result>(new DeleteAccount(user.CallerId()), cancellationToken));
 	}
 }
