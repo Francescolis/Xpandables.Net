@@ -262,7 +262,8 @@ public class DataUnitOfWork : IDataUnitOfWork
 	/// Disposes the repositories and, when this unit of work created it, the connection scope (see <see cref="Dispose()"/>).
 	/// </summary>
 	/// <param name="disposing"><see langword="true"/> when called from <see cref="Dispose()"/>; <see langword="false"/>
-	/// from a finalizer a derived class declares, when the managed resources are not touched.</param>
+	/// from <see cref="DisposeAsync"/>, once the managed resources are released asynchronously, or from a finalizer a
+	/// derived class declares: only the unmanaged ones remain.</param>
 	protected virtual void Dispose(bool disposing)
 	{
 		if (_isDisposed)
@@ -312,6 +313,7 @@ public class DataUnitOfWork : IDataUnitOfWork
 	public async ValueTask DisposeAsync()
 	{
 		await DisposeAsyncCore().ConfigureAwait(false);
+		Dispose(disposing: false);
 		GC.SuppressFinalize(this);
 	}
 

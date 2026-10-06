@@ -41,6 +41,16 @@ public sealed class SqlBuilderInCollectionTests
 	}
 
 	[Fact]
+	public void CollectionOfColumns_IsNotSupported()
+	{
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
+			.Where(e => new int[] { e.Rank, 2 }.Contains(e.Id))
+			.Build();
+
+		Assert.Throws<NotSupportedException>(() => new MsDataSqlBuilder().BuildSelect(spec));
+	}
+
+	[Fact]
 	public void Empty_Collection_Should_Emit_False_Predicate()
 	{
 		var builder = new MsDataSqlBuilder();

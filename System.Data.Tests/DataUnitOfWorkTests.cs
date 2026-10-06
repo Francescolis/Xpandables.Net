@@ -158,6 +158,28 @@ public sealed class DataUnitOfWorkTests
 		Assert.Throws<ObjectDisposedException>(() => uow.HasActiveTransaction);
 	}
 
+	[Fact]
+	public async Task DisposeAsync_RunsTheDerivedSynchronousDisposal_WithoutManagedResources()
+	{
+		var uow = new RecordingUnitOfWork();
+
+		await uow.DisposeAsync();
+
+		Assert.Equal([false], uow.Disposing);
+	}
+
+	private sealed class RecordingUnitOfWork() : DataUnitOfWork(
+		new UoWScopeFactory(), new DataSqlServiceAccessor(new MsDataSqlBuilder(), new DataSqlMapper()))
+	{
+		public List<bool> Disposing { get; } = [];
+
+		protected override void Dispose(bool disposing)
+		{
+			Disposing.Add(disposing);
+			base.Dispose(disposing);
+		}
+	}
+
 	private static DataUnitOfWork CreateUnitOfWork()
 	{
 		var scopeFactory = new UoWScopeFactory();

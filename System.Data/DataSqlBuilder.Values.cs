@@ -169,10 +169,22 @@ public partial class DataSqlBuilder
 	/// Evaluates a parameter-free expression. A captured local reaches here as a field read off the closure object, and a
 	/// literal as a constant: both, the overwhelmingly common shapes, are read without building and compiling a lambda.
 	/// </summary>
-	private static object? Evaluate(Expression expression) =>
-		TryReadWithoutCompiling(expression, out object? value)
-			? value
-			: Expression.Lambda<Func<object?>>(Expression.Convert(expression, typeof(object))).Compile(preferInterpretation: true)();
+	/// <exception cref="NotSupportedException">The expression reads the query's row: it is neither a column the SQL can
+	/// name here nor a value known before the query runs.</exception>
+	private static object? Evaluate(Expression expression)
+	{
+		if (TryReadWithoutCompiling(expression, out object? value))
+		{
+			return value;
+		}
+
+		if (ContainsParameter(expression))
+		{
+			throw new NotSupportedException($"'{expression}' is not a column of the query nor a value known before it runs.");
+		}
+
+		return Expression.Lambda<Func<object?>>(Expression.Convert(expression, typeof(object))).Compile(preferInterpretation: true)();
+	}
 
 	/// <summary>
 	/// Reads a parameter-free expression whose value is a constant, a static member, or a chain of member accesses rooted in

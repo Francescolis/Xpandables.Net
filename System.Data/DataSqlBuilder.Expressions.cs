@@ -655,11 +655,6 @@ public partial class DataSqlBuilder
 			return;
 		}
 
-		if (ContainsParameter(member))
-		{
-			throw new NotSupportedException($"The member '{member}' is not a column of the query nor a value known before it runs.");
-		}
-
 		WriteConstantValue(w, ExtractConstantValue(member), target);
 	}
 
