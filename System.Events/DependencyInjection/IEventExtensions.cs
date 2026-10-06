@@ -409,12 +409,15 @@ public static class IEventExtensions
 	/// </code>
 	/// </summary>
 	/// <param name="services">The service collection.</param>
-	/// <param name="registryMode">The event registry mode to use. Defaults to <see cref="EventRegistryMode.Default"/>.</param>
+	/// <param name="registryMode">The event registry mode to use. Defaults to <see cref="EventRegistryMode.Default"/>
+	/// (<see cref="EventRegistryMode.Static"/>).</param>
 	/// <param name="lifetime">The service lifetime for the publisher registration. Defaults to <see cref="ServiceLifetime.Singleton"/>.</param>
 	/// <remarks>This method registers the PublisherSubscriber type as the implementation for
 	/// IEventPublisher. Call this method during application startup to enable Publisher features in your
 	/// application.</remarks>
 	/// <returns>The updated IServiceCollection instance with the Publisher services registered.</returns>
+	/// <exception cref="InvalidOperationException">An earlier call registered another registry mode: the first would win
+	/// silently, and consumers registered with the registry of this one would never be published to.</exception>
 	public static IServiceCollection AddXEventPublisher(this IServiceCollection services,
 		EventRegistryMode registryMode = EventRegistryMode.Default,
 		ServiceLifetime lifetime = ServiceLifetime.Singleton)
@@ -437,9 +440,24 @@ public static class IEventExtensions
 			static sp => sp.GetRequiredService<EventPublisherSubscriber>(),
 			lifetime));
 
-		switch (registryMode)
+		EventRegistryMode mode = registryMode is EventRegistryMode.Default ? EventRegistryMode.Static : registryMode;
+		if (services.FirstOrDefault(static descriptor => descriptor.ServiceType == typeof(ChosenRegistryMode))?.ImplementationInstance
+			is ChosenRegistryMode chosen)
 		{
-			case EventRegistryMode.Default or EventRegistryMode.Static:
+			if (chosen.Mode != mode)
+			{
+				throw new InvalidOperationException(
+					$"The event publisher is registered with the {chosen.Mode} consumer registry; it cannot be registered again with the {mode} one.");
+			}
+		}
+		else
+		{
+			services.AddSingleton(new ChosenRegistryMode(mode));
+		}
+
+		switch (mode)
+		{
+			case EventRegistryMode.Static:
 				services.TryAddSingleton<IEventConsumerRegistry, StaticEventConsumerRegistry>();
 				break;
 			case EventRegistryMode.Dynamic:
@@ -738,4 +756,7 @@ public static class IEventExtensions
 		services.TryAddSingleton<IEventConverterProvider, TEventConverterProvider>();
 		return services;
 	}
+
+	/// <summary>The consumer registry mode the first <c>AddXEventPublisher</c> call chose.</summary>
+	private sealed record ChosenRegistryMode(EventRegistryMode Mode);
 }

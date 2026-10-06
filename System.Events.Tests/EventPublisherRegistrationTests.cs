@@ -143,6 +143,16 @@ public sealed class EventPublisherRegistrationTests
     }
 
     [Fact]
+    public void AddXEventPublisher_AgainWithAnotherRegistryMode_Throws()
+    {
+        var services = new ServiceCollection();
+        services.AddXEventPublisher();
+        services.AddXEventPublisher(EventRegistryMode.Static);
+
+        Assert.Throws<InvalidOperationException>(() => services.AddXEventPublisher(EventRegistryMode.Dynamic));
+    }
+
+    [Fact]
     public void AddXHostedScheduler_Twice_KeepsTheFirstSchedulerAndOneHostedService()
     {
         var services = new ServiceCollection();
