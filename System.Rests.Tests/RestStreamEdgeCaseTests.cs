@@ -11,7 +11,7 @@ namespace System.Rests.Tests;
 
 /// <summary>Stream deserializers, composer registration and cancellation while a body streams, each pinned by a
 /// scenario.</summary>
-public sealed partial class RestReviewFindingsTests
+public sealed partial class RestStreamEdgeCaseTests
 {
 	[Fact] // The deserializer is the request's own, not the one of another request sharing its result type
 	public async Task StreamComposer_UsesTheDeserializerOfItsOwnRequest()

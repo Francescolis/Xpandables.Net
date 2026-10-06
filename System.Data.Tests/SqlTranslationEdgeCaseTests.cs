@@ -7,7 +7,7 @@ using System.Data.Tests.Support;
 namespace System.Data.Tests;
 
 /// <summary>Translation edge cases: self joins, Oracle placeholders and batches, rounding, distinct counts, concatenation and paging markers.</summary>
-public sealed class ReviewFindingsTests
+public sealed class SqlTranslationEdgeCaseTests
 {
 	private sealed class OracleLikeCommand : SqliteCommand
 	{

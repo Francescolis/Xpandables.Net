@@ -28,7 +28,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// <summary>
 /// Provides traditional extension methods for Entity Framework service registrations.
 /// </summary>
-public static class ServiceCollectionExtensions
+public static class EntityServiceCollectionExtensions
 {
 	/// <summary>
 	/// Adds the specified data context type to the service collection with configurable options and lifetimes.

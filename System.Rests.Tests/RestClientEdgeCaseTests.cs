@@ -8,7 +8,7 @@ namespace System.Rests.Tests;
 
 /// <summary>Built requests, bodies without composers, composers from the caller's services, and the client's
 /// singletons, each pinned by a scenario.</summary>
-public sealed partial class RestFinalReviewTests
+public sealed partial class RestClientEdgeCaseTests
 {
 	[Fact] // A stream request made with RestRequestBuilder is its own deserializer
 	public async Task BuiltStreamRequest_IsSent()

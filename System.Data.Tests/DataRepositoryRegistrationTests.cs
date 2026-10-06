@@ -17,6 +17,6 @@ public sealed class DataRepositoryRegistrationTests
 		await using ServiceProvider provider = services.BuildServiceProvider();
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 
-		Assert.IsType<FinalReviewD2Tests.NoteRepository>(scope.ServiceProvider.GetRequiredService<FinalReviewD2Tests.INoteRepository>());
+		Assert.IsType<DataScopeEdgeCaseTests.NoteRepository>(scope.ServiceProvider.GetRequiredService<DataScopeEdgeCaseTests.INoteRepository>());
 	}
 }

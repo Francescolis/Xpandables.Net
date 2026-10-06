@@ -227,7 +227,7 @@ For a trimmed or Native AOT deployment, use `Xpandables.Data` instead — it is 
 ## Package Namespace
 
 The public types are in the `Microsoft.EntityFramework` namespace; the registration extensions are in
-`Microsoft.Extensions.DependencyInjection` (`ServiceCollectionExtensions`).
+`Microsoft.Extensions.DependencyInjection` (`EntityServiceCollectionExtensions`).
 
 ## License
 

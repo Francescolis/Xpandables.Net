@@ -9,7 +9,7 @@ using System.Data.Tests.Support;
 namespace System.Data.Tests;
 
 /// <summary>Ambient transactions, savepoints after the outer commit, keyed repositories, factory disposal and directly registered interceptors.</summary>
-public sealed class FinalReviewD2Tests
+public sealed class DataScopeEdgeCaseTests
 {
 	private static async Task<SqliteDb> CreateAsync() => await SqliteDb.CreateAsync("CREATE TABLE Notes (Id INTEGER PRIMARY KEY, Text TEXT NOT NULL)");
 

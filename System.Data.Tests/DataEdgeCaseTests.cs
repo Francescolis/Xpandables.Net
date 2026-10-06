@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace System.Data.Tests;
 
 /// <summary>Savepoint limits, reader failures, date and time sets, table sources, telemetry and paging slots.</summary>
-public sealed class D4ReviewMinorsTests
+public sealed class DataEdgeCaseTests
 {
 	[Fact] // a custom dialect's savepoint limit, given to the scope directly
 	public void CustomDialect_SavepointLimit_IsHonouredByTheScope()
