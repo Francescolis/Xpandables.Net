@@ -20,11 +20,16 @@ internal sealed class SocialClient(IRestClient rest, Metrics metrics)
 			using RestResponse response = await rest.SendAsync(request(), cancellationToken).ConfigureAwait(false);
 			HttpStatusCode status = response.Result.StatusCode;
 			metrics.Record(endpoint, (int)status, Stopwatch.GetElapsedTime(start));
-			if (status == HttpStatusCode.Conflict && response.Result.Extensions.TryGetStringEntry("retryable") == "true" && attempt < 10)
+			if (status == HttpStatusCode.Conflict && response.Result.Extensions.TryGetStringEntry("retryable") == "true")
 			{
-				metrics.Retried();
-				await Task.Delay(TimeSpan.FromMilliseconds(25 * (attempt + 1)), cancellationToken).ConfigureAwait(false);
-				continue;
+				if (attempt < 10)
+				{
+					metrics.Retried();
+					await Task.Delay(TimeSpan.FromMilliseconds(25 * (attempt + 1)), cancellationToken).ConfigureAwait(false);
+					continue;
+				}
+
+				metrics.Unexpected($"{endpoint}: concurrency conflict after {attempt + 1} attempts");
 			}
 
 			if ((int)status >= 500)

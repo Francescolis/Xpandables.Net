@@ -19,7 +19,7 @@ services:
       context: .
       dockerfile: Social.Api/Dockerfile
       additional_contexts:
-        nugets: ../../Nugets
+        nugets: ${XPANDABLES_NUGETS:-../../Nugets}
     environment:
       ConnectionStrings__Social: "Host=db;Database=social;Username=social;Password=social;Maximum Pool Size=300"
       Security__JwtKey: "load-test-signing-key-of-at-least-32-bytes"
@@ -35,7 +35,7 @@ services:
       context: .
       dockerfile: Social.LoadTest/Dockerfile
       additional_contexts:
-        nugets: ../../Nugets
+        nugets: ${XPANDABLES_NUGETS:-../../Nugets}
     environment:
       API_URL: "http://api:8080/"
       DB_CONNECTION: "Host=db;Database=social;Username=social;Password=social"

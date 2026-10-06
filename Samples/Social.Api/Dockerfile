@@ -11,5 +11,6 @@ WORKDIR /app
 COPY --from=build /app/Social.Api .
 COPY --from=build /app/appsettings.json .
 ENV ASPNETCORE_URLS=http://0.0.0.0:8080
+USER $APP_UID
 EXPOSE 8080
 ENTRYPOINT ["./Social.Api"]

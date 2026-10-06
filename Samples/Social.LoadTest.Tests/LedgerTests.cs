@@ -6,20 +6,27 @@ namespace Social.LoadTest.Tests;
 public sealed class LedgerTests
 {
 	[Fact]
-	public void EndedFriendship_ExpectsBoth_DeletedAccount_ExpectsItsFriends_SkipsTheDeleted()
+	public void ExpectedNotifications_CountEveryKind_EndOncePerPair_SkipTheDeleted()
 	{
 		Guid a = Guid.NewGuid(), b = Guid.NewGuid(), c = Guid.NewGuid(), d = Guid.NewGuid();
 		var ledger = new Ledger();
+		ledger.Requested(a, b);
+		ledger.Accepted(b, a);
 		ledger.Ended(a, b);
+		ledger.Blocked(b, a, endedFriendship: true);
+		ledger.Requested(c, a);
 		ledger.Deleted(c, friends: [a, d]);
 		ledger.Deleted(d, friends: []);
 
-		(Guid Recipient, string Kind, Guid Other)[] expected = [.. ledger.ExpectedNotifications()];
+		IReadOnlyDictionary<(Guid Recipient, string Kind, Guid Other), int> expected = ledger.ExpectedNotifications();
 
-		Assert.Contains((a, NotificationKinds.FriendshipEnded, b), expected);
-		Assert.Contains((b, NotificationKinds.FriendshipEnded, a), expected);
-		Assert.Contains((a, NotificationKinds.FriendAccountDeleted, c), expected);
-		Assert.DoesNotContain(expected, e => e.Recipient == d);
-		Assert.Equal(1, ledger.EndCount(b, a));
+		Assert.Equal(1, expected[(b, NotificationKinds.FriendRequestReceived, a)]);
+		Assert.Equal(1, expected[(a, NotificationKinds.FriendRequestAccepted, b)]);
+		Assert.Equal(1, expected[(a, NotificationKinds.FriendshipEnded, b)]);
+		Assert.Equal(1, expected[(b, NotificationKinds.FriendshipEnded, a)]);
+		Assert.Equal(1, expected[(a, NotificationKinds.FriendAccountDeleted, c)]);
+		Assert.DoesNotContain(expected.Keys, key => key.Recipient == c || key.Recipient == d);
+		Assert.True(ledger.IsEnded(b, a));
+		Assert.Equal([(b, a)], ledger.Blocks);
 	}
 }

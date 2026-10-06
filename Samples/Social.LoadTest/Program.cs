@@ -46,11 +46,21 @@ foreach (int users in options.Steps)
 {
 	await Database.ResetAsync(options.Database, stop.Token);
 	Console.WriteLine($"Step {users} users...");
+	long stepStart = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 	(Metrics metrics, Ledger ledger, VirtualUser[] registered, TimeSpan elapsed) = await new Journey(rest, options.Seed).RunAsync(users, stop.Token);
-	TimeSpan drained = await Database.WaitForOutboxAsync(options.Database, TimeSpan.FromMinutes(10), stop.Token);
+	TimeSpan drainLimit = TimeSpan.FromMinutes(10);
+	TimeSpan drained = await Database.WaitForOutboxAsync(options.Database, drainLimit, stop.Token);
 	var verification = new Metrics();
-	(List<string> violations, double p50, double p95) = await new Verifier(new SocialClient(rest, verification)).VerifyAsync(registered, ledger, stop.Token);
+	List<string> violations = await new Verifier(new SocialClient(rest, verification)).VerifyAsync(registered, ledger, stop.Token);
 	violations.AddRange(verification.Failures);
+	if (drained >= drainLimit)
+	{
+		violations.Add($"outbox not drained after {drainLimit.TotalMinutes:F0} minutes");
+	}
+
+	(double p50, double p95) = await Database.DeliveryAsync(options.Database, stop.Token);
+	// Read by the run script, which reports the API's CPU and memory per step.
+	Console.WriteLine($"STEP {users} {stepStart} {DateTimeOffset.UtcNow.ToUnixTimeSeconds()}");
 	var step = new StepResult(users, elapsed, metrics.Snapshot(), metrics.Requests, metrics.Retries, metrics.UnexpectedCount, metrics.Failures, violations, drained, p50, p95);
 	results.Add(step);
 	Console.WriteLine($"  {step.Requests} requests in {elapsed.TotalSeconds:F1} s, outbox drained in {drained.TotalSeconds:F1} s, {step.Unexpected} unexpected, {violations.Count} violations");

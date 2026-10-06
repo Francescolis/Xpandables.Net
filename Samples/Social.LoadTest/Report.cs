@@ -11,7 +11,7 @@ internal static partial class Report
 		var text = new StringBuilder();
 		_ = text.AppendLine(CultureInfo.InvariantCulture, $"# Social load test — {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm} UTC");
 		_ = text.AppendLine().AppendLine(environment).AppendLine();
-		_ = text.AppendLine("| Users | Duration | Requests | Requests/s | Retried 409 | Unexpected | Violations | Outbox drained | Notification age at check p50 | p95 |");
+		_ = text.AppendLine("| Users | Duration | Requests | Requests/s | Retried 409 | Unexpected | Violations | Outbox drained | Delivery p50 | Delivery p95 |");
 		_ = text.AppendLine("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
 		foreach (StepResult step in steps)
 		{

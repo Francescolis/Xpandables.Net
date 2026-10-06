@@ -29,8 +29,8 @@ internal sealed class Journey(IRestClient rest, int seed)
 		VirtualUser?[] registered = await Task.WhenAll(Enumerable.Range(0, count).Select(i => RegisterAsync(client, run, i, cancellationToken)));
 		VirtualUser[] users = [.. registered.OfType<VirtualUser>()];
 
-		await Task.WhenAll(users.Select(user => RequestAsync(client, user, users, cancellationToken)));
-		await Task.WhenAll(users.Select(user => AnswerAsync(client, user, cancellationToken)));
+		await Task.WhenAll(users.Select(user => RequestAsync(client, ledger, user, users, cancellationToken)));
+		await Task.WhenAll(users.Select(user => AnswerAsync(client, ledger, user, cancellationToken)));
 		await Task.WhenAll(users.Select(user => BrowseAsync(client, user, cancellationToken)));
 		await Task.WhenAll(users.Select(user => ChangeAsync(client, ledger, user, users, cancellationToken)));
 		await Task.WhenAll(users.Where(user => Chance(user, 3, 0.02)).Select(user => DeleteAsync(client, ledger, user, cancellationToken)));
@@ -57,30 +57,39 @@ internal sealed class Journey(IRestClient rest, int seed)
 		return null;
 	}
 
-	private async Task RequestAsync(SocialClient client, VirtualUser user, VirtualUser[] users, CancellationToken cancellationToken)
+	private async Task RequestAsync(SocialClient client, Ledger ledger, VirtualUser user, VirtualUser[] users, CancellationToken cancellationToken)
 	{
 		Random random = RandomOf(user, 1);
 		foreach (VirtualUser target in Enumerable.Range(0, 5).Select(_ => users[random.Next(users.Length)]).Where(target => target.Id != user.Id).Distinct())
 		{
 			(HttpStatusCode status, _) = await client.SendAsync("POST /users/{id}/friend-request", () => new SendFriendRequest(target.Id, user.Token), cancellationToken);
-			if (status is not (HttpStatusCode.NoContent or HttpStatusCode.Conflict))
+			if (status == HttpStatusCode.NoContent)
+			{
+				ledger.Requested(user.Id, target.Id);
+			}
+			else if (status != HttpStatusCode.Conflict)
 			{
 				client.Unexpected($"request {user.Index}->{target.Index}: {(int)status}");
 			}
 		}
 	}
 
-	private async Task AnswerAsync(SocialClient client, VirtualUser user, CancellationToken cancellationToken)
+	private async Task AnswerAsync(SocialClient client, Ledger ledger, VirtualUser user, CancellationToken cancellationToken)
 	{
 		Random random = RandomOf(user, 2);
 		List<FriendRequestDto> incoming = await client.AllPagesAsync("GET /me/friend-requests",
 			after => new ListFriendRequestsRequest(user.Token, FriendRequestDirections.Incoming, 100, after), 10, cancellationToken);
 		foreach (FriendRequestDto request in incoming)
 		{
-			(HttpStatusCode status, _) = random.NextDouble() < 0.8
+			bool accept = random.NextDouble() < 0.8;
+			(HttpStatusCode status, _) = accept
 				? await client.SendAsync("POST /users/{id}/friend-request/accept", () => new AcceptFriendRequest(request.UserId, user.Token), cancellationToken)
 				: await client.SendAsync("POST /users/{id}/friend-request/decline", () => new DeclineFriendRequest(request.UserId, user.Token), cancellationToken);
-			if (status is not (HttpStatusCode.NoContent or HttpStatusCode.Conflict))
+			if (status == HttpStatusCode.NoContent && accept)
+			{
+				ledger.Accepted(user.Id, request.UserId);
+			}
+			else if (status is not (HttpStatusCode.NoContent or HttpStatusCode.Conflict))
 			{
 				client.Unexpected($"answer {user.Index}<-{request.UserId}: {(int)status}");
 			}
@@ -108,6 +117,10 @@ internal sealed class Journey(IRestClient rest, int seed)
 				{
 					ledger.Ended(user.Id, friend.Id);
 				}
+				else if (status != HttpStatusCode.Conflict)
+				{
+					client.Unexpected($"end {user.Index}-{friend.Id}: {(int)status}");
+				}
 			}
 		}
 		else if (roll < 0.15)
@@ -121,6 +134,10 @@ internal sealed class Journey(IRestClient rest, int seed)
 				if (status == HttpStatusCode.NoContent)
 				{
 					ledger.Blocked(user.Id, target.Id, wereFriends);
+				}
+				else
+				{
+					client.Unexpected($"block {user.Index}->{target.Index}: {(int)status}");
 				}
 			}
 		}
