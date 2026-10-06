@@ -49,7 +49,7 @@ public sealed class MediatorScopeTests
 	[Fact]
 	public void UntypedDelegateMembers_AreRemoved()
 	{
-		// No [Obsolete] member (owner rule): the untyped lookups were replaced by the typed ones and removed.
+		// The lookups are typed: none returns an untyped delegate.
 		Assert.DoesNotContain(typeof(IRequestProvider).GetMethods(), method => method.ReturnType == typeof(Delegate));
 	}
 

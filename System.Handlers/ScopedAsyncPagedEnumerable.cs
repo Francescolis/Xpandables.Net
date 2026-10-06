@@ -43,7 +43,7 @@ internal sealed class ScopedAsyncPagedEnumerable<T>(
 	public Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default) =>
 		ReferenceEquals(RequestScopeAccessor.Current, provider)
 			? inner.GetPaginationAsync(cancellationToken)
-			: ScopedAsyncEnumerable<T>.InScopeAsync(
+			: PipelineServices.InScopeAsync(
 				provider, (inner, cancellationToken), static state => new ValueTask<Pagination>(state.inner.GetPaginationAsync(state.cancellationToken))).AsTask();
 
 	public IAsyncPagedEnumerable<T> WithStrategy(PaginationStrategy strategy) =>
@@ -52,7 +52,7 @@ internal sealed class ScopedAsyncPagedEnumerable<T>(
 	public ValueTask DisposeAsync() =>
 		ReferenceEquals(RequestScopeAccessor.Current, provider)
 			? inner.DisposeAsync()
-			: ScopedAsyncEnumerable<T>.InScopeAsync(provider, inner, static source => source.DisposeAsync());
+			: PipelineServices.InScopeAsync(provider, inner, static source => source.DisposeAsync());
 
 	private sealed class ScopedEnumerator(
 		IServiceProvider provider,
@@ -67,11 +67,11 @@ internal sealed class ScopedAsyncPagedEnumerable<T>(
 		public ValueTask<bool> MoveNextAsync() =>
 			ReferenceEquals(RequestScopeAccessor.Current, provider)
 				? inner.MoveNextAsync()
-				: ScopedAsyncEnumerable<T>.InScopeAsync(provider, inner, static source => source.MoveNextAsync());
+				: PipelineServices.InScopeAsync(provider, inner, static source => source.MoveNextAsync());
 
 		public ValueTask DisposeAsync() =>
 			ReferenceEquals(RequestScopeAccessor.Current, provider)
 				? inner.DisposeAsync()
-				: ScopedAsyncEnumerable<T>.InScopeAsync(provider, inner, static source => source.DisposeAsync());
+				: PipelineServices.InScopeAsync(provider, inner, static source => source.DisposeAsync());
 	}
 }
