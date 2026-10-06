@@ -13,4 +13,8 @@ namespace Social.Contracts;
 [JsonSerializable(typeof(FriendDto))]
 [JsonSerializable(typeof(FriendRequestDto))]
 [JsonSerializable(typeof(NotificationDto))]
+[JsonSerializable(typeof(List<UserDto>))]
+[JsonSerializable(typeof(List<FriendDto>))]
+[JsonSerializable(typeof(List<FriendRequestDto>))]
+[JsonSerializable(typeof(List<NotificationDto>))]
 public sealed partial class ContractsJsonContext : JsonSerializerContext;
