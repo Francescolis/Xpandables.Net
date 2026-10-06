@@ -33,29 +33,29 @@ namespace System.Collections.Generic;
 /// </remarks>
 /// <typeparam name="T">The type of the items being enumerated.</typeparam>
 public interface IAsyncPagedEnumerator<out T> : IAsyncEnumerator<T>
-    where T : allows ref struct
+	where T : allows ref struct
 {
-    /// <summary>
-    /// Gets a read-only reference to the current pagination metadata.
-    /// </summary>
-    /// <remarks>
-    /// This property provides a snapshot of the current pagination state. The returned reference
-    /// is read-only and reflects the state at the time of access: a reference kept from an earlier read is not
-    /// brought up to date, read the property again. The pagination metadata follows the enumeration, depending on the
-    /// configured <see cref="PaginationStrategy"/>.
-    /// <para>
-    /// Use this property to access pagination information without allocating new objects, making it
-    /// efficient for high-performance scenarios.
-    /// </para>
-    /// </remarks>
-    ref readonly Pagination Pagination { get; }
+	/// <summary>
+	/// Gets a read-only reference to the current pagination metadata.
+	/// </summary>
+	/// <remarks>
+	/// This property provides a snapshot of the current pagination state. The returned reference
+	/// is read-only and reflects the state at the time of access: a reference kept from an earlier read is not
+	/// brought up to date, read the property again. The pagination metadata follows the enumeration, depending on the
+	/// configured <see cref="PaginationStrategy"/>.
+	/// <para>
+	/// Use this property to access pagination information without allocating new objects, making it
+	/// efficient for high-performance scenarios.
+	/// </para>
+	/// </remarks>
+	ref readonly Pagination Pagination { get; }
 
-    /// <summary>
-    /// Gets the pagination strategy currently active for this enumerator.
-    /// </summary>
-    /// <remarks>
-    /// The strategy determines how pagination metadata is updated during enumeration.
-    /// This value is immutable for the lifetime of the enumerator.
-    /// </remarks>
-    PaginationStrategy Strategy { get; }
+	/// <summary>
+	/// Gets the pagination strategy currently active for this enumerator.
+	/// </summary>
+	/// <remarks>
+	/// The strategy determines how pagination metadata is updated during enumeration.
+	/// This value is immutable for the lifetime of the enumerator.
+	/// </remarks>
+	PaginationStrategy Strategy { get; }
 }
