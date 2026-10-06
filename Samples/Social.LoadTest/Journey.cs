@@ -9,7 +9,7 @@ namespace Social.LoadTest;
 
 public sealed record StepResult(
 	int Users, TimeSpan Elapsed, IReadOnlyList<EndpointStats> Endpoints, long Requests, long Retries, long Unexpected,
-	IReadOnlyList<string> Failures, IReadOnlyList<string> Violations, double DeliveryP50, double DeliveryP95);
+	IReadOnlyList<string> Failures, IReadOnlyList<string> Violations, TimeSpan Drained, double DeliveryP50, double DeliveryP95);
 
 internal sealed record VirtualUser(int Index, Guid Id, string Name, string Token);
 

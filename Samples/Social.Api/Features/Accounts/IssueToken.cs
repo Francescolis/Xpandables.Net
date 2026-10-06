@@ -19,14 +19,24 @@ public sealed record IssueToken : IRequest<Result<TokenDto>>, IRequiresValidatio
 	public string Password { get; init; } = string.Empty;
 }
 
-public sealed class IssueTokenHandler(IDataRepository<UserRow> users, PasswordHasher hasher, TokenService tokens)
-	: IRequestHandler<IssueToken, Result<TokenDto>>
+/// <summary>Reads the account on a connection of its own, released before the password is verified: a verification
+/// waits for a free core and must not hold a connection meanwhile.</summary>
+public sealed class IssueTokenHandler(
+	IDataConnectionScopeFactory scopes,
+	IDataSqlServiceAccessor sql,
+	PasswordHasher hasher,
+	TokenService tokens) : IRequestHandler<IssueToken, Result<TokenDto>>
 {
 	public async ValueTask<Result<TokenDto>> HandleAsync(IssueToken request, CancellationToken cancellationToken = default)
 	{
 		string email = Emails.Normalize(request.Email);
-		UserRow? user = await users.QuerySingleOrDefaultAsync(
-			DataQuery.For<UserRow>().Where(row => row.Email == email).Build(), cancellationToken).ConfigureAwait(false);
+		UserRow? user;
+		await using (IDataConnectionScope scope = await scopes.CreateScopeAsync(cancellationToken).ConfigureAwait(false))
+		{
+			using var users = new DataRepository<UserRow>(scope, sql);
+			user = await users.QuerySingleOrDefaultAsync(
+				DataQuery.For<UserRow>().Where(row => row.Email == email).Build(), cancellationToken).ConfigureAwait(false);
+		}
 
 		return user is not null && await hasher.VerifyAsync(request.Password, user.PasswordHash, cancellationToken).ConfigureAwait(false)
 			? Result.Success(tokens.Issue(user.Id))

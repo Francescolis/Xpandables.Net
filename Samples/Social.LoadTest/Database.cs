@@ -1,8 +1,11 @@
+using System.Diagnostics;
+
 using Npgsql;
 
 namespace Social.LoadTest;
 
-/// <summary>Empties the API's tables before a step, so each step starts from the same state.</summary>
+/// <summary>The API's database as the harness sees it: emptied before a step, watched until the outbox is
+/// delivered.</summary>
 internal static class Database
 {
 	public static async Task ResetAsync(string connectionString, CancellationToken cancellationToken)
@@ -13,5 +16,26 @@ internal static class Database
 				"Event"."EventDomain", "Event"."EventOutbox", "Event"."EventInbox", "Event"."EventSnapshot"
 			""");
 		_ = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+	}
+
+	/// <summary>Waits until no outbox event is left to deliver, <paramref name="limit"/> at most; returns how long it
+	/// took.</summary>
+	public static async Task<TimeSpan> WaitForOutboxAsync(string connectionString, TimeSpan limit, CancellationToken cancellationToken)
+	{
+		long start = Stopwatch.GetTimestamp();
+		await using NpgsqlDataSource dataSource = NpgsqlDataSource.Create(connectionString);
+		while (Stopwatch.GetElapsedTime(start) < limit)
+		{
+			await using NpgsqlCommand command = dataSource.CreateCommand(
+				"""SELECT count(*) FROM "Event"."EventOutbox" WHERE "Status" <> 'PROCESSED'""");
+			if ((long)(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))! == 0)
+			{
+				break;
+			}
+
+			await Task.Delay(1000, cancellationToken).ConfigureAwait(false);
+		}
+
+		return Stopwatch.GetElapsedTime(start);
 	}
 }

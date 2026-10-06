@@ -5,8 +5,8 @@ using System.Results;
 
 namespace Social.LoadTest;
 
-/// <summary>The API as one virtual user calls it: every call timed and recorded, a retryable 409 sent again (5 times
-/// at most), anything 5xx or impossible reported as unexpected.</summary>
+/// <summary>The API as one virtual user calls it: every call timed and recorded, a retryable 409 sent again after a
+/// short growing pause (10 times at most), anything 5xx or impossible reported as unexpected.</summary>
 internal sealed class SocialClient(IRestClient rest, Metrics metrics)
 {
 	public void Unexpected(string reason) => metrics.Unexpected(reason);
@@ -20,9 +20,10 @@ internal sealed class SocialClient(IRestClient rest, Metrics metrics)
 			using RestResponse response = await rest.SendAsync(request(), cancellationToken).ConfigureAwait(false);
 			HttpStatusCode status = response.Result.StatusCode;
 			metrics.Record(endpoint, (int)status, Stopwatch.GetElapsedTime(start));
-			if (status == HttpStatusCode.Conflict && response.Result.Extensions.TryGetStringEntry("retryable") == "true" && attempt < 5)
+			if (status == HttpStatusCode.Conflict && response.Result.Extensions.TryGetStringEntry("retryable") == "true" && attempt < 10)
 			{
 				metrics.Retried();
+				await Task.Delay(TimeSpan.FromMilliseconds(25 * (attempt + 1)), cancellationToken).ConfigureAwait(false);
 				continue;
 			}
 

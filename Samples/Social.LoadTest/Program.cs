@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Social.LoadTest;
 
 LoadOptions options = LoadOptions.FromEnvironment();
-using var stop = new CancellationTokenSource(TimeSpan.FromHours(2));
+using var stop = new CancellationTokenSource(TimeSpan.FromHours(3));
 
 var services = new ServiceCollection();
 services.AddSingleton(new JsonSerializerOptions(JsonSerializerDefaults.Web) { TypeInfoResolver = LoadJsonContext.Default });
@@ -15,14 +15,15 @@ services.AddXRestRequestComposers();
 services.AddXRestResponseComposers();
 services.ConfigureXRestClientOptions(o =>
 {
-	o.Timeout = TimeSpan.FromSeconds(120);
+	// 10 000 simultaneous sign-ups wait for 20 000 PBKDF2 runs: minutes on a few cores.
+	o.Timeout = TimeSpan.FromMinutes(10);
 	o.EnableLogging = false;
 });
 services
 	.AddXRestClient((_, http) =>
 	{
 		http.BaseAddress = options.Api;
-		http.Timeout = TimeSpan.FromSeconds(130);
+		http.Timeout = TimeSpan.FromMinutes(11);
 	})
 	.UseSocketsHttpHandler((handler, _) =>
 	{
@@ -46,12 +47,13 @@ foreach (int users in options.Steps)
 	await Database.ResetAsync(options.Database, stop.Token);
 	Console.WriteLine($"Step {users} users...");
 	(Metrics metrics, Ledger ledger, VirtualUser[] registered, TimeSpan elapsed) = await new Journey(rest, options.Seed).RunAsync(users, stop.Token);
+	TimeSpan drained = await Database.WaitForOutboxAsync(options.Database, TimeSpan.FromMinutes(10), stop.Token);
 	var verification = new Metrics();
 	(List<string> violations, double p50, double p95) = await new Verifier(new SocialClient(rest, verification)).VerifyAsync(registered, ledger, stop.Token);
 	violations.AddRange(verification.Failures);
-	var step = new StepResult(users, elapsed, metrics.Snapshot(), metrics.Requests, metrics.Retries, metrics.UnexpectedCount, metrics.Failures, violations, p50, p95);
+	var step = new StepResult(users, elapsed, metrics.Snapshot(), metrics.Requests, metrics.Retries, metrics.UnexpectedCount, metrics.Failures, violations, drained, p50, p95);
 	results.Add(step);
-	Console.WriteLine($"  {step.Requests} requests in {elapsed.TotalSeconds:F1} s, {step.Unexpected} unexpected, {violations.Count} violations");
+	Console.WriteLine($"  {step.Requests} requests in {elapsed.TotalSeconds:F1} s, outbox drained in {drained.TotalSeconds:F1} s, {step.Unexpected} unexpected, {violations.Count} violations");
 }
 
 string environment = $"API {options.Api}, {Environment.ProcessorCount} client cores, seed {options.Seed}, password iterations from the API configuration.";
