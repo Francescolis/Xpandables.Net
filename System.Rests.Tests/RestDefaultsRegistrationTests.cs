@@ -1,8 +1,8 @@
-using Microsoft.Extensions.DependencyInjection;
+﻿using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Rests.Tests;
 
-/// <summary>R2: the defaults never shadow a custom registration; every AddXRestClient overload registers them.</summary>
+/// <summary>The defaults never shadow a custom registration; every AddXRestClient overload registers them.</summary>
 public sealed class RestDefaultsRegistrationTests
 {
 	[Fact]

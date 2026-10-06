@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Rests.Tests;
 
-/// <summary>RestClient end to end against a stub handler (System.Rests R1).</summary>
+/// <summary>RestClient end to end against a stub handler.</summary>
 public sealed class RestClientBehaviourTests
 {
 	[Fact]
@@ -20,7 +20,7 @@ public sealed class RestClientBehaviourTests
 		Assert.IsType<IOException>(response.Result.Exception);
 	}
 
-	[Fact] // Review Focus 4
+	[Fact]
 	public async Task StreamRequest_ComposesThroughItsGeneratedDeserializer()
 	{
 		IRestClient client = Client(RowsHandler());
@@ -31,7 +31,7 @@ public sealed class RestClientBehaviourTests
 		Assert.Equal([1, 2], (await rows.ToListAsync()).Select(row => row!.Id));
 	}
 
-	[Fact] // spec amendment A: the request's own deserializer; one registered in the container no longer replaces it
+	[Fact] // The request's own deserializer, not one registered in the container
 	public async Task StreamRequest_UsesItsOwnDeserializer_NotOneRegisteredInTheContainer()
 	{
 		IRestClient client = Client(RowsHandler(), configure: services =>

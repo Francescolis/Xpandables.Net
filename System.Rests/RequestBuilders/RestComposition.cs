@@ -28,7 +28,8 @@ internal static class RestComposition
 		ArgumentNullException.ThrowIfNull(context);
 		if (!composer.CanCompose(context))
 		{
-			throw new InvalidOperationException("The current composer cannot compose the given request context.");
+			throw new InvalidOperationException(
+				$"{composer.GetType().Name} cannot compose the request {context.Request.GetType().Name}.");
 		}
 	}
 

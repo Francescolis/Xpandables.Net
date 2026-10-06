@@ -362,11 +362,16 @@ internal sealed class SourceOwningPagedEnumerable<T> : IAsyncPagedEnumerable<T>
 			return;
 		}
 
-		await _view.DisposeAsync().ConfigureAwait(false);
-
-		if (_source is not null)
+		try
 		{
-			await _source.DisposeAsync().ConfigureAwait(false);
+			await _view.DisposeAsync().ConfigureAwait(false);
+		}
+		finally
+		{
+			if (_source is not null)
+			{
+				await _source.DisposeAsync().ConfigureAwait(false);
+			}
 		}
 	}
 

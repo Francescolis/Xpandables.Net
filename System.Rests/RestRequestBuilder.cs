@@ -282,7 +282,7 @@ public static partial class RestRequestBuilder
 		where TBuilder : RestRequestBuilderBase
 	{ ArgumentNullException.ThrowIfNull(builder); builder.State.HeadersFactory = headersFactory; builder.State.HeaderModelName = modelName; return builder; }
 
-	/// <summary>Adds a single path parameter to the request URL template.</summary>
+	/// <summary>Sets a path parameter of the request URL template; a later value for the same name replaces it.</summary>
 	/// <param name="builder">The builder instance.</param>
 	/// <param name="key">The parameter name.</param>
 	/// <param name="value">The parameter value.</param>
@@ -290,7 +290,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder WithPathParameter<TBuilder>(this TBuilder builder, string key, string value)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); (builder.State.PathParameters ??= []).Add(key, value); return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); (builder.State.PathParameters ??= [])[key] = value; return builder; }
 
 	/// <summary>Adds multiple path parameters to the request URL template.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -311,7 +311,7 @@ public static partial class RestRequestBuilder
 		return builder;
 	}
 
-	/// <summary>Adds a single query parameter to the request URL.</summary>
+	/// <summary>Sets a query parameter of the request URL; a later value for the same name replaces it.</summary>
 	/// <param name="builder">The builder instance.</param>
 	/// <param name="key">The parameter name.</param>
 	/// <param name="value">The parameter value. A null value omits the parameter.</param>
@@ -319,7 +319,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder WithQueryParameter<TBuilder>(this TBuilder builder, string key, string? value)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); (builder.State.QueryParameters ??= []).Add(key, value); return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); (builder.State.QueryParameters ??= [])[key] = value; return builder; }
 
 	/// <summary>Adds multiple query parameters to the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -377,7 +377,7 @@ public static partial class RestRequestBuilder
 		where TBuilder : RestRequestBuilderBase
 	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Scheme = scheme; return builder; }
 
-	/// <summary>Adds a cookie to the request.</summary>
+	/// <summary>Sets a cookie of the request; a later value for the same name replaces it.</summary>
 	/// <param name="builder">The builder instance.</param>
 	/// <param name="key">The cookie name.</param>
 	/// <param name="value">The cookie value.</param>
@@ -385,7 +385,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder WithCookie<TBuilder>(this TBuilder builder, string key, object? value)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); (builder.State.Cookies ??= new Dictionary<string, object?>()).Add(key, value); return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); (builder.State.Cookies ??= new Dictionary<string, object?>())[key] = value; return builder; }
 }
 
 /// <summary>A builder for constructing simple <see cref="IRestRequest"/> instances.</summary>

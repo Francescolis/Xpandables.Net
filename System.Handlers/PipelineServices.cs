@@ -105,6 +105,61 @@ internal static class PipelineServices
 	internal static IDisposable? EnterScope(IServiceProvider provider) =>
 		ReferenceEquals(RequestScopeAccessor.Current, provider) ? null : RequestScopeAccessor.BeginScope(provider);
 
+	/// <summary>
+	/// Runs <paramref name="step"/> with <paramref name="provider"/> ambient: one write enters the scope, the method's
+	/// return ends it when the step completes synchronously (the method builder restores the caller's context), and a
+	/// second write restores the previous value before an asynchronous step completes, so a continuation that does not
+	/// flow the execution context does not run in it.
+	/// </summary>
+	/// <param name="provider">The request-scoped provider.</param>
+	/// <param name="state">The state <paramref name="step"/> reads, so that it captures nothing.</param>
+	/// <param name="step">The step to run.</param>
+	internal static async ValueTask<TResult> InScopeAsync<TState, TResult>(
+		IServiceProvider provider,
+		TState state,
+		Func<TState, ValueTask<TResult>> step)
+	{
+		IServiceProvider? previous = RequestScopeAccessor.Exchange(provider);
+		ValueTask<TResult> pending = step(state);
+		if (pending.IsCompletedSuccessfully)
+		{
+			return pending.Result;
+		}
+
+		try
+		{
+			return await pending.ConfigureAwait(false);
+		}
+		finally
+		{
+			_ = RequestScopeAccessor.Exchange(previous);
+		}
+	}
+
+	/// <summary>Runs <paramref name="step"/> with <paramref name="provider"/> ambient, as
+	/// <see cref="InScopeAsync{TState, TResult}"/> does.</summary>
+	/// <param name="provider">The request-scoped provider.</param>
+	/// <param name="state">The state <paramref name="step"/> reads, so that it captures nothing.</param>
+	/// <param name="step">The step to run.</param>
+	internal static async ValueTask InScopeAsync<TState>(IServiceProvider provider, TState state, Func<TState, ValueTask> step)
+	{
+		IServiceProvider? previous = RequestScopeAccessor.Exchange(provider);
+		ValueTask pending = step(state);
+		if (pending.IsCompletedSuccessfully)
+		{
+			return;
+		}
+
+		try
+		{
+			await pending.ConfigureAwait(false);
+		}
+		finally
+		{
+			_ = RequestScopeAccessor.Exchange(previous);
+		}
+	}
+
 	/// <summary>Returns the registered <see cref="HandlerOptions"/>, or <see cref="HandlerOptions.Default"/>.</summary>
 	/// <param name="provider">The provider to resolve from.</param>
 	/// <returns>The options that order the pipeline.</returns>

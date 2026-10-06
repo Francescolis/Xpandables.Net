@@ -22,21 +22,13 @@ namespace System.Rests;
 /// </summary>
 public sealed class RestRequestContext
 {
-	/// <summary>
-	/// Represents a required attribute of type RestAttribute. 
-	/// It is initialized at the time of object creation.
-	/// </summary>
+	/// <summary>The REST attribute of the request.</summary>
 	public required RestAttribute Attribute { get; init; }
 
-	/// <summary>
-	/// Represents the required REST request being composed.
-	/// It is initialized at the time of object creation.
-	/// </summary>
+	/// <summary>The REST request being composed.</summary>
 	public required IRestRequest Request { get; init; }
 
-	/// <summary>
-	/// Represents an HTTP request message. It is a required property that must be initialized.
-	/// </summary>
+	/// <summary>The HTTP request message being built.</summary>
 	public required HttpRequestMessage Message { get; set; }
 
 	/// <summary>

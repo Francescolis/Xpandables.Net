@@ -1,10 +1,10 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Collections.ObjectModel;
 using System.Net;
 
 namespace System.Rests.Tests;
 
-/// <summary>R2 request composition.</summary>
+/// <summary>Request composition.</summary>
 public sealed class RestRequestCompositionTests
 {
 	[Fact]
@@ -65,7 +65,7 @@ public sealed class RestRequestCompositionTests
 		Assert.Contains("fr", sent!.Content!.Headers.ContentLanguage);
 	}
 
-	[Fact] // Review Focus 4
+	[Fact]
 	public async Task ContentHeader_WithoutBody_IsIgnored()
 	{
 		HttpRequestMessage? sent = null;
@@ -125,7 +125,7 @@ public sealed class RestRequestCompositionTests
 			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
 		});
 
-	[Fact] // R2 final review 9: every number, char, DateOnly and TimeOnly is written directly
+	[Fact] // Every number, char, DateOnly and TimeOnly is written directly
 	public async Task Patch_WritesEveryPrimitiveDirectly()
 	{
 		string body = string.Empty;

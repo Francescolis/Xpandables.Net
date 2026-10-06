@@ -174,8 +174,9 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 			return context.Message;
 		}
 
-		// One boxed value for every secured request, read back by RestAuthorizationHandler as a bool.
-		((IDictionary<string, object?>)context.Message.Options)[nameof(RestAttribute.IsSecured)] = s_secured;
+		// One boxed value for every secured request, read back by RestAuthorizationHandler (HttpRequestOptions.Set would box
+		// one per send).
+		((IDictionary<string, object?>)context.Message.Options)[RestAuthorizationHandler.IsSecuredKey.Key] = s_secured;
 
 		context.Message.Headers.Authorization ??= new AuthenticationHeaderValue(context.Attribute.Scheme);
 

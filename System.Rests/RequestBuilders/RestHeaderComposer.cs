@@ -42,7 +42,7 @@ public sealed class RestHeaderComposer : IRestRequestComposer
     {
         ArgumentNullException.ThrowIfNull(context);
         return context.Request is IRestHeader
-            && (context.Attribute.Location & Location.Header) == Location.Header;
+            && context.Attribute.Location.Includes(Location.Header);
     }
 
     /// <inheritdoc/>

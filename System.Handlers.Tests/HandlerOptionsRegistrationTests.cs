@@ -19,7 +19,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace System.Handlers.Tests;
 
 /// <summary>
-/// Covers the handler registration surface that previously could not take effect.
+/// Covers the handler registration surface: handler options, and a handler or resolver registered twice.
 /// </summary>
 public sealed class HandlerOptionsRegistrationTests
 {
@@ -31,8 +31,7 @@ public sealed class HandlerOptionsRegistrationTests
 
         using ServiceProvider provider = services.BuildServiceProvider();
 
-        // Nothing registered HandlerOptions, so the pipeline caches' GetService<HandlerOptions>()
-        // always returned null and fell back to Default — the entire ordering surface was unreachable.
+        // AddXMediator registers HandlerOptions, so the pipeline caches find the ordering surface.
         HandlerOptions? options = provider.GetService<HandlerOptions>();
 
         Assert.NotNull(options);
@@ -80,8 +79,8 @@ public sealed class HandlerOptionsRegistrationTests
         ServiceCollection services = new();
         services.AddXMediator();
 
-        // Explicit registration plus what the generated registration adds. Registration now dedupes via
-        // TryAddEnumerable, so the duplicate never reaches the resolver map at all.
+        // Explicit registration plus what the generated registration adds. Registration dedupes with
+        // TryAddEnumerable, so the duplicate never reaches the resolver map.
         services.AddXRequestHandler<DuplicateRequest, string, DuplicateHandler>();
         services.AddXRequestHandler<DuplicateRequest, string, DuplicateHandler>();
 

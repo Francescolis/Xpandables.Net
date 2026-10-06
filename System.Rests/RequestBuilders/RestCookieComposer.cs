@@ -36,7 +36,7 @@ public sealed class RestCookieComposer : IRestRequestComposer
     {
         ArgumentNullException.ThrowIfNull(context);
         return context.Request is IRestCookie
-            && (context.Attribute.Location & Location.Cookie) == Location.Cookie;
+            && context.Attribute.Location.Includes(Location.Cookie);
     }
 
     /// <inheritdoc/>
@@ -55,9 +55,7 @@ public sealed class RestCookieComposer : IRestRequestComposer
             return ValueTask.CompletedTask;
         }
 
-        // Not HttpRequestMessage.Options: that is a property bag local to the client, never sent
-        // on the wire. Cookies go in a Cookie header, as name=value pairs separated by "; " per
-        // RFC 6265 section 4.2.1.
+        // One Cookie header, name=value pairs separated by "; " (RFC 6265 section 4.2.1).
         StringBuilder builder = new();
 
         foreach (KeyValuePair<string, object?> parameter in cookieSource)

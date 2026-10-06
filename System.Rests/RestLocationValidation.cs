@@ -30,6 +30,10 @@ namespace System.Rests;
 /// </remarks>
 internal static class RestLocationValidation
 {
+	/// <summary>Whether <paramref name="location"/> includes <paramref name="flag"/>; unlike
+	/// <see cref="Enum.HasFlag(Enum)"/>, it never boxes, whatever the tier the code runs at.</summary>
+	internal static bool Includes(this Location location, Location flag) => (location & flag) == flag;
+
 	/// <summary>
 	/// Throws <see cref="RestConfigurationException"/> when <paramref name="request"/> and
 	/// <paramref name="attribute"/> disagree.
@@ -85,7 +89,7 @@ internal static class RestLocationValidation
 				"but a request has one body; only one of them would be sent.");
 		}
 
-		if ((location & Location.Body) != Location.Body)
+		if (!location.Includes(Location.Body))
 		{
 			throw new RestConfigurationException(
 				$"The request '{request.GetType().Name}' implements a body interface, but the Location of its REST " +
@@ -129,7 +133,7 @@ internal static class RestLocationValidation
 
 	private static void Require(bool implemented, Location location, Location flag, string interfaceName, IRestRequest request)
 	{
-		if (implemented && (location & flag) != flag)
+		if (implemented && !location.Includes(flag))
 		{
 			throw new RestConfigurationException(
 				$"The request '{request.GetType().Name}' implements {interfaceName}, but the Location of its REST " +
@@ -139,7 +143,7 @@ internal static class RestLocationValidation
 
 	private static void RequireInterface(bool implemented, Location location, Location flag, string interfaceName, IRestRequest request)
 	{
-		if (!implemented && (location & flag) == flag)
+		if (!implemented && location.Includes(flag))
 		{
 			throw new RestConfigurationException(
 				$"The Location of the REST attribute of '{request.GetType().Name}' includes {flag}, but the request does " +

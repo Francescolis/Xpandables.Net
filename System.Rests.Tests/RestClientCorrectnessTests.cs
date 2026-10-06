@@ -12,10 +12,10 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace System.Rests.Tests;
 
 /// <summary>
-/// Defects of <see cref="RestClient"/> fixed in 10.1.0: configuration errors reported as HTTP statuses,
-/// cancellation and network failures mapped to misleading statuses, binary bodies returned closed,
-/// retried non-idempotent requests, conversions dropping owned resources, a forced
-/// <c>Accept-Language</c>, locations silently ignored, lost interceptor changes and undisposed messages.
+/// The correctness of <see cref="RestClient"/>: configuration errors are exceptions, not HTTP statuses;
+/// cancellation and network failures map to their own statuses; binary bodies stay open; non-idempotent requests are
+/// not retried; conversions keep owned resources; <c>Accept-Language</c> is not forced; locations are checked;
+/// interceptor changes are kept and messages disposed.
 /// </summary>
 public sealed partial class RestClientCorrectnessTests
 {

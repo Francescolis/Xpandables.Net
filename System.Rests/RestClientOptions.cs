@@ -17,6 +17,7 @@
 using System.Collections.Immutable;
 
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace System.Rests;
 
@@ -25,13 +26,33 @@ namespace System.Rests;
 /// </summary>
 public sealed class RestClientOptions
 {
+    // The longest delay CancellationTokenSource.CancelAfter accepts.
+    private static readonly TimeSpan MaxTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
+    // The options of a client built without registered options.
+    private static readonly RestClientOptions s_defaults = new();
+
+    /// <summary>The registered options, or the defaults when none are registered.</summary>
+    internal static RestClientOptions From(IOptions<RestClientOptions>? options) => options?.Value ?? s_defaults;
+
     /// <summary>
     /// Gets or sets the total budget for an HTTP request, covering every retry attempt.
     /// Default is 30 seconds.
     /// </summary>
     /// <remarks>Enforced by <see cref="RestClient"/>, which returns a <c>408</c> failure when it elapses. The
     /// <see cref="HttpClient.Timeout"/> of the underlying client (100 seconds by default) still applies.</remarks>
-    public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(30);
+    /// <exception cref="ArgumentOutOfRangeException">The value is not positive, or longer than a timer waits
+    /// (<see cref="uint.MaxValue"/> - 1 milliseconds, about 49.7 days).</exception>
+    public TimeSpan Timeout
+    {
+        get;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, TimeSpan.Zero);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxTimeout);
+            field = value;
+        }
+    } = TimeSpan.FromSeconds(30);
 
     /// <summary>
     /// Gets or sets the timeout applied to each individual attempt.

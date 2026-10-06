@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -22,14 +22,11 @@ namespace System.Handlers.Tests;
 /// Pins the ambient request scope established by the mediator.
 /// </summary>
 /// <remarks>
-/// <para>The dispatch methods used to open the scope with <c>using</c> and then <em>return</em> the pipeline's
-/// task or enumerable, disposing the scope before the returned work completed.</para>
-/// <para>The awaited shapes survived that by accident: the pipeline's first <c>await</c> captures an
-/// <see cref="Threading.ExecutionContext"/> that still carries the ambient value, and restoring the
-/// <see cref="Threading.AsyncLocal{T}"/> in the caller afterwards does not reach that captured context. The
-/// <em>lazy</em> shapes had no such protection — nothing is captured until enumeration begins, which happens
-/// after the scope is long gone — so streaming and paged dispatch genuinely lost the scope.</para>
-/// <para>The awaited cases are covered here too, to pin behaviour that previously held only incidentally.</para>
+/// <para>The scope must last until the returned work completes, not until the dispatch method returns. An awaited
+/// shape alone would not show it: the pipeline's first <c>await</c> captures an
+/// <see cref="Threading.ExecutionContext"/> that carries the ambient value. The <em>lazy</em> shapes capture nothing
+/// until enumeration begins, after the dispatch method has returned, so streaming and paged dispatch are the cases
+/// that need the scope kept for them; the awaited cases are pinned too.</para>
 /// </remarks>
 public sealed class MediatorAmbientScopeTests
 {

@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Text;
 using System.Text.Json;
 
@@ -6,10 +6,11 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Rests.Tests;
 
-/// <summary>The runtime findings of the System.Rests R1 whole-branch review, each pinned by the scenario that exposed it.</summary>
+/// <summary>Built requests, bodies without composers, composers from the caller's services, and the client's
+/// singletons, each pinned by a scenario.</summary>
 public sealed partial class RestFinalReviewTests
 {
-	[Fact] // C1: a stream request made with RestRequestBuilder is its own deserializer
+	[Fact] // A stream request made with RestRequestBuilder is its own deserializer
 	public async Task BuiltStreamRequest_IsSent()
 	{
 		IRestClient client = RestClientBehaviourTests.Client(Json("[{\"Id\":1},{\"Id\":2}]"));
@@ -20,7 +21,7 @@ public sealed partial class RestFinalReviewTests
 		Assert.Equal([1, 2], (await rows.ToListAsync()).Select(row => row!.Id));
 	}
 
-	[Fact] // C1: a paged request made with RestRequestBuilder is its own deserializer
+	[Fact] // A paged request made with RestRequestBuilder is its own deserializer
 	public async Task BuiltPagedRequest_IsSent()
 	{
 		IRestClient client = RestClientBehaviourTests.Client(Json(
@@ -32,7 +33,7 @@ public sealed partial class RestFinalReviewTests
 		Assert.Equal([3], (await rows.ToListAsync()).Select(row => row!.Id));
 	}
 
-	[Fact] // I1: a body no composer writes is a configuration error, not an empty POST
+	[Fact] // A body no composer writes is a configuration error, not an empty POST
 	public async Task RequestWithAPart_AndNoRequestComposer_ThrowsAConfigurationException()
 	{
 		IRestClient client = RestClientBehaviourTests.Client(Json("{}"), composers: false);
@@ -43,7 +44,7 @@ public sealed partial class RestFinalReviewTests
 		Assert.Contains("AddXRestRequestComposers", error.Message, StringComparison.Ordinal);
 	}
 
-	[Fact] // I1: a request without parts needs no composer
+	[Fact] // A request without parts needs no composer
 	public async Task RequestWithoutParts_AndNoRequestComposer_IsSent()
 	{
 		IRestClient client = RestClientBehaviourTests.Client(Json("{}"), composers: false);
@@ -53,7 +54,7 @@ public sealed partial class RestFinalReviewTests
 		Assert.True(response.Result.IsSuccess, response.Result.Exception?.ToString());
 	}
 
-	[Fact] // I2: the factories compose from the caller's services only
+	[Fact] // The factories compose from the caller's services only
 	public async Task RequestFactory_WithoutTheCallersServices_Throws()
 	{
 		var context = new RestRequestContext
@@ -67,7 +68,7 @@ public sealed partial class RestFinalReviewTests
 		await Assert.ThrowsAsync<ArgumentException>(() => new RestRequestFactory().CreateRequestAsync(context).AsTask());
 	}
 
-	[Fact] // I2
+	[Fact]
 	public async Task ResponseFactory_WithoutTheCallersServices_Throws()
 	{
 		using var message = new HttpResponseMessage(HttpStatusCode.OK);
@@ -76,7 +77,7 @@ public sealed partial class RestFinalReviewTests
 		await Assert.ThrowsAsync<ArgumentException>(() => new RestResponseFactory().CreateResponseAsync(context).AsTask());
 	}
 
-	[Fact] // Minor 9: the built-in composers are stateless singletons, not allocated on every send
+	[Fact] // The built-in composers are stateless singletons, not allocated on every send
 	public void BuiltInComposers_AreSingletons()
 	{
 		ServiceProvider provider = new ServiceCollection()
@@ -90,7 +91,7 @@ public sealed partial class RestFinalReviewTests
 		Assert.Equal(first.ServiceProvider.GetServices<IRestResponseComposer>(), second.ServiceProvider.GetServices<IRestResponseComposer>());
 	}
 
-	[Fact] // Minor 10: the message of the context is the one sent (no throwaway message per send)
+	[Fact] // The message of the context is the one sent (no throwaway message per send)
 	public async Task RequestFactory_ConfiguresTheContextMessage()
 	{
 		using var message = new HttpRequestMessage();
@@ -109,14 +110,14 @@ public sealed partial class RestFinalReviewTests
 		Assert.Equal(HttpMethod.Get, message.Method);
 	}
 
-	[Fact] // Minor 11: no shared disposable instance (R2: the aborted response context is gone)
+	[Fact] // No shared disposable instance
 	public void NoSharedEmptyInstance()
 	{
 		Assert.Null(typeof(RestResponse).GetField("Empty"));
 		Assert.Null(typeof(RestRequest).GetField("Empty"));
 	}
 
-	[Fact] // Minor 12: options without a resolver are a configuration error too
+	[Fact] // Options without a resolver are a configuration error too
 	public void StreamDeserializer_OptionsWithoutMetadata_ThrowsAConfigurationException()
 	{
 		IRestStreamDeserializer deserializer = new DefaultRestStreamDeserializer<Row>();
@@ -126,7 +127,7 @@ public sealed partial class RestFinalReviewTests
 			deserializer.DeserializeAsAsyncEnumerable(content, new JsonSerializerOptions { TypeInfoResolver = new UnconfiguredResolver() }));
 	}
 
-	[Fact] // self-found: a struct request, which the generator completes, can be sent
+	[Fact] // A struct request, which the generator completes, can be sent
 	public async Task StructRequest_IsSent()
 	{
 		IRestClient client = RestClientBehaviourTests.Client(Json("{}"));

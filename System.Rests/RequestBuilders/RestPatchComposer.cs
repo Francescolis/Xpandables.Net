@@ -27,7 +27,8 @@ namespace System.Rests.RequestBuilders;
 /// Composes the JSON Patch (RFC 6902) body of a PATCH request from <see cref="IRestPatch.PatchOperations"/>.
 /// </summary>
 /// <remarks>The operations are written with <see cref="Utf8JsonWriter"/>: <c>op</c>, <c>from</c> and <c>path</c> as
-/// strings (<c>from</c> only when set), <c>value</c> (only when not null) as JSON - primitives (<see cref="byte"/>,
+/// strings (<c>from</c> only when set), <c>value</c> (always for <c>add</c>, <c>replace</c> and <c>test</c>, which RFC 6902
+/// requires it on, <see langword="null"/> included; for another operation only when set) as JSON - primitives (<see cref="byte"/>,
 /// <see cref="sbyte"/>, <see cref="short"/>, <see cref="ushort"/>, <see cref="int"/>, <see cref="uint"/>,
 /// <see cref="long"/>, <see cref="ulong"/>, <see cref="float"/>, <see cref="double"/>, <see cref="decimal"/>,
 /// <see cref="bool"/>, <see cref="string"/>, <see cref="char"/>, <see cref="Guid"/>, <see cref="DateTime"/>,
@@ -57,7 +58,7 @@ public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerConte
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		return context.Request is IRestPatch
-			&& (context.Attribute.Location & Location.Body) == Location.Body
+			&& context.Attribute.Location.Includes(Location.Body)
 			&& context.Attribute.BodyFormat == BodyFormat.String;
 	}
 
@@ -95,6 +96,10 @@ public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerConte
 				{
 					writer.WritePropertyName("value"u8);
 					WriteValue(writer, value);
+				}
+				else if (operation.Op is Operation.Add or Operation.Replace or Operation.Test)
+				{
+					writer.WriteNull("value"u8);
 				}
 
 				writer.WriteEndObject();

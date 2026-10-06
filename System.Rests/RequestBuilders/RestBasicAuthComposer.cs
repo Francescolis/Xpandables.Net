@@ -34,7 +34,7 @@ public sealed class RestBasicAuthComposer : IRestRequestComposer
     {
         ArgumentNullException.ThrowIfNull(context);
         return context.Request is IRestBasicAuthentication
-            && (context.Attribute.Location & Location.BasicAuth) == Location.BasicAuth;
+            && context.Attribute.Location.Includes(Location.BasicAuth);
     }
 
     /// <inheritdoc/>

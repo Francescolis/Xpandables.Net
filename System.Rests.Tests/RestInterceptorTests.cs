@@ -1,10 +1,10 @@
-using System.Net;
+﻿using System.Net;
 
 using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Rests.Tests;
 
-/// <summary>R2: an interceptor abort is a client-side cancellation (499), and it stops the pipeline.</summary>
+/// <summary>An interceptor abort is a client-side cancellation (499), and it stops the pipeline.</summary>
 public sealed class RestInterceptorTests
 {
 	[Fact]

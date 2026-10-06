@@ -46,9 +46,7 @@ public static class IRestsExtensions
 	{
 		builder.AddResilienceHandler("RestClientResilience", (resilienceBuilder, context) =>
 		{
-			RestClientOptions options = context.ServiceProvider
-				.GetService<Options.IOptions<RestClientOptions>>()?.Value
-				?? new RestClientOptions();
+			RestClientOptions options = RestClientOptions.From(context.ServiceProvider.GetService<Options.IOptions<RestClientOptions>>());
 
 			// Polly validates the options of each strategy as it is added, with DataAnnotations. RangeAttribute converts
 			// its TimeSpan bounds on first use, and that conversion is not thread-safe: two pipelines built at once can
@@ -96,7 +94,7 @@ public static class IRestsExtensions
 							if (args.Outcome.Result is not null)
 							{
 								int statusCode = (int)args.Outcome.Result.StatusCode;
-								bool shouldRetry = options.Retry.RetryableStatusCodes.Contains(statusCode);
+								bool shouldRetry = retry.RetryableStatusCodes.Contains(statusCode);
 								return ValueTask.FromResult(shouldRetry);
 							}
 

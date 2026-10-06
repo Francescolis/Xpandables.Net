@@ -17,15 +17,10 @@
 namespace System.Rests;
 
 /// <summary>
-/// Provides with an abstract handler that can be used with 
-/// <see cref="HttpClient"/> to add header authorization value
-/// before request execution.
+/// An <see cref="HttpClientHandler"/> that completes the credentials of secured requests before they are sent.
 /// </summary>
 /// <remarks>
-/// Initializes a new instance of 
-/// <see cref="RestAuthorizationHandler"/> class.
-/// You need to register your handler in the DI container using one of the
-/// extension methods like
+/// Register it as the primary handler of the client, with
 /// <see langword="ConfigurePrimaryHttpMessageHandler{THandler}(IHttpClientBuilder)"/>.
 /// <see cref="ApplySecurityAsync(HttpRequestMessage, CancellationToken)"/> is called for every secured request
 /// (<see cref="RestAttribute.IsSecured"/>) that carries no credentials yet: its <c>Authorization</c> header holds only
@@ -36,27 +31,22 @@ namespace System.Rests;
 /// </remarks>
 public abstract class RestAuthorizationHandler : HttpClientHandler
 {
-	private static readonly HttpRequestOptionsKey<bool?> s_isSecuredKey = new(nameof(RestAttribute.IsSecured));
+	/// <summary>The option that flags a request for <see cref="ApplySecurityAsync(HttpRequestMessage, CancellationToken)"/>.</summary>
+	internal static readonly HttpRequestOptionsKey<bool> IsSecuredKey = new(nameof(RestAttribute.IsSecured));
 
-	/// <summary>
-	/// Creates an instance of System.Net.Http.HttpResponseMessage 
-	/// based on the information
-	/// provided in the System.Net.Http.HttpRequestMessage 
-	/// as an operation that will not block.
-	/// </summary>
+	/// <summary>Calls <see cref="ApplySecurityAsync(HttpRequestMessage, CancellationToken)"/> for a flagged request, then
+	/// sends it.</summary>
 	/// <param name="request">The HTTP request message.</param>
-	/// <param name="cancellationToken">A cancellation 
-	/// token to cancel the operation.</param>
-	/// <exception cref="ArgumentNullException">The
-	/// <paramref name="request"/> is null.</exception>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>The response.</returns>
+	/// <exception cref="ArgumentNullException">The <paramref name="request"/> is null.</exception>
 	protected sealed override async Task<HttpResponseMessage> SendAsync(
 		HttpRequestMessage request,
 		CancellationToken cancellationToken)
 	{
 		ArgumentNullException.ThrowIfNull(request);
 
-		if (request.Options.TryGetValue(s_isSecuredKey, out bool? isSecured) == true
-			&& isSecured == true)
+		if (request.Options.TryGetValue(IsSecuredKey, out bool isSecured) && isSecured)
 		{
 			await ApplySecurityAsync(request, cancellationToken)
 				.ConfigureAwait(false);
@@ -68,11 +58,10 @@ public abstract class RestAuthorizationHandler : HttpClientHandler
 	}
 
 	/// <summary>
-	/// When overridden in a derived class, applies the security
-	/// on the request message.
+	/// When overridden in a derived class, applies the security on the request message, for example by completing its
+	/// <c>Authorization</c> header.
 	/// </summary>
-	/// <remarks>The method get called only if the request is secured.
-	/// e.g. Adds an authorization header to the request.</remarks>
+	/// <remarks>Called only for a secured request without credentials.</remarks>
 	/// <param name="request">The request message to apply security.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
 	protected abstract Task ApplySecurityAsync(
