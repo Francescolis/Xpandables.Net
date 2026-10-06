@@ -24,8 +24,7 @@ namespace Microsoft.AspNetCore.Http;
 /// </summary>
 /// <remarks>This middleware should be registered in the application's request pipeline to ensure that unhandled
 /// exceptions are consistently translated into problem details responses, provided the HTTP response has not already
-/// started. It is intended for use with minimal API scenarios and implements the IMiddleware interface for integration
-/// with ASP.NET Core's middleware infrastructure.</remarks>
+/// started.</remarks>
 public sealed class ResultMiddleware : IMiddleware
 {
 	private readonly ILogger _logger;

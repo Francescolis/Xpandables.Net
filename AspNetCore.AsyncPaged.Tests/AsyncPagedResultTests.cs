@@ -185,6 +185,20 @@ public sealed class AsyncPagedResultTests
         Assert.False(lifetime.Aborted);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_FailureBeforeTheResponseStarted_KeepsTheHeadersItDidNotWrite()
+    {
+        var sut = new AsyncPagedResult<string>(new FaultingAsyncPagedEnumerable<string>(), new FakeJsonSerializerContext());
+        (DefaultHttpContext httpContext, _) = CreateContext(started: false);
+        httpContext.Response.Headers["X-Correlation-Id"] = "correlation";
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.ExecuteAsync(httpContext));
+
+        Assert.Equal("correlation", httpContext.Response.Headers["X-Correlation-Id"]);
+        Assert.Null(httpContext.Response.ContentType);
+        Assert.Equal(StatusCodes.Status500InternalServerError, httpContext.Response.StatusCode);
+    }
+
     [Fact] // A2: every OperationCanceledException was rethrown untouched, even one the request did not cause
     public async Task ExecuteAsync_CancellationNotCausedByTheRequest_Answers500()
     {

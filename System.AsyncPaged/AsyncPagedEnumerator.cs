@@ -27,175 +27,175 @@ namespace System.Collections.Generic;
 /// <typeparam name="T">The type of elements to enumerate.</typeparam>
 public sealed class AsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
 {
-    private readonly IAsyncEnumerator<T>? _sourceEnumerator;
-    private readonly CancellationToken _cancellationToken;
-    private readonly PaginationStrategy _strategy;
-    private Pagination _pagination;
-    private bool _disposed;
-    private bool _ended;
-    private long _itemIndex;
-    private long _paginatedIndex;
+	private readonly IAsyncEnumerator<T>? _sourceEnumerator;
+	private readonly CancellationToken _cancellationToken;
+	private readonly PaginationStrategy _strategy;
+	private Pagination _pagination;
+	private bool _disposed;
+	private bool _ended;
+	private long _itemIndex;
+	private long _paginatedIndex;
 
-    /// <inheritdoc/>
-    public PaginationStrategy Strategy => _strategy;
+	/// <inheritdoc/>
+	public PaginationStrategy Strategy => _strategy;
 
-    /// <inheritdoc/>
-    public ref readonly Pagination Pagination
-    {
-        get
-        {
-            // The items read since the last access are applied here rather than after each item: reading an item
-            // costs an increment, whatever the strategy.
-            if (_strategy != PaginationStrategy.Manual && (_paginatedIndex != _itemIndex || _ended))
-            {
-                UpdatePagination();
-            }
+	/// <inheritdoc/>
+	public ref readonly Pagination Pagination
+	{
+		get
+		{
+			// The items read since the last access are applied here rather than after each item: reading an item
+			// costs an increment, whatever the strategy.
+			if (_strategy != PaginationStrategy.Manual && (_paginatedIndex != _itemIndex || _ended))
+			{
+				UpdatePagination();
+			}
 
-            return ref _pagination;
-        }
-    }
+			return ref _pagination;
+		}
+	}
 
-    /// <summary>
-    /// Gets the current element.
-    /// </summary>
-    public T Current { get; private set; } = default!;
+	/// <summary>
+	/// Gets the current element.
+	/// </summary>
+	public T Current { get; private set; } = default!;
 
-    /// <summary>
-    /// Initializes a new instance for an empty enumerator.
-    /// </summary>
-    /// <param name="pagination">The initial pagination context.</param>
-    internal AsyncPagedEnumerator(Pagination pagination)
-    {
-        _sourceEnumerator = null;
-        _cancellationToken = default;
-        _pagination = pagination;
-        _strategy = PaginationStrategy.Manual;
-    }
+	/// <summary>
+	/// Initializes a new instance for an empty enumerator.
+	/// </summary>
+	/// <param name="pagination">The initial pagination context.</param>
+	internal AsyncPagedEnumerator(Pagination pagination)
+	{
+		_sourceEnumerator = null;
+		_cancellationToken = default;
+		_pagination = pagination;
+		_strategy = PaginationStrategy.Manual;
+	}
 
-    /// <summary>
-    /// Initializes a new instance with a source enumerator.
-    /// </summary>
-    /// <param name="sourceEnumerator">The source enumerator to wrap.</param>
-    /// <param name="pagination">The initial pagination context.</param>
-    /// <param name="strategy">The pagination strategy to apply.</param>
-    /// <param name="cancellationToken">The cancellation token to observe.</param>
-    internal AsyncPagedEnumerator(
-        IAsyncEnumerator<T> sourceEnumerator,
-        Pagination pagination,
-        PaginationStrategy strategy,
-        CancellationToken cancellationToken)
-    {
-        _sourceEnumerator = sourceEnumerator;
-        _cancellationToken = cancellationToken;
-        _pagination = pagination;
-        _strategy = strategy;
-    }
+	/// <summary>
+	/// Initializes a new instance with a source enumerator.
+	/// </summary>
+	/// <param name="sourceEnumerator">The source enumerator to wrap.</param>
+	/// <param name="pagination">The initial pagination context.</param>
+	/// <param name="strategy">The pagination strategy to apply.</param>
+	/// <param name="cancellationToken">The cancellation token to observe.</param>
+	internal AsyncPagedEnumerator(
+		IAsyncEnumerator<T> sourceEnumerator,
+		Pagination pagination,
+		PaginationStrategy strategy,
+		CancellationToken cancellationToken)
+	{
+		_sourceEnumerator = sourceEnumerator;
+		_cancellationToken = cancellationToken;
+		_pagination = pagination;
+		_strategy = strategy;
+	}
 
-    /// <inheritdoc/>
-    /// <remarks>Disposal and cancellation are reported through the returned task. The source's
-    /// <see cref="IAsyncEnumerator{T}.MoveNextAsync"/> is called as is: an exception it throws synchronously, rather
-    /// than through its task, leaves this call synchronously too.</remarks>
-    public ValueTask<bool> MoveNextAsync()
-    {
-        // The enumerator's own exceptions leave through the returned task, as from an async method.
-        if (_disposed)
-        {
-            return AsyncPagedEnumerator.FromExceptionAsync(new ObjectDisposedException(GetType().FullName));
-        }
+	/// <inheritdoc/>
+	/// <remarks>Disposal and cancellation are reported through the returned task. The source's
+	/// <see cref="IAsyncEnumerator{T}.MoveNextAsync"/> is called as is: an exception it throws synchronously, rather
+	/// than through its task, leaves this call synchronously too.</remarks>
+	public ValueTask<bool> MoveNextAsync()
+	{
+		// The enumerator's own exceptions leave through the returned task, as from an async method.
+		if (_disposed)
+		{
+			return AsyncPagedEnumerator.FromExceptionAsync(new ObjectDisposedException(GetType().FullName));
+		}
 
-        if (_cancellationToken.IsCancellationRequested)
-        {
-            return AsyncPagedEnumerator.FromExceptionAsync(new OperationCanceledException(_cancellationToken));
-        }
+		if (_cancellationToken.IsCancellationRequested)
+		{
+			return AsyncPagedEnumerator.FromExceptionAsync(new OperationCanceledException(_cancellationToken));
+		}
 
-        if (_sourceEnumerator is null)
-        {
-            Current = default!;
-            return new ValueTask<bool>(false);
-        }
+		if (_sourceEnumerator is null)
+		{
+			Current = default!;
+			return new ValueTask<bool>(false);
+		}
 
-        // No state machine when the source answers synchronously, which a buffered or in-memory source does for
-        // nearly every item.
-        ValueTask<bool> next = _sourceEnumerator.MoveNextAsync();
-        return next.IsCompletedSuccessfully
-            ? new ValueTask<bool>(OnMoved(next.Result))
-            : AwaitMoveNextAsync(next);
-    }
+		// No state machine when the source answers synchronously, which a buffered or in-memory source does for
+		// nearly every item.
+		ValueTask<bool> next = _sourceEnumerator.MoveNextAsync();
+		return next.IsCompletedSuccessfully
+			? new ValueTask<bool>(OnMoved(next.Result))
+			: AwaitMoveNextAsync(next);
+	}
 
-    private async ValueTask<bool> AwaitMoveNextAsync(ValueTask<bool> next) =>
-        OnMoved(await next.ConfigureAwait(false));
+	private async ValueTask<bool> AwaitMoveNextAsync(ValueTask<bool> next) =>
+		OnMoved(await next.ConfigureAwait(false));
 
-    private bool OnMoved(bool moved)
-    {
-        if (!moved)
-        {
-            _ended = true;
-            Current = default!;
-            return false;
-        }
+	private bool OnMoved(bool moved)
+	{
+		if (!moved)
+		{
+			_ended = true;
+			Current = default!;
+			return false;
+		}
 
-        Current = _sourceEnumerator!.Current;
-        _itemIndex++;
-        return true;
-    }
+		Current = _sourceEnumerator!.Current;
+		_itemIndex++;
+		return true;
+	}
 
-    /// <inheritdoc/>
-    public async ValueTask DisposeAsync()
-    {
-        if (_disposed)
-        {
-            return;
-        }
+	/// <inheritdoc/>
+	/// <remarks>The source enumerator is disposed once, even when its disposal throws.</remarks>
+	public async ValueTask DisposeAsync()
+	{
+		if (_disposed)
+		{
+			return;
+		}
 
-        if (_sourceEnumerator is not null)
-        {
-            await _sourceEnumerator.DisposeAsync().ConfigureAwait(false);
-        }
+		_disposed = true;
+		if (_sourceEnumerator is not null)
+		{
+			await _sourceEnumerator.DisposeAsync().ConfigureAwait(false);
+		}
+	}
 
-        _disposed = true;
-    }
+	private void UpdatePagination()
+	{
+		long index = _itemIndex;
+		if (index != _paginatedIndex)
+		{
+			_paginatedIndex = index;
+			UpdatePagination(index);
+		}
 
-    private void UpdatePagination()
-    {
-        long index = _itemIndex;
-        if (index != _paginatedIndex)
-        {
-            _paginatedIndex = index;
-            UpdatePagination(index);
-        }
+		if (_ended && _strategy == PaginationStrategy.ItemAware && _pagination.TotalCount is null)
+		{
+			// A count past int.MaxValue does not fit TotalCount: it stays unknown.
+			_pagination = _pagination with { TotalCount = index <= int.MaxValue ? (int)index : null };
+		}
+	}
 
-        if (_ended && _strategy == PaginationStrategy.ItemAware && _pagination.TotalCount is null)
-        {
-            // A count past int.MaxValue does not fit TotalCount: it stays unknown.
-            _pagination = _pagination with { TotalCount = index <= int.MaxValue ? (int)index : null };
-        }
-    }
+	private void UpdatePagination(long index)
+	{
+		// Pagination holds ints: past int.MaxValue items the page saturates instead of overflowing (checked
+		// arithmetic).
+		if (_strategy == PaginationStrategy.ItemAware)
+		{
+			if (_pagination.PageSize == 0)
+			{
+				_pagination = _pagination with { PageSize = 1, CurrentPage = (int)Math.Min(index, int.MaxValue) };
+			}
+			else
+			{
+				_pagination = _pagination with { CurrentPage = (int)Math.Min(index, int.MaxValue) };
+			}
+			return;
+		}
 
-    private void UpdatePagination(long index)
-    {
-        // Pagination holds ints: past int.MaxValue items the page saturates instead of overflowing (checked
-        // arithmetic).
-        if (_strategy == PaginationStrategy.ItemAware)
-        {
-            if (_pagination.PageSize == 0)
-            {
-                _pagination = _pagination with { PageSize = 1, CurrentPage = (int)Math.Min(index, int.MaxValue) };
-            }
-            else
-            {
-                _pagination = _pagination with { CurrentPage = (int)Math.Min(index, int.MaxValue) };
-            }
-            return;
-        }
-
-        if (_strategy == PaginationStrategy.PageAware)
-        {
-            int pageSize = _pagination.PageSize;
-            int currentPage = pageSize > 0 ? (int)Math.Min(((index - 1) / pageSize) + 1, int.MaxValue) : 1;
-            if (currentPage != _pagination.CurrentPage)
-            {
-                _pagination = _pagination with { CurrentPage = currentPage };
-            }
-        }
-    }
+		if (_strategy == PaginationStrategy.PageAware)
+		{
+			int pageSize = _pagination.PageSize;
+			int currentPage = pageSize > 0 ? (int)Math.Min(((index - 1) / pageSize) + 1, int.MaxValue) : 1;
+			if (currentPage != _pagination.CurrentPage)
+			{
+				_pagination = _pagination with { CurrentPage = currentPage };
+			}
+		}
+	}
 }

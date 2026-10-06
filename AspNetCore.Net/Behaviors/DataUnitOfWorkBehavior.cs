@@ -24,8 +24,7 @@ namespace System.Handlers;
 /// Pipeline behavior that wraps request handling in a data unit of work transaction.
 /// </summary>
 /// <remarks>
-/// <para>When a unit of work is provided, the request is executed within a transaction that is committed on
-/// success. A failed <see cref="System.Results.Result"/> or an exception leaves it uncommitted, and its disposal rolls
+/// <para>The request is executed within a transaction that is committed on success. A failed <see cref="System.Results.Result"/> or an exception leaves it uncommitted, and its disposal rolls
 /// it back, so a handler that writes, then reports a failure, has none of its writes committed. A commit that throws is
 /// not followed by a rollback that could replace its exception.</para>
 /// <para>Inside a transaction that is already active, System.Data joins it: this rollback then vetoes the outer
@@ -33,10 +32,14 @@ namespace System.Handlers;
 /// </remarks>
 /// <typeparam name="TRequest">The request type that requires a data unit of work.</typeparam>
 /// <typeparam name="TResponse">The response type returned by the request.</typeparam>
-/// <param name="unitOfWork">The data unit of work for transaction management. If <see langword="null"/>, no transaction is used.</param>
-public sealed class DataUnitOfWorkBehavior<TRequest, TResponse>(IDataUnitOfWork? unitOfWork = default) : IPipelineBehavior<TRequest, TResponse>
+/// <param name="unitOfWork">The data unit of work for transaction management: a request that requires one never runs
+/// without it, so resolving this behavior fails when none is registered.</param>
+/// <exception cref="ArgumentNullException"><paramref name="unitOfWork"/> is <see langword="null"/>.</exception>
+public sealed class DataUnitOfWorkBehavior<TRequest, TResponse>(IDataUnitOfWork unitOfWork) : IPipelineBehavior<TRequest, TResponse>
 	where TRequest : class, IRequest<TResponse>, IRequiresDataUnitOfWork
 {
+	private readonly IDataUnitOfWork _unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));
+
 	/// <inheritdoc/>
 	public async ValueTask<TResponse> HandleAsync(
 		TRequest context,
@@ -46,12 +49,7 @@ public sealed class DataUnitOfWorkBehavior<TRequest, TResponse>(IDataUnitOfWork?
 		ArgumentNullException.ThrowIfNull(nextHandler);
 		ArgumentNullException.ThrowIfNull(context);
 
-		if (unitOfWork is null)
-		{
-			return await nextHandler().ConfigureAwait(false);
-		}
-
-		IDataTransaction transaction = await unitOfWork
+		IDataTransaction transaction = await _unitOfWork
 			.BeginTransactionAsync(cancellationToken: cancellationToken)
 			.ConfigureAwait(false);
 
@@ -75,10 +73,14 @@ public sealed class DataUnitOfWorkBehavior<TRequest, TResponse>(IDataUnitOfWork?
 /// committed when the handler completes, left uncommitted (rolled back by its disposal) when it throws.
 /// </summary>
 /// <typeparam name="TRequest">The request type that requires a data unit of work.</typeparam>
-/// <param name="unitOfWork">The data unit of work for transaction management. If <see langword="null"/>, no transaction is used.</param>
-public sealed class DataUnitOfWorkBehavior<TRequest>(IDataUnitOfWork? unitOfWork = default) : IPipelineBehavior<TRequest>
+/// <param name="unitOfWork">The data unit of work for transaction management: a request that requires one never runs
+/// without it, so resolving this behavior fails when none is registered.</param>
+/// <exception cref="ArgumentNullException"><paramref name="unitOfWork"/> is <see langword="null"/>.</exception>
+public sealed class DataUnitOfWorkBehavior<TRequest>(IDataUnitOfWork unitOfWork) : IPipelineBehavior<TRequest>
 	where TRequest : class, IRequest, IRequiresDataUnitOfWork
 {
+	private readonly IDataUnitOfWork _unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));
+
 	/// <inheritdoc/>
 	public async ValueTask HandleAsync(
 		TRequest request,
@@ -88,13 +90,7 @@ public sealed class DataUnitOfWorkBehavior<TRequest>(IDataUnitOfWork? unitOfWork
 		ArgumentNullException.ThrowIfNull(request);
 		ArgumentNullException.ThrowIfNull(nextHandler);
 
-		if (unitOfWork is null)
-		{
-			await nextHandler().ConfigureAwait(false);
-			return;
-		}
-
-		IDataTransaction transaction = await unitOfWork
+		IDataTransaction transaction = await _unitOfWork
 			.BeginTransactionAsync(cancellationToken: cancellationToken)
 			.ConfigureAwait(false);
 

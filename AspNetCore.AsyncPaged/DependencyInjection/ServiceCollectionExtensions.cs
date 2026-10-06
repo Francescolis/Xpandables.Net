@@ -28,7 +28,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// <see cref="IAsyncPagedEnumerable{T}"/> returned by the endpoint as JSON. The filter resolves the
 /// <see cref="IJsonSerializerContext"/> registered by <c>AddXJsonSerializerOptions</c> (Xpandables.AspNetCore.Net); this
 /// package registers no service of its own.</remarks>
-public static class ServiceCollectionExtensions
+public static class AsyncPagedEndpointExtensions
 {
 	/// <summary>
 	/// Adds the asynchronous paged result filter to the endpoint: an <see cref="IAsyncPagedEnumerable{T}"/> the endpoint

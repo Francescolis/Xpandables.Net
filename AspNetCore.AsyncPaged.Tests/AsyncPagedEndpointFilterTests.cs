@@ -72,21 +72,6 @@ public sealed class AsyncPagedEndpointFilterTests
     }
 
     [Fact]
-    public async Task InvokeAsync_TransformsObjectResultWrappingIAsyncPagedEnumerable()
-    {
-        var paged = new FakeAsyncPagedEnumerable<string>(["a", "b"]);
-        var filter = new AsyncPagedEndpointFilter<string>();
-        var httpContext = new DefaultHttpContext();
-        httpContext.RequestServices = new FakeServiceProvider(new FakeJsonSerializerContext());
-        var context = EndpointFilterInvocationContext.Create(httpContext, Array.Empty<object>());
-        EndpointFilterDelegate next = _ => new ValueTask<object?>(new ObjectResult(paged));
-
-        var result = await filter.InvokeAsync(context, next);
-
-        Assert.IsType<AsyncPagedResult<string>>(result);
-    }
-
-    [Fact]
     public async Task InvokeAsync_ObjectResultWithNonPagedValue_PassesThrough()
     {
         var objectResult = new ObjectResult(42);

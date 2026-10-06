@@ -109,7 +109,8 @@ public sealed class BehaviorShapeTests
 	public void ClosedRegistrations_ForAVoidRequest_ResolveBothBehaviors()
 	{
 		ServiceCollection services = new();
-		services.AddXValidator<VoidCommand, FailingVoidValidator>()
+		services.AddScoped<IDataUnitOfWork>(_ => new AspNetCoreCorrectnessTests.TrackingUnitOfWork(new AspNetCoreCorrectnessTests.TrackingTransaction()))
+			.AddXValidator<VoidCommand, FailingVoidValidator>()
 			.AddXValidationBehavior<VoidCommand>()
 			.AddXDataUnitOfWorkBehavior<VoidCommand>()
 			.AddXDataUnitOfWorkBehavior<VoidCommand>();

@@ -24,11 +24,11 @@ namespace Microsoft.AspNetCore.Http;
 /// authentication, or other preconditions for minimal API endpoints.</remarks>
 public interface IResultEndpointValidator
 {
-    /// <summary>
-    /// Validates an asynchronous operation within an endpoint filter context.
-    /// </summary>
-    /// <param name="context">Provides the context for the current endpoint filter invocation.</param>
-    /// <param name="nextDelegate">Represents the next delegate in the endpoint filter pipeline to be invoked.</param>
-    /// <returns>Returns a ValueTask that resolves to an object or null after validation.</returns>
-    ValueTask<object?> ValidateAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate nextDelegate);
+	/// <summary>
+	/// Validates an asynchronous operation within an endpoint filter context.
+	/// </summary>
+	/// <param name="context">Provides the context for the current endpoint filter invocation.</param>
+	/// <param name="nextDelegate">Represents the next delegate in the endpoint filter pipeline to be invoked.</param>
+	/// <returns>Returns a ValueTask that resolves to an object or null after validation.</returns>
+	ValueTask<object?> ValidateAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate nextDelegate);
 }

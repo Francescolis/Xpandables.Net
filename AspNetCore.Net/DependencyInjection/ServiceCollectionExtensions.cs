@@ -32,7 +32,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// <summary>
 /// Provides extension methods for registering AspNetCore.Net services in an <see cref="IServiceCollection"/>.
 /// </summary>
-public static class ServiceCollectionExtensions
+public static class AspNetCoreServiceCollectionExtensions
 {
 	/// <summary>
 	/// Configures the HTTP JSON options with the source-generated metadata of the library's own contracts

@@ -26,25 +26,19 @@ namespace Microsoft.AspNetCore.Http;
 /// Add it with <c>WithXValidationSupport()</c>.</remarks>
 public sealed class ResultEndpointValidationFilter : IEndpointFilter
 {
-    /// <summary>
-    /// Invokes the filter asynchronously.
-    /// </summary>
-    /// <param name="context">The context for the endpoint filter invocation.</param>
-    /// <param name="next">The delegate to invoke the next filter in the pipeline.</param>
-    /// <returns>A task that represents the asynchronous execution, containing 
-    /// the result of the filter invocation.</returns>
-    public ValueTask<object?> InvokeAsync(
-        EndpointFilterInvocationContext context,
-        EndpointFilterDelegate next)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(next);
+	/// <inheritdoc/>
+	public ValueTask<object?> InvokeAsync(
+		EndpointFilterInvocationContext context,
+		EndpointFilterDelegate next)
+	{
+		ArgumentNullException.ThrowIfNull(context);
+		ArgumentNullException.ThrowIfNull(next);
 
-        IResultEndpointValidator validator = context
-            .HttpContext
-            .RequestServices
-            .GetRequiredService<IResultEndpointValidator>();
+		IResultEndpointValidator validator = context
+			.HttpContext
+			.RequestServices
+			.GetRequiredService<IResultEndpointValidator>();
 
-        return validator.ValidateAsync(context, next);
-    }
+		return validator.ValidateAsync(context, next);
+	}
 }

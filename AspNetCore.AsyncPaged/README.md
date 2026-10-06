@@ -112,12 +112,8 @@ app.MapGet("/api/orders", (IOrderQueries orders, CancellationToken ct) =>
 .WithXAsyncPagedSupport<Order>(); // adds AsyncPagedEndpointFilter<Order>
 ```
 
-After the endpoint runs, `AsyncPagedEndpointFilter<TResult>` replaces its result when it is:
-
-- an `IAsyncPagedEnumerable<TResult>`, or
-- an MVC `ObjectResult` whose `Value` is an `IAsyncPagedEnumerable<TResult>`,
-
-with an `AsyncPagedResult<TResult>` built from the `IJsonSerializerContext` resolved from the request services
+After the endpoint runs, `AsyncPagedEndpointFilter<TResult>` replaces its result when it is an
+`IAsyncPagedEnumerable<TResult>` with an `AsyncPagedResult<TResult>` built from the `IJsonSerializerContext` resolved from the request services
 (`InvalidOperationException` when none is registered). Any other result, including `null` and a paged sequence of
 another item type, passes through unchanged.
 
@@ -133,7 +129,7 @@ app.MapGroup("/api/orders")
    .WithXAsyncPagedSupport<RouteGroupBuilder, Order>();
 ```
 
-Both return the builder for chaining. They live in `Microsoft.Extensions.DependencyInjection.ServiceCollectionExtensions`.
+Both return the builder for chaining. They live in `Microsoft.Extensions.DependencyInjection.AsyncPagedEndpointExtensions`.
 
 ---
 
@@ -168,7 +164,8 @@ source-generated `PaginationJsonContext`.
 The serializer computes the pagination and reads the first item before writing anything, then flushes the page in
 batches, so the response starts before the sequence is fully read:
 
-- a failure before the first flush clears the response (500) and the exception is rethrown, reaching `ResultMiddleware`
+- a failure before the first flush answers 500, taking back the content type the result set and keeping the headers
+  set before it (a correlation id), and the exception is rethrown, reaching `ResultMiddleware`
   (`UseXResultMiddleware`, Xpandables.AspNetCore.Net), which answers with the status it maps the exception to and the
   problem details;
 - a failure after it aborts the connection: the client sees a broken response, never a truncated page that looks
@@ -185,7 +182,7 @@ In every case the sequence is disposed before the exception leaves `ExecuteAsync
 | Namespace | Types |
 |-----------|-------|
 | `Microsoft.AspNetCore.Http` | `AsyncPagedResult<TResult>`, `AsyncPagedExtensions`, `AsyncPagedEndpointFilter<TResult>` |
-| `Microsoft.Extensions.DependencyInjection` | `ServiceCollectionExtensions` (`WithXAsyncPagedSupport`) |
+| `Microsoft.Extensions.DependencyInjection` | `AsyncPagedEndpointExtensions` (`WithXAsyncPagedSupport`) |
 
 ---
 

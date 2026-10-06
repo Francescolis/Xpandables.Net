@@ -193,6 +193,34 @@ public sealed class AsyncPagedEnumeratorTests
 	}
 
 	[Fact]
+	public async Task DisposeAsync_WhenTheSourceFailsToDispose_IsDisposedOnce()
+	{
+		var source = new FailingDisposeEnumerator();
+		IAsyncPagedEnumerator<int> enumerator = AsyncPagedEnumerator.Create<int>(source);
+
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(async () => await enumerator.DisposeAsync());
+		await enumerator.DisposeAsync();
+
+		Assert.Equal(1, source.DisposeCount);
+		_ = await Assert.ThrowsAsync<ObjectDisposedException>(async () => await enumerator.MoveNextAsync());
+	}
+
+	private sealed class FailingDisposeEnumerator : IAsyncEnumerator<int>
+	{
+		public int DisposeCount { get; private set; }
+
+		public int Current => 0;
+
+		public ValueTask<bool> MoveNextAsync() => new(true);
+
+		public ValueTask DisposeAsync()
+		{
+			DisposeCount++;
+			throw new InvalidOperationException("The source failed to dispose.");
+		}
+	}
+
+	[Fact]
 	public async Task Current_Default_WhenSourceIsEmpty()
 	{
 		IAsyncPagedEnumerator<int> enumerator = AsyncPagedEnumerator.Empty<int>();

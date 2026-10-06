@@ -304,7 +304,7 @@ public static class JsonSerializerExtensions
 		private const int s_mediumDatasetBatchSize = 100;
 		private const int s_largeDatasetBatchSize = 50;
 		private const int s_veryLargeDatasetBatchSize = 25;
-		private const int s_bytesPendingThreshold = 32_768; // 32KB
+		private const int s_bytesPendingThreshold = 32_768;
 
 		private readonly long _batchSize;
 
@@ -330,7 +330,6 @@ public static class JsonSerializerExtensions
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public readonly bool ShouldFlush(long itemCount, long bytesPending)
 		{
-			// Flush based on item count OR bytes pending (memory-aware)
 			return itemCount % _batchSize == 0 || bytesPending > s_bytesPendingThreshold;
 		}
 	}
