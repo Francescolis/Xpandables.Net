@@ -27,6 +27,18 @@ public sealed class SpecificationInstanceTests
         Assert.False(combined.IsSatisfiedBy(new Person { Age = 5 }));
     }
 
+	[Fact]
+	public void And_And_Or_Combine_A_Specification_And_An_Expression_Alike()
+	{
+		var left = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age > 10);
+		ISpecification<Person> right = Specification.FromExpression<Person>(p => p.Age < 30);
+
+		Assert.Equal(ExpressionType.And, left.And(right).Expression.Body.NodeType);
+		Assert.Equal(ExpressionType.And, left.And(p => p.Age < 30).Expression.Body.NodeType);
+		Assert.Equal(ExpressionType.Or, left.Or(right).Expression.Body.NodeType);
+		Assert.Equal(ExpressionType.Or, left.Or(p => p.Age < 30).Expression.Body.NodeType);
+	}
+
     [Fact]
     public void And_WithNullSpecification_ThrowsArgumentNullException()
     {

@@ -152,7 +152,6 @@ namespace System.ComponentModel.DataAnnotations
         where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation
     {
         public ValidatorResolver() { }
-        public System.Type TargetType { get; }
         public System.ComponentModel.DataAnnotations.IValidator? Resolve(System.IServiceProvider serviceProvider) { }
     }
     public abstract class Validator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument> : System.ComponentModel.DataAnnotations.IValidator, System.ComponentModel.DataAnnotations.IValidator<TArgument>

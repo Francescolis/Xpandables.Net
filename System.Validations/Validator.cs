@@ -37,13 +37,10 @@ public abstract class Validator<[DynamicallyAccessedMembers(DynamicallyAccessedM
 	public abstract IReadOnlyCollection<ValidationResult> Validate(TArgument instance);
 
 	/// <inheritdoc/>
+	/// <remarks>Calls <see cref="Validate(TArgument)"/> and returns a completed task, unless the token is already
+	/// cancelled.</remarks>
 	public virtual ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(
 		TArgument instance,
-		CancellationToken cancellationToken = default)
-	{
-		cancellationToken.ThrowIfCancellationRequested();
-
-		IReadOnlyCollection<ValidationResult> result = Validate(instance);
-		return new ValueTask<IReadOnlyCollection<ValidationResult>>(result);
-	}
+		CancellationToken cancellationToken = default) =>
+		IValidator.ValidateSynchronously(this, instance, cancellationToken);
 }
