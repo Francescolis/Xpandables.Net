@@ -1,0 +1,24 @@
+using System.Results;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+using Social.Api.Domain;
+
+namespace Social.Api;
+
+/// <summary>JSON metadata of the HTTP payloads, of every Result an endpoint declares, and of every stored event and
+/// snapshot (the event store serializes by runtime type through the same context).</summary>
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+[JsonSerializable(typeof(Result))]
+[JsonSerializable(typeof(AccountRegistered))]
+[JsonSerializable(typeof(AccountDeleted))]
+[JsonSerializable(typeof(FriendRequested))]
+[JsonSerializable(typeof(FriendRequestAccepted))]
+[JsonSerializable(typeof(FriendRequestDeclined))]
+[JsonSerializable(typeof(FriendRequestCancelled))]
+[JsonSerializable(typeof(FriendshipEnded))]
+[JsonSerializable(typeof(UserBlocked))]
+[JsonSerializable(typeof(UserUnblocked))]
+[JsonSerializable(typeof(PairDissolved))]
+[JsonSerializable(typeof(FriendshipMemento))]
+internal sealed partial class SocialJsonContext : JsonSerializerContext;
