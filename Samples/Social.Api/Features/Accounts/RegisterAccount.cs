@@ -1,7 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Events.Domain;
-using System.Events.DomainEvents;
 using System.Handlers;
 using System.Results;
 
@@ -52,11 +51,7 @@ public sealed class RegisterAccountHandler(
 		{
 			_ = await accounts.AppendAsync(account, cancellationToken).ConfigureAwait(false);
 		}
-		catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.UniqueViolation)
-		{
-			return EmailTaken();
-		}
-		catch (EventStreamConcurrencyException)
+		catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.UniqueViolation && exception.ConstraintName == "UX_Users_Email")
 		{
 			return EmailTaken();
 		}

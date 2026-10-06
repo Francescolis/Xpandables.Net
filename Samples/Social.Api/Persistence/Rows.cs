@@ -52,4 +52,5 @@ public sealed class NotificationRow
 	public string OtherUserName { get; set; } = string.Empty;
 	public DateTimeOffset OccurredOn { get; set; }
 	public DateTimeOffset? ReadOn { get; set; }
+	public DateTimeOffset? DeliveredOn { get; set; }
 }

@@ -114,6 +114,7 @@ builder.Services.AddAuthorization();
 WebApplication app = builder.Build();
 
 await Schema.EnsureAsync(dataSource, CancellationToken.None).ConfigureAwait(false);
+await app.Services.GetRequiredService<DeletedAccounts>().LoadAsync(dataSource, CancellationToken.None).ConfigureAwait(false);
 
 app.UseXResultMiddleware();
 app.UseXEventContextMiddleware();

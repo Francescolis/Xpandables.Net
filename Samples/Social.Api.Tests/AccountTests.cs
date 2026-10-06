@@ -39,6 +39,12 @@ public sealed class AccountTests(ApiFixture api)
 	[Fact]
 	public async Task Register_Eighteen_Today_IsAccepted_Tomorrow_IsRefused()
 	{
+		// The API reads its own clock: never straddle midnight UTC between the two.
+		if (DateTime.UtcNow.TimeOfDay > TimeSpan.FromHours(24) - TimeSpan.FromSeconds(30))
+		{
+			await Task.Delay(TimeSpan.FromSeconds(31));
+		}
+
 		DateOnly today = DateOnly.FromDateTime(DateTime.UtcNow);
 
 		using HttpResponseMessage adult = await _client.RegisterAsync(ApiClient.NewAccount(birthDate: today.AddYears(-18)));
@@ -54,12 +60,28 @@ public sealed class AccountTests(ApiFixture api)
 	[InlineData("", "a@b.co", "correct-horse")]
 	[InlineData("Ada", "not-an-email", "correct-horse")]
 	[InlineData("Ada", "a@b.co", "short")]
+	[InlineData("   ", "a@b.co", "correct-horse")]
 	public async Task Register_InvalidFields_Is400(string name, string email, string password)
 	{
 		using HttpResponseMessage response = await _client.RegisterAsync(
 			new RegisterAccountBody(name, email, new DateOnly(1990, 1, 1), password));
 
 		Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+	}
+
+	[Fact]
+	public async Task Register_SameEmailConcurrently_OneCreated_OthersConflict()
+	{
+		string email = $"{Guid.NewGuid():N}@social.test";
+
+		HttpStatusCode[] statuses = await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ =>
+		{
+			using HttpResponseMessage response = await _client.RegisterAsync(ApiClient.NewAccount(email: email));
+			return response.StatusCode;
+		}));
+
+		Assert.Single(statuses, status => status == HttpStatusCode.Created);
+		Assert.All(statuses.Where(status => status != HttpStatusCode.Created), status => Assert.Equal(HttpStatusCode.Conflict, status));
 	}
 
 	[Fact]

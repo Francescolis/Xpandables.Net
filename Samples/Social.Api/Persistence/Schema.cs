@@ -23,6 +23,7 @@ internal static class Schema
 		CREATE TABLE IF NOT EXISTS "Social"."Notifications" (
 			"Id" uuid PRIMARY KEY, "UserId" uuid NOT NULL, "Kind" text NOT NULL, "OtherUserId" uuid NOT NULL,
 			"OtherUserName" text NOT NULL, "OccurredOn" timestamptz NOT NULL, "ReadOn" timestamptz NULL);
+		ALTER TABLE "Social"."Notifications" ADD COLUMN IF NOT EXISTS "DeliveredOn" timestamptz NULL;
 		CREATE INDEX IF NOT EXISTS "IX_Notifications_UserId_Id" ON "Social"."Notifications" ("UserId", "Id");
 		""";
 

@@ -48,6 +48,10 @@ public sealed class FriendshipTests(ApiFixture api)
 		Assert.Equal(HttpStatusCode.BadRequest, await Act(HttpMethod.Post, $"/users/{a.Id}/friend-request", aToken));
 		Assert.Equal(HttpStatusCode.BadRequest, await Act(HttpMethod.Put, $"/users/{a.Id}/block", aToken));
 		Assert.Equal(HttpStatusCode.BadRequest, await Act(HttpMethod.Delete, $"/users/{a.Id}/friendship", aToken));
+		Assert.Equal(HttpStatusCode.BadRequest, await Act(HttpMethod.Post, $"/users/{a.Id}/friend-request/accept", aToken));
+		Assert.Equal(HttpStatusCode.BadRequest, await Act(HttpMethod.Post, $"/users/{a.Id}/friend-request/decline", aToken));
+		Assert.Equal(HttpStatusCode.BadRequest, await Act(HttpMethod.Delete, $"/users/{a.Id}/friend-request", aToken));
+		Assert.Equal(HttpStatusCode.BadRequest, await Act(HttpMethod.Delete, $"/users/{a.Id}/block", aToken));
 		Assert.Equal(HttpStatusCode.NotFound, await Act(HttpMethod.Post, $"/users/{Guid.CreateVersion7()}/friend-request", aToken));
 	}
 
@@ -82,6 +86,41 @@ public sealed class FriendshipTests(ApiFixture api)
 		Assert.DoesNotContain(statuses, status => (int)status >= 500);
 		Assert.Single(statuses, status => status == HttpStatusCode.NoContent);
 		Assert.All(statuses.Where(status => status != HttpStatusCode.NoContent), status => Assert.Equal(HttpStatusCode.Conflict, status));
+	}
+
+	[Fact]
+	public async Task AcceptRacingCancel_OneWins_NoServerError()
+	{
+		for (int round = 0; round < 10; round++)
+		{
+			(AccountDto a, string aToken) = await _client.SignUpAsync();
+			(AccountDto b, string bToken) = await _client.SignUpAsync();
+			Assert.Equal(HttpStatusCode.NoContent, await Act(HttpMethod.Post, $"/users/{b.Id}/friend-request", aToken));
+
+			HttpStatusCode[] statuses = await Task.WhenAll(
+				Act(HttpMethod.Post, $"/users/{a.Id}/friend-request/accept", bToken),
+				Act(HttpMethod.Delete, $"/users/{b.Id}/friend-request", aToken));
+
+			Assert.DoesNotContain(statuses, status => (int)status >= 500);
+			Assert.Single(statuses, status => status == HttpStatusCode.NoContent);
+		}
+	}
+
+	[Fact]
+	public async Task Pair_PastTheSnapshotFrequency_KeepsItsState()
+	{
+		(AccountDto a, string aToken) = await _client.SignUpAsync();
+		(AccountDto b, string bToken) = await _client.SignUpAsync();
+		for (int round = 0; round < 26; round++)
+		{
+			Assert.Equal(HttpStatusCode.NoContent, await Act(HttpMethod.Post, $"/users/{b.Id}/friend-request", aToken));
+			Assert.Equal(HttpStatusCode.NoContent, await Act(HttpMethod.Delete, $"/users/{b.Id}/friend-request", aToken));
+		}
+
+		Assert.Equal(HttpStatusCode.NoContent, await Act(HttpMethod.Post, $"/users/{b.Id}/friend-request", aToken));
+		Assert.Equal(HttpStatusCode.Conflict, await Act(HttpMethod.Post, $"/users/{b.Id}/friend-request", aToken));
+		Assert.Equal(HttpStatusCode.NoContent, await Act(HttpMethod.Post, $"/users/{a.Id}/friend-request/accept", bToken));
+		Assert.Equal(HttpStatusCode.Conflict, await Act(HttpMethod.Post, $"/users/{a.Id}/friend-request", bToken));
 	}
 
 	[Fact]

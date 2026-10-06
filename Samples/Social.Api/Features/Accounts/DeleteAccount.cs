@@ -20,6 +20,10 @@ public sealed class DeleteAccountHandler(
 	IAggregateStore<Friendship> pairs,
 	IDataRepository<FriendshipRow> friendships) : IRequestHandler<DeleteAccount, Result>
 {
+	// The account locked for update until the commit: a friendship command on it (which locks it for share) waits, then
+	// finds it gone; one that locked it first commits before the partners are read.
+	private const string LockMe = """SELECT "Id" FROM "Social"."Users" WHERE "Id" = @me FOR UPDATE""";
+
 	private const string Partners = """
 		SELECT CASE WHEN "UserLow" = @me THEN "UserHigh" ELSE "UserLow" END FROM "Social"."Friendships" WHERE "UserLow" = @me OR "UserHigh" = @me
 		UNION
@@ -29,6 +33,13 @@ public sealed class DeleteAccountHandler(
 	public async ValueTask<Result> HandleAsync(DeleteAccount request, CancellationToken cancellationToken = default)
 	{
 		Guid me = request.Caller;
+		List<Guid> locked = await friendships.QueryRawAsync(LockMe, static (DbDataReader row) => row.GetGuid(0),
+			[new SqlParameter { Name = "me", Value = me }], cancellationToken).ToListAsync(cancellationToken).ConfigureAwait(false);
+		if (locked.Count == 0)
+		{
+			return Result.Unauthorized();
+		}
+
 		List<Guid> partners = await friendships.QueryRawAsync(Partners, static (DbDataReader row) => row.GetGuid(0),
 			[new SqlParameter { Name = "me", Value = me }], cancellationToken).ToListAsync(cancellationToken).ConfigureAwait(false);
 

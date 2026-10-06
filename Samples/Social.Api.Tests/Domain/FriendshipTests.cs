@@ -163,6 +163,19 @@ public sealed class FriendshipTests
 	}
 
 	[Fact]
+	public void Memento_RestoresActiveBlocks()
+	{
+		Friendship original = Friends();
+		Assert.Equal(FriendshipError.None, original.Block(_b, _a));
+
+		Friendship restored = New();
+		restored.Restore(original.Save());
+
+		Assert.True(restored.IsBlocking(_b, _a));
+		Assert.Equal(FriendshipError.BlockedByOther, restored.Request(_a, _b));
+	}
+
+	[Fact]
 	public void Memento_RestoresStateAndBlocks()
 	{
 		Friendship original = Requested();
