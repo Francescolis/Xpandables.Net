@@ -18,7 +18,7 @@ using Microsoft.CodeAnalysis;
 
 namespace System.Generators;
 
-/// <summary>The CLR types a column holds, shared by the data record and data value generators.</summary>
+/// <summary>The CLR types a column holds, and the types registered, shared by the data record and data value generators.</summary>
 internal static class ColumnTypes
 {
 	/// <summary>Determines whether <paramref name="type"/> (or the type a <c>Nullable&lt;T&gt;</c> wraps) is a column type.</summary>
@@ -59,8 +59,8 @@ internal static class ColumnTypes
 				break;
 		}
 
-		return type.ToDisplayString() is "System.Guid" or "System.DateTimeOffset" or "System.DateOnly" or "System.TimeOnly"
-			or "System.TimeSpan" or "System.Int128" or "System.UInt128" or "System.Half";
+		return type is INamedTypeSymbol { ContainingType: null, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+			&& type.MetadataName is "Guid" or "DateTimeOffset" or "DateOnly" or "TimeOnly" or "TimeSpan" or "Int128" or "UInt128" or "Half";
 	}
 
 	/// <summary>
@@ -69,4 +69,32 @@ internal static class ColumnTypes
 	/// </summary>
 	public static bool IsValuePrimitive(ITypeSymbol type) =>
 		IsScalar(type) && type.SpecialType is not (SpecialType.System_Object or SpecialType.System_IntPtr or SpecialType.System_UIntPtr);
+
+	/// <summary>Why the generated registration of a data record or data value cannot name <paramref name="type"/>, or <see langword="null"/>.</summary>
+	public static string? Unregistrable(INamedTypeSymbol type, Compilation compilation)
+	{
+		if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct))
+		{
+			return "it must be a class or a struct";
+		}
+
+		for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+		{
+			if (current.IsGenericType)
+			{
+				return "generic types are not supported";
+			}
+		}
+
+		if (type.IsAbstract || type.IsStatic)
+		{
+			return "the type must be concrete and instantiable";
+		}
+
+		return !Reachability.IsReachable(type, compilation)
+			? "generated code in its assembly cannot access it"
+			: Usage.IsErrorObsolete(type)
+				? "it is [Obsolete] as an error, which generated code cannot reference"
+				: null;
+	}
 }

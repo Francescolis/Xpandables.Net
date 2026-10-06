@@ -26,8 +26,8 @@ namespace System.Generators;
 /// </summary>
 internal static class Usage
 {
-	private const string ObsoleteAttribute = "global::System.ObsoleteAttribute";
-	private const string ExperimentalAttribute = "global::System.Diagnostics.CodeAnalysis.ExperimentalAttribute";
+	private const string ObsoleteAttribute = "System.ObsoleteAttribute";
+	private const string ExperimentalAttribute = "System.Diagnostics.CodeAnalysis.ExperimentalAttribute";
 
 	/// <summary>The ids a <c>#pragma warning disable</c> needs for generated code to reference <paramref name="type"/>, sorted.</summary>
 	public static EquatableArray<string> SuppressedIds(ITypeSymbol type)
@@ -60,7 +60,7 @@ internal static class Usage
 	{
 		for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
 		{
-			if (current.GetAttributes().Any(static attribute => Name(attribute) == ObsoleteAttribute))
+			if (current.GetAttributes().Any(static attribute => Symbols.IsNamed(attribute.AttributeClass, ObsoleteAttribute)))
 			{
 				return true;
 			}
@@ -128,8 +128,7 @@ internal static class Usage
 
 	private static IEnumerable<string> Ids(AttributeData attribute)
 	{
-		string? name = Name(attribute);
-		if (name == ObsoleteAttribute && !IsErrorForm(attribute))
+		if (Symbols.IsNamed(attribute.AttributeClass, ObsoleteAttribute) && !IsErrorForm(attribute))
 		{
 			if (attribute.NamedArguments.FirstOrDefault(static argument => argument.Key == "DiagnosticId").Value.Value is not string id)
 			{
@@ -141,7 +140,7 @@ internal static class Usage
 				yield return id;
 			}
 		}
-		else if (name == ExperimentalAttribute
+		else if (Symbols.IsNamed(attribute.AttributeClass, ExperimentalAttribute)
 			&& attribute.ConstructorArguments.Length > 0
 			&& attribute.ConstructorArguments[0].Value is string id
 			&& SyntaxFacts.IsValidIdentifier(id))
@@ -151,10 +150,7 @@ internal static class Usage
 	}
 
 	private static bool IsErrorForm(AttributeData attribute) =>
-		Name(attribute) == ObsoleteAttribute
+		Symbols.IsNamed(attribute.AttributeClass, ObsoleteAttribute)
 		&& attribute.ConstructorArguments.Length == 2
 		&& attribute.ConstructorArguments[1].Value is true;
-
-	private static string? Name(AttributeData attribute) =>
-		attribute.AttributeClass?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 }

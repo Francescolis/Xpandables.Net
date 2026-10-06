@@ -32,38 +32,6 @@ public sealed partial class PagedOperatorGenerator
 		NotGeneratable,
 	}
 
-	/// <summary>An immutable array compared by content, so that the model records compare by value.</summary>
-	private readonly struct EquatableArray<T>(ImmutableArray<T> items) : IEquatable<EquatableArray<T>>
-		where T : IEquatable<T>
-	{
-		private readonly ImmutableArray<T> _items = items.IsDefault ? [] : items;
-
-		/// <summary>
-		/// Never default, even for <c>default(EquatableArray&lt;T&gt;)</c>: a primary-constructor field
-		/// initializer does not run when the struct itself is default-initialized, so the getter re-checks.
-		/// </summary>
-		public ImmutableArray<T> Items => _items.IsDefault ? [] : _items;
-
-		public static bool operator ==(EquatableArray<T> left, EquatableArray<T> right) => left.Equals(right);
-
-		public static bool operator !=(EquatableArray<T> left, EquatableArray<T> right) => !left.Equals(right);
-
-		public bool Equals(EquatableArray<T> other) => Items.SequenceEqual(other.Items);
-
-		public override bool Equals(object? obj) => obj is EquatableArray<T> other && Equals(other);
-
-		public override int GetHashCode()
-		{
-			int hash = 17;
-			foreach (T item in Items)
-			{
-				hash = unchecked((hash * 31) + (item?.GetHashCode() ?? 0));
-			}
-
-			return hash;
-		}
-	}
-
 	private sealed record ParameterSpec(string Name, string Type, string? DefaultValue, bool IsParams);
 
 	/// <summary>One BCL overload without a hand-written paged counterpart: everything the emitter writes.</summary>

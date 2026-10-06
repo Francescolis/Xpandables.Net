@@ -47,11 +47,7 @@ public sealed partial class HandlerSourceGenerator
 				return null;
 			}
 
-			// A partial type is parsed once, from its first declaration that the syntax filter passes (one with a base
-			// list: the others never reach this method).
-			ImmutableArray<SyntaxReference> declarations = type.DeclaringSyntaxReferences;
-			if (declarations.Length > 1
-				&& declarations.Select(declaration => declaration.GetSyntax(cancellationToken)).First(IsCandidate) != context.Node)
+			if (!Pipeline.IsFirstCandidate(type, context.Node, Pipeline.IsClassWithBaseList, cancellationToken))
 			{
 				return null;
 			}
@@ -71,7 +67,7 @@ public sealed partial class HandlerSourceGenerator
 			if (concrete && !open && !insideGeneric)
 			{
 				// A request generated code cannot name (a private nested record, say) is never referenced.
-				requests.AddRange(RequestsOf(type, location).Where(IsAccessible));
+				requests.AddRange(RequestsOf(type, location, compilation).Where(IsAccessible));
 			}
 
 			bool hidden = false;
@@ -110,7 +106,7 @@ public sealed partial class HandlerSourceGenerator
 
 				ITypeSymbol requestType = contract.TypeArguments[0];
 				ITypeSymbol? responseType = contract.TypeArguments.Length > 1 ? contract.TypeArguments[1] : null;
-				RequestModel? request = RequestFor(requestType, responseType, shape);
+				RequestModel? request = RequestFor(requestType, responseType, shape, compilation);
 
 				if (request is not null && !IsAccessible(request))
 				{
@@ -135,7 +131,7 @@ public sealed partial class HandlerSourceGenerator
 			string? hiddenReason =
 				insideGeneric && hidden ? "it is nested in a generic type; move it out"
 				: provides && Usage.IsErrorObsolete(type) ? "it is [Obsolete] as an error, which generated code cannot reference"
-				: provides && !IsAccessible(type) ? "make it internal or public"
+				: provides && !Reachability.IsReachable(type, compilation) ? "make it internal or public"
 				: hidden ? "its request or response type cannot be referenced by generated code (not accessible, or [Obsolete] as an error)"
 				: null;
 
@@ -195,7 +191,7 @@ public sealed partial class HandlerSourceGenerator
 		/// The request model of a closed service. A pre-behavior serves the request's first shape; an exception handler
 		/// with a response serves the request's stream, paged or response shape with that item type.
 		/// </summary>
-		private static RequestModel? RequestFor(ITypeSymbol requestType, ITypeSymbol? responseType, RequestShape? shape)
+		private static RequestModel? RequestFor(ITypeSymbol requestType, ITypeSymbol? responseType, RequestShape? shape, Compilation compilation)
 		{
 			if (requestType is ITypeParameterSymbol || requestType.TypeKind == TypeKind.Error)
 			{
@@ -204,25 +200,25 @@ public sealed partial class HandlerSourceGenerator
 
 			if (shape is { } known)
 			{
-				return CreateRequest(requestType, known, responseType, null);
+				return CreateRequest(requestType, known, responseType, null, compilation);
 			}
 
 			foreach ((RequestShape candidate, ITypeSymbol? item) in ShapesOf(requestType))
 			{
 				if (responseType is null || (item is not null && SymbolEqualityComparer.Default.Equals(item, responseType)))
 				{
-					return CreateRequest(requestType, candidate, item, null);
+					return CreateRequest(requestType, candidate, item, null, compilation);
 				}
 			}
 
-			return responseType is null ? null : CreateRequest(requestType, RequestShape.Response, responseType, null);
+			return responseType is null ? null : CreateRequest(requestType, RequestShape.Response, responseType, null, compilation);
 		}
 
-		private static IEnumerable<RequestModel> RequestsOf(INamedTypeSymbol type, LocationInfo? location)
+		private static IEnumerable<RequestModel> RequestsOf(INamedTypeSymbol type, LocationInfo? location, Compilation compilation)
 		{
 			foreach ((RequestShape shape, ITypeSymbol? response) in ShapesOf(type))
 			{
-				yield return CreateRequest(type, shape, response, location);
+				yield return CreateRequest(type, shape, response, location, compilation);
 			}
 		}
 
@@ -253,20 +249,24 @@ public sealed partial class HandlerSourceGenerator
 			}
 		}
 
-		private static RequestModel CreateRequest(ITypeSymbol requestType, RequestShape shape, ITypeSymbol? responseType, LocationInfo? declaration) =>
+		private static RequestModel CreateRequest(
+			ITypeSymbol requestType, RequestShape shape, ITypeSymbol? responseType, LocationInfo? declaration, Compilation compilation) =>
 			new(
 				shape,
-				Argument(requestType),
-				shape == RequestShape.Void || responseType is null ? null : Argument(responseType),
-				Implements(requestType, "IAuthorizedRequest"),
-				Implements(requestType, "ICacheableRequest"),
-				ImplementsIn(requestType, "IRequiresValidation", "System.ComponentModel.DataAnnotations"),
-				ImplementsIn(requestType, "IRequiresDataUnitOfWork", "System.Data"),
+				Argument(requestType, compilation),
+				shape == RequestShape.Void || responseType is null ? null : Argument(responseType, compilation),
+				Implements(requestType, "System.Handlers.IAuthorizedRequest"),
+				Implements(requestType, "System.Handlers.ICacheableRequest"),
+				Implements(requestType, RequiresValidation),
+				Implements(requestType, RequiresDataUnitOfWork),
 				declaration);
 
-		private static bool ImplementsIn(ITypeSymbol type, string metadataName, string containingNamespace) =>
-			type.AllInterfaces.Any(contract => contract.MetadataName == metadataName
-				&& contract.ContainingNamespace.ToDisplayString() == containingNamespace);
+		private const string RequiresValidation = "System.ComponentModel.DataAnnotations.IRequiresValidation";
+		private const string RequiresDataUnitOfWork = "System.Data.IRequiresDataUnitOfWork";
+
+		/// <summary>Whether <paramref name="type"/> implements the interface <paramref name="metadataName"/>.</summary>
+		private static bool Implements(ITypeSymbol type, string metadataName) =>
+			type.AllInterfaces.Any(contract => Symbols.IsNamed(contract, metadataName));
 
 		private static bool IsBuiltInBehavior(INamedTypeSymbol type) =>
 			type.MetadataName is "ValidationBehavior`1" or "ValidationBehavior`2" or "StreamValidationBehavior`2"
@@ -294,14 +294,7 @@ public sealed partial class HandlerSourceGenerator
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 
-				// An assembly bound only through an extern alias cannot be named with global:: by the generated code.
-				ImmutableArray<string> aliases = compilation.GetMetadataReference(assembly)?.Properties.Aliases ?? [];
-				if (!aliases.IsEmpty && !aliases.Contains("global"))
-				{
-					continue;
-				}
-
-				if (NeedsTheApplication(assembly))
+				if (Symbols.IsGloballyNamed(compilation, assembly) && NeedsTheApplication(assembly))
 				{
 					CollectMarkedRequests(assembly.GlobalNamespace, compilation, imported, cancellationToken);
 				}
@@ -357,14 +350,13 @@ public sealed partial class HandlerSourceGenerator
 
 				if (type is { TypeKind: TypeKind.Class, IsAbstract: false, IsStatic: false, TypeParameters.Length: 0 }
 					&& compilation.IsSymbolAccessibleWithin(type, compilation.Assembly)
-					&& (ImplementsIn(type, "IRequiresValidation", "System.ComponentModel.DataAnnotations")
-						|| ImplementsIn(type, "IRequiresDataUnitOfWork", "System.Data")))
+					&& (Implements(type, RequiresValidation) || Implements(type, RequiresDataUnitOfWork)))
 				{
 					foreach ((RequestShape shape, ITypeSymbol? response) in ShapesOf(type))
 					{
 						if (response is null || compilation.IsSymbolAccessibleWithin(response, compilation.Assembly))
 						{
-							requests.Add(CreateRequest(type, shape, response, null));
+							requests.Add(CreateRequest(type, shape, response, null, compilation));
 						}
 					}
 				}
@@ -376,10 +368,7 @@ public sealed partial class HandlerSourceGenerator
 			}
 		}
 
-		private static bool Implements(ITypeSymbol type, string metadataName) =>
-			type.AllInterfaces.Any(contract => contract.MetadataName == metadataName && IsHandlersNamespace(contract.ContainingNamespace));
-
-		private static TypeArgument Argument(ITypeSymbol type)
+		private static TypeArgument Argument(ITypeSymbol type, Compilation compilation)
 		{
 			ImmutableArray<string>.Builder convertible = ImmutableArray.CreateBuilder<string>();
 			convertible.Add(Format(type));
@@ -402,7 +391,7 @@ public sealed partial class HandlerSourceGenerator
 				type.IsReferenceType,
 				type.IsValueType,
 				constructible,
-				IsAccessible(type) && !Usage.IsErrorObsolete(type),
+				Reachability.IsReachable(type, compilation) && !Usage.IsErrorObsolete(type),
 				type.NullableAnnotation != NullableAnnotation.Annotated
 					&& type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T,
 				type.IsUnmanagedType,
@@ -461,29 +450,6 @@ public sealed partial class HandlerSourceGenerator
 
 		private static bool IsAccessible(RequestModel request) =>
 			request.Request.IsAccessible && request.Response is not { IsAccessible: false };
-
-		/// <summary>Whether generated code in the assembly can name <paramref name="type"/>, type arguments included.</summary>
-		private static bool IsAccessible(ITypeSymbol type) =>
-			type switch
-			{
-				IArrayTypeSymbol array => IsAccessible(array.ElementType),
-				INamedTypeSymbol named => IsAccessible(named) && named.TypeArguments.All(IsAccessible),
-				_ => true,
-			};
-
-		private static bool IsAccessible(INamedTypeSymbol type)
-		{
-			for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
-			{
-				if (current.IsFileLocal
-					|| current.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal))
-				{
-					return false;
-				}
-			}
-
-			return true;
-		}
 
 		private static bool IsHandlersNamespace(INamespaceSymbol? ns) =>
 			ns is { Name: "Handlers", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };

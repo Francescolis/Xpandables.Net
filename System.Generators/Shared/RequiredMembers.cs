@@ -24,14 +24,14 @@ namespace System.Generators;
 /// </summary>
 internal static class RequiredMembers
 {
-	private const string SetsRequiredMembersAttribute = "global::System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute";
+	private const string SetsRequiredMembersAttribute = "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute";
 
 	/// <summary>
-	/// True when <paramref name="type"/> or a base type declares a <c>required</c> member. The compiler attaches
+	/// The <c>required</c> members <paramref name="type"/> and its base types declare. The compiler attaches
 	/// <c>RequiredMemberAttribute</c> only at emit time, so it is not visible on a source symbol while the generator
 	/// runs; <see cref="IPropertySymbol.IsRequired"/> and <see cref="IFieldSymbol.IsRequired"/> are the live equivalents.
 	/// </summary>
-	public static bool Any(INamedTypeSymbol type)
+	public static IEnumerable<ISymbol> Of(INamedTypeSymbol type)
 	{
 		for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
 		{
@@ -39,18 +39,19 @@ internal static class RequiredMembers
 			{
 				if (member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
 				{
-					return true;
+					yield return member;
 				}
 			}
 		}
-
-		return false;
 	}
+
+	/// <summary>True when <paramref name="type"/> or a base type declares a <c>required</c> member.</summary>
+	public static bool Any(INamedTypeSymbol type) => Of(type).Any();
 
 	/// <summary>Whether <paramref name="constructor"/> is marked <c>[SetsRequiredMembers]</c>.</summary>
 	public static bool SetBy(IMethodSymbol constructor) =>
 		constructor.GetAttributes().Any(static attribute =>
-			attribute.AttributeClass?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == SetsRequiredMembersAttribute);
+			Symbols.IsNamed(attribute.AttributeClass, SetsRequiredMembersAttribute));
 
 	/// <summary>
 	/// Whether <paramref name="type"/> satisfies a <c>new()</c> constraint: not abstract, with a public parameterless

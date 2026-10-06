@@ -44,8 +44,7 @@ public sealed partial class DataQueryArgsGenerator : IIncrementalGenerator
 				AttributeMetadataName,
 				static (node, _) => node is TypeDeclarationSyntax,
 				static (syntaxContext, cancellationToken) => Parser.Parse(syntaxContext, cancellationToken))
-			.Where(static model => model is not null)
-			.Select(static (model, _) => model!)
+			.WhereNotNull()
 			.WithTrackingName(TypesStep);
 
 		context.RegisterSourceOutput(types, static (sourceContext, model) =>

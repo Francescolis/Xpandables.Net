@@ -176,7 +176,7 @@ public sealed class EventConsumerRegistrationGeneratorTests
 		Assert.DoesNotContain("Hidden", run.Output);
 	}
 
-	[Fact] // deferred minor E1-6: a constraint mentioning the event (IEquatable<TEvent>) matched nothing
+	[Fact] // a constraint mentioning the event (IEquatable<TEvent>) is matched
 	public void OpenConsumer_ConstraintMentioningTheEvent_IsClosed()
 	{
 		GeneratorRun run = Run(Shapes + """
@@ -192,7 +192,7 @@ public sealed class EventConsumerRegistrationGeneratorTests
 		Assert.Contains("AddXEventConsumer<global::Shop.Placed, global::Shop.Dedup<global::Shop.Placed>>(services, null)", run.Output);
 	}
 
-	[Fact] // deferred minor E1-6: new() over an event with required members does not compile (CS9040)
+	[Fact] // new() over an event with required members does not compile (CS9040)
 	public void OpenConsumer_NewConstraint_SkipsAnEventWithRequiredMembers()
 	{
 		GeneratorRun run = Run(Shapes + """
@@ -219,7 +219,7 @@ public sealed class EventConsumerRegistrationGeneratorTests
 		Assert.DoesNotContain("global::Shop.Fresh<global::Shop.Tagged>", run.Output);
 	}
 
-	[Fact] // deferred minor E1-3: no caching test
+	[Fact] // the step is tracked, so its caching is checked
 	public void UnrelatedEdit_KeepsOutputCached()
 	{
 		CSharpCompilation compilation = CSharpCompilation.Create(
@@ -245,7 +245,7 @@ public sealed class EventConsumerRegistrationGeneratorTests
 				$"step output was {output.Reason}"));
 	}
 
-	[Fact] // deferred minor E1-8: My.App and MyApp both generate MyAppEventConsumerRegistrations
+	[Fact] // My.App and MyApp both generate MyAppEventConsumerRegistrations
 	public void ReferencedAssemblyWithTheSameIdentifier_ReportsXGN001()
 	{
 		MetadataReference library = Run(Shapes, "Shop.Orders").Reference;
@@ -265,7 +265,7 @@ public sealed class EventConsumerRegistrationGeneratorTests
 		Assert.Contains("ShopOrdersEventConsumerRegistrations", collision.GetMessage(), StringComparison.Ordinal);
 	}
 
-	[Fact] // final review I1: [Obsolete]/[Experimental] events and consumers were written unguarded
+	[Fact] // [Obsolete]/[Experimental] events and consumers: the registration disables their ids
 	public void ObsoleteAndExperimentalTypes_AreRegisteredWithTheirIdsSuppressed()
 	{
 		GeneratorRun run = Run(Usings + """
@@ -304,7 +304,7 @@ public sealed class EventConsumerRegistrationGeneratorTests
 		Assert.Contains("global::Legacy.Audit<global::Legacy.Moved>", run.Output);
 	}
 
-	[Fact] // final review I1 and M3: CS0619 cannot be suppressed, and XEC001 says why a consumer is skipped
+	[Fact] // CS0619 cannot be suppressed, and XEC001 says why a consumer is skipped
 	public void ErrorFormObsoleteOrGenericNestedConsumer_ReportsXEC001WithTheReason()
 	{
 		GeneratorRun run = Run(Shapes + """
@@ -332,7 +332,7 @@ public sealed class EventConsumerRegistrationGeneratorTests
 		Assert.DoesNotContain("GoneConsumer", run.Output);
 	}
 
-	[Fact] // final review M14: a constraint mentioning the event inside an array or a nested interface
+	[Fact] // a constraint mentioning the event inside an array or a nested interface
 	public void OpenConsumer_ArrayAndNestedConstraints_AreClosed()
 	{
 		GeneratorRun run = Run(Usings + """
@@ -360,7 +360,7 @@ public sealed class EventConsumerRegistrationGeneratorTests
 		Assert.DoesNotContain(run.Result.Diagnostics, diagnostic => diagnostic.Id == "XEC002");
 	}
 
-	[Fact] // final review M4, M13: no XGN001 when the identifiers differ, when this assembly emits nothing, or through an extern alias
+	[Fact] // no XGN001 when the identifiers differ, when this assembly emits nothing, or through an extern alias
 	public void DistinctIdentifiersOrNothingEmitted_ReportNoXGN001()
 	{
 		MetadataReference library = Run(Shapes, "Shop.Orders").Reference;

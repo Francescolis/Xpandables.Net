@@ -17,11 +17,10 @@
 using System.Collections.Immutable;
 using System.Generators;
 using System.Globalization;
+using System.Security;
 using System.Text;
 
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace System.Events;
 
@@ -76,16 +75,15 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 	{
 		IncrementalValuesProvider<TypeModel> types = context.SyntaxProvider
 			.CreateSyntaxProvider(
-				static (node, _) => IsCandidate(node),
+				static (node, _) => Pipeline.IsClassWithBaseList(node),
 				static (syntax, cancellationToken) => Parse(syntax, cancellationToken))
-			.Where(static model => model is not null)
-			.Select(static (model, _) => model!)
+			.WhereNotNull()
 			.WithTrackingName(TypesStep);
 
 		IncrementalValueProvider<(string Name, EquatableArray<string> Colliding)> assembly = context.CompilationProvider
 			.Select(static (compilation, cancellationToken) =>
 			{
-				string name = compilation.AssemblyName ?? "Assembly";
+				string name = Pipeline.AssemblyName(compilation);
 				return (name, GeneratedNames.Colliding(compilation, MetadataName(name), cancellationToken));
 			});
 
@@ -96,14 +94,6 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 
 	private static string MetadataName(string assemblyName) =>
 		"System.Events.Generated." + Identifiers.Assembly(assemblyName) + "EventConsumerRegistrations";
-
-	private static bool IsCandidate(SyntaxNode node) =>
-		node switch
-		{
-			ClassDeclarationSyntax { BaseList: not null } => true,
-			RecordDeclarationSyntax { BaseList: not null } record => !record.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword),
-			_ => false,
-		};
 
 	private static TypeModel? Parse(GeneratorSyntaxContext context, CancellationToken cancellationToken)
 	{
@@ -122,10 +112,7 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 			return null;
 		}
 
-		// A partial type is parsed once, from its first declaration that the syntax filter passes.
-		ImmutableArray<SyntaxReference> declarations = type.DeclaringSyntaxReferences;
-		if (declarations.Length > 1
-			&& declarations.Select(declaration => declaration.GetSyntax(cancellationToken)).First(IsCandidate) != context.Node)
+		if (!Pipeline.IsFirstCandidate(type, context.Node, Pipeline.IsClassWithBaseList, cancellationToken))
 		{
 			return null;
 		}
@@ -133,15 +120,15 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 		INamedTypeSymbol? eventContract = compilation.GetTypeByMetadataName(EventMetadataName);
 		INamedTypeSymbol? integrationContract = compilation.GetTypeByMetadataName(IntegrationEventMetadataName);
 		INamedTypeSymbol? inboxContract = compilation.GetTypeByMetadataName(InboxConsumerMetadataName);
-		bool accessible = IsAccessible(type);
+		bool accessible = Reachability.IsReachable(type, compilation);
 
 		bool errorObsolete = Usage.IsErrorObsolete(type);
-		EventModel? @event = eventContract is not null && accessible && !errorObsolete && !type.IsGenericType && Implements(type, eventContract)
+		EventModel? @event = eventContract is not null && accessible && !errorObsolete && !type.IsGenericType && Symbols.Implements(type, eventContract)
 			? new EventModel(
 				type.ToDisplayString(NameFormat),
 				Supertypes(type).ToEquatableArray(),
 				RequiredMembers.SatisfiesNew(type),
-				integrationContract is not null && Implements(type, integrationContract),
+				integrationContract is not null && Symbols.Implements(type, integrationContract),
 				Usage.SuppressedIds(type))
 			: null;
 
@@ -168,7 +155,7 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 
 		EquatableArray<string> suppressed = Usage.SuppressedIds(type);
 
-		bool inbox = inboxContract is not null && Implements(type, inboxContract);
+		bool inbox = inboxContract is not null && Symbols.Implements(type, inboxContract);
 		LocationInfo? location = LocationInfo.From(type.Locations.FirstOrDefault());
 
 		if (type.TypeParameters.Length > 0)
@@ -193,7 +180,7 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 		EquatableArray<ConsumedEvent> events = consumed
 			.Select(contract => new ConsumedEvent(
 				contract.TypeArguments[0].ToDisplayString(NameFormat),
-				integrationContract is not null && Implements(contract.TypeArguments[0], integrationContract),
+				integrationContract is not null && Symbols.Implements(contract.TypeArguments[0], integrationContract),
 				Usage.SuppressedIds(contract.TypeArguments[0])))
 			.ToEquatableArray();
 
@@ -253,20 +240,17 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 		GeneratedNames.Report(context, MetadataName(assemblyName), colliding);
 
 		string name = Identifiers.Assembly(assemblyName);
-		string escaped = assemblyName.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
-		string version = typeof(EventConsumerRegistrationGenerator).Assembly.GetName().Version?.ToString() ?? "0.0.0.0";
+		string escaped = SecurityElement.Escape(assemblyName);
 
 		var source = new StringBuilder();
 		_ = source
-			.Append("// <auto-generated/>\r\n")
-			.Append("#nullable enable\r\n")
 			// An [Obsolete] (warning form) or [Experimental] consumer or event: the ids its references raise.
-			.Append(Usage.Pragma(suppressed, "\r\n"))
+			.Append(GeneratedText.Header(suppressed))
 			.Append("\r\n")
 			.Append("namespace System.Events.Generated\r\n")
 			.Append("{\r\n")
 			.Append("    /// <summary>Registers the event consumers declared in the ").Append(escaped).Append(" assembly with closed types.</summary>\r\n")
-			.Append("    [global::System.CodeDom.Compiler.GeneratedCode(\"Xpandables.Generators.EventConsumerRegistrationGenerator\", \"").Append(version).Append("\")]\r\n")
+			.Append("    ").Append(GeneratedText.GeneratedCodeAttribute).Append("\r\n")
 			.Append("    public static class ").Append(name).Append("EventConsumerRegistrations\r\n")
 			.Append("    {\r\n")
 			.Append("        /// <summary>\r\n")
@@ -339,28 +323,6 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 		{
 			yield return contract.ToDisplayString(NameFormat);
 		}
-	}
-
-	private static bool Implements(ITypeSymbol type, INamedTypeSymbol contract) =>
-		type.AllInterfaces.Contains(contract, SymbolEqualityComparer.Default);
-
-	/// <summary>
-	/// Whether generated code in the assembly can name <paramref name="type"/>: not private or protected, not file-local,
-	/// and not nested in a file-local or generic type.
-	/// </summary>
-	private static bool IsAccessible(INamedTypeSymbol type)
-	{
-		for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
-		{
-			if (current.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal)
-				|| current.IsFileLocal
-				|| (!SymbolEqualityComparer.Default.Equals(current, type) && current.TypeParameters.Length > 0))
-			{
-				return false;
-			}
-		}
-
-		return true;
 	}
 
 	private sealed record TypeModel(EventModel? Event, ConsumerModel? Consumer, DiagnosticInfo? Diagnostic);

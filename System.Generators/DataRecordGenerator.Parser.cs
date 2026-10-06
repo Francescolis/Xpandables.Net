@@ -119,7 +119,7 @@ public sealed partial class DataRecordGenerator
 			// The ids the generated code raises by referencing the record, its column, base and parameter types.
 			var suppressed = new SortedSet<string>(Usage.SuppressedIds(type).Items, StringComparer.Ordinal);
 
-			if (Unsupported(type, compilation) is { } reason)
+			if (ColumnTypes.Unregistrable(type, compilation) is { } reason)
 			{
 				diagnostics.Add(DiagnosticInfo.Create(_unsupportedType, location, displayName, reason));
 				return Model([], [], hasParameterless: false, parameterlessIsUnsafe: false);
@@ -198,7 +198,7 @@ public sealed partial class DataRecordGenerator
 					HintName: displayName.Replace("@", string.Empty) + ".DataRecord.g.cs",
 					SafeName: Identifiers.Safe(displayName),
 					IsValueType: type.IsValueType,
-					Table: FirstString(table) ?? type.Name,
+					Table: Symbols.FirstStringArgument(table) ?? type.Name,
 					Schema: NamedString(table, "Schema"),
 					Columns: columns.ToEquatableArray(),
 					Constructors: constructors.ToEquatableArray(),
@@ -303,7 +303,7 @@ public sealed partial class DataRecordGenerator
 					diagnostics.Add(DiagnosticInfo.Create(_unsettableGenerated, propertyLocation, displayName, property.Name));
 				}
 
-				string columnName = FirstString(column) ?? property.Name;
+				string columnName = Symbols.FirstStringArgument(column) ?? property.Name;
 				if (byColumn.TryGetValue(columnName, out string? firstProperty))
 				{
 					diagnostics.Add(DiagnosticInfo.Create(_sharedColumn, propertyLocation, displayName, firstProperty, property.Name, columnName));
@@ -329,33 +329,6 @@ public sealed partial class DataRecordGenerator
 			}
 
 			return columns;
-		}
-
-		private static string? Unsupported(INamedTypeSymbol type, Compilation compilation)
-		{
-			if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct))
-			{
-				return "it must be a class or a struct";
-			}
-
-			for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
-			{
-				if (current.IsGenericType)
-				{
-					return "generic types are not supported";
-				}
-			}
-
-			if (type.IsAbstract || type.IsStatic)
-			{
-				return "the type must be concrete and instantiable";
-			}
-
-			return type.IsFileLocal || !compilation.IsSymbolAccessibleWithin(type, compilation.Assembly)
-				? "generated code in its assembly cannot access it"
-				: Usage.IsErrorObsolete(type)
-					? "it is [Obsolete] as an error, which generated code cannot reference"
-					: null;
 		}
 
 		// The nullability rule: [Required] is not null; a value type is nullable when it is Nullable<T>; a
@@ -438,12 +411,9 @@ public sealed partial class DataRecordGenerator
 		}
 
 		private static AttributeData? FindAttribute(ISymbol symbol, string metadataName) =>
-			symbol.GetAttributes().FirstOrDefault(attribute => attribute.AttributeClass?.ToDisplayString() == metadataName);
+			symbol.GetAttributes().FirstOrDefault(attribute => Symbols.IsNamed(attribute.AttributeClass, metadataName));
 
 		private static bool HasAttribute(ISymbol symbol, string metadataName) => FindAttribute(symbol, metadataName) is not null;
-
-		private static string? FirstString(AttributeData? attribute) =>
-			attribute is { ConstructorArguments.Length: > 0 } ? attribute.ConstructorArguments[0].Value as string : null;
 
 		private static string? NamedString(AttributeData? attribute, string name) =>
 			attribute?.NamedArguments.FirstOrDefault(argument => argument.Key == name).Value.Value as string;

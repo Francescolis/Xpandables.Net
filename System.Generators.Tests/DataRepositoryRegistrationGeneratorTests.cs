@@ -36,7 +36,7 @@ public sealed class DataRepositoryRegistrationGeneratorTests
 		Assert.Contains("new global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor(typeof(global::App.IOrderRepository), typeof(global::App.OrderRepository), lifetime)", output);
 		Assert.Contains("new global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor(typeof(global::System.Data.IDataRepository<global::App.Order>), typeof(global::App.OrderRepository), lifetime)", output);
 		Assert.DoesNotContain("typeof(global::System.Data.IDataRepository),", output);
-		Assert.DoesNotMatch(@"(?<!\r)\n", output); // final review M12: CRLF
+		Assert.DoesNotMatch(@"(?<!\r)\n", output); // CRLF
 	}
 
 	[Fact]
@@ -68,7 +68,7 @@ public sealed class DataRepositoryRegistrationGeneratorTests
 		Assert.Empty(output);
 	}
 
-	[Fact] // final review M11: the step had no tracking name, so its caching could not be checked
+	[Fact] // the step is tracked, so its caching is checked
 	public void UnrelatedEdit_KeepsTheRepositoriesCached()
 	{
 		CSharpCompilation compilation = Compile(Usings + """
@@ -146,7 +146,7 @@ public sealed class DataRepositoryRegistrationGeneratorTests
 			}
 			""");
 
-		Assert.Empty(errors.Where(error => error.Id != "CS0619"));
+		Assert.DoesNotContain(errors, error => error.Id != "CS0619");
 		Assert.Contains("typeof(global::App.IOrderRepository)", output, StringComparison.Ordinal);
 		Assert.DoesNotContain("IGoneRepository)", output, StringComparison.Ordinal);
 		Assert.DoesNotContain("IHidden)", output, StringComparison.Ordinal);

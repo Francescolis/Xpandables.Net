@@ -16,7 +16,6 @@
 ********************************************************************************/
 using System.Collections.Immutable;
 using System.Generators;
-using System.Runtime.CompilerServices;
 using System.Text;
 
 using Microsoft.CodeAnalysis;
@@ -72,40 +71,44 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		DiagnosticSeverity.Error,
 		isEnabledByDefault: true);
 
-	/// <summary>The tracking name of the step that turns one type declaration into its model.</summary>
+	/// <summary>The tracking name of the step that turns one type declaration with a base list into its model.</summary>
 	internal const string TypesStep = "ServiceRegistrationTypes";
+
+	/// <summary>The tracking name of the step that turns one <c>[CacheType]</c> declaration into its model.</summary>
+	internal const string CacheTypesStep = "ServiceRegistrationCacheTypes";
 
 	/// <inheritdoc/>
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
-		IncrementalValuesProvider<Discovery> declared = context.SyntaxProvider.CreateSyntaxProvider(
-			static (node, _) => IsCandidate(node),
-			static (ctx, cancellationToken) => DiscoverDeclared(ctx, cancellationToken))
+		// A contract is implemented by a declaration with a base list; a [CacheType] type may declare none. A type found
+		// by both steps yields the same model twice, which Execute collapses.
+		IncrementalValuesProvider<Discovery> implementations = context.SyntaxProvider.CreateSyntaxProvider(
+			static (node, _) => node is ClassDeclarationSyntax { BaseList: not null } or RecordDeclarationSyntax { BaseList: not null } or StructDeclarationSyntax { BaseList: not null },
+			static (ctx, cancellationToken) => ctx.SemanticModel.GetDeclaredSymbol(ctx.Node, cancellationToken) is INamedTypeSymbol type
+				? DiscoverDeclared(type, ctx.SemanticModel.Compilation)
+				: Discovery.Empty)
 			.WithTrackingName(TypesStep);
+
+		IncrementalValuesProvider<Discovery> cacheTypes = context.SyntaxProvider.ForAttributeWithMetadataName(
+			CacheTypeAttributeMetadataName,
+			static (node, _) => node is ClassDeclarationSyntax or RecordDeclarationSyntax or StructDeclarationSyntax,
+			static (ctx, _) => ctx.TargetSymbol is INamedTypeSymbol type ? DiscoverDeclared(type, ctx.SemanticModel.Compilation) : Discovery.Empty)
+			.WithTrackingName(CacheTypesStep);
 
 		// Combined with the whole Compilation, as HandlerSourceGenerator does: the output step needs it to look up
 		// the contract types and to walk the referenced assemblies, so it re-runs on every compilation change; the
-		// per-declaration transform above stays cached and the emitted text only changes when the model does.
-		IncrementalValueProvider<(Compilation Left, ImmutableArray<Discovery> Right)> combined =
-			context.CompilationProvider.Combine(declared.Collect());
+		// per-declaration transforms above stay cached and the emitted text only changes when the model does.
+		IncrementalValueProvider<(Compilation Left, (ImmutableArray<Discovery> Left, ImmutableArray<Discovery> Right) Right)> combined =
+			context.CompilationProvider.Combine(implementations.Collect().Combine(cacheTypes.Collect()));
 
-		context.RegisterSourceOutput(combined, static (spc, source) => Execute(source.Left, source.Right, spc));
+		context.RegisterSourceOutput(combined, static (spc, source) =>
+			Execute(source.Left, source.Right.Left.AddRange(source.Right.Right), spc));
 	}
 
-	private static bool IsCandidate(SyntaxNode node) =>
-		node is TypeDeclarationSyntax declaration
-		&& declaration is ClassDeclarationSyntax or RecordDeclarationSyntax or StructDeclarationSyntax
-		&& (declaration.BaseList is not null || declaration.AttributeLists.Count > 0);
-
-	private static Discovery DiscoverDeclared(GeneratorSyntaxContext ctx, CancellationToken cancellationToken)
+	private static Discovery DiscoverDeclared(INamedTypeSymbol type, Compilation compilation)
 	{
-		if (ctx.SemanticModel.GetDeclaredSymbol(ctx.Node, cancellationToken) is not INamedTypeSymbol type)
-		{
-			return Discovery.Empty;
-		}
-
-		Compilation compilation = ctx.SemanticModel.Compilation;
-		KnownTypes known = KnownTypes.For(compilation);
+		// The compilation caches GetTypeByMetadataName: the contracts are looked up again per declaration at no cost.
+		var known = new KnownTypes(compilation);
 		if (!known.Any)
 		{
 			return Discovery.Empty;
@@ -144,7 +147,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			&& !type.IsAbstract
 			&& !type.IsStatic
 			&& type.TypeParameters.IsEmpty
-			&& Implements(type, endpointRoute))
+			&& Symbols.Implements(type, endpointRoute))
 		{
 			if (RouteProblem(type, accessible, insideGeneric) is not { } problem)
 			{
@@ -152,7 +155,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 					type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
 					type.Name,
 					ServiceKind.EndpointRoute,
-					string.Join(", ", Usage.SuppressedIds(type).Items)));
+					Usage.SuppressedIds(type)));
 			}
 			else if (declaredHere)
 			{
@@ -175,11 +178,11 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		}
 
 		string fullName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-		string suppressed = string.Join(", ", Usage.SuppressedIds(type).Items);
+		EquatableArray<string> suppressed = Usage.SuppressedIds(type);
 
 		foreach ((INamedTypeSymbol? contract, ServiceKind kind) in known.Services)
 		{
-			if (contract is null || !Implements(type, contract))
+			if (contract is null || !Symbols.Implements(type, contract))
 			{
 				continue;
 			}
@@ -211,7 +214,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		}
 
 		AttributeData? cacheType = FindAttribute(type, known.CacheTypeAttribute);
-		bool isEvent = known.Event is not null && Implements(type, known.Event);
+		bool isEvent = known.Event is not null && Symbols.Implements(type, known.Event);
 		if (cacheType is null && !isEvent)
 		{
 			return;
@@ -228,8 +231,8 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		// Events are read back by their persisted name (IEvent.GetEventName(): [EventName] else type.Name), so
 		// [CacheType("name")] must never override it; [CacheType] only names non-event cache entries.
 		string name = isEvent
-			? FirstStringArgument(FindAttribute(type, known.EventNameAttribute)) ?? type.Name
-			: FirstStringArgument(cacheType) ?? type.Name;
+			? Symbols.FirstStringArgument(FindAttribute(type, known.EventNameAttribute)) ?? type.Name
+			: Symbols.FirstStringArgument(cacheType) ?? type.Name;
 
 		if (string.IsNullOrWhiteSpace(name))
 		{
@@ -266,7 +269,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		}
 
 		return type.InstanceConstructors.Any(static constructor =>
-				constructor.DeclaredAccessibility == Accessibility.Public && !HasAttribute(constructor, ObsoleteAttributeMetadataName))
+				constructor.DeclaredAccessibility == Accessibility.Public && !IsObsolete(constructor))
 			? null
 			: "the container needs a public constructor";
 	}
@@ -275,14 +278,6 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		attributeClass is null
 			? null
 			: type.GetAttributes().FirstOrDefault(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, attributeClass));
-
-	private static string? FirstStringArgument(AttributeData? attribute) =>
-		attribute is { ConstructorArguments.Length: > 0 } ? attribute.ConstructorArguments[0].Value as string : null;
-
-	private static bool Implements(INamedTypeSymbol type, INamedTypeSymbol contract) =>
-		type.AllInterfaces.Contains(contract, SymbolEqualityComparer.Default);
-
-	private const string ObsoleteAttributeMetadataName = "System.ObsoleteAttribute";
 
 	/// <summary>
 	/// Why the generated code cannot call <c>new T()</c> on <paramref name="type"/> and have the result compile
@@ -311,7 +306,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		if (type.InstanceConstructors.Any(c =>
 			c.Parameters.Length == 0
 			&& compilation.IsSymbolAccessibleWithin(c, compilation.Assembly)
-			&& !HasAttribute(c, ObsoleteAttributeMetadataName)
+			&& !IsObsolete(c)
 			&& (!hasRequiredMembers || RequiredMembers.SetBy(c))))
 		{
 			return null;
@@ -327,14 +322,12 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 	private const string RequiredMembersProblem =
 		"it has required members and no accessible parameterless constructor marked [SetsRequiredMembers]";
 
-	private static bool HasAttribute(ISymbol symbol, string metadataName) =>
-		symbol.GetAttributes().Any(a =>
-			a.AttributeClass is { } attributeClass
-			&& attributeClass.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::" + metadataName);
+	private static bool IsObsolete(ISymbol symbol) =>
+		symbol.GetAttributes().Any(static attribute => Symbols.IsNamed(attribute.AttributeClass, "System.ObsoleteAttribute"));
 
 	private static void Execute(Compilation compilation, ImmutableArray<Discovery> declared, SourceProductionContext context)
 	{
-		KnownTypes known = KnownTypes.For(compilation);
+		var known = new KnownTypes(compilation);
 		if (!known.Any)
 		{
 			// None of the contracts is referenced: nothing to register, and no referenced assembly to walk.
@@ -353,10 +346,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		DiscoverReferenced(compilation, known, types, diagnostics, context.CancellationToken);
 
 		// Distinct collapses the parts of a partial type: each reports at the type's first location.
-		foreach (DiagnosticInfo diagnostic in diagnostics.Distinct())
-		{
-			context.ReportDiagnostic(diagnostic.ToDiagnostic());
-		}
+		DiagnosticInfo.ReportDistinct(context, diagnostics);
 
 		// Distinct collapses the parts of a partial type (ServiceTypeInfo is a record: value equality); the
 		// ordinal sort makes the output deterministic.
@@ -407,9 +397,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 
-			ImmutableArray<string> aliases = compilation.GetMetadataReference(assembly)?.Properties.Aliases
-				?? [];
-			if (!aliases.IsEmpty && !aliases.Contains("global"))
+			if (!Symbols.IsGloballyNamed(compilation, assembly))
 			{
 				continue;
 			}
@@ -467,11 +455,9 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 	private static string EmitRegistration(ServiceTypeInfo[] all)
 	{
 		ServiceTypeInfo[] services = [.. all.Where(static t => t.Kind == ServiceKind.AddService)];
-		var sb = new StringBuilder();
+		StringBuilder sb = Header(services);
 
 		sb.Append("""
-// <auto-generated/>
-#nullable enable
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -513,32 +499,20 @@ internal static class GeneratedServiceRegistrationExtensions
 }
 
 """);
-		return Crlf(sb, services);
+		return GeneratedText.Crlf(sb.ToString());
 	}
 
-	// Raw literals take the line endings of this file as checked out, AppendLine those of the build machine. The
-	// entries' types may be [Obsolete] (warning form), carry a DiagnosticId, or be [Experimental]: the file disables the
-	// ids they raise (see Usage.SuppressedIds) right after its header.
-	private static string Crlf(StringBuilder sb, IEnumerable<ServiceTypeInfo> entries)
-	{
-		string text = GeneratedText.Crlf(sb.ToString());
-		string pragma = Usage.Pragma(
-			entries.SelectMany(static entry => entry.DiagnosticIds.Split(_idSeparator, StringSplitOptions.RemoveEmptyEntries)),
-			"\r\n");
-		const string header = "#nullable enable\r\n";
-		int at = text.IndexOf(header, StringComparison.Ordinal) + header.Length;
-		return pragma.Length == 0 ? text : text.Insert(at, pragma);
-	}
-
-	private static readonly string[] _idSeparator = [", "];
+	// The entries' types may be [Obsolete] (warning form), carry a DiagnosticId, or be [Experimental]: the file disables
+	// the ids they raise (see Usage.SuppressedIds).
+	private static StringBuilder Header(IEnumerable<ServiceTypeInfo> entries) =>
+		new(GeneratedText.Header(entries.SelectMany(static entry => entry.DiagnosticIds.Items)));
 
 	private static string EmitEndpointRoutes(ServiceTypeInfo[] all)
 	{
-		var sb = new StringBuilder();
+		ServiceTypeInfo[] routes = [.. all.Where(static t => t.Kind == ServiceKind.EndpointRoute)];
+		StringBuilder sb = Header(routes);
 
 		sb.Append("""
-// <auto-generated/>
-#nullable enable
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -552,7 +526,7 @@ internal static class GeneratedEndpointRouteExtensions
 
 
 """);
-		foreach (ServiceTypeInfo route in all.Where(static t => t.Kind == ServiceKind.EndpointRoute))
+		foreach (ServiceTypeInfo route in routes)
 		{
 			sb.Append("        global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddEnumerable(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<global::Microsoft.AspNetCore.Routing.IMinimalEndpointRoute, ")
 				.Append(route.FullyQualifiedName).AppendLine(">());");
@@ -564,16 +538,15 @@ internal static class GeneratedEndpointRouteExtensions
 }
 
 """);
-		return Crlf(sb, all.Where(static t => t.Kind == ServiceKind.EndpointRoute));
+		return GeneratedText.Crlf(sb.ToString());
 	}
 
 	private static string EmitPipeline(ServiceTypeInfo[] all)
 	{
-		var sb = new StringBuilder();
+		ServiceTypeInfo[] services = [.. all.Where(static t => t.Kind == ServiceKind.UseService)];
+		StringBuilder sb = Header(services);
 
 		sb.Append("""
-// <auto-generated/>
-#nullable enable
 
 namespace Microsoft.AspNetCore.Builder;
 
@@ -619,7 +592,7 @@ internal static class GeneratedApplicationServiceExtensions
         {
 
 """);
-		foreach (ServiceTypeInfo service in all.Where(static t => t.Kind == ServiceKind.UseService))
+		foreach (ServiceTypeInfo service in services)
 		{
 			sb.Append("            new ").Append(service.FullyQualifiedName).AppendLine("(),");
 		}
@@ -632,7 +605,7 @@ internal static class GeneratedApplicationServiceExtensions
 }
 
 """);
-		return Crlf(sb, all.Where(static t => t.Kind == ServiceKind.UseService));
+		return GeneratedText.Crlf(sb.ToString());
 	}
 
 	/// <summary>
@@ -669,11 +642,9 @@ internal static class GeneratedApplicationServiceExtensions
 
 	private static string EmitCacheTypes(List<ServiceTypeInfo> cacheTypes)
 	{
-		var sb = new StringBuilder();
+		StringBuilder sb = Header(cacheTypes);
 
 		sb.Append("""
-// <auto-generated/>
-#nullable enable
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -707,19 +678,13 @@ internal static class GeneratedCacheTypeExtensions
 }
 
 """);
-		return Crlf(sb, cacheTypes);
+		return GeneratedText.Crlf(sb.ToString());
 	}
 
 	/// <summary>The contract types of the compilation; null when the defining assembly is not referenced.</summary>
 	private sealed class KnownTypes
 	{
-		// Looked up once per compilation, not once per candidate declaration.
-		private static readonly ConditionalWeakTable<Compilation, KnownTypes> _cache = new();
-
-		public static KnownTypes For(Compilation compilation) =>
-			_cache.GetValue(compilation, static c => new KnownTypes(c));
-
-		private KnownTypes(Compilation compilation)
+		public KnownTypes(Compilation compilation)
 		{
 			AddService = compilation.GetTypeByMetadataName(AddServiceMetadataName);
 			UseService = compilation.GetTypeByMetadataName(UseServiceMetadataName);
@@ -759,10 +724,10 @@ internal static class GeneratedCacheTypeExtensions
 
 	/// <summary>
 	/// One discovered type. <see cref="Name"/> is the cache name for <see cref="ServiceKind.CacheType"/>, the simple
-	/// type name otherwise; <see cref="DiagnosticIds"/> lists, comma-separated, the ids a reference to the type raises
-	/// (see <c>Usage.SuppressedIds</c>). Strings only, so the model compares by value and holds no symbol alive.
+	/// type name otherwise; <see cref="DiagnosticIds"/> lists the ids a reference to the type raises (see
+	/// <c>Usage.SuppressedIds</c>). Strings only, so the model compares by value and holds no symbol alive.
 	/// </summary>
-	private sealed record ServiceTypeInfo(string FullyQualifiedName, string Name, ServiceKind Kind, string DiagnosticIds);
+	private sealed record ServiceTypeInfo(string FullyQualifiedName, string Name, ServiceKind Kind, EquatableArray<string> DiagnosticIds);
 
 	/// <summary>What one declaration contributes; compares by value, so the per-declaration step stays cached.</summary>
 	private sealed record Discovery(EquatableArray<ServiceTypeInfo> Types, EquatableArray<DiagnosticInfo> Diagnostics)

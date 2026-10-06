@@ -47,11 +47,8 @@ public sealed partial class DataRecordGenerator : IIncrementalGenerator
 			.SelectMany(static (models, _) => models.Items)
 			.WithTrackingName(RecordsStep);
 
-		IncrementalValueProvider<string> assemblyName = context.CompilationProvider
-			.Select(static (compilation, _) => compilation.AssemblyName ?? "Assembly");
-
 		context.RegisterSourceOutput(
-			records.Collect().Combine(assemblyName),
+			records.Collect().Combine(context.AssemblyName()),
 			static (sourceContext, input) => Emit(sourceContext, input.Left, input.Right));
 	}
 
@@ -59,18 +56,10 @@ public sealed partial class DataRecordGenerator : IIncrementalGenerator
 	{
 		var emitted = new List<RecordModel>();
 		var seen = new HashSet<string>(StringComparer.Ordinal);
-		var reported = new HashSet<DiagnosticInfo>();
+		DiagnosticInfo.ReportDistinct(context, records.SelectMany(static record => record.Diagnostics.Items));
 
 		foreach (RecordModel record in records)
 		{
-			foreach (DiagnosticInfo diagnostic in record.Diagnostics)
-			{
-				if (reported.Add(diagnostic))
-				{
-					context.ReportDiagnostic(diagnostic.ToDiagnostic());
-				}
-			}
-
 			// A type declared twice (on itself and on the assembly, or by two partial declarations) is emitted once.
 			if (record.HasErrors || !seen.Add(record.FullyQualifiedName))
 			{
