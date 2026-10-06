@@ -6,7 +6,7 @@
 set -uo pipefail
 source "$(dirname "$0")/env.sh"
 cd "$REPO/Samples"
-export XPANDABLES_NUGETS="$NUGETS"
+export XPANDABLES_NUGETS="$NUGETS_HOST"
 mkdir -p reports
 stamp=$(date -u +%Y%m%d-%H%M)
 stats="reports/$stamp-stats.csv"
