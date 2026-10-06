@@ -30,4 +30,11 @@ namespace Social.Api;
 [JsonSerializable(typeof(Social.Api.Notifications.NotificationRaised))]
 [JsonSerializable(typeof(Social.Contracts.NotificationDto))]
 [JsonSerializable(typeof(IAsyncPagedEnumerable<Social.Contracts.NotificationDto>))]
+[JsonSerializable(typeof(Social.Contracts.UserDto))]
+[JsonSerializable(typeof(Social.Contracts.FriendDto))]
+[JsonSerializable(typeof(Social.Contracts.FriendRequestDto))]
+[JsonSerializable(typeof(Result<Social.Contracts.UserDto>))]
+[JsonSerializable(typeof(IAsyncPagedEnumerable<Social.Contracts.UserDto>))]
+[JsonSerializable(typeof(IAsyncPagedEnumerable<Social.Contracts.FriendDto>))]
+[JsonSerializable(typeof(IAsyncPagedEnumerable<Social.Contracts.FriendRequestDto>))]
 internal sealed partial class SocialJsonContext : JsonSerializerContext;
