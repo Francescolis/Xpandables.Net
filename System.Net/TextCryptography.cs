@@ -54,7 +54,7 @@ public readonly record struct EncryptedValue
 /// the 600 000 iterations (a fraction of a second): encrypt a few secrets, not every row of a table. The first byte of a
 /// value is its format version, which fixes the algorithm and the iteration count it was written with. The platform
 /// must support AES-GCM (<see cref="AesGcm.IsSupported"/>).</para>
-/// <para><see cref="HashPassword(string)"/> stores a password as PBKDF2-HMAC-SHA256 (600 000 iterations, random salt);
+/// <para><see cref="HashPassword(string, int)"/> stores a password as PBKDF2-HMAC-SHA256 (600 000 iterations, random salt);
 /// <see cref="VerifyPassword(string, string)"/> compares in constant time. A password is hashed, never encrypted.
 /// Encryption and hashing have their own iteration counts: the hash stores its count, the encrypted value its format
 /// version.</para>
@@ -62,9 +62,11 @@ public readonly record struct EncryptedValue
 /// </remarks>
 public static class TextCryptography
 {
-	// OWASP Password Storage Cheat Sheet recommendation for PBKDF2-HMAC-SHA256. A hash stores the count it was made
-	// with, so this value can change; the values already stored keep verifying.
-	private const int PasswordIterations = 600_000;
+	/// <summary>
+	/// The PBKDF2-HMAC-SHA256 iteration count <see cref="HashPassword(string, int)"/> uses by default: the OWASP Password
+	/// Storage Cheat Sheet recommendation.
+	/// </summary>
+	public const int DefaultPasswordIterations = 600_000;
 
 	// Fixed by format version 1: changing it makes every value written with version 1 undecryptable. A new count is a
 	// new format version, which Decrypt must keep reading.
@@ -188,24 +190,33 @@ public static class TextCryptography
 	/// <summary>
 	/// Hashes the specified password for storage.
 	/// </summary>
+	/// <remarks>The hash stores the iteration count it was made with, so the count of new hashes can change and the hashes
+	/// already stored keep verifying. Each verification costs as much as the hashing: a lower count serves a workload that
+	/// hashes often, at the price of a cheaper brute force.</remarks>
 	/// <param name="password">The password to hash.</param>
+	/// <param name="iterations">The PBKDF2 iteration count, from 1 to 10 000 000 (the counts
+	/// <see cref="VerifyPassword(string, string)"/> accepts). Defaults to <see cref="DefaultPasswordIterations"/>.</param>
 	/// <returns>The hash, <c>pbkdf2-sha256$&lt;iterations&gt;$&lt;salt&gt;$&lt;hash&gt;</c> (salt and hash in base64),
 	/// to pass to <see cref="VerifyPassword(string, string)"/>.</returns>
 	/// <exception cref="ArgumentNullException"><paramref name="password"/> is <see langword="null"/>.</exception>
-	public static string HashPassword(string password)
+	/// <exception cref="ArgumentOutOfRangeException"><paramref name="iterations"/> is below 1 or above
+	/// 10 000 000.</exception>
+	public static string HashPassword(string password, int iterations = DefaultPasswordIterations)
 	{
 		ArgumentNullException.ThrowIfNull(password);
+		ArgumentOutOfRangeException.ThrowIfLessThan(iterations, 1);
+		ArgumentOutOfRangeException.ThrowIfGreaterThan(iterations, MaxIterations);
 
 		byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
-		byte[] hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, PasswordIterations, HashAlgorithmName.SHA256, HashSize);
+		byte[] hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA256, HashSize);
 
 		return string.Create(
 			CultureInfo.InvariantCulture,
-			$"{HashPrefix}${PasswordIterations}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}");
+			$"{HashPrefix}${iterations}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}");
 	}
 
 	/// <summary>
-	/// Determines whether the specified password matches a hash produced by <see cref="HashPassword(string)"/>.
+	/// Determines whether the specified password matches a hash produced by <see cref="HashPassword(string, int)"/>.
 	/// </summary>
 	/// <remarks>The iteration count is read from the hash, so a hash keeps verifying when the count of new hashes
 	/// changes. The comparison runs in constant time. The hash must come from trusted storage: its iteration count (up
@@ -216,7 +227,7 @@ public static class TextCryptography
 	/// <exception cref="ArgumentNullException"><paramref name="password"/> or <paramref name="passwordHash"/> is
 	/// <see langword="null"/>.</exception>
 	/// <exception cref="FormatException"><paramref name="passwordHash"/> is not a hash produced by
-	/// <see cref="HashPassword(string)"/>.</exception>
+	/// <see cref="HashPassword(string, int)"/>.</exception>
 	public static bool VerifyPassword(string password, string passwordHash)
 	{
 		ArgumentNullException.ThrowIfNull(password);

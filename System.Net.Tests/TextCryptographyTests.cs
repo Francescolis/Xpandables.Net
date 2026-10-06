@@ -138,6 +138,23 @@ public sealed class TextCryptographyTests
 		Assert.StartsWith("pbkdf2-sha256$600000$", TextCryptography.HashPassword("pw"), StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void HashPassword_WithAnIterationCount_StoresItAndVerifies()
+	{
+		string hash = TextCryptography.HashPassword("pw", 1_000);
+
+		Assert.StartsWith("pbkdf2-sha256$1000$", hash, StringComparison.Ordinal);
+		Assert.True(TextCryptography.VerifyPassword("pw", hash));
+		Assert.Equal(600_000, TextCryptography.DefaultPasswordIterations);
+	}
+
+	[Theory] // a count VerifyPassword refuses would make the hash unverifiable
+	[InlineData(0)]
+	[InlineData(-1)]
+	[InlineData(10_000_001)]
+	public void HashPassword_IterationCountOutOfRange_Throws(int iterations) =>
+		Assert.Throws<ArgumentOutOfRangeException>(() => TextCryptography.HashPassword("pw", iterations));
+
 	[Theory]
 	[InlineData("")]
 	[InlineData("plain text")]

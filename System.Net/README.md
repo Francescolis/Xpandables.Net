@@ -774,8 +774,10 @@ string salt = TextCryptography.GenerateSalt(32);                         // base
   with a lone surrogate throws `ArgumentException`. `Decrypt` throws `CryptographicException` when the passphrase is wrong or the value or salt was
   altered or malformed, and `ArgumentException` for a default `EncryptedValue`. The platform must support AES-GCM
   (`AesGcm.IsSupported`).
-- **Passwords** are hashed, not encrypted. `HashPassword` returns `pbkdf2-sha256$<iterations>$<salt>$<hash>` (600 000
-  iterations, a random 16-byte salt, a 32-byte hash). `VerifyPassword` reads the iteration count from the stored hash
+- **Passwords** are hashed, not encrypted. `HashPassword` returns `pbkdf2-sha256$<iterations>$<salt>$<hash>` (a random
+  16-byte salt, a 32-byte hash) with `DefaultPasswordIterations` (600 000, the OWASP recommendation) or the count passed
+  as `iterations` (1 to 10 000 000): each verification costs as much as the hashing, so a workload that hashes often
+  trades some brute-force resistance for throughput. `VerifyPassword` reads the iteration count from the stored hash
   (so changing the count of new hashes keeps old ones valid) and compares in constant time; a value that is not such a
   hash (salt under 16 bytes, count above 10 000 000) throws `FormatException`. The hash must come from trusted
   storage.
