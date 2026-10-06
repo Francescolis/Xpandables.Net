@@ -1,0 +1,48 @@
+name: social
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: social
+      POSTGRES_PASSWORD: social
+      POSTGRES_DB: social
+    command: ["postgres", "-c", "max_connections=400", "-c", "shared_buffers=512MB"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U social -d social"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build:
+      context: .
+      dockerfile: Social.Api/Dockerfile
+      additional_contexts:
+        nugets: ../../Nugets
+    environment:
+      ConnectionStrings__Social: "Host=db;Database=social;Username=social;Password=social;Maximum Pool Size=300"
+      Security__JwtKey: "load-test-signing-key-of-at-least-32-bytes"
+      Security__PasswordIterations: "${PASSWORD_ITERATIONS:-600000}"
+    ports:
+      - "${API_PORT:-8088}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  loadtest:
+    build:
+      context: .
+      dockerfile: Social.LoadTest/Dockerfile
+      additional_contexts:
+        nugets: ../../Nugets
+    environment:
+      API_URL: "http://api:8080/"
+      DB_CONNECTION: "Host=db;Database=social;Username=social;Password=social"
+      STEPS: "${STEPS:-100,1000,5000,10000}"
+      REPORTS: "/reports"
+    volumes:
+      - ./reports:/reports
+    depends_on:
+      - api
+    profiles: ["load"]
