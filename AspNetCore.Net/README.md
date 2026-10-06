@@ -423,7 +423,8 @@ as soon as the host has a handler or a referenced library has a marked request).
   `IDataUnitOfWork` (Xpandables.Data). The transaction is committed when the handler completes; a failed `Result` or a
   handler exception leaves it uncommitted, and its disposal rolls it back. A commit failure surfaces as is, never
   replaced by a rollback exception. Nested units join the active transaction, and an inner rollback vetoes the outer
-  commit. Without a registered `IDataUnitOfWork`, the handler runs without a transaction. A stream request gets none —
+  commit. The behavior requires a registered `IDataUnitOfWork`: without one, resolving it throws
+  `InvalidOperationException`, so a request that requires a unit of work never runs outside one. A stream request gets none —
   a transaction cannot span a lazily enumerated stream — and warning `XHG004` says so.
 - **Authorization** (Xpandables.Handlers):
   - `AddXHttpContextPrincipalAccessor()` registers `HttpContextPrincipalAccessor` (singleton, TryAdd, with
@@ -531,7 +532,7 @@ first read of `Lazy<T>.Value`, which must happen while the resolving scope is al
 | `Microsoft.AspNetCore.Routing` | `IMinimalEndpointRoute`, `MinimalEndpointRoute` |
 | `Microsoft.AspNetCore.Builder` | `IUseService`, `UseService` |
 | `System.Handlers` | `ValidationBehavior<TRequest>`, `ValidationBehavior<TRequest, TResponse>`, `StreamValidationBehavior<TRequest, TResponse>`, `PagedValidationBehavior<TRequest, TResponse>`, `DataUnitOfWorkBehavior<TRequest>`, `DataUnitOfWorkBehavior<TRequest, TResponse>`, `HttpContextPrincipalAccessor`, `AuthorizationServicePolicyEvaluator` |
-| `Microsoft.Extensions.DependencyInjection` | `ServiceCollectionExtensions`, `AspNetCoreBehaviorServiceCollectionExtensions` |
+| `Microsoft.Extensions.DependencyInjection` | `AspNetCoreServiceCollectionExtensions`, `AspNetCoreBehaviorServiceCollectionExtensions` |
 
 ---
 

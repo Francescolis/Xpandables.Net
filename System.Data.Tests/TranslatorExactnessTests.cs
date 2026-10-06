@@ -3,7 +3,7 @@
 namespace System.Data.Tests;
 
 /// <summary>
-/// The translator's remaining wrong-result shapes are either written with the C# meaning or rejected (System.Data review D3c).
+/// The translator's remaining wrong-result shapes are either written with the C# meaning or rejected.
 /// </summary>
 public sealed class TranslatorExactnessTests
 {

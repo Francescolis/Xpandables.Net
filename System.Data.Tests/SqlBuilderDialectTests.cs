@@ -533,8 +533,7 @@ public sealed class SqlBuilderDialectTests
             Assert.Single(result.Parameters);
             Assert.Equal(status.ToString(), result.Parameters[0].Value);
 
-            // Guards the regression directly: a numeric string is exactly what this used to emit,
-            // and it round-trips through Enum.Parse, so nothing else would catch it.
+            // A numeric string would round-trip through Enum.Parse too, so nothing else would catch it.
             Assert.False(
                 int.TryParse(result.Parameters[0].Value as string, out _),
                 $"'{status}' bound as a number instead of its name.");

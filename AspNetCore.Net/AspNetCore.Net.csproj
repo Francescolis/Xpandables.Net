@@ -2,16 +2,6 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <LangVersion>latest</LangVersion>
-    <Platforms>AnyCPU</Platforms>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
-
-    <Company>Kamersoft</Company>
-    <Authors>Francescolis</Authors>
-    <Copyright>Copyright © Kamersoft 2025-2026</Copyright>
-    <NeutralLanguage>en-US</NeutralLanguage>
 
     <Title>Xpandables.AspNetCore.Net</Title>
     <Description>ASP.NET Core minimal API integration of the Xpandables libraries: Result to HTTP responses and problem details, endpoint filters, routes, request context, pipeline behaviors and DI extensions; Native AOT compatible.</Description>
@@ -19,62 +9,11 @@
     <RootNamespace>Microsoft.AspNetCore</RootNamespace>
     <PackageId>Xpandables.AspNetCore.Net</PackageId>
     <PackageTags>aspnetcore, minimal-api, result, problem-details, endpoint-filter, IMinimalEndpointRoute, aot</PackageTags>
-
-    <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
-    <RepositoryType>git</RepositoryType>
-    <PublishRepositoryUrl>true</PublishRepositoryUrl>
-    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
-    <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
-    <PackageIcon>Xpandables.Net.png</PackageIcon>
-    <PackageReadmeFile>README.md</PackageReadmeFile>
-
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <IncludeSymbols>true</IncludeSymbols>
-    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
-    <IncludeSource>true</IncludeSource>
-    <EmbedUntrackedSources>true</EmbedUntrackedSources>
-    <EnablePackageValidation>true</EnablePackageValidation>
-    <PackageOutputPath>$(MSBuildThisFileDirectory)..\..\Nugets</PackageOutputPath>
-    <SignAssembly>true</SignAssembly>
-    <AssemblyOriginatorKeyFile>Xpandables.Net.snk</AssemblyOriginatorKeyFile>
-    <ApplicationIcon>Xpandables.Net.ico</ApplicationIcon>
-
-    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
-    <EnableNETAnalyzers>true</EnableNETAnalyzers>
-    <AnalysisLevel>latest</AnalysisLevel>
-    <AnalysisMode>All</AnalysisMode>
-    <RunAnalyzersDuringLiveAnalysis>true</RunAnalyzersDuringLiveAnalysis>
-    <WarningLevel>9999</WarningLevel>
-    <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
-    <Deterministic>true</Deterministic>
-
-    <Version>10.1.0</Version>
-    <AssemblyVersion>10.1.0.0</AssemblyVersion>
-    <FileVersion>10.1.0.0</FileVersion>
-    <PackageVersion>10.1.0</PackageVersion>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(Configuration)' == 'Debug' Or '$(Configuration)' == 'Release'">
-    <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <NoWarn>1701;1702;CA1034;CA1812;CS1106;</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="Xpandables.Net.ico" Pack="false" />
-  </ItemGroup>
-
-
-  <ItemGroup>
-    <None Update="README.md">
-      <Pack>True</Pack>
-      <PackagePath>\</PackagePath>
-    </None>
-    <None Update="Xpandables.Net.png">
-      <Pack>True</Pack>
-      <PackagePath>\</PackagePath>
-    </None>
+    <!-- ResultFailureWriter.HeaderWriter and ResultLog.Failure: the MVC result filter writes and logs a result as the minimal API path does. -->
+    <InternalsVisibleTo Include="Xpandables.AspNetCore.Mvc" Key="0024000004800000940000000602000000240000525341310004000001000100410b9f6b317bb83c59c2727a39ad3e0c3aff55cbfc6f1328e2a925ab2e85d44b1815b23cea3f22924ea4226a6b3318eb90d1f28234e0116be8b70c29a41849a93e1baa680deae7f56e8d75d352d6f3b8457746223adf8cc2085a2d1d8c3f7be439bc53f1a032cc696f75afa378e0e054f3eb325fb9a7898a31c612c21e9c3cb8" />
   </ItemGroup>
 
   <ItemGroup>

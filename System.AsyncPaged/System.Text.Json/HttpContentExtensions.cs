@@ -112,8 +112,6 @@ public static class HttpContentExtensions
 		return Encoding.CreateTranscodingStream(contentStream, innerStreamEncoding: sourceEncoding, outerStreamEncoding: Encoding.UTF8);
 	}
 
-	internal const string s_defaultMediaType = "application/json; charset=utf-8";
-
 	internal static Encoding? GetEncoding(HttpContent content)
 	{
 		Encoding? encoding = null;

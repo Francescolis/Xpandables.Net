@@ -24,8 +24,8 @@ public sealed class Graded
 	public GradeNote Note { get; set; }
 }
 
-/// <summary>Value-object translation closed by System.Data D4.</summary>
-public sealed class DataValueFinalisationTests
+/// <summary>Value objects in SQL: ordering operators, sets holding an empty string on Oracle, table types of sets.</summary>
+public sealed class DataValueTranslationTests
 {
 	[Fact]
 	public void OrderingOperator_WithTheValueOnTheRight_IsRejected()

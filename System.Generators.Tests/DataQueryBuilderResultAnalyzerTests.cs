@@ -13,7 +13,7 @@ using Xunit;
 
 /// <summary>
 /// XDQ004: <c>DataQueryBuilder&lt;T&gt;</c> is immutable, so a call whose result is dropped changes nothing — a filter
-/// meant to apply silently does not (System.Data review D3b).
+/// meant to apply silently does not.
 /// </summary>
 public sealed class DataQueryBuilderResultAnalyzerTests
 {

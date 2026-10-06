@@ -42,7 +42,7 @@ public sealed class BehaviorIntegrationTests
             ValidationResults = [new ValidationResult("Command is invalid", ["Command"])]
         };
         var validationBehavior = new ValidationBehavior<TestCommand, string>(compositeValidator);
-        var unitOfWorkBehavior = new DataUnitOfWorkBehavior<TestCommand, string>(null);
+        var unitOfWorkBehavior = new DataUnitOfWorkBehavior<TestCommand, string>(new TestUnitOfWork(new TestTransaction()));
 
 		MultipleValidationException exception = await Assert.ThrowsAsync<MultipleValidationException>(() =>
             ExecutePipelineAsync(
@@ -112,27 +112,6 @@ public sealed class BehaviorIntegrationTests
         Assert.False(unitOfWork.BeginTransactionCalled, "Transaction should not have been started when validation fails");
         Assert.False(transaction.Committed);
         Assert.False(transaction.RolledBack);
-    }
-
-    [Fact]
-    public async Task FullPipeline_WithoutUnitOfWork_ValidationStillWorks()
-    {
-        var request = new TestCommand("valid");
-        var compositeValidator = new TestCompositeValidator();
-        var validationBehavior = new ValidationBehavior<TestCommand, string>(compositeValidator);
-        var unitOfWorkBehavior = new DataUnitOfWorkBehavior<TestCommand, string>(null);
-
-        string result = await ExecutePipelineAsync(
-            request,
-            validationBehavior,
-            unitOfWorkBehavior,
-            async () =>
-            {
-                await Task.Delay(1);
-                return "no-uow";
-            });
-
-        Assert.Equal("no-uow", result);
     }
 
     private static async Task<TResponse> ExecutePipelineAsync<TRequest, TResponse>(

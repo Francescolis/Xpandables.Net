@@ -25,14 +25,9 @@ namespace System.Data;
 /// </summary>
 public sealed class DataSqlBuilderFactory : IDataSqlBuilderFactory
 {
-	// Instance rather than static: a static Lazy built from a parameterless `new` is process-global and
-	// could never see configured options. The factory itself is registered as a singleton, so builders
-	// are still created once per application.
-	private readonly Lazy<MsDataSqlBuilder> _sqlServerBuilder;
-	private readonly Lazy<PostgreDataSqlBuilder> _postgreSqlBuilder;
-	private readonly Lazy<MyDataSqlBuilder> _mySqlBuilder;
-	private readonly Lazy<OracleDataSqlBuilder> _oracleBuilder;
-	private readonly Lazy<LiteDataSqlBuilder> _liteSqlBuilder;
+	// Per instance, so that each sees its options; the factory is registered as a singleton, so each builder is still
+	// created once per application. Indexed by SqlDialect.
+	private readonly Lazy<IDataSqlBuilder>[] _builders;
 
 	/// <summary>
 	/// Initializes a new instance whose builders use <see cref="DataSqlBuilderOptions"/> defaults.
@@ -49,34 +44,28 @@ public sealed class DataSqlBuilderFactory : IDataSqlBuilderFactory
 	/// When <see langword="null"/>, defaults are used.</param>
 	public DataSqlBuilderFactory(DataSqlBuilderOptions? options)
 	{
-		_sqlServerBuilder = new(() => new MsDataSqlBuilder(options));
-		_postgreSqlBuilder = new(() => new PostgreDataSqlBuilder(options));
-		_mySqlBuilder = new(() => new MyDataSqlBuilder(options));
-		_oracleBuilder = new(() => new OracleDataSqlBuilder(options));
-		_liteSqlBuilder = new(() => new LiteDataSqlBuilder(options));
+		_builders =
+		[
+			new(() => new MsDataSqlBuilder(options)),
+			new(() => new PostgreDataSqlBuilder(options)),
+			new(() => new MyDataSqlBuilder(options)),
+			new(() => new OracleDataSqlBuilder(options)),
+			new(() => new LiteDataSqlBuilder(options)),
+		];
 	}
 
 	/// <inheritdoc />
-	public IDataSqlBuilder Create(SqlDialect dialect)
-	{
-		return dialect switch
-		{
-			SqlDialect.SqlServer => _sqlServerBuilder.Value,
-			SqlDialect.PostgreSql => _postgreSqlBuilder.Value,
-			SqlDialect.MySql => _mySqlBuilder.Value,
-			SqlDialect.Oracle => _oracleBuilder.Value,
-			SqlDialect.SQLite => _liteSqlBuilder.Value,
-			_ => throw new ArgumentOutOfRangeException(nameof(dialect), dialect, $"Unsupported SQL dialect: {dialect}")
-		};
-	}
+	public IDataSqlBuilder Create(SqlDialect dialect) =>
+		(uint)dialect < (uint)_builders.Length
+			? _builders[(int)dialect].Value
+			: throw new ArgumentOutOfRangeException(nameof(dialect), dialect, $"Unsupported SQL dialect: {dialect}");
 
 	/// <inheritdoc />
 	public IDataSqlBuilder Create(string providerInvariantName)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(providerInvariantName);
 
-		SqlDialect dialect = GetDialectFromProvider(providerInvariantName);
-		return Create(dialect);
+		return Create(DbProviders.GetDialect(providerInvariantName));
 	}
 
 	/// <summary>

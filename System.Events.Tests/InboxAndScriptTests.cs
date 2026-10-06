@@ -123,6 +123,22 @@ public sealed class InboxAndScriptTests : IDisposable
 		Assert.DoesNotContain("_Status_NextAttemptOn", script, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData(null)]
+	[InlineData("")]
+	[InlineData(" ")]
+	[InlineData("Event]; DROP TABLE [Users]; --")]
+	[InlineData("Event\"")]
+	[InlineData("Event'")]
+	public void Scripts_InvalidName_Throws(string? name)
+	{
+		foreach (IEventTableScriptProvider provider in new[] { EventTableScriptProviders.SqlServer, EventTableScriptProviders.PostgreSql, EventTableScriptProviders.Sqlite })
+		{
+			Assert.ThrowsAny<ArgumentException>(() => provider.GetCreateAllTablesScript(eventInbox: name!));
+			Assert.ThrowsAny<ArgumentException>(() => provider.GetDropAllTablesScript(schema: name!));
+		}
+	}
+
 	[Fact]
 	public void SqlServerScript_ClustersOnSequence()
 	{

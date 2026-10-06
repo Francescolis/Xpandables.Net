@@ -25,10 +25,10 @@ namespace System.Events.IntegrationEvents;
 /// <para>The single backoff policy for the scheduler: the hosted service paces its loop with it, from
 /// <see cref="SchedulerOptions.BackoffBaseDelayMs"/> and <see cref="SchedulerOptions.BackoffMaxDelayMs"/>, and
 /// the outbox and inbox stores compute their retry times with <see cref="GetRetryDelay"/>.</para>
-/// <para>The policy is exponential with full jitter, capped at
-/// <see cref="SchedulerOptions.BackoffMaxDelayMs"/>. Full jitter — a uniform draw over the whole interval
-/// rather than a fixed fraction added to it — is what prevents a fleet of workers that failed together
-/// from retrying together, which is the failure mode backoff exists to avoid.</para>
+/// <para>The policy is exponential, capped at <see cref="SchedulerOptions.BackoffMaxDelayMs"/>. With
+/// <see cref="SchedulerOptions.UseBackoffJitter"/>, the delay is a uniform draw between the base delay and that
+/// exponential ceiling, so that a fleet of workers that failed together does not retry together, and never shorter
+/// than the base delay.</para>
 /// </remarks>
 public static class SchedulerBackoff
 {
@@ -62,33 +62,25 @@ public static class SchedulerBackoff
 	{
 		ArgumentNullException.ThrowIfNull(options);
 
-		if (consecutiveFailures <= 0)
-		{
-			return TimeSpan.Zero;
-		}
-
 		double baseDelayMs = options.BackoffBaseDelayMs;
-		double maxDelayMs = options.BackoffMaxDelayMs;
-
-		// The shift is bounded before it is applied. Letting the exponent grow with the failure count
-		// overflows to infinity, and while Math.Min would still clamp the result, relying on that
-		// hides the intent.
-		int exponent = Math.Min(consecutiveFailures - 1, 20);
-		double ceilingMs = Math.Min(baseDelayMs * Math.Pow(2, exponent), maxDelayMs);
+		TimeSpan ceiling = GetRetryDelay(
+			consecutiveFailures,
+			TimeSpan.FromMilliseconds(baseDelayMs),
+			TimeSpan.FromMilliseconds(options.BackoffMaxDelayMs));
 
 		if (!options.UseBackoffJitter)
 		{
-			return TimeSpan.FromMilliseconds(ceilingMs);
+			return ceiling;
 		}
 
-		// Full jitter: uniform over [base, ceiling]. Never below the base delay, so jitter cannot
-		// turn a backoff into a busy retry.
+		// Uniform over [base, ceiling]: never below the base delay, so jitter cannot turn a backoff into a busy retry.
+		double ceilingMs = ceiling.TotalMilliseconds;
 		double floorMs = Math.Min(baseDelayMs, ceilingMs);
 		double spreadMs = ceilingMs - floorMs;
 
 		if (spreadMs <= 1)
 		{
-			return TimeSpan.FromMilliseconds(ceilingMs);
+			return ceiling;
 		}
 
 		// RandomNumberGenerator.GetInt32 is unbiased: a '% maxValue' reduction would skew the

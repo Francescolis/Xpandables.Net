@@ -40,36 +40,21 @@ public sealed partial class OptionalJsonConverterGenerator : IIncrementalGenerat
 			.CreateSyntaxProvider(
 				static (node, _) => node is GenericNameSyntax { Identifier.ValueText: "Optional", TypeArgumentList.Arguments.Count: 1 },
 				static (syntaxContext, cancellationToken) => Parser.Parse(syntaxContext, cancellationToken))
-			.Where(static model => model is not null)
-			.Select(static (model, _) => model!)
+			.WhereNotNull()
 			.WithTrackingName(TypesStep);
-
-		IncrementalValueProvider<string> assemblyName = context.CompilationProvider
-			.Select(static (compilation, _) => compilation.AssemblyName ?? "Assembly");
 
 		IncrementalValueProvider<ImmutableArray<OptionalTypeModel>> all = types.Collect();
 
 		// The diagnostics show in the IDE; the registration file, which no code references, is built at compile time only.
 		context.RegisterSourceOutput(all, static (sourceContext, models) => Report(sourceContext, models));
 		context.RegisterImplementationSourceOutput(
-			all.Combine(assemblyName),
+			all.Combine(context.AssemblyName()),
 			static (sourceContext, input) => Emit(sourceContext, input.Left, input.Right));
 	}
 
 	private static void Report(SourceProductionContext context, ImmutableArray<OptionalTypeModel> types)
 	{
-		var reported = new HashSet<DiagnosticInfo>();
-
-		foreach (OptionalTypeModel type in types)
-		{
-			foreach (DiagnosticInfo diagnostic in type.Diagnostics)
-			{
-				if (reported.Add(diagnostic))
-				{
-					context.ReportDiagnostic(diagnostic.ToDiagnostic());
-				}
-			}
-		}
+		DiagnosticInfo.ReportDistinct(context, types.SelectMany(static type => type.Diagnostics.Items));
 	}
 
 	private static void Emit(SourceProductionContext context, ImmutableArray<OptionalTypeModel> types, string assemblyName)

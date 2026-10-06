@@ -29,44 +29,44 @@ namespace System.Collections.Generic;
 /// </remarks>
 public static class AsyncPagedEnumerator
 {
-    /// <summary>
-    /// Creates a new paged enumerator for the specified source.
-    /// </summary>
-    /// <typeparam name="T">The type of elements being enumerated.</typeparam>
-    /// <param name="sourceEnumerator">The source enumerator to wrap.</param>
-    /// <param name="pagination">The initial pagination context. If null, <see cref="Pagination.Empty"/> is used.</param>
-    /// <param name="strategy">The pagination strategy to apply.</param>
-    /// <param name="cancellationToken">The cancellation token to observe.</param>
-    /// <returns>A new <see cref="AsyncPagedEnumerator{T}"/> instance.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static AsyncPagedEnumerator<T> Create<T>(
-        IAsyncEnumerator<T> sourceEnumerator,
-        Pagination? pagination = null,
-        PaginationStrategy strategy = PaginationStrategy.Manual,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(sourceEnumerator);
-        return new(sourceEnumerator, pagination ?? Pagination.Empty, strategy, cancellationToken);
-    }
+	/// <summary>
+	/// Creates a new paged enumerator for the specified source.
+	/// </summary>
+	/// <typeparam name="T">The type of elements being enumerated.</typeparam>
+	/// <param name="sourceEnumerator">The source enumerator to wrap.</param>
+	/// <param name="pagination">The initial pagination context. If null, <see cref="Pagination.Empty"/> is used.</param>
+	/// <param name="strategy">The pagination strategy to apply.</param>
+	/// <param name="cancellationToken">The cancellation token to observe.</param>
+	/// <returns>A new <see cref="AsyncPagedEnumerator{T}"/> instance.</returns>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static AsyncPagedEnumerator<T> Create<T>(
+		IAsyncEnumerator<T> sourceEnumerator,
+		Pagination? pagination = null,
+		PaginationStrategy strategy = PaginationStrategy.Manual,
+		CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(sourceEnumerator);
+		return new(sourceEnumerator, pagination ?? Pagination.Empty, strategy, cancellationToken);
+	}
 
-    /// <summary>
-    /// Creates an empty paged enumerator with no data.
-    /// </summary>
-    /// <typeparam name="T">The type of elements.</typeparam>
-    /// <param name="pagination">The initial pagination context. If null, <see cref="Pagination.Empty"/> is used.</param>
-    /// <returns>An empty <see cref="AsyncPagedEnumerator{T}"/> instance.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static AsyncPagedEnumerator<T> Empty<T>(Pagination? pagination = null) =>
-        new(pagination ?? Pagination.Empty);
+	/// <summary>
+	/// Creates an empty paged enumerator with no data.
+	/// </summary>
+	/// <typeparam name="T">The type of elements.</typeparam>
+	/// <param name="pagination">The initial pagination context. If null, <see cref="Pagination.Empty"/> is used.</param>
+	/// <returns>An empty <see cref="AsyncPagedEnumerator{T}"/> instance.</returns>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static AsyncPagedEnumerator<T> Empty<T>(Pagination? pagination = null) =>
+		new(pagination ?? Pagination.Empty);
 
-    /// <summary>
-    /// Returns <paramref name="exception"/> through a task, as an async method does: a cancellation makes it a
-    /// cancelled task, any other exception a faulted one.
-    /// </summary>
-    internal static async ValueTask<bool> FromExceptionAsync(Exception exception)
-    {
-        await Task.CompletedTask.ConfigureAwait(false);
-        ExceptionDispatchInfo.Throw(exception);
-        return false;
-    }
+	/// <summary>
+	/// Returns <paramref name="exception"/> through a task, as an async method does: a cancellation makes it a
+	/// cancelled task, any other exception a faulted one.
+	/// </summary>
+	internal static async ValueTask<bool> FromExceptionAsync(Exception exception)
+	{
+		await Task.CompletedTask.ConfigureAwait(false);
+		ExceptionDispatchInfo.Throw(exception);
+		return false;
+	}
 }

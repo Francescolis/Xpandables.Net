@@ -22,96 +22,43 @@ namespace System.Events.Domain;
 /// Provides a base class for aggregates that manage their state using a state machine pattern. Enables controlled
 /// transitions between states and exposes events for state changes.
 /// </summary>
-/// <remarks>This class facilitates state management for aggregates by encapsulating state transitions and
-/// providing thread-safe access to the current state. It raises events before and after state transitions, allowing
-/// subscribers to react to state changes. Derived classes can override transition validation and lifecycle hooks to
-/// implement custom logic. State transitions are validated using <see cref="CanTransitionTo(TState)"/>, and both pre-
-/// and post-transition hooks are available for extensibility.</remarks>
+/// <remarks>The transitions are those of <see cref="StateContext{TState}"/>, which this aggregate holds (it derives
+/// from <see cref="Aggregate"/>): the same order, thread-safety and events, the states entering and exiting this
+/// aggregate and the events coming from it. Derived classes override <see cref="CanTransitionTo(TState)"/> and the
+/// pre- and post-transition hooks.</remarks>
 /// <typeparam name="TState">The type of the state managed by the aggregate. Must implement <see cref="IState"/>.</typeparam>
 public abstract class AggregateStateContext<TState> : Aggregate, IStateContext<TState>
 	where TState : class, IState
 {
-	private readonly Lock _stateLock = new();
-	private volatile TState _currentState = null!;
+	private readonly Machine _machine;
 
 	/// <summary>
-	/// Initializes a new instance of the 
-	/// <see cref="AggregateStateContext{TState}"/> class.
+	/// Initializes a new instance of the <see cref="AggregateStateContext{TState}"/> class.
 	/// </summary>
 	/// <param name="initialState">The initial state of the aggregate.</param>
 	/// <remarks>The initial state is not a transition: no hook runs and no event is raised (a derived class is not
 	/// constructed yet); the state only enters its context.</remarks>
-	protected AggregateStateContext(TState initialState)
+	protected AggregateStateContext(TState initialState) => _machine = new Machine(initialState, this);
+
+	/// <inheritdoc/>
+	public TState CurrentState => _machine.CurrentState;
+
+	/// <inheritdoc/>
+	public event EventHandler<StateTransitionEventArgs>? StateTransitioning
 	{
-		ArgumentNullException.ThrowIfNull(initialState);
-		_currentState = initialState;
-		initialState.EnterStateContext(this);
+		add => _machine.StateTransitioning += value;
+		remove => _machine.StateTransitioning -= value;
 	}
 
 	/// <inheritdoc/>
-	public TState CurrentState
+	public event EventHandler<StateTransitionEventArgs>? StateTransitioned
 	{
-		get
-		{
-			lock (_stateLock)
-			{
-				return _currentState;
-			}
-		}
+		add => _machine.StateTransitioned += value;
+		remove => _machine.StateTransitioned -= value;
 	}
 
 	/// <inheritdoc/>
-	public event EventHandler<StateTransitionEventArgs>? StateTransitioning;
-
-	/// <inheritdoc/>
-	public event EventHandler<StateTransitionEventArgs>? StateTransitioned;
-
-	/// <inheritdoc/>
-	public void TransitionToState(TState state)
-	{
-		ArgumentNullException.ThrowIfNull(state);
-
-		TState previousState;
-		lock (_stateLock)
-		{
-			previousState = _currentState;
-			if (!CanTransitionTo(state))
-			{
-				throw new InvalidOperationException(
-					$"Invalid state transition from {previousState.GetType().Name} to {state.GetType().Name}");
-			}
-		}
-
-		// The hooks and handlers run outside the lock: code they call (another thread reading CurrentState, a handler
-		// raising an event on the aggregate) does not wait on it. The pre-transition ones run before the state changes, so
-		// that one of them throwing vetoes the transition.
-		var transitionArgs = new StateTransitionEventArgs
-		{
-			PreviousState = previousState,
-			NewState = state,
-			TransitionTime = DateTimeOffset.UtcNow
-		};
-
-		OnStateTransitioning(previousState, state);
-		StateTransitioning?.Invoke(this, transitionArgs);
-
-		lock (_stateLock)
-		{
-			if (!ReferenceEquals(_currentState, previousState))
-			{
-				throw new InvalidOperationException(
-					$"The state changed to {_currentState.GetType().Name} while transitioning from {previousState.GetType().Name} to {state.GetType().Name}.");
-			}
-
-			_currentState = state;
-		}
-
-		previousState.ExitStateContext(this);
-		state.EnterStateContext(this);
-
-		OnStateTransitioned(previousState, state);
-		StateTransitioned?.Invoke(this, transitionArgs);
-	}
+	public void TransitionToState(TState state) => _machine.TransitionToState(state);
 
 	/// <summary>
 	/// Determines if transition to the specified state is allowed.
@@ -135,4 +82,16 @@ public abstract class AggregateStateContext<TState> : Aggregate, IStateContext<T
 	/// <param name="previousState">The previous state.</param>
 	/// <param name="currentState">The current state.</param>
 	protected virtual void OnStateTransitioned(TState? previousState, TState currentState) { }
+
+	private sealed class Machine(TState initialState, AggregateStateContext<TState> aggregate)
+		: StateContext<TState>(initialState, aggregate)
+	{
+		protected override bool CanTransitionTo(TState newState) => aggregate.CanTransitionTo(newState);
+
+		protected override void OnStateTransitioning(TState? currentState, TState newState) =>
+			aggregate.OnStateTransitioning(currentState, newState);
+
+		protected override void OnStateTransitioned(TState? previousState, TState currentState) =>
+			aggregate.OnStateTransitioned(previousState, currentState);
+	}
 }

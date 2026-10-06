@@ -28,15 +28,12 @@ namespace Microsoft.AspNetCore.Http;
 /// enabling efficient streaming of JSON data to the client. The item metadata comes from the
 /// <see cref="IJsonSerializerContext"/>. The response content type, when not already set, is the one the endpoint
 /// declares for the response status, otherwise "application/json; charset=utf-8". A failure before the first flush is
-/// answered 500 (and rethrown for the result middleware); after it, the connection is aborted. The sequence is
+/// answered 500, with the content type this result set taken back and the headers set before it (a correlation id)
+/// kept, and rethrown for the result middleware; after it, the connection is aborted. The sequence is
 /// disposed once its serialization ends, successfully or not. A context without metadata for
 /// <typeparamref name="TResult"/> fails the same way: the <see cref="InvalidOperationException"/> is answered 500 and
 /// rethrown, and the sequence is disposed.</remarks>
 /// <typeparam name="TResult">The type of elements contained in the paged enumerable to be serialized and streamed.</typeparam>
-/// <remarks>
-/// Initializes a new instance of the <see cref="AsyncPagedResult{TResult}"/> class that streams
-/// <paramref name="results"/> with the metadata of <paramref name="jsonSerializerContext"/>.
-/// </remarks>
 /// <param name="results">An asynchronous paged enumerable that supplies the sequence of result items. Cannot be null.</param>
 /// <param name="jsonSerializerContext">The JSON serializer context that provides type metadata for serializing the result items. Cannot be null.</param>
 /// <exception cref="ArgumentNullException">Thrown if <paramref name="results"/> or <paramref name="jsonSerializerContext"/> is null.</exception>
@@ -59,6 +56,7 @@ public sealed class AsyncPagedResult<TResult>(
 	{
 		ArgumentNullException.ThrowIfNull(httpContext);
 
+		string? contentType = httpContext.Response.ContentType;
 		httpContext.Response.ContentType ??= httpContext.GetContentType("application/json; charset=utf-8");
 		CancellationToken cancellationToken = httpContext.RequestAborted;
 		PipeWriter pipeWriter = httpContext.Response.BodyWriter;
@@ -85,7 +83,7 @@ public sealed class AsyncPagedResult<TResult>(
 			}
 			else
 			{
-				httpContext.Response.Clear();
+				httpContext.Response.ContentType = contentType;
 				httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
 			}
 

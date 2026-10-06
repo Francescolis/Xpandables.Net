@@ -128,40 +128,29 @@ public static class DbProviders
 	/// <returns><see langword="true"/> when the provider is recognised; otherwise <see langword="false"/>.</returns>
 	public static bool TryGetDialect(string? providerInvariantName, out SqlDialect dialect)
 	{
-		dialect = default;
-
 		if (string.IsNullOrWhiteSpace(providerInvariantName))
 		{
+			dialect = default;
 			return false;
 		}
 
-		// Exact invariant names first, then the substring heuristics that accommodate other provider
-		// names such as System.Data.SqlClient / MySql.Data.
-		dialect = providerInvariantName switch
+		// The engine tokens match the built-in invariant names and others such as System.Data.SqlClient or MySql.Data.
+		// Specific engine tokens must be tested before the generic "SQLCLIENT" one, which is a substring of several of
+		// them: "MySql.Data.MySqlClient" contains "SqlClient" and would otherwise be mapped to SQL Server.
+		bool found;
+		(found, dialect) = providerInvariantName switch
 		{
-			_ when Matches(providerInvariantName, MsSqlServer.InvariantName) => SqlDialect.SqlServer,
-			_ when Matches(providerInvariantName, PostgreSql.InvariantName) => SqlDialect.PostgreSql,
-			_ when Matches(providerInvariantName, MySql.InvariantName) => SqlDialect.MySql,
-			_ when Matches(providerInvariantName, Oracle.InvariantName) => SqlDialect.Oracle,
-			_ when Matches(providerInvariantName, SQLite.InvariantName) => SqlDialect.SQLite,
-
-			// Specific engine tokens must be tested before the generic "SQLCLIENT" one, which is a
-			// substring of several of them: "MySql.Data.MySqlClient" contains "SqlClient" and would
-			// otherwise be mapped to SQL Server.
-			_ when Contains(providerInvariantName, "SQLITE") => SqlDialect.SQLite,
-			_ when Contains(providerInvariantName, "MYSQL") => SqlDialect.MySql,
-			_ when Contains(providerInvariantName, "MARIADB") => SqlDialect.MySql,
-			_ when Contains(providerInvariantName, "NPGSQL") => SqlDialect.PostgreSql,
-			_ when Contains(providerInvariantName, "POSTGRE") => SqlDialect.PostgreSql,
-			_ when Contains(providerInvariantName, "ORACLE") => SqlDialect.Oracle,
-			_ when Contains(providerInvariantName, "SQLCLIENT") => SqlDialect.SqlServer,
-			_ => (SqlDialect)(-1)
+			_ when Contains(providerInvariantName, "SQLITE") => (true, SqlDialect.SQLite),
+			_ when Contains(providerInvariantName, "MYSQL") => (true, SqlDialect.MySql),
+			_ when Contains(providerInvariantName, "MARIADB") => (true, SqlDialect.MySql),
+			_ when Contains(providerInvariantName, "NPGSQL") => (true, SqlDialect.PostgreSql),
+			_ when Contains(providerInvariantName, "POSTGRE") => (true, SqlDialect.PostgreSql),
+			_ when Contains(providerInvariantName, "ORACLE") => (true, SqlDialect.Oracle),
+			_ when Contains(providerInvariantName, "SQLCLIENT") => (true, SqlDialect.SqlServer),
+			_ => (false, default(SqlDialect)),
 		};
 
-		return dialect is not (SqlDialect)(-1);
-
-		static bool Matches(string value, string invariantName) =>
-			string.Equals(value, invariantName, StringComparison.OrdinalIgnoreCase);
+		return found;
 
 		static bool Contains(string value, string token) =>
 			value.Contains(token, StringComparison.OrdinalIgnoreCase);
@@ -248,15 +237,7 @@ public static class DbProviders
 	/// </summary>
 	/// <param name="providerInvariantName">The invariant name of the provider.</param>
 	/// <returns><see langword="true"/> if the provider is registered; otherwise, <see langword="false"/>.</returns>
-	public static bool IsRegistered(string providerInvariantName)
-	{
-		if (string.IsNullOrWhiteSpace(providerInvariantName))
-		{
-			return false;
-		}
-
-		return DbProviderFactories.TryGetFactory(providerInvariantName, out _);
-	}
+	public static bool IsRegistered(string providerInvariantName) => TryGetFactory(providerInvariantName, out _);
 
 	/// <summary>
 	/// Registers a database provider factory if it is not already registered.

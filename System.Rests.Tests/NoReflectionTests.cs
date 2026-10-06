@@ -1,9 +1,9 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 
 namespace System.Rests.Tests;
 
 /// <summary>
-/// Xpandables.Rests is AOT by generation (System.Rests R1): no attribute read by reflection, no assembly scanning, no
+/// Xpandables.Rests is AOT by generation: no attribute read by reflection, no assembly scanning, no
 /// generic type built at run time, no [Obsolete] member.
 /// </summary>
 public sealed class NoReflectionTests

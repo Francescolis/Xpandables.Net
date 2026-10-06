@@ -200,7 +200,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	// Review Focus 2: a public nested implementer is registered under its containing type's name.
+	// A public nested implementer is registered under its containing type's name.
 	[Fact]
 	public void Public_Nested_Type_Should_Be_Registered_With_Its_Containing_Type()
 	{
@@ -276,8 +276,8 @@ public sealed class ServiceRegistrationGeneratorTests
 		Assert.Empty(result.Diagnostics);
 	}
 
-	// Fix round 1: Diagnostic does not compare message arguments by value, so a naive Distinct() left one XSR001
-	// per partial-type part instead of one per type.
+	// Diagnostic does not compare message arguments by value: XSR001 is reported once per type, not once per
+	// partial-type part.
 	[Fact]
 	public void Partial_Type_Without_Parameterless_Constructor_Should_Report_XSR001_Once()
 	{
@@ -309,8 +309,8 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	// Fix round 1: a file-local type is invisible outside its declaring file, so `new global::App.FileModule()`
-	// in the generated file was CS0234. It must be skipped silently (it is not a "no accessible constructor" case).
+	// A file-local type is invisible outside its declaring file: `new global::App.FileModule()` in the generated file
+	// would be CS0234. It is skipped silently (it is not a "no accessible constructor" case).
 	[Fact]
 	public void File_Local_Implementer_Should_Be_Skipped()
 	{
@@ -336,7 +336,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	// Fix round 1: `new T()` on a type with an unset required member is CS9035 unless the constructor carries
+	// `new T()` on a type with an unset required member is CS9035 unless the constructor carries
 	// [SetsRequiredMembers]. The implicit parameterless constructor here does not, so it must report XSR001.
 	[Fact]
 	public void Required_Member_Without_SetsRequiredMembers_Should_Report_XSR001_And_Skip()
@@ -365,7 +365,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	// Fix round 1: [Obsolete] on the parameterless constructor makes `new T()` fail to compile (error obsoletion)
+	// [Obsolete] on the parameterless constructor makes `new T()` fail to compile (error obsoletion)
 	// or breaks a warnings-as-errors consumer build (warning obsoletion); either way it must report XSR001.
 	[Fact]
 	public void Obsolete_Parameterless_Constructor_Should_Report_XSR001_And_Skip()
@@ -396,7 +396,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	// Fix round 2: only a top-level type can be declared `file`, so a type nested inside one reports
+	// Only a top-level type can be declared `file`, so a type nested inside one reports
 	// IsFileLocal = false and IsSymbolAccessibleWithin = true for itself, even though it is just as invisible
 	// outside the declaring file (CS0234) as its file-local container.
 	[Fact]
@@ -427,10 +427,8 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	// Fix round 2: the metadata name used for [SetsRequiredMembers] pointed at the wrong namespace
-	// (System.Runtime.CompilerServices instead of System.Diagnostics.CodeAnalysis), so the real attribute was
-	// never recognized and a correctly-annotated type was always reported as XSR001 and dropped. This is the
-	// positive counterpart of Required_Member_Without_SetsRequiredMembers_Should_Report_XSR001_And_Skip.
+	// [SetsRequiredMembers] is System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute: a correctly-annotated type
+	// is registered. The positive counterpart of Required_Member_Without_SetsRequiredMembers_Should_Report_XSR001_And_Skip.
 	[Fact]
 	public void Required_Member_With_SetsRequiredMembers_Should_Be_Registered()
 	{
@@ -473,7 +471,7 @@ public sealed class ServiceRegistrationGeneratorTests
 			.Distinct()
 			.OrderBy(static n => n, StringComparer.Ordinal)];
 
-	[Fact] // deferred minor N10: raw literals and AppendLine mixed the line endings of the generated files
+	[Fact] // the generated files end their lines with CRLF, whatever the raw literals and AppendLine write
 	public void Generated_Files_Use_Crlf_Line_Endings_Only()
 	{
 		string source = """
@@ -511,7 +509,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		Assert.All(sources, s => Assert.DoesNotMatch(@"(?<!\r)\n", s.SourceText.ToString()));
 	}
 
-	[Fact] // deferred minor N10: the other type shapes
+	[Fact] // CRLF in the files of the other type shapes
 	public void Struct_And_Record_Are_Registered_Protected_Constructor_And_Nested_In_Generic_Report()
 	{
 		string source = """
@@ -557,7 +555,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	[Fact] // deferred minor N11: an [Obsolete] type was reported as having no parameterless constructor
+	[Fact] // an [Obsolete] type is reported as obsolete, not as having no parameterless constructor
 	public void Obsolete_Containing_Type_Or_Warning_Form_Reports_XSR001_Naming_Obsolete()
 	{
 		string source = """
@@ -596,7 +594,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	[Fact] // final review: an [Experimental] service is registered and its id suppressed, as for cache types (N13)
+	[Fact] // an [Experimental] service is registered and its id suppressed, as for cache types
 	public void Experimental_Service_Is_Registered_With_Its_Id_Suppressed()
 	{
 		string source = """
@@ -619,7 +617,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	[Fact] // deferred minor N12: each file instantiates its own kind only
+	[Fact] // each file instantiates its own kind only
 	public void Registration_And_Pipeline_Instantiate_Exactly_Their_Own_Kind()
 	{
 		string source = """
@@ -650,7 +648,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	[Fact] // deferred minor N12: arguments validated before the task starts; cancellation observed between services
+	[Fact] // arguments validated before the task starts; cancellation observed between services
 	public void Async_Pipeline_Validates_Synchronously_And_Checks_Cancellation_Between_Services()
 	{
 		string source = """
@@ -676,7 +674,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	[Fact] // final review: N12 run, not read: a null application throws at the call, not in the returned task
+	[Fact] // run, not read: a null application throws at the call, not in the returned task
 	public void Async_Pipeline_Throws_ArgumentNullException_At_The_Call()
 	{
 		string source = """
@@ -706,7 +704,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		Assert.IsType<ArgumentNullException>(thrown.InnerException);
 	}
 
-	[Fact] // final review: the per-declaration step held arrays compared by reference, so it never stayed cached
+	[Fact] // the per-declaration step compares its model by value, so it stays cached
 	public void UnrelatedEdit_Keeps_The_Declaration_Step_Cached()
 	{
 		string source = """
@@ -745,7 +743,7 @@ public sealed class ServiceRegistrationGeneratorTests
 				$"step output was {output.Reason}"));
 	}
 
-	[Fact] // deferred minor N13: the pragma suppressed CS0612/CS0618 only, not a DiagnosticId or [Experimental] id
+	[Fact] // the pragma suppresses a DiagnosticId and an [Experimental] id, not only CS0612/CS0618
 	public void Cache_Types_Behind_A_Diagnostic_Id_Are_Registered_And_Compile()
 	{
 		const string source = """
@@ -779,9 +777,8 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	// Fix round 2: [Obsolete] on the TYPE itself (not just its constructor) was not guarded, so
-	// `new global::App.OldModule()` in the generated file was CS0619 (error form) or CS0612/CS0618 (warning
-	// form, which breaks a warnings-as-errors consumer build).
+	// [Obsolete] on the TYPE itself (not just its constructor): `new global::App.OldModule()` in the generated file
+	// would be CS0619 (error form) or CS0612/CS0618 (warning form, which breaks a warnings-as-errors consumer build).
 	[Fact]
 	public void Obsolete_Type_Should_Report_XSR001_And_Skip()
 	{
@@ -1044,7 +1041,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		Assert.Empty(result.GeneratedTrees);
 	}
 
-	// Fix round 1, Review Focus 2: a public nested IEvent implementer is registered under its containing type's name.
+	// A public nested IEvent implementer is registered under its containing type's name.
 	[Fact]
 	public void Public_Nested_Event_Should_Be_Registered_With_Its_Containing_Type()
 	{
@@ -1066,8 +1063,8 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	// Fix round 1: a partial cache type declared across two syntax trees must be registered once, not once per
-	// part (ServiceTypeInfo is a record; Execute's Distinct() collapses it, as it already does for IAddService).
+	// A partial cache type declared across two syntax trees is registered once, not once per part (ServiceTypeInfo
+	// is a record; Execute's Distinct() collapses it, as it does for IAddService).
 	[Fact]
 	public void Partial_Cache_Type_Should_Be_Registered_Once()
 	{
@@ -1094,7 +1091,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	// Fix round 1: [Obsolete] (warning form) on a cache type must not block registration; typeof(...) against it
+	// [Obsolete] (warning form) on a cache type does not block registration; typeof(...) against it
 	// only warns (CS0612/CS0618), which EmitCacheTypes suppresses with a pragma around the generated entries.
 	[Fact]
 	public void Warning_Form_Obsolete_Event_Should_Be_Registered_And_Compile()
@@ -1116,7 +1113,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	// Fix round 1: the error form [Obsolete(message, true)] makes typeof(...) a compile error (CS0619) that no
+	// The error form [Obsolete(message, true)] makes typeof(...) a compile error (CS0619) that no
 	// pragma can suppress, so the type must be skipped silently rather than emitted.
 	[Fact]
 	public void Error_Form_Obsolete_Cache_Type_Should_Be_Excluded()
@@ -1290,7 +1287,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	// Review Focus 3: a cache name reused across the plugin and the application is XCT001, not a silent overwrite.
+	// A cache name reused across the plugin and the application is XCT001, not a silent overwrite.
 	[Fact]
 	public void Cache_Name_Shared_Between_Reference_And_Application_Should_Report_XCT001()
 	{
@@ -1327,9 +1324,9 @@ public sealed class ServiceRegistrationGeneratorTests
 		Assert.Contains("order", message, StringComparison.Ordinal);
 	}
 
-	// Fix round 1: the generated code's global:: names resolve through an assembly's default ("global") alias
-	// only; a reference bound solely through an extern alias must be skipped, or DiscoverReferenced would emit
-	// a global:: name that cannot resolve.
+	// The generated code's global:: names resolve through an assembly's default ("global") alias only; a reference
+	// bound solely through an extern alias is skipped, or DiscoverReferenced would emit a global:: name that cannot
+	// resolve.
 	[Fact]
 	public void Reference_Bound_Only_Through_Extern_Alias_Should_Not_Be_Walked()
 	{
@@ -1359,9 +1356,9 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	// Fix round 1: the earlier reference tests pass the plugin/contracts compilations as compilation-to-compilation
-	// references (ToMetadataReference()). This exercises the real NuGet/ProjectReference shape instead, where the
-	// generator only ever sees metadata (PE) symbols for referenced assemblies.
+	// The other reference tests pass the plugin/contracts compilations as compilation-to-compilation references
+	// (ToMetadataReference()). This exercises the real NuGet/ProjectReference shape instead, where the generator only
+	// ever sees metadata (PE) symbols for referenced assemblies.
 	[Fact]
 	public void Public_Types_Of_Xpandables_Dependent_References_Via_Metadata_Image_Should_Be_Discovered()
 	{
@@ -1509,7 +1506,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		Assert.Empty(tests.GetDiagnostics().Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning));
 	}
 
-	[Fact] // A1: endpoint routes registered by generated code, with constructor injection
+	[Fact] // endpoint routes registered by generated code, with constructor injection
 	public void EndpointRoutes_AreRegistered_WithConstructorInjection_InExecutables()
 	{
 		const string source = """
@@ -1547,7 +1544,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		string generated = GetSource(result, EndpointRoutesHint);
 
 		Assert.Contains("AddXMinimalEndpointRoutesGenerated(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)", generated, StringComparison.Ordinal);
-		// TryAddEnumerable: calling the method twice does not map every route twice (final review).
+		// TryAddEnumerable: calling the method twice does not map every route twice.
 		Assert.Contains("TryAddEnumerable(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<global::Microsoft.AspNetCore.Routing.IMinimalEndpointRoute, global::App.OrdersRoute>());", generated, StringComparison.Ordinal);
 		Assert.Contains("TryAddEnumerable(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<global::Microsoft.AspNetCore.Routing.IMinimalEndpointRoute, global::App.AdminRoute>());", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("BaseRoute", generated, StringComparison.Ordinal);
@@ -1556,7 +1553,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	[Fact] // final review: these routes were skipped silently (or failed at run time)
+	[Fact] // these routes are reported, not skipped silently (nor failing at run time)
 	public void EndpointRoutes_ThatCannotBeRegistered_ReportXSR002()
 	{
 		const string source = """

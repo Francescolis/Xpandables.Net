@@ -1,8 +1,8 @@
-using Microsoft.Extensions.Logging;
+﻿using Microsoft.Extensions.Logging;
 
 namespace System.Rests.Tests;
 
-/// <summary>R2 API cleanup (tests may reflect; the library may not).</summary>
+/// <summary>The shape of the public API (tests may reflect; the library may not).</summary>
 public sealed class RestApiShapeTests
 {
 	[Fact]

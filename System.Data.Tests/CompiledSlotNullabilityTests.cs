@@ -15,8 +15,8 @@ public sealed class CompiledSlotNullabilityCollection;
 
 /// <summary>
 /// The nullability of a compiled-query argument slot comes from the <c>[DataQueryArgs]</c> generator, not from
-/// <c>NullabilityInfoContext</c>: the SQL is the same whether or not the application is trimmed (System.Data review D3b).
-/// The switch it used to read is process-wide, so the class runs alone.
+/// <c>NullabilityInfoContext</c>: the SQL is the same whether or not the application is trimmed.
+/// The class runs alone: it changes a process-wide switch.
 /// </summary>
 [Collection(nameof(CompiledSlotNullabilityTests))]
 public sealed class CompiledSlotNullabilityTests

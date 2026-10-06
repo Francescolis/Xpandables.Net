@@ -71,6 +71,10 @@ public static class MvcResultExtensions
 		return result;
 	}
 
+	/// <summary>The answer to an invalid model: a 400 carrying the model state as a failed result, which
+	/// <see cref="Mvc.Filters.ControllerResultFilter"/> writes as problem details.</summary>
+	internal static BadRequestObjectResult ToBadRequestResult(this ModelStateDictionary modelState) => new(modelState.ToResult());
+
 	/// <summary>The message MVC gives a model error without one (its <c>SerializableError_DefaultError</c>).</summary>
 	private const string DefaultErrorMessage = "The input was not valid.";
 

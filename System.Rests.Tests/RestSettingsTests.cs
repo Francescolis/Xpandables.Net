@@ -52,7 +52,7 @@ public sealed class RestSettingsTests
     [Fact]
     public void ContentType_Constants_ShouldBeCorrect()
     {
-        // R2: the media types System.Net.Mime.MediaTypeNames provides are no longer repeated here.
+        // Only the media types System.Net.Mime.MediaTypeNames does not provide are declared here.
         Assert.Equal("image/apng", RestSettings.ContentType.Apng);
     }
 

@@ -6,8 +6,8 @@ using System.Data.Tests.Support;
 namespace System.Data.Tests;
 
 /// <summary>
-/// The columns the database generates are read back into the entity by the statement that writes it (System.Data review
-/// D3c). SQLite's <c>RETURNING</c> reports a stored generated column, so the table computes <c>Upper</c>.
+/// The columns the database generates are read back into the entity by the statement that writes it.
+/// SQLite's <c>RETURNING</c> reports a stored generated column, so the table computes <c>Upper</c>.
 /// </summary>
 public sealed class GeneratedColumnReadBackTests
 {

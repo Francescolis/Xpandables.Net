@@ -86,8 +86,6 @@ internal sealed class RestContracts
 /// </remarks>
 internal sealed class RestRequestShape
 {
-	internal const string GeneratorName = "Xpandables.Generators";
-
 	private RestRequestShape(AttributeData? attribute, IReadOnlyList<INamedTypeSymbol> deserializers, IReadOnlyList<DiagnosticInfo> problems)
 	{
 		Attribute = attribute;
@@ -224,7 +222,7 @@ internal sealed class RestRequestShape
 				return null; // inherits the builder of a base
 			}
 
-			List<AttributeData> declared = [.. current.GetAttributes().Where(data => DerivesFrom(data.AttributeClass, contracts.Attribute))];
+			List<AttributeData> declared = [.. current.GetAttributes().Where(data => Symbols.DerivesFrom(data.AttributeClass, contracts.Attribute))];
 			if (declared.Count == 0)
 			{
 				continue;
@@ -249,7 +247,7 @@ internal sealed class RestRequestShape
 
 			// A base compiled without the generator: its attribute applies when its usage is Inherited, as for
 			// GetCustomAttributes(inherit: true).
-			return own || IsInherited(declared[0].AttributeClass!) ? declared[0] : null;
+			return own || Symbols.AttributeUsage(declared[0].AttributeClass).Inherited ? declared[0] : null;
 		}
 
 		return null;
@@ -336,33 +334,6 @@ internal sealed class RestRequestShape
 		deserializers.Add(closed);
 	}
 
-	private static bool DerivesFrom(INamedTypeSymbol? type, INamedTypeSymbol baseType)
-	{
-		for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
-		{
-			if (SymbolEqualityComparer.Default.Equals(current, baseType))
-			{
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	/// <summary>The <c>AttributeUsage.Inherited</c> of the attribute class (or of the nearest base that declares one).</summary>
-	private static bool IsInherited(INamedTypeSymbol attributeClass)
-	{
-		for (INamedTypeSymbol? current = attributeClass; current is not null; current = current.BaseType)
-		{
-			if (current.GetAttributes().FirstOrDefault(data => data.AttributeClass?.ToDisplayString() == "System.AttributeUsageAttribute") is { } usage)
-			{
-				return usage.NamedArguments.FirstOrDefault(argument => argument.Key == "Inherited").Value.Value as bool? ?? true;
-			}
-		}
-
-		return true;
-	}
-
 	/// <summary>Why code generated inside <paramref name="type"/> cannot rebuild the attribute, or <see langword="null"/>.</summary>
 	private static string? Unreachable(AttributeData data, INamedTypeSymbol type, Compilation compilation)
 	{
@@ -374,14 +345,6 @@ internal sealed class RestRequestShape
 		if (data.AttributeConstructor is not { } constructor || !compilation.IsSymbolAccessibleWithin(constructor, type))
 		{
 			return "its constructor is not accessible";
-		}
-
-		foreach (TypedConstant constant in data.ConstructorArguments.Concat(data.NamedArguments.Select(argument => argument.Value)))
-		{
-			if (!ConstantIsNameable(constant, type, compilation))
-			{
-				return "an argument names a type that is not accessible";
-			}
 		}
 
 		foreach (KeyValuePair<string, TypedConstant> argument in data.NamedArguments)
@@ -399,15 +362,7 @@ internal sealed class RestRequestShape
 			}
 		}
 
-		return null;
+		return TypedConstants.Construction(data, compilation, type) is null ? "an argument cannot be written as C#, or names a type that is not accessible" : null;
 	}
 
-	private static bool ConstantIsNameable(TypedConstant constant, INamedTypeSymbol within, Compilation compilation) =>
-		constant.Kind switch
-		{
-			TypedConstantKind.Array => constant.IsNull || constant.Values.All(value => ConstantIsNameable(value, within, compilation)),
-			TypedConstantKind.Type => constant.Value is not ITypeSymbol type || Reachability.IsReachable(type, compilation, within),
-			TypedConstantKind.Enum => constant.Type is null || Reachability.IsReachable(constant.Type, compilation, within),
-			_ => true,
-		};
 }

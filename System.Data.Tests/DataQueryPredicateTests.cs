@@ -107,7 +107,7 @@ public sealed class DataQueryPredicateTests
 
 		SqlQueryResult result = builder.BuildSelect(spec);
 
-		// Merging a single-parameter predicate with a two-parameter one used to be an InvalidCastException.
+		// A single-parameter predicate merges with a two-parameter one.
 		Assert.Contains("t0.[Id]", result.Sql, StringComparison.Ordinal);
 		Assert.Contains("t1.[Label]", result.Sql, StringComparison.Ordinal);
 		Assert.Contains(" AND ", result.Sql, StringComparison.Ordinal);

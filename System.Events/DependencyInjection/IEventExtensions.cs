@@ -184,7 +184,7 @@ public static class IEventExtensions
 	/// Registers the specified subscriber type as an implementation of <see cref="IEventSubscriber"/> with the given
 	/// lifetime (singleton by default) in the service collection.
 	/// </summary>
-	/// <param name="services"></param>
+	/// <param name="services">The service collection.</param>
 	/// <param name="lifetime">The service lifetime for the publisher registration. Defaults to <see cref="ServiceLifetime.Singleton"/>.</param>
 	/// <remarks>If an <see cref="IEventSubscriber"/> service is already registered, this method does not
 	/// overwrite the existing registration. Use this method to enable dependency injection of custom subscriber
@@ -252,19 +252,17 @@ public static class IEventExtensions
 	/// Adds an implementation of IHostedScheduler as a hosted service to the dependency injection container.
 	/// </summary>
 	/// <remarks>This method registers the specified scheduler type and ensures it is started as a
-	/// hosted background service. Use this method to enable automatic lifecycle management of the scheduler within
-	/// ASP.NET Core applications.</remarks>
+	/// hosted background service; a scheduler registered earlier is kept, and only one hosted service runs it. Use this
+	/// method to enable automatic lifecycle management of the scheduler within ASP.NET Core applications.</remarks>
 	/// <typeparam name="THostedScheduler">The type of scheduler to register. Must be a class that implements IHostedScheduler and has a public constructor.</typeparam>
 	/// <returns>The IServiceCollection instance with the scheduler and hosted service registered.</returns>
 	public static IServiceCollection AddXHostedScheduler<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THostedScheduler>(this IServiceCollection services)
 		where THostedScheduler : class, IHostedScheduler
 	{
 		services.TryAddSingleton<IEventSchedulerTrigger, EventSchedulerTrigger>();
+		services.TryAddSingleton<IHostedScheduler, THostedScheduler>();
 
-		return services
-			.AddSingleton<IHostedScheduler, THostedScheduler>()
-			.AddHostedService(provider =>
-				provider.GetRequiredService<IHostedScheduler>());
+		return services.AddHostedService(static provider => provider.GetRequiredService<IHostedScheduler>());
 	}
 
 	/// <summary>
@@ -381,7 +379,7 @@ public static class IEventExtensions
 	/// implementation within the application's scope.</remarks>
 	/// <typeparam name="TEventPublisher">The publisher type to register. Must be a class that implements <see cref="IEventPublisher"/> and have a public
 	/// constructor.</typeparam>
-	/// <param name="services"></param>
+	/// <param name="services">The service collection.</param>
 	/// <param name="lifetime">The service lifetime for the publisher registration. Defaults to <see cref="ServiceLifetime.Singleton"/>.</param>
 	/// <returns>The <see cref="IServiceCollection"/> instance with the publisher registration added.</returns>
 	public static IServiceCollection AddXEventPublisher<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventPublisher>(this IServiceCollection services,
@@ -410,13 +408,16 @@ public static class IEventExtensions
 	///     dynamicRegistry.Unregister&lt;PluginEvent&gt;();
 	/// </code>
 	/// </summary>
-	/// <param name="services"></param>
-	/// <param name="registryMode">The event registry mode to use. Defaults to <see cref="EventRegistryMode.Default"/>.</param>
+	/// <param name="services">The service collection.</param>
+	/// <param name="registryMode">The event registry mode to use. Defaults to <see cref="EventRegistryMode.Default"/>
+	/// (<see cref="EventRegistryMode.Static"/>).</param>
 	/// <param name="lifetime">The service lifetime for the publisher registration. Defaults to <see cref="ServiceLifetime.Singleton"/>.</param>
 	/// <remarks>This method registers the PublisherSubscriber type as the implementation for
 	/// IEventPublisher. Call this method during application startup to enable Publisher features in your
 	/// application.</remarks>
 	/// <returns>The updated IServiceCollection instance with the Publisher services registered.</returns>
+	/// <exception cref="InvalidOperationException">An earlier call registered another registry mode: the first would win
+	/// silently, and consumers registered with the registry of this one would never be published to.</exception>
 	public static IServiceCollection AddXEventPublisher(this IServiceCollection services,
 		EventRegistryMode registryMode = EventRegistryMode.Default,
 		ServiceLifetime lifetime = ServiceLifetime.Singleton)
@@ -434,22 +435,41 @@ public static class IEventExtensions
 			static sp => sp.GetRequiredService<EventPublisherSubscriber>(),
 			lifetime));
 
-		services.Add(new ServiceDescriptor(
+		services.TryAdd(new ServiceDescriptor(
 			typeof(IEventSubscriber),
 			static sp => sp.GetRequiredService<EventPublisherSubscriber>(),
 			lifetime));
 
-		_ = registryMode switch
+		EventRegistryMode mode = registryMode is EventRegistryMode.Default ? EventRegistryMode.Static : registryMode;
+		if (services.FirstOrDefault(static descriptor => descriptor.ServiceType == typeof(ChosenRegistryMode))?.ImplementationInstance
+			is ChosenRegistryMode chosen)
 		{
-			EventRegistryMode.Default or EventRegistryMode.Static => services.AddSingleton<IEventConsumerRegistry, StaticEventConsumerRegistry>(),
-			EventRegistryMode.Dynamic => services
-				.AddSingleton<DynamicEventConsumerRegistry>()
-				.AddSingleton<IEventConsumerRegistry>(sp => sp.GetRequiredService<DynamicEventConsumerRegistry>()),
-			_ => services
-				.AddSingleton<StaticEventConsumerRegistry>()
-				.AddSingleton<DynamicEventConsumerRegistry>()
-				.AddSingleton<IEventConsumerRegistry, CompositeEventConsumerRegistry>(),
-		};
+			if (chosen.Mode != mode)
+			{
+				throw new InvalidOperationException(
+					$"The event publisher is registered with the {chosen.Mode} consumer registry; it cannot be registered again with the {mode} one.");
+			}
+		}
+		else
+		{
+			services.AddSingleton(new ChosenRegistryMode(mode));
+		}
+
+		switch (mode)
+		{
+			case EventRegistryMode.Static:
+				services.TryAddSingleton<IEventConsumerRegistry, StaticEventConsumerRegistry>();
+				break;
+			case EventRegistryMode.Dynamic:
+				services.TryAddSingleton<DynamicEventConsumerRegistry>();
+				services.TryAddSingleton<IEventConsumerRegistry>(static sp => sp.GetRequiredService<DynamicEventConsumerRegistry>());
+				break;
+			default:
+				services.TryAddSingleton<StaticEventConsumerRegistry>();
+				services.TryAddSingleton<DynamicEventConsumerRegistry>();
+				services.TryAddSingleton<IEventConsumerRegistry, CompositeEventConsumerRegistry>();
+				break;
+		}
 
 		return services;
 	}
@@ -459,7 +479,7 @@ public static class IEventExtensions
 	/// </summary>
 	/// <typeparam name="TEvent">The type of event to handle.</typeparam>
 	/// <typeparam name="TEventConsumer">The type of event consumer implementation.</typeparam>
-	/// <param name="services"></param>
+	/// <param name="services">The service collection.</param>
 	/// <param name="factory">An optional factory function to create the event handler instance. If null, the handler is registered using its type.</param>
 	/// <returns>The <see cref="IServiceCollection"/> for method chaining.</returns>
 	/// <remarks>
@@ -736,4 +756,7 @@ public static class IEventExtensions
 		services.TryAddSingleton<IEventConverterProvider, TEventConverterProvider>();
 		return services;
 	}
+
+	/// <summary>The consumer registry mode the first <c>AddXEventPublisher</c> call chose.</summary>
+	private sealed record ChosenRegistryMode(EventRegistryMode Mode);
 }

@@ -24,10 +24,13 @@ public sealed class SqliteEventTableScripts : IEventTableScriptProvider
 	/// <inheritdoc />
 	public string GetCreateAllTablesScript(
 		string schema = "Event",
-		string? eventDomain = "EventDomain",
-		string? eventInbox = "EventInbox",
-		string? eventOutbox = "EventOutbox",
-		string? eventSnapshot = "EventSnapshot") => $$"""
+		string eventDomain = "EventDomain",
+		string eventInbox = "EventInbox",
+		string eventOutbox = "EventOutbox",
+		string eventSnapshot = "EventSnapshot")
+	{
+		EventTableScriptProviders.ThrowIfInvalidNames(schema, eventDomain, eventInbox, eventOutbox, eventSnapshot);
+		return $$"""
 CREATE TABLE IF NOT EXISTS "{{eventDomain}}" (
     "KeyId" TEXT NOT NULL PRIMARY KEY,
     "StreamId" TEXT NOT NULL,
@@ -148,14 +151,18 @@ CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Sequence" ON "{{eventOutbox}}" ("
 
 CREATE INDEX IF NOT EXISTS "IX_{{eventSnapshot}}_OwnerId_Sequence" ON "{{eventSnapshot}}" ("OwnerId", "Sequence" DESC);
 """;
+	}
 
 	/// <inheritdoc />
 	public string GetDropAllTablesScript(
 		string schema = "Event",
-		string? eventDomain = "EventDomain",
-		string? eventInbox = "EventInbox",
-		string? eventOutbox = "EventOutbox",
-		string? eventSnapshot = "EventSnapshot") => $$"""
+		string eventDomain = "EventDomain",
+		string eventInbox = "EventInbox",
+		string eventOutbox = "EventOutbox",
+		string eventSnapshot = "EventSnapshot")
+	{
+		EventTableScriptProviders.ThrowIfInvalidNames(schema, eventDomain, eventInbox, eventOutbox, eventSnapshot);
+		return $$"""
 DROP TRIGGER IF EXISTS "TR_{{eventSnapshot}}_Sequence";
 DROP TRIGGER IF EXISTS "TR_{{eventOutbox}}_Sequence";
 DROP TRIGGER IF EXISTS "TR_{{eventInbox}}_Sequence";
@@ -165,4 +172,5 @@ DROP TABLE IF EXISTS "{{eventOutbox}}";
 DROP TABLE IF EXISTS "{{eventInbox}}";
 DROP TABLE IF EXISTS "{{eventDomain}}";
 """;
+	}
 }

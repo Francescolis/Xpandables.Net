@@ -655,7 +655,7 @@ public partial class DataSqlBuilder
 			return;
 		}
 
-		WriteConstantValue(w, ExtractValueFromMemberExpression(member), target);
+		WriteConstantValue(w, ExtractConstantValue(member), target);
 	}
 
 	/// <summary>

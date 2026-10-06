@@ -58,30 +58,12 @@ public class OracleDialect : SqlDialectDefinition
 	public override bool BindsParametersByPosition => true;
 
 	/// <inheritdoc/>
-	public override string QuoteIdentifier(string identifier)
-	{
-		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
-
-		// Remove any existing double quotes, then escape an inner quote so the identifier cannot end early.
-		identifier = identifier.Trim('"').Replace("\"", "\"\"", StringComparison.Ordinal);
-		return $"\"{identifier}\"";
-	}
+	public override string QuoteIdentifier(string identifier) => Quote(identifier, '"', '"');
 
 	/// <inheritdoc/>
-	/// <remarks>Oracle's <c>OFFSET … FETCH</c> requires an <c>ORDER BY</c> clause: an unordered page is ordered by NULL.</remarks>
 	public override void WritePaging(SqlWriter writer, SqlFragment? skip, SqlFragment? take, bool hasOrderBy)
 	{
 		ArgumentNullException.ThrowIfNull(writer);
-		if (skip is null && take is null)
-		{
-			return;
-		}
-
-		if (!hasOrderBy)
-		{
-			writer.Write(" ORDER BY NULL");
-		}
-
 		if (skip is SqlFragment offset && !offset.IsLiteralZero)
 		{
 			writer.Write(" OFFSET ").Write(offset).Write(" ROWS");
@@ -210,7 +192,8 @@ public class OracleDialect : SqlDialectDefinition
 			SqlDatePart.Second => ("FLOOR(EXTRACT(SECOND FROM CAST(", " AS TIMESTAMP)))"),
 			SqlDatePart.Millisecond => ("FLOOR(MOD(EXTRACT(SECOND FROM CAST(", " AS TIMESTAMP)), 1) * 1000)"),
 			SqlDatePart.DayOfYear => ("TO_NUMBER(TO_CHAR(", ", 'DDD'))"),
-			SqlDatePart.DayOfWeek => ("MOD(TRUNC(", ") - DATE '1970-01-04', 7)"),
+			// MOD keeps the dividend's sign: a date before 1970-01-04 (a Sunday) is brought back into 0..6.
+			SqlDatePart.DayOfWeek => ("MOD(MOD(TRUNC(", ") - DATE '1970-01-04', 7) + 7, 7)"),
 			SqlDatePart.Quarter => ("TO_NUMBER(TO_CHAR(", ", 'Q'))"),
 			_ => throw new NotSupportedException($"Date part '{part}' is not supported."),
 		};
@@ -322,15 +305,5 @@ public class OracleDialect : SqlDialectDefinition
 		{
 			writer.Write('(').Write(operand).Write(" LIKE ").Write(pattern).Write(" ESCAPE '\\')");
 		}
-	}
-
-	/// <inheritdoc/>
-	public override string EscapeLikePattern(string value)
-	{
-		ArgumentNullException.ThrowIfNull(value);
-		return value
-			.Replace("\\", "\\\\", StringComparison.Ordinal)
-			.Replace("%", "\\%", StringComparison.Ordinal)
-			.Replace("_", "\\_", StringComparison.Ordinal);
 	}
 }

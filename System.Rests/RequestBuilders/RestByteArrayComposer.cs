@@ -19,8 +19,8 @@ using static System.Rests.RestSettings;
 namespace System.Rests.RequestBuilders;
 
 /// <summary>
-/// Composes the HTTP request body as a byte array based on the provided context. It handles both multipart and single
-/// content types.
+/// Composes the body of an <see cref="IRestByteArray"/> request (<see cref="BodyFormat.ByteArray"/>) from its byte array
+/// content.
 /// </summary>
 public sealed class RestByteArrayComposer : IRestRequestComposer
 {
@@ -32,8 +32,8 @@ public sealed class RestByteArrayComposer : IRestRequestComposer
     {
         ArgumentNullException.ThrowIfNull(context);
         return context.Request is IRestByteArray
-            && (context.Attribute.Location & Location.Body) == Location.Body
-             && context.Attribute.BodyFormat == BodyFormat.ByteArray;
+            && context.Attribute.Location.Includes(Location.Body)
+            && context.Attribute.BodyFormat == BodyFormat.ByteArray;
     }
 
     /// <inheritdoc/>

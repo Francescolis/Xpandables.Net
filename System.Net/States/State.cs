@@ -45,7 +45,7 @@ public abstract class State<TStateContext> : State, IState<TStateContext>
 	/// </summary>
 	protected TStateContext Context { get; private set; } = null!;
 
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "Child types reach these through the public EnterStateContext/ExitStateContext and customize them through OnEnteringStateContext/OnExitingStateContext.")]
 	void IState<TStateContext>.EnterStateContext(TStateContext context)
 	{
 		ArgumentNullException.ThrowIfNull(context);
@@ -67,7 +67,7 @@ public abstract class State<TStateContext> : State, IState<TStateContext>
 		((IState<TStateContext>)this).EnterStateContext(typedContext);
 	}
 
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "Child types reach these through the public EnterStateContext/ExitStateContext and customize them through OnEnteringStateContext/OnExitingStateContext.")]
 	void IState<TStateContext>.ExitStateContext(TStateContext context)
 	{
 		ArgumentNullException.ThrowIfNull(context);

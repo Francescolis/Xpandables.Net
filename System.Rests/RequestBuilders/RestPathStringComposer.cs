@@ -33,7 +33,7 @@ public sealed class RestPathStringComposer : IRestRequestComposer
     {
         ArgumentNullException.ThrowIfNull(context);
         return context.Request is IRestPathString
-            && (context.Attribute.Location & Location.Path) == Location.Path;
+            && context.Attribute.Location.Includes(Location.Path);
     }
 
     /// <inheritdoc/>

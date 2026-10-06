@@ -135,7 +135,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 		IAsyncEnumerator<T> enumerator = _core switch
 		{
-			{ Queryable: { } query } => query.ToAsyncEnumerable().GetAsyncEnumerator(cancellationToken),
+			// A query that is asynchronous itself (EF Core) is read asynchronously, with the token.
+			{ Queryable: { } query } => (query as IAsyncEnumerable<T> ?? query.ToAsyncEnumerable()).GetAsyncEnumerator(cancellationToken),
 			{ Materializes: true } when state is { IsFaulted: false, IsCanceled: false } =>
 				EnumerateMaterializedAsync(state, cancellationToken).GetAsyncEnumerator(cancellationToken),
 			_ => _core.Source!.GetAsyncEnumerator(cancellationToken)
@@ -778,22 +779,28 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 			try
 			{
 				ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, typeof(AsyncPagedFactoryEnumerable<T>));
-				if (_inner is null)
+				if (_inner is { } existing)
 				{
-					IAsyncPagedEnumerable<T> created = await factory(cancellationToken).ConfigureAwait(false)
-						?? throw new InvalidOperationException("The factory of the paged enumerable returned null.");
-
-					// Disposed while the factory ran: nobody will dispose what it produced.
-					if (Volatile.Read(ref _disposed) != 0)
-					{
-						await created.DisposeAsync().ConfigureAwait(false);
-						ObjectDisposedException.ThrowIf(true, typeof(AsyncPagedFactoryEnumerable<T>));
-					}
-
-					Volatile.Write(ref _inner, created);
+					return existing;
 				}
 
-				return _inner!;
+				IAsyncPagedEnumerable<T> created = await factory(cancellationToken).ConfigureAwait(false)
+					?? throw new InvalidOperationException("The factory of the paged enumerable returned null.");
+
+				// Published before the flag is read, as DisposeAsync sets the flag before it takes the sequence: one of
+				// the two sees the other, and whichever takes the sequence back disposes it, once.
+				_ = Interlocked.Exchange(ref _inner, created);
+				if (Volatile.Read(ref _disposed) != 0)
+				{
+					if (Interlocked.CompareExchange(ref _inner, null, created) == created)
+					{
+						await created.DisposeAsync().ConfigureAwait(false);
+					}
+
+					ObjectDisposedException.ThrowIf(true, typeof(AsyncPagedFactoryEnumerable<T>));
+				}
+
+				return created;
 			}
 			finally
 			{
@@ -830,7 +837,7 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 				return;
 			}
 
-			if (Volatile.Read(ref _inner) is { } inner)
+			if (Interlocked.Exchange(ref _inner, null) is { } inner)
 			{
 				await inner.DisposeAsync().ConfigureAwait(false);
 			}

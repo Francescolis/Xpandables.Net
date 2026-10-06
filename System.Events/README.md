@@ -423,7 +423,7 @@ order = await store.ReadAsync(order.StreamId, ct);
 ### Aggregate rules
 
 - Handlers are registered with `On<TEvent>(Action<TEvent>)`, by the event's exact type; a second `On` for the same
-  type is ignored. Applying an event without a handler throws `UnauthorizedAccessException`.
+  type is ignored. Applying an event without a handler throws `InvalidOperationException`.
 - The first event must carry a non-empty `StreamId` (`InvalidOperationException` otherwise); later events may leave it
   empty, the aggregate's id is then used. An event of another stream throws `ArgumentException`. An event without a
   `StreamName` gets the aggregate's (`StreamName`, the type name by default, virtual).
@@ -667,7 +667,7 @@ builder.Services.Configure<SchedulerOptions>(options =>
 | `CircuitBreakerFailureThreshold` | `10` | Failed runs that open the breaker |
 | `CircuitBreakerTimeoutMs` | `60000` ms | Time the breaker stays open before a half-open probe |
 | `BackoffBaseDelayMs` / `BackoffMaxDelayMs` | `1000` / `300000` ms | Host loop backoff after failed runs |
-| `UseBackoffJitter` | `true` | Full jitter on the backoff (uniform between the base delay and the ceiling) |
+| `UseBackoffJitter` | `true` | Jitter on the backoff (uniform between the base delay and the ceiling) |
 | `EnableMetrics` | `true` | Collects run counts and durations (logged when the scheduler is disposed) |
 | `EnableHealthChecks` | `true` | When false, the health check always reports healthy |
 | `UnhealthyAfterConsecutiveFailures` | `3` | Failed runs after which the health check reports unhealthy |
@@ -704,7 +704,7 @@ once the failed events' retries are due). A run that throws also counts. Retries
   run probes (half-open): it closes the breaker when anything published (or when it finds nothing to publish and no
   retry is pending), and reopens it when it throws or publishes none of the events it claimed.
 - **Backoff.** After a failed run the hosted loop waits `SchedulerBackoff.GetDelay(ConsecutiveFailures, options)`:
-  `BackoffBaseDelayMs` doubled per consecutive failure, capped at `BackoffMaxDelayMs`, with full jitter.
+  `BackoffBaseDelayMs` doubled per consecutive failure, capped at `BackoffMaxDelayMs`, with jitter between the base delay and that ceiling.
 - **Shutdown.** Claimed events not yet attempted are released (pending again, attempt not counted); an event cancelled
   in flight is recorded as a failed attempt.
 - **Wake-up.** `IEventSchedulerTrigger.Signal()` (called by the aggregate store once an append's outbox rows are

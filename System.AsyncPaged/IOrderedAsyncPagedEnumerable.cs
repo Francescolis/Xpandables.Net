@@ -36,22 +36,22 @@ namespace System.Collections.Generic;
 /// <typeparam name="TElement">The element type of the sequence.</typeparam>
 public interface IOrderedAsyncPagedEnumerable<out TElement> : IAsyncPagedEnumerable<TElement>
 {
-    /// <summary>
-    /// Performs a subsequent ordering of the elements using the specified key.
-    /// </summary>
-    /// <remarks>
-    /// The new key is subordinate to every key already applied: it only breaks ties between
-    /// elements the existing keys consider equal. This is the primitive that <c>ThenBy</c> and
-    /// <c>ThenByDescending</c> are built on; prefer those operators in application code.
-    /// </remarks>
-    /// <typeparam name="TKey">The type of the key produced by <paramref name="keySelector"/>.</typeparam>
-    /// <param name="keySelector">A function to extract the subordinate key from an element.</param>
-    /// <param name="comparer">A comparer for the key, or <see langword="null"/> to use <see cref="Comparer{T}.Default"/>.</param>
-    /// <param name="descending"><see langword="true"/> to sort the subordinate key in descending order.</param>
-    /// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TElement}"/> carrying the additional key.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="keySelector"/> is null.</exception>
-    IOrderedAsyncPagedEnumerable<TElement> CreateOrderedEnumerable<TKey>(
-        Func<TElement, TKey> keySelector,
-        IComparer<TKey>? comparer,
-        bool descending);
+	/// <summary>
+	/// Performs a subsequent ordering of the elements using the specified key.
+	/// </summary>
+	/// <remarks>
+	/// The new key is subordinate to every key already applied: it only breaks ties between
+	/// elements the existing keys consider equal. This is the primitive that <c>ThenBy</c> and
+	/// <c>ThenByDescending</c> are built on; prefer those operators in application code.
+	/// </remarks>
+	/// <typeparam name="TKey">The type of the key produced by <paramref name="keySelector"/>.</typeparam>
+	/// <param name="keySelector">A function to extract the subordinate key from an element.</param>
+	/// <param name="comparer">A comparer for the key, or <see langword="null"/> to use <see cref="Comparer{T}.Default"/>.</param>
+	/// <param name="descending"><see langword="true"/> to sort the subordinate key in descending order.</param>
+	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TElement}"/> carrying the additional key.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="keySelector"/> is null.</exception>
+	IOrderedAsyncPagedEnumerable<TElement> CreateOrderedEnumerable<TKey>(
+		Func<TElement, TKey> keySelector,
+		IComparer<TKey>? comparer,
+		bool descending);
 }

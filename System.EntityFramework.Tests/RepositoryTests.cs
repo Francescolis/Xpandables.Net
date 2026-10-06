@@ -19,7 +19,7 @@ public sealed class RepositoryTests
 		Assert.Same(scope.ServiceProvider.GetRequiredService<ShopContext>(), Assert.IsType<OrderRepository>(repository).Exposed);
 	}
 
-	[Fact] // review: a repository registered as a class was ignored and built anew
+	[Fact]
 	public void RegisteredClass_IsTheRegisteredInstance()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -41,7 +41,7 @@ public sealed class RepositoryTests
 		Assert.Same(scope.ServiceProvider.GetRequiredService<ShopContext>(), repository.Exposed);
 	}
 
-	[Fact] // review: ActivatorUtilities was handed a context that a parameterless constructor could not take
+	[Fact] // a parameterless constructor is not handed the context
 	public void UnregisteredClassWithAParameterlessConstructor_ReceivesTheContext()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -53,7 +53,7 @@ public sealed class RepositoryTests
 		Assert.Same(scope.ServiceProvider.GetRequiredService<ShopContext>(), repository.Exposed);
 	}
 
-	[Fact] // review: the message pointed to a nonexistent "InjectAmbientContext"
+	[Fact]
 	public void UnregisteredInterface_ThrowsAClearError()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -66,7 +66,7 @@ public sealed class RepositoryTests
 		Assert.DoesNotContain("InjectAmbientContext", exception.Message, StringComparison.Ordinal);
 	}
 
-	[Fact] // review: the disposed object was reported as the context
+	[Fact]
 	public void DisposedUnitOfWork_NamesItself()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -80,7 +80,7 @@ public sealed class RepositoryTests
 		Assert.Contains("EntityUnitOfWork", exception.ObjectName, StringComparison.Ordinal);
 	}
 
-	[Fact] // final review: an unbuildable repository surfaced as a TypeInitializationException hiding its cause
+	[Fact] // the error is not a TypeInitializationException hiding its cause
 	public void UnregisteredClassWithAmbiguousConstructors_ThrowsAClearError()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();

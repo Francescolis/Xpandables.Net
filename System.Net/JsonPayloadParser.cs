@@ -1,9 +1,16 @@
-using System.Text.Json;
-
 namespace System;
 
 internal static class JsonPayloadParser
 {
+	/// <summary>
+	/// The message when it starts with <c>{</c> or <c>[</c>; otherwise the first balanced <c>{...}</c> or <c>[...]</c>
+	/// segment of it: the one of the earliest start whose delimiters close in order, strings skipped.
+	/// </summary>
+	/// <remarks>One pass over the message, every candidate start at once: the open delimiters of the candidates still
+	/// running are on one stack. A closing delimiter that matches closes the latest candidate; one that does not match
+	/// ends every running candidate. A <c>{</c> or <c>[</c> inside a string of a running candidate is not a candidate, so
+	/// a pass that ends with a candidate still open and none closed scans again from after that candidate's start, at most
+	/// <see cref="MaxPasses"/> times: a stray <c>{</c> opening a string that never closes hides no payload after it.</remarks>
 	public static bool TryGetJsonPayload(string message, out string payload)
 	{
 		ReadOnlySpan<char> trimmed = message.AsSpan().Trim();
@@ -13,45 +20,47 @@ internal static class JsonPayloadParser
 			return false;
 		}
 
-		char first = trimmed[0];
-		if (first is '{' or '[')
+		if (trimmed[0] is '{' or '[')
 		{
 			// The message itself when nothing was trimmed: no copy.
 			payload = trimmed.Length == message.Length ? message : trimmed.ToString();
 			return true;
 		}
 
-		for (int i = 0; i < message.Length; i++)
+		Stack<(char Delimiter, int Start)>? open = null;
+		for (int pass = 0, from = 0; pass < MaxPasses && from < message.Length; pass++)
 		{
-			char current = message[i];
-			if (current is not '{' and not '[')
-			{
-				continue;
-			}
-
-			if (TryExtractBalancedJsonSegment(message, i, out payload))
+			if (TryScan(message, from, ref open, out payload, out int unclosed))
 			{
 				return true;
 			}
+
+			if (unclosed < 0)
+			{
+				break;
+			}
+
+			from = unclosed + 1;
 		}
 
 		payload = string.Empty;
 		return false;
 	}
 
-	public static bool TryExtractBalancedJsonSegment(string message, int startIndex, out string payload)
-	{
-		payload = string.Empty;
-		if (startIndex < 0 || startIndex >= message.Length)
-		{
-			return false;
-		}
+	/// <summary>The passes over a message whose candidates stay open: each one starts after the previous one's first
+	/// candidate, so a few stray delimiters are skipped while the scan stays linear.</summary>
+	internal const int MaxPasses = 4;
 
-		var delimiters = new Stack<char>();
+	private static bool TryScan(
+		string message, int from, ref Stack<(char Delimiter, int Start)>? open, out string payload, out int unclosed)
+	{
+		open?.Clear();
+		Range closed = default;
+		bool hasClosed = false;
 		bool inString = false;
 		bool isEscaped = false;
 
-		for (int i = startIndex; i < message.Length; i++)
+		for (int i = from; i < message.Length; i++)
 		{
 			char current = message[i];
 
@@ -60,16 +69,12 @@ internal static class JsonPayloadParser
 				if (isEscaped)
 				{
 					isEscaped = false;
-					continue;
 				}
-
-				if (current == '\\')
+				else if (current == '\\')
 				{
 					isEscaped = true;
-					continue;
 				}
-
-				if (current == '"')
+				else if (current == '"')
 				{
 					inString = false;
 				}
@@ -77,59 +82,53 @@ internal static class JsonPayloadParser
 				continue;
 			}
 
-			if (current == '"')
+			switch (current)
 			{
-				inString = true;
-				continue;
-			}
+				// A string only inside a candidate: before any, a quote is text.
+				case '"' when open is { Count: > 0 }:
+					inString = true;
+					break;
 
-			if (current is '{' or '[')
-			{
-				delimiters.Push(current);
-				continue;
-			}
+				case '{' or '[':
+					(open ??= new()).Push((current, i));
+					break;
 
-			if (current is '}' or ']')
-			{
-				if (delimiters.Count == 0)
-				{
-					return false;
-				}
+				case '}' or ']' when open is { Count: > 0 }:
+					(char opening, int start) = open.Pop();
+					if ((current == '}') != (opening == '{'))
+					{
+						// Every running candidate fails here: the earliest one closed before wins, if any.
+						if (hasClosed)
+						{
+							payload = message[closed];
+							unclosed = -1;
+							return true;
+						}
 
-				char opening = delimiters.Pop();
-				if ((current == '}' && opening != '{') || (current == ']' && opening != '['))
-				{
-					return false;
-				}
+						open.Clear();
+						break;
+					}
 
-				if (delimiters.Count == 0)
-				{
-					payload = message[startIndex..(i + 1)];
-					return true;
-				}
-			}
-		}
+					if (open.Count == 0)
+					{
+						payload = message[start..(i + 1)];
+						unclosed = -1;
+						return true;
+					}
 
-		return false;
-	}
+					// Closed inside a candidate still running, which wins if it closes: kept in case it does not.
+					if (!hasClosed || start < closed.Start.Value)
+					{
+						closed = start..(i + 1);
+						hasClosed = true;
+					}
 
-	public static bool TryGetPropertyIgnoreCase(JsonElement obj, string name, out JsonElement value)
-	{
-		if (obj.TryGetProperty(name, out value))
-		{
-			return true;
-		}
-
-		foreach (JsonProperty property in obj.EnumerateObject())
-		{
-			if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
-			{
-				value = property.Value;
-				return true;
+					break;
 			}
 		}
 
-		value = default;
-		return false;
+		payload = hasClosed ? message[closed] : string.Empty;
+		unclosed = !hasClosed && open is { Count: > 0 } ? open.Last().Start : -1;
+		return hasClosed;
 	}
 }

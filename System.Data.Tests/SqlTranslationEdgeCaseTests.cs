@@ -6,8 +6,8 @@ using System.Data.Tests.Support;
 
 namespace System.Data.Tests;
 
-/// <summary>The findings of the final D1 review, each pinned by the scenario that exposed it.</summary>
-public sealed class ReviewFindingsTests
+/// <summary>Translation edge cases: self joins, Oracle placeholders and batches, rounding, distinct counts, concatenation and paging markers.</summary>
+public sealed class SqlTranslationEdgeCaseTests
 {
 	private sealed class OracleLikeCommand : SqliteCommand
 	{

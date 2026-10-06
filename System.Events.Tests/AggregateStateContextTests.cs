@@ -38,11 +38,30 @@ public sealed class AggregateStateContextTests
 		Assert.IsType<Draft>(context.CurrentState);
 	}
 
+	[Fact]
+	public void Transition_StatesEnterTheAggregate_EventsComeFromIt()
+	{
+		var context = new ProbeContext();
+		List<object?> senders = [];
+		context.StateTransitioning += (sender, _) => senders.Add(sender);
+		context.StateTransitioned += (sender, _) => senders.Add(sender);
+
+		context.TransitionToState(new Submitted());
+
+		Assert.Equal([context, context], senders);
+		Assert.Same(context, ((Submitted)context.CurrentState).EnteredBy);
+	}
+
 	public abstract class ProbeState : State<ProbeContextBase>;
 
 	public sealed class Draft : ProbeState;
 
-	public sealed class Submitted : ProbeState;
+	public sealed class Submitted : ProbeState
+	{
+		public ProbeContextBase? EnteredBy { get; private set; }
+
+		protected override void OnEnteringStateContext(ProbeContextBase context) => EnteredBy = context;
+	}
 
 	public abstract class ProbeContextBase() : AggregateStateContext<ProbeState>(new Draft());
 

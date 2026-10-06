@@ -27,20 +27,20 @@ namespace System.Collections.Generic;
 /// all.</remarks>
 public enum PaginationStrategy
 {
-    /// <summary>
-    /// Keeps the original pagination snapshot unchanged while items are iterated.
-    /// </summary>
-    Manual = 0,
+	/// <summary>
+	/// Keeps the original pagination snapshot unchanged while items are iterated.
+	/// </summary>
+	Manual = 0,
 
-    /// <summary>
-    /// Updates pagination based on page boundaries computed from the current item position and page size.
-    /// </summary>
-    PageAware = 1,
+	/// <summary>
+	/// Updates pagination based on page boundaries computed from the current item position and page size.
+	/// </summary>
+	PageAware = 1,
 
-    /// <summary>
-    /// Updates pagination on every item, exposing item-level progress during enumeration.
-    /// </summary>
-    ItemAware = 2
+	/// <summary>
+	/// Updates pagination on every item, exposing item-level progress during enumeration.
+	/// </summary>
+	ItemAware = 2
 }
 
 /// <summary>
@@ -57,254 +57,254 @@ public enum PaginationStrategy
 /// </remarks>
 public readonly record struct Pagination
 {
-    private readonly int _pageSize;
-    private readonly int _currentPage;
-    private readonly int? _totalCount;
+	private readonly int _pageSize;
+	private readonly int _currentPage;
+	private readonly int? _totalCount;
 
-    /// <summary>
-    /// Gets the total number of items across all pages. 
-    /// A null value indicates the total count is unknown.
-    /// </summary>
-    public required int? TotalCount
-    {
-        get => _totalCount;
-        init
-        {
-            if (value.HasValue)
-            {
-                ArgumentOutOfRangeException.ThrowIfNegative(value.Value, nameof(TotalCount));
-            }
-            _totalCount = value;
-        }
-    }
+	/// <summary>
+	/// Gets the total number of items across all pages. 
+	/// A null value indicates the total count is unknown.
+	/// </summary>
+	public required int? TotalCount
+	{
+		get => _totalCount;
+		init
+		{
+			if (value.HasValue)
+			{
+				ArgumentOutOfRangeException.ThrowIfNegative(value.Value, nameof(TotalCount));
+			}
+			_totalCount = value;
+		}
+	}
 
-    /// <summary>
-    /// Gets the number of items to include on each page of results.
-    /// Must be zero or greater.
-    /// </summary>
-    public required int PageSize
-    {
-        get => _pageSize;
-        init
-        {
-            ArgumentOutOfRangeException.ThrowIfNegative(value, nameof(PageSize));
-            _pageSize = value;
-        }
-    }
+	/// <summary>
+	/// Gets the number of items to include on each page of results.
+	/// Must be zero or greater.
+	/// </summary>
+	public required int PageSize
+	{
+		get => _pageSize;
+		init
+		{
+			ArgumentOutOfRangeException.ThrowIfNegative(value, nameof(PageSize));
+			_pageSize = value;
+		}
+	}
 
-    /// <summary>
-    /// Gets the current page number in a paginated collection.
-    /// Must be zero or greater. Page numbers are 1-based; 0 indicates no page is selected.
-    /// </summary>
-    public required int CurrentPage
-    {
-        get => _currentPage;
-        init
-        {
-            ArgumentOutOfRangeException.ThrowIfNegative(value, nameof(CurrentPage));
-            _currentPage = value;
-        }
-    }
+	/// <summary>
+	/// Gets the current page number in a paginated collection.
+	/// Must be zero or greater. Page numbers are 1-based; 0 indicates no page is selected.
+	/// </summary>
+	public required int CurrentPage
+	{
+		get => _currentPage;
+		init
+		{
+			ArgumentOutOfRangeException.ThrowIfNegative(value, nameof(CurrentPage));
+			_currentPage = value;
+		}
+	}
 
-    /// <summary>
-    /// Gets the continuation token used to retrieve the next set of results in a paginated operation.
-    /// A null or empty value indicates no continuation token is available.
-    /// </summary>
-    public required string? ContinuationToken { get; init; }
+	/// <summary>
+	/// Gets the continuation token used to retrieve the next set of results in a paginated operation.
+	/// A null or empty value indicates no continuation token is available.
+	/// </summary>
+	public required string? ContinuationToken { get; init; }
 
-    /// <summary>
-    /// Gets an empty <see cref="Pagination"/> instance with default values.
-    /// </summary>
-    public static Pagination Empty { get; } = new()
-    {
-        PageSize = 0,
-        CurrentPage = 0,
-        ContinuationToken = null,
-        TotalCount = null
-    };
+	/// <summary>
+	/// Gets an empty <see cref="Pagination"/> instance with default values.
+	/// </summary>
+	public static Pagination Empty { get; } = new()
+	{
+		PageSize = 0,
+		CurrentPage = 0,
+		ContinuationToken = null,
+		TotalCount = null
+	};
 
-    /// <summary>
-    /// Creates a new instance of the <see cref="Pagination"/> struct with the specified pagination parameters.
-    /// </summary>
-    /// <param name="pageSize">The number of items per page. Must be zero or greater.</param>
-    /// <param name="currentPage">The current page number. Must be zero or greater.</param>
-    /// <param name="continuationToken">An optional token used to retrieve the next set of results in a paginated sequence. Can be <see
-    /// langword="null"/>.</param>
-    /// <param name="totalCount">An optional total count of items in the paginated collection. Can be <see langword="null"/> if the total
-    /// count is unknown.</param>
-    /// <returns>A new <see cref="Pagination"/> instance initialized with the specified parameters.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="pageSize"/> or <paramref name="currentPage"/> is negative.</exception>
-    public static Pagination Create(
-        int pageSize,
-        int currentPage,
-        string? continuationToken = null,
-        int? totalCount = null)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(pageSize);
-        ArgumentOutOfRangeException.ThrowIfNegative(currentPage);
-        if (totalCount.HasValue)
-        {
-            ArgumentOutOfRangeException.ThrowIfNegative(totalCount.Value);
-        }
+	/// <summary>
+	/// Creates a new instance of the <see cref="Pagination"/> struct with the specified pagination parameters.
+	/// </summary>
+	/// <param name="pageSize">The number of items per page. Must be zero or greater.</param>
+	/// <param name="currentPage">The current page number. Must be zero or greater.</param>
+	/// <param name="continuationToken">An optional token used to retrieve the next set of results in a paginated sequence. Can be <see
+	/// langword="null"/>.</param>
+	/// <param name="totalCount">An optional total count of items in the paginated collection. Can be <see langword="null"/> if the total
+	/// count is unknown.</param>
+	/// <returns>A new <see cref="Pagination"/> instance initialized with the specified parameters.</returns>
+	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="pageSize"/> or <paramref name="currentPage"/> is negative.</exception>
+	public static Pagination Create(
+		int pageSize,
+		int currentPage,
+		string? continuationToken = null,
+		int? totalCount = null)
+	{
+		ArgumentOutOfRangeException.ThrowIfNegative(pageSize);
+		ArgumentOutOfRangeException.ThrowIfNegative(currentPage);
+		if (totalCount.HasValue)
+		{
+			ArgumentOutOfRangeException.ThrowIfNegative(totalCount.Value);
+		}
 
-        return new()
-        {
-            PageSize = pageSize,
-            CurrentPage = currentPage,
-            ContinuationToken = continuationToken,
-            TotalCount = totalCount
-        };
-    }
+		return new()
+		{
+			PageSize = pageSize,
+			CurrentPage = currentPage,
+			ContinuationToken = continuationToken,
+			TotalCount = totalCount
+		};
+	}
 
-    /// <summary>
-    /// Creates a new instance of the <see cref="Pagination"/> struct with the specified total count only.
-    /// </summary>
-    /// <param name="totalCount">The total number of items to be represented by the <see cref="Pagination"/>. Must be zero or greater.</param>
-    /// <returns>A new <see cref="Pagination"/> instance with the specified total count and default values for other
-    /// properties.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="totalCount"/> is negative.</exception>
-    public static Pagination FromTotalCount(int totalCount)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(totalCount);
+	/// <summary>
+	/// Creates a new instance of the <see cref="Pagination"/> struct with the specified total count only.
+	/// </summary>
+	/// <param name="totalCount">The total number of items to be represented by the <see cref="Pagination"/>. Must be zero or greater.</param>
+	/// <returns>A new <see cref="Pagination"/> instance with the specified total count and default values for other
+	/// properties.</returns>
+	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="totalCount"/> is negative.</exception>
+	public static Pagination FromTotalCount(int totalCount)
+	{
+		ArgumentOutOfRangeException.ThrowIfNegative(totalCount);
 
-        return new()
-        {
-            PageSize = 0,
-            CurrentPage = 0,
-            ContinuationToken = null,
-            TotalCount = totalCount
-        };
-    }
+		return new()
+		{
+			PageSize = 0,
+			CurrentPage = 0,
+			ContinuationToken = null,
+			TotalCount = totalCount
+		};
+	}
 
-    /// <summary>
-    /// Creates the pagination of a query that skipped <paramref name="skip"/> rows and took <paramref name="take"/>,
-    /// out of <paramref name="totalCount"/> rows in all.
-    /// </summary>
-    /// <param name="skip">The number of rows skipped, or <see langword="null"/>.</param>
-    /// <param name="take">The page size, or <see langword="null"/> when the query is not paged: the single page then
-    /// holds every row.</param>
-    /// <param name="totalCount">The total number of rows, or <see langword="null"/> or a negative value when it is
-    /// unknown. A total above <see cref="int.MaxValue"/> is clamped to it.</param>
-    /// <returns>The pagination: page <c>skip / take + 1</c> (at most <see cref="int.MaxValue"/>) of size
-    /// <paramref name="take"/>.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="skip"/> or <paramref name="take"/> is negative.</exception>
-    public static Pagination FromSkipTake(int? skip, int? take, long? totalCount)
-    {
-        if (skip.HasValue)
-        {
-            ArgumentOutOfRangeException.ThrowIfNegative(skip.Value, nameof(skip));
-        }
+	/// <summary>
+	/// Creates the pagination of a query that skipped <paramref name="skip"/> rows and took <paramref name="take"/>,
+	/// out of <paramref name="totalCount"/> rows in all.
+	/// </summary>
+	/// <param name="skip">The number of rows skipped, or <see langword="null"/>.</param>
+	/// <param name="take">The page size, or <see langword="null"/> when the query is not paged: the single page then
+	/// holds every row.</param>
+	/// <param name="totalCount">The total number of rows, or <see langword="null"/> or a negative value when it is
+	/// unknown. A total above <see cref="int.MaxValue"/> is clamped to it.</param>
+	/// <returns>The pagination: page <c>skip / take + 1</c> (at most <see cref="int.MaxValue"/>) of size
+	/// <paramref name="take"/>.</returns>
+	/// <exception cref="ArgumentOutOfRangeException"><paramref name="skip"/> or <paramref name="take"/> is negative.</exception>
+	public static Pagination FromSkipTake(int? skip, int? take, long? totalCount)
+	{
+		if (skip.HasValue)
+		{
+			ArgumentOutOfRangeException.ThrowIfNegative(skip.Value, nameof(skip));
+		}
 
-        if (take.HasValue)
-        {
-            ArgumentOutOfRangeException.ThrowIfNegative(take.Value, nameof(take));
-        }
+		if (take.HasValue)
+		{
+			ArgumentOutOfRangeException.ThrowIfNegative(take.Value, nameof(take));
+		}
 
-        int? total = totalCount is >= 0 ? (int)Math.Min(totalCount.Value, int.MaxValue) : null;
+		int? total = totalCount is >= 0 ? (int)Math.Min(totalCount.Value, int.MaxValue) : null;
 
-        return take is > 0
-            ? Create(take.Value, (int)Math.Min(((long)(skip ?? 0) / take.Value) + 1, int.MaxValue), totalCount: total)
-            : Create(total ?? 0, total > 0 ? 1 : 0, totalCount: total);
-    }
+		return take is > 0
+			? Create(take.Value, (int)Math.Min(((long)(skip ?? 0) / take.Value) + 1, int.MaxValue), totalCount: total)
+			: Create(total ?? 0, total > 0 ? 1 : 0, totalCount: total);
+	}
 
-    /// <summary>
-    /// Creates a new <see cref="Pagination"/> instance by advancing to the next page.
-    /// </summary>
-    /// <param name="continuationToken">An optional new continuation token for the next page.</param>
-    /// <returns>A new <see cref="Pagination"/> instance representing the next page.</returns>
-    /// <remarks>The page number saturates at <see cref="int.MaxValue"/>.</remarks>
-    public Pagination NextPage(string? continuationToken = null) => this with
-    {
-        CurrentPage = CurrentPage == int.MaxValue ? int.MaxValue : CurrentPage + 1,
-        ContinuationToken = continuationToken
-    };
+	/// <summary>
+	/// Creates a new <see cref="Pagination"/> instance by advancing to the next page.
+	/// </summary>
+	/// <param name="continuationToken">An optional new continuation token for the next page.</param>
+	/// <returns>A new <see cref="Pagination"/> instance representing the next page.</returns>
+	/// <remarks>The page number saturates at <see cref="int.MaxValue"/>.</remarks>
+	public Pagination NextPage(string? continuationToken = null) => this with
+	{
+		CurrentPage = CurrentPage == int.MaxValue ? int.MaxValue : CurrentPage + 1,
+		ContinuationToken = continuationToken
+	};
 
-    /// <summary>
-    /// Creates a new <see cref="Pagination"/> instance by moving to the previous page.
-    /// </summary>
-    /// <returns>A new <see cref="Pagination"/> instance representing the previous page, 
-    /// or the current instance if already on the first page.</returns>
-    public Pagination PreviousPage() => HasPreviousPage
-        ? this with { CurrentPage = CurrentPage - 1, ContinuationToken = null }
-        : this;
+	/// <summary>
+	/// Creates a new <see cref="Pagination"/> instance by moving to the previous page.
+	/// </summary>
+	/// <returns>A new <see cref="Pagination"/> instance representing the previous page, 
+	/// or the current instance if already on the first page.</returns>
+	public Pagination PreviousPage() => HasPreviousPage
+		? this with { CurrentPage = CurrentPage - 1, ContinuationToken = null }
+		: this;
 
-    /// <summary>
-    /// Creates a new <see cref="Pagination"/> instance with an updated total count.
-    /// </summary>
-    /// <param name="totalCount">The new total count value.</param>
-    /// <returns>A new <see cref="Pagination"/> instance with the updated total count.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="totalCount"/> is negative.</exception>
-    public Pagination WithTotalCount(int totalCount)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(totalCount);
-        return this with { TotalCount = totalCount };
-    }
+	/// <summary>
+	/// Creates a new <see cref="Pagination"/> instance with an updated total count.
+	/// </summary>
+	/// <param name="totalCount">The new total count value.</param>
+	/// <returns>A new <see cref="Pagination"/> instance with the updated total count.</returns>
+	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="totalCount"/> is negative.</exception>
+	public Pagination WithTotalCount(int totalCount)
+	{
+		ArgumentOutOfRangeException.ThrowIfNegative(totalCount);
+		return this with { TotalCount = totalCount };
+	}
 
-    /// <summary>
-    /// Gets a value indicating whether the total count is unknown.
-    /// </summary>
-    [MemberNotNullWhen(false, nameof(TotalCount))]
-    public bool IsUnknown => !TotalCount.HasValue || TotalCount.Value < 0;
+	/// <summary>
+	/// Gets a value indicating whether the total count is unknown.
+	/// </summary>
+	[MemberNotNullWhen(false, nameof(TotalCount))]
+	public bool IsUnknown => !TotalCount.HasValue || TotalCount.Value < 0;
 
-    /// <summary>
-    /// Gets the number of items to skip based on the current page number and page size.
-    /// </summary>
-    /// <remarks>This property is typically used for pagination scenarios to determine the starting
-    /// point for retrieving a subset of items from a larger collection. It saturates at <see cref="int.MaxValue"/> for
-    /// a page beyond it.</remarks>
-    public int Skip => CurrentPage > 0 && PageSize > 0
-        ? (int)Math.Min(((long)CurrentPage - 1) * PageSize, int.MaxValue)
-        : 0;
+	/// <summary>
+	/// Gets the number of items to skip based on the current page number and page size.
+	/// </summary>
+	/// <remarks>This property is typically used for pagination scenarios to determine the starting
+	/// point for retrieving a subset of items from a larger collection. It saturates at <see cref="int.MaxValue"/> for
+	/// a page beyond it.</remarks>
+	public int Skip => CurrentPage > 0 && PageSize > 0
+		? (int)Math.Min(((long)CurrentPage - 1) * PageSize, int.MaxValue)
+		: 0;
 
-    /// <summary>
-    /// Gets the number of items to retrieve in a single page of results.
-    /// </summary>
-    public int Take => PageSize;
+	/// <summary>
+	/// Gets the number of items to retrieve in a single page of results.
+	/// </summary>
+	public int Take => PageSize;
 
-    /// <summary>
-    /// Gets a value indicating whether there is a continuation token available.
-    /// </summary>
-    [MemberNotNullWhen(true, nameof(ContinuationToken))]
-    public bool HasContinuation => !string.IsNullOrEmpty(ContinuationToken);
+	/// <summary>
+	/// Gets a value indicating whether there is a continuation token available.
+	/// </summary>
+	[MemberNotNullWhen(true, nameof(ContinuationToken))]
+	public bool HasContinuation => !string.IsNullOrEmpty(ContinuationToken);
 
-    /// <summary>
-    /// Gets a value indicating whether the current page is the first page.
-    /// </summary>
-    public bool IsFirstPage => CurrentPage <= 1;
+	/// <summary>
+	/// Gets a value indicating whether the current page is the first page.
+	/// </summary>
+	public bool IsFirstPage => CurrentPage <= 1;
 
-    /// <summary>
-    /// Gets a value indicating whether the current page is the last page in the paginated data set.
-    /// </summary>
-    /// <remarks>Returns false if the total count is unknown.</remarks>
-    public bool IsLastPage => TotalCount.HasValue
-        && PageSize > 0
-        && (long)CurrentPage * PageSize >= TotalCount.Value;
+	/// <summary>
+	/// Gets a value indicating whether the current page is the last page in the paginated data set.
+	/// </summary>
+	/// <remarks>Returns false if the total count is unknown.</remarks>
+	public bool IsLastPage => TotalCount.HasValue
+		&& PageSize > 0
+		&& (long)CurrentPage * PageSize >= TotalCount.Value;
 
-    /// <summary>
-    /// Gets a value indicating whether there is a previous page available.
-    /// </summary>
-    public bool HasPreviousPage => CurrentPage > 1;
+	/// <summary>
+	/// Gets a value indicating whether there is a previous page available.
+	/// </summary>
+	public bool HasPreviousPage => CurrentPage > 1;
 
-    /// <summary>
-    /// Gets a value indicating whether there is a next page available.
-    /// </summary>
-    /// <remarks>Returns false if the total count is unknown.</remarks>
-    public bool HasNextPage => TotalCount.HasValue
-        && PageSize > 0
-        && (long)CurrentPage * PageSize < TotalCount.Value;
+	/// <summary>
+	/// Gets a value indicating whether there is a next page available.
+	/// </summary>
+	/// <remarks>Returns false if the total count is unknown.</remarks>
+	public bool HasNextPage => TotalCount.HasValue
+		&& PageSize > 0
+		&& (long)CurrentPage * PageSize < TotalCount.Value;
 
-    /// <summary>
-    /// Gets a value indicating whether pagination is active in the query.
-    /// </summary>
-    public bool IsPaginated => Skip > 0 || Take > 0;
+	/// <summary>
+	/// Gets a value indicating whether pagination is active in the query.
+	/// </summary>
+	public bool IsPaginated => Skip > 0 || Take > 0;
 
-    /// <summary>
-    /// Gets the total number of pages based on the page size and total count.
-    /// </summary>
-    /// <remarks>Returns null if the total count is unknown or page size is zero.</remarks>
-    public int? TotalPages => TotalCount.HasValue && PageSize > 0
-        ? (int)(((long)TotalCount.Value + PageSize - 1) / PageSize)
-        : null;
+	/// <summary>
+	/// Gets the total number of pages based on the page size and total count.
+	/// </summary>
+	/// <remarks>Returns null if the total count is unknown or page size is zero.</remarks>
+	public int? TotalPages => TotalCount.HasValue && PageSize > 0
+		? (int)(((long)TotalCount.Value + PageSize - 1) / PageSize)
+		: null;
 }
 
 /// <summary>

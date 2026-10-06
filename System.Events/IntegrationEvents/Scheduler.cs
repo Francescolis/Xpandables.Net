@@ -17,7 +17,6 @@
 using System.Diagnostics;
 using System.Events.IntegrationEvents;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -472,16 +471,11 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			return;
 		}
 
-		// A run of failed retries only neither fails nor clears the count; as a half-open probe that published nothing, it
-		// reopens the breaker.
+		// A run of failed retries only neither fails nor clears the count (a half-open probe was settled above).
 		if (published > 0)
 		{
 			ResetBackoffDelay();
 			HandleCircuitBreakerSuccess();
-		}
-		else if (_circuitBreakerState == CircuitBreakerState.HalfOpen)
-		{
-			RecordCircuitBreakerFailure();
 		}
 
 		if (failed == 0)

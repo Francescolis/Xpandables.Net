@@ -39,8 +39,7 @@ public sealed partial class DataRepositoryRegistrationGenerator : IIncrementalGe
 			.CreateSyntaxProvider(
 				static (node, _) => node is ClassDeclarationSyntax { BaseList: not null },
 				static (syntaxContext, cancellationToken) => Parser.Parse(syntaxContext, cancellationToken))
-			.Where(static model => model is not null)
-			.Select(static (model, _) => model!)
+			.WhereNotNull()
 			.WithTrackingName(TypesStep);
 
 		context.RegisterSourceOutput(repositories.Collect(), static (sourceContext, models) =>

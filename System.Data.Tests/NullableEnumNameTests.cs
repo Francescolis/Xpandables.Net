@@ -16,7 +16,7 @@ public sealed class ReviewRow
 
 /// <summary>
 /// Under <see cref="NullSemantics.CSharp"/>, a nullable enum compared through <c>ToString()</c> matches what C# returns: a
-/// null <see cref="Nullable{T}"/> gives <c>""</c> (System.Data review D3b, spec Section 4).
+/// null <see cref="Nullable{T}"/> gives <c>""</c>.
 /// </summary>
 public sealed class NullableEnumNameTests
 {

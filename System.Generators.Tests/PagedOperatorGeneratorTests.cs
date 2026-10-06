@@ -115,7 +115,7 @@ public sealed class PagedOperatorGeneratorTests
 		}
 		""";
 
-	[Fact] // deferred minor AP20: the plan step had no tracking name, so its caching could not be checked
+	[Fact] // the plan step is tracked, so its caching is checked
 	public void UnrelatedEdit_KeepsThePlanUnchanged()
 	{
 		CSharpParseOptions parseOptions = new(LanguageVersion.Latest, DocumentationMode.Diagnose);

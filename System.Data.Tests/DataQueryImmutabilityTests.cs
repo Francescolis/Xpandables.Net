@@ -1,6 +1,6 @@
 ﻿namespace System.Data.Tests;
 
-/// <summary><see cref="DataQueryBuilder{TData}"/> is immutable: a base query can be branched (System.Data review D3b).</summary>
+/// <summary><see cref="DataQueryBuilder{TData}"/> is immutable: a base query can be branched.</summary>
 public sealed class DataQueryImmutabilityTests
 {
 	private static readonly LiteDataSqlBuilder Builder = new();

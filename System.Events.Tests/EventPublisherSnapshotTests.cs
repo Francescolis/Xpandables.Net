@@ -3,7 +3,7 @@
 /// <summary>The publisher's per-type handler snapshots follow subscribe and unsubscribe.</summary>
 public sealed class EventPublisherSnapshotTests
 {
-	[Fact] // guard: a snapshot must be invalidated
+	[Fact] // a snapshot must be invalidated
 	public async Task SubscribeAfterTheFirstPublish_IsSeen()
 	{
 		using var publisher = new EventPublisherSubscriber(new DynamicEventConsumerRegistry());
@@ -16,7 +16,7 @@ public sealed class EventPublisherSnapshotTests
 		Assert.Equal(1, calls);
 	}
 
-	[Fact] // guard
+	[Fact]
 	public async Task UnsubscribeAfterTheFirstPublish_IsNotCalled()
 	{
 		using var publisher = new EventPublisherSubscriber(new DynamicEventConsumerRegistry());
@@ -31,7 +31,7 @@ public sealed class EventPublisherSnapshotTests
 		Assert.Equal(1, calls);
 	}
 
-	[Fact] // guard
+	[Fact]
 	public async Task ConcurrentSubscribeAndPublish_NeverThrows()
 	{
 		using var publisher = new EventPublisherSubscriber(new DynamicEventConsumerRegistry());
@@ -54,7 +54,7 @@ public sealed class EventPublisherSnapshotTests
 		await churn;
 	}
 
-	[Fact] // guard: a change reaches the cached snapshots of the types derived from the subscribed one
+	[Fact] // a change reaches the cached snapshots of the types derived from the subscribed one
 	public async Task SubscribeToABaseType_AfterPublishingADerivedEvent_IsSeen()
 	{
 		using var publisher = new EventPublisherSubscriber(new DynamicEventConsumerRegistry());

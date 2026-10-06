@@ -341,7 +341,7 @@ public sealed class ValidatorGeneratorTests
 		Assert.Empty(consumer.Errors);
 	}
 
-	[Fact] // final review I1: [Obsolete]/[Experimental] validated types and validators were written unguarded
+	[Fact] // [Obsolete]/[Experimental] validated types and validators: the generated files disable their ids
 	public void ObsoleteAndExperimentalTypes_AreRegisteredWithTheirIdsSuppressed()
 	{
 		GeneratorRun run = Run(Usings + """
@@ -372,7 +372,7 @@ public sealed class ValidatorGeneratorTests
 		Assert.Contains("OrderAttributeValidator", registration, StringComparison.Ordinal);
 	}
 
-	[Fact] // final review I1: an error-form [Obsolete] validated type (CS0619) is reported, not written
+	[Fact] // an error-form [Obsolete] validated type (CS0619) is reported, not written
 	public void ErrorFormObsoleteValidatedType_ReportsXVA001()
 	{
 		GeneratorRun run = Run(Usings + """
@@ -390,7 +390,7 @@ public sealed class ValidatorGeneratorTests
 		Assert.Contains("[Obsolete] as an error", skipped.GetMessage(), StringComparison.Ordinal);
 	}
 
-	[Fact] // deferred minor E1-8: My.App and MyApp both generate MyAppValidatorRegistrations
+	[Fact] // My.App and MyApp both generate MyAppValidatorRegistrations
 	public void ReferencedAssemblyWithTheSameIdentifier_ReportsXGN001()
 	{
 		static string Library(string name) => Usings + $$"""
@@ -410,7 +410,7 @@ public sealed class ValidatorGeneratorTests
 		Assert.Contains("TwinLibValidatorRegistrations", collision.GetMessage(), StringComparison.Ordinal);
 	}
 
-	[Fact] // final review: typeof(X<>) is writable C#, not an unbuildable argument
+	[Fact] // typeof(X<>) is writable C#, not an unbuildable argument
 	public void UnboundGenericTypeof_IsRebuilt()
 	{
 		GeneratorRun run = Run(Usings + """
@@ -435,7 +435,7 @@ public sealed class ValidatorGeneratorTests
 		Assert.Contains("typeof(global::System.Collections.Generic.Dictionary<,>)", run.Output, StringComparison.Ordinal);
 	}
 
-	[Fact] // final review: a private type whose rules are all inherited was not reported
+	[Fact] // a private type whose rules are all inherited is reported
 	public void PrivateTypeWithInheritedRules_ReportsXVA001()
 	{
 		GeneratorRun run = Run(Usings + """
@@ -455,7 +455,7 @@ public sealed class ValidatorGeneratorTests
 		Assert.Contains(run.Result.Diagnostics, d => d.Id == "XVA001" && d.GetMessage().Contains("Derived", StringComparison.Ordinal));
 	}
 
-	[Fact] // final review: a [Display] the generated code cannot rebuild fell back to the property name silently
+	[Fact] // a [Display] the generated code cannot rebuild is reported, not replaced by the property name
 	public void UnbuildableDisplay_ReportsXVA003()
 	{
 		GeneratorRun run = Run(Usings + """
@@ -478,7 +478,7 @@ public sealed class ValidatorGeneratorTests
 		Assert.Contains(run.Result.Diagnostics, d => d.Id == "XVA003" && d.GetMessage().Contains("DisplayAttribute", StringComparison.Ordinal));
 	}
 
-	[Fact] // final review: an inherited unbuildable attribute was reported once per derived type, at the same location
+	[Fact] // an inherited unbuildable attribute is reported on each derived type, where it is declared
 	public void InheritedUnbuildableAttribute_IsReportedAtEachDerivedType()
 	{
 		CSharpCompilation library = Compile(Usings + """
@@ -509,7 +509,7 @@ public sealed class ValidatorGeneratorTests
 		Assert.Equal([6, 7], reported.Select(diagnostic => diagnostic.Location.GetLineSpan().StartLinePosition.Line).Order());
 	}
 
-	[Fact] // final review: the generated code re-raised CS0618 the user suppressed at the attribute
+	[Fact] // the generated code does not raise the CS0618 the user suppressed at the attribute
 	public void ObsoleteAttributeConstructor_GeneratedCodeIsWarningFree()
 	{
 		GeneratorRun run = Run(Usings + """

@@ -74,6 +74,59 @@ public sealed class StateAndCachePassTests
 		Assert.Same(value, stored);
 	}
 
+	[Fact]
+	public void ContextWithAnOwner_StatesEnterAndExitTheOwner_EventsComeFromIt()
+	{
+		var owner = new Owner();
+		List<object?> senders = [];
+		owner.StateTransitioning += (sender, _) => senders.Add(sender);
+		owner.StateTransitioned += (sender, _) => senders.Add(sender);
+
+		owner.TransitionToState(new OwnedB());
+
+		Assert.Equal(["enter A", "exit A", "enter B"], owner.Visits);
+		Assert.All(senders, sender => Assert.Same(owner, sender));
+		Assert.Equal(2, senders.Count);
+	}
+
+	public sealed class Owner : IStateContext<OwnedState>
+	{
+		private readonly Inner _inner;
+
+		public Owner() => _inner = new Inner(new OwnedA(), this);
+
+		public List<string> Visits { get; } = [];
+
+		public OwnedState CurrentState => _inner.CurrentState;
+
+		public event EventHandler<StateTransitionEventArgs>? StateTransitioning
+		{
+			add => _inner.StateTransitioning += value;
+			remove => _inner.StateTransitioning -= value;
+		}
+
+		public event EventHandler<StateTransitionEventArgs>? StateTransitioned
+		{
+			add => _inner.StateTransitioned += value;
+			remove => _inner.StateTransitioned -= value;
+		}
+
+		public void TransitionToState(OwnedState state) => _inner.TransitionToState(state);
+
+		private sealed class Inner(OwnedState initialState, Owner owner) : StateContext<OwnedState>(initialState, owner);
+	}
+
+	public abstract class OwnedState : State<Owner>
+	{
+		protected override void OnEnteringStateContext(Owner context) => context.Visits.Add($"enter {GetType().Name[^1]}");
+
+		protected override void OnExitingStateContext(Owner context) => context.Visits.Add($"exit {GetType().Name[^1]}");
+	}
+
+	public sealed class OwnedA : OwnedState;
+
+	public sealed class OwnedB : OwnedState;
+
 	public sealed class Machine(MachineState initial) : StateContext<MachineState>(initial);
 
 	public abstract class MachineState : State<Machine>;

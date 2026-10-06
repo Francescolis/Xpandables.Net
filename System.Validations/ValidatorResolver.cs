@@ -32,9 +32,6 @@ public sealed class ValidatorResolver<[DynamicallyAccessedMembers(DynamicallyAcc
 	where TArgument : class, IRequiresValidation
 {
 	/// <inheritdoc/>
-	public Type TargetType => typeof(TArgument);
-
-	/// <inheritdoc/>
 	public IValidator? Resolve(IServiceProvider serviceProvider)
 	{
 		ArgumentNullException.ThrowIfNull(serviceProvider);

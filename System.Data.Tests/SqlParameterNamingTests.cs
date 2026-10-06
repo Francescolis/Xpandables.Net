@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -21,14 +21,8 @@ namespace System.Data.Tests;
 /// Pins that generated parameter names are unique within a single statement.
 /// </summary>
 /// <remarks>
-/// <para>The name counter used to be a <see cref="ThreadStaticAttribute"/> field shared by every builder instance
-/// on the thread, reset at the top of each public Build method. No current call path re-enters a Build method
-/// mid-statement, so these tests pass against that implementation too: they pin an invariant rather than reproduce
-/// a live defect.</para>
-/// <para>They are still worth having. Deriving the name from the accumulated parameter list makes uniqueness a
-/// property of the statement being built rather than of a shared mutable static, so the invariant now holds by
-/// construction — including for derived builders outside this assembly, which the previous design left free to
-/// break it.</para>
+/// <para>The name derives from the statement's accumulated parameter list, so uniqueness is a property of the statement
+/// being built, not of shared state: it holds by construction, for derived builders outside this assembly too.</para>
 /// </remarks>
 public sealed class SqlParameterNamingTests
 {

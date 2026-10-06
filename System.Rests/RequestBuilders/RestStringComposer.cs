@@ -37,7 +37,7 @@ public sealed class RestStringComposer(IJsonSerializerContext jsonSerializerCont
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		return context.Request is IRestString
-			&& (context.Attribute.Location & Location.Body) == Location.Body
+			&& context.Attribute.Location.Includes(Location.Body)
 			&& context.Attribute.BodyFormat == BodyFormat.String;
 	}
 	/// <inheritdoc/>

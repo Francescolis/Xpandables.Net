@@ -126,6 +126,35 @@ public sealed class ExceptionRecoveryTests
 		Assert.Equal(["DISPOSED"], log.Entries);
 	}
 
+	[Fact]
+	public async Task PagedDispose_DisposesTheSource_WhenTheItemsFailToDispose()
+	{
+		var log = new CoreLog();
+		var source = new TrackingPagedEnumerable<string>(Paged(FailingToDispose()), log);
+
+		IAsyncPagedEnumerable<string> paged = new PagedExceptionBehavior<RecoveryPaged, string>(new RecoveryFallback("fallback"))
+			.HandleAsync(new RecoveryPaged(), () => source);
+		IAsyncPagedEnumerator<string> enumerator = paged.GetAsyncEnumerator();
+		Assert.True(await enumerator.MoveNextAsync());
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() => paged.DisposeAsync().AsTask());
+
+		Assert.Equal(["DISPOSED"], log.Entries);
+	}
+
+	private static FailingToDisposeItems FailingToDispose() => new();
+
+	private sealed class FailingToDisposeItems : IAsyncEnumerable<string>, IAsyncEnumerator<string>
+	{
+		public string Current => "a";
+
+		public IAsyncEnumerator<string> GetAsyncEnumerator(CancellationToken cancellationToken = default) => this;
+
+		public ValueTask<bool> MoveNextAsync() => ValueTask.FromResult(true);
+
+		public ValueTask DisposeAsync() => ValueTask.FromException(new InvalidOperationException("items disposal failed"));
+	}
+
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static ValueTask<string> ThrowFromTheSource() => throw new InvalidOperationException("original");
 

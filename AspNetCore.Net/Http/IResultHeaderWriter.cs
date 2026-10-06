@@ -19,18 +19,18 @@ using System.Results;
 namespace Microsoft.AspNetCore.Http;
 
 /// <summary>
-/// Defines a contract for writing result headers to an HTTP response asynchronously.
+/// Defines a contract for writing the status and headers of a result to an HTTP response.
 /// </summary>
-/// <remarks>Implementations of this interface are responsible for serializing and writing header information
-/// based on the provided result. This is typically used in middleware or endpoint logic to customize response
-/// headers according to the outcome of an operation.</remarks>
+/// <remarks>The result filters and the result middleware call it before the body is written: it writes the response
+/// status, the content type, the location and the result's headers, never the body (a success's value, or a failure's
+/// problem details). <see cref="ResultHeaderWriter"/> is the implementation used when none is registered.</remarks>
 public interface IResultHeaderWriter
 {
 	/// <summary>
-	/// Asynchronously writes the specified result to the HTTP response for the given context.
+	/// Writes the status, content type, location and headers of <paramref name="result"/> to the response.
 	/// </summary>
 	/// <param name="context">The HTTP context representing the current request and response. Cannot be null.</param>
-	/// <param name="result">The result to be written to the response. Cannot be null.</param>
+	/// <param name="result">The result whose status and headers are written. Cannot be null.</param>
 	/// <returns>A task that represents the asynchronous write operation.</returns>
 	Task WriteAsync(HttpContext context, Result result);
 }

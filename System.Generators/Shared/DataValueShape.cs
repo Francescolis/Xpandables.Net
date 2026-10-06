@@ -91,7 +91,7 @@ internal sealed record DataValueShape(ITypeSymbol Primitive, string WrapFormat, 
 
 	/// <summary>Determines whether <paramref name="type"/> carries <c>[DataValue]</c> itself.</summary>
 	public static bool IsDeclaredOn(ITypeSymbol type) =>
-		type.GetAttributes().Any(static attribute => attribute.AttributeClass?.ToDisplayString() == AttributeMetadataName);
+		type.GetAttributes().Any(static attribute => Symbols.IsNamed(attribute.AttributeClass, AttributeMetadataName));
 
 	/// <summary>
 	/// Collects the fully qualified names of the types declared by <c>[assembly: DataValue(typeof(T))]</c> in the compilation
@@ -120,7 +120,7 @@ internal sealed record DataValueShape(ITypeSymbol Primitive, string WrapFormat, 
 	{
 		foreach (AttributeData attribute in assembly.GetAttributes())
 		{
-			if (attribute.AttributeClass?.ToDisplayString() == AttributeMetadataName
+			if (Symbols.IsNamed(attribute.AttributeClass, AttributeMetadataName)
 				&& attribute.ConstructorArguments.Length == 1
 				&& attribute.ConstructorArguments[0].Value is INamedTypeSymbol declared)
 			{

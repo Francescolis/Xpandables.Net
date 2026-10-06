@@ -145,7 +145,7 @@ public sealed class EventConsumerRegistryTests
         Assert.Single(((IEventConsumerRegistry)sut).GetWrappers(typeof(RegistryDerivedEvent)));
     }
 
-    [Fact] // guard: the composite cache must see a later registration
+    [Fact] // the composite cache must see a later registration
     public void Composite_SeesARegistrationAfterTheFirstLookup()
     {
         var dynamicRegistry = new DynamicEventConsumerRegistry();

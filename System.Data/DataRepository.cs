@@ -243,9 +243,8 @@ public class DataRepository<TData>(
 			CancellationToken outer,
 			[EnumeratorCancellation] CancellationToken ct = default)
 		{
-			// Honour both the token captured when the query was created and the one supplied at
-			// enumeration. Binding only the captured one made `WithCancellation(...)` silently
-			// ineffective for every consumer of a paged query.
+			// Both the token captured when the query was created and the one supplied at enumeration
+			// (WithCancellation) cancel it.
 			using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(outer, ct);
 			CancellationToken token = linked.Token;
 

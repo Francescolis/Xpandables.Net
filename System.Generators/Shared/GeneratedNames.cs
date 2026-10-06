@@ -14,8 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Collections.Immutable;
-
 using Microsoft.CodeAnalysis;
 
 namespace System.Generators;
@@ -48,13 +46,8 @@ internal static class GeneratedNames
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 
-			ImmutableArray<string> aliases = compilation.GetMetadataReference(assembly)?.Properties.Aliases ?? [];
-			if (!aliases.IsEmpty && !aliases.Contains("global"))
-			{
-				continue;
-			}
-
-			if (assembly.GetTypeByMetadataName(metadataName) is { } type && compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
+			if (Symbols.IsGloballyNamed(compilation, assembly)
+				&& assembly.GetTypeByMetadataName(metadataName) is { } type && compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
 			{
 				names.Add(assembly.Name);
 			}

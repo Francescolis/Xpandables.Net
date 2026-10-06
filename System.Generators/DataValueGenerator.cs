@@ -34,24 +34,19 @@ public sealed partial class DataValueGenerator : IIncrementalGenerator
 	/// <summary>The tracking name of the step that turns one declaration into its value models.</summary>
 	internal const string ValuesStep = "DataValueTypes";
 
-	private const string AttributeMetadataName = "System.Data.DataValueAttribute";
-
 	/// <inheritdoc/>
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
 		IncrementalValuesProvider<ValueModel> values = context.SyntaxProvider
 			.ForAttributeWithMetadataName(
-				AttributeMetadataName,
+				DataValueShape.AttributeMetadataName,
 				static (node, _) => node is TypeDeclarationSyntax or CompilationUnitSyntax,
 				static (syntaxContext, cancellationToken) => Parser.Parse(syntaxContext, cancellationToken))
 			.SelectMany(static (models, _) => models.Items)
 			.WithTrackingName(ValuesStep);
 
-		IncrementalValueProvider<string> assemblyName = context.CompilationProvider
-			.Select(static (compilation, _) => compilation.AssemblyName ?? "Assembly");
-
 		context.RegisterSourceOutput(
-			values.Collect().Combine(assemblyName),
+			values.Collect().Combine(context.AssemblyName()),
 			static (sourceContext, input) => Emit(sourceContext, input.Left, input.Right));
 	}
 
@@ -59,18 +54,10 @@ public sealed partial class DataValueGenerator : IIncrementalGenerator
 	{
 		var emitted = new List<ValueModel>();
 		var seen = new HashSet<string>(StringComparer.Ordinal);
-		var reported = new HashSet<DiagnosticInfo>();
+		DiagnosticInfo.ReportDistinct(context, values.SelectMany(static value => value.Diagnostics.Items));
 
 		foreach (ValueModel value in values)
 		{
-			foreach (DiagnosticInfo diagnostic in value.Diagnostics)
-			{
-				if (reported.Add(diagnostic))
-				{
-					context.ReportDiagnostic(diagnostic.ToDiagnostic());
-				}
-			}
-
 			// A type declared twice (on itself and on the assembly) is registered once.
 			if (value.Diagnostics.Items.Length == 0 && seen.Add(value.FullyQualifiedName))
 			{

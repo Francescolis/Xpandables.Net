@@ -19,8 +19,8 @@ using static System.Rests.RestSettings;
 namespace System.Rests.RequestBuilders;
 
 /// <summary>
-/// Composes the HTTP request body as URL-encoded form data based on the request context. It adds the content to the
-/// message or a multipart form.
+/// Composes the body of an <see cref="IRestFormUrlEncoded"/> request (<see cref="BodyFormat.FormUrlEncoded"/>) as
+/// URL-encoded form data.
 /// </summary>
 public sealed class RestFormUrlEncodedComposer : IRestRequestComposer
 {
@@ -32,7 +32,7 @@ public sealed class RestFormUrlEncodedComposer : IRestRequestComposer
     {
         ArgumentNullException.ThrowIfNull(context);
         return context.Request is IRestFormUrlEncoded
-            && (context.Attribute.Location & Location.Body) == Location.Body
+            && context.Attribute.Location.Includes(Location.Body)
             && context.Attribute.BodyFormat == BodyFormat.FormUrlEncoded;
     }
 

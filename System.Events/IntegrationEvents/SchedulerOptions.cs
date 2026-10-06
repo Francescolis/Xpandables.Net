@@ -129,7 +129,7 @@ public sealed record SchedulerOptions
 	/// <summary>
 	/// Gets a value indicating whether backoff delays are randomized.
 	/// </summary>
-	/// <remarks>Full jitter is applied when enabled, spreading the delay uniformly between the base delay
+	/// <remarks>When enabled, the delay is spread uniformly between the base delay
 	/// and the computed ceiling. Disable it only when reproducible timing matters more than avoiding
 	/// synchronized retries across workers.</remarks>
 	public bool UseBackoffJitter { get; set; } = true;

@@ -38,7 +38,7 @@ public static class MaterializationExtensions
 	/// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
 	/// <returns>The same paged enumerable with pre-computed pagination metadata.</returns>
 	/// <remarks>
-	/// PERFORMANCE: Use this when you know pagination will be accessed multiple times or before enumeration starts.
+	/// Use this when you know pagination will be accessed multiple times or before enumeration starts.
 	/// This triggers the lazy computation mechanism once and caches the result.
 	/// </remarks>
 	public static async ValueTask<IAsyncPagedEnumerable<TSource>> PrecomputePaginationAsync<TSource>(this IAsyncPagedEnumerable<TSource> source,
@@ -46,8 +46,6 @@ public static class MaterializationExtensions
 	{
 		ArgumentNullException.ThrowIfNull(source);
 
-		// Force pagination computation by calling GetPaginationAsync
-		// This will trigger the lazy computation and cache the result
 		_ = await source.GetPaginationAsync(cancellationToken).ConfigureAwait(false);
 
 		return source;
@@ -61,7 +59,7 @@ public static class MaterializationExtensions
 	/// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
 	/// <returns>A new paged enumerable with all items materialized and accurate pagination.</returns>
 	/// <remarks>
-	/// PERFORMANCE: This loads all items into memory. Use for:
+	/// This loads all items into memory. Use for:
 	/// - Small to medium datasets (typically &lt; 10,000 items)
 	/// - Scenarios requiring multiple enumerations
 	/// - When accurate total count is critical
@@ -77,17 +75,10 @@ public static class MaterializationExtensions
 	/// </para>
 	/// </remarks>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="source"/> is null.</exception>
-	public static async ValueTask<IAsyncPagedEnumerable<TSource>> MaterializeAsync<TSource>(
+	public static ValueTask<IAsyncPagedEnumerable<TSource>> MaterializeAsync<TSource>(
 		this IAsyncPagedEnumerable<TSource> source,
-		CancellationToken cancellationToken = default)
-	{
-		ArgumentNullException.ThrowIfNull(source);
-
-		List<TSource> items = await source.ToListAsync(cancellationToken).ConfigureAwait(false);
-		Pagination pagination = Pagination.FromTotalCount(items.Count);
-
-		return new AsyncPagedEnumerable<TSource>(items.ToAsyncEnumerable(), pagination, PaginationStrategy.Manual);
-	}
+		CancellationToken cancellationToken = default) =>
+		source.ToMaterializedAsyncPagedEnumerableAsync(cancellationToken);
 
 	/// <summary>
 	/// Materializes the async paged enumerable into memory with custom page size.
@@ -99,34 +90,18 @@ public static class MaterializationExtensions
 	/// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
 	/// <returns>A new paged enumerable with all items materialized.</returns>
 	/// <remarks>
-	/// PERFORMANCE: This loads every item of the source into memory; the page size and current page only describe
+	/// This loads every item of the source into memory; the page size and current page only describe
 	/// them in the pagination (<c>Pagination.Create(pageSize, currentPage, totalCount: itemCount)</c>). Apply
 	/// <c>Skip</c>/<c>Take</c> first to materialize a single page.
 	/// </remarks>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="source"/> is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="pageSize"/> or <paramref name="currentPage"/> is less than or equal to zero.</exception>
-	public static async ValueTask<IAsyncPagedEnumerable<TSource>> MaterializeAsync<TSource>(
+	public static ValueTask<IAsyncPagedEnumerable<TSource>> MaterializeAsync<TSource>(
 		this IAsyncPagedEnumerable<TSource> source,
 		int pageSize,
 		int currentPage = 1,
-		CancellationToken cancellationToken = default)
-	{
-		ArgumentNullException.ThrowIfNull(source);
-		ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageSize);
-		ArgumentOutOfRangeException.ThrowIfNegativeOrZero(currentPage);
-
-		// Enumerate and collect all items
-		List<TSource> items = await source.ToListAsync(cancellationToken).ConfigureAwait(false);
-
-		// Create pagination with accurate count and specified page size
-		var pagination = Pagination.Create(
-			pageSize: pageSize,
-			currentPage: currentPage,
-			totalCount: items.Count);
-
-		// Return new paged enumerable with materialized items
-		return new AsyncPagedEnumerable<TSource>(items.ToAsyncEnumerable(), pagination, PaginationStrategy.Manual);
-	}
+		CancellationToken cancellationToken = default) =>
+		source.ToMaterializedAsyncPagedEnumerableAsync(pageSize, currentPage, cancellationToken);
 
 	/// <summary>
 	/// Converts an async enumerable to a materialized paged enumerable with accurate pagination.
@@ -136,7 +111,7 @@ public static class MaterializationExtensions
 	/// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
 	/// <returns>A paged enumerable with all items materialized.</returns>
 	/// <remarks>
-	/// PERFORMANCE: This is a convenience method that enumerates the source once,
+	/// This is a convenience method that enumerates the source once,
 	/// counts items, and creates a paged enumerable with accurate pagination metadata.
 	/// Best for small to medium datasets where accurate count is needed.
 	/// </remarks>
@@ -147,13 +122,9 @@ public static class MaterializationExtensions
 	{
 		ArgumentNullException.ThrowIfNull(source);
 
-		// Enumerate and collect all items in one pass
 		List<TSource> items = await source.ToListAsync(cancellationToken).ConfigureAwait(false);
-
-		// Create pagination with accurate count
 		var pagination = Pagination.FromTotalCount(items.Count);
 
-		// Return paged enumerable with pre-materialized items
 		return new AsyncPagedEnumerable<TSource>(items.ToAsyncEnumerable(), pagination, PaginationStrategy.Manual);
 	}
 
@@ -178,10 +149,7 @@ public static class MaterializationExtensions
 		ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageSize);
 		ArgumentOutOfRangeException.ThrowIfNegativeOrZero(currentPage);
 
-		// Enumerate and collect all items
 		List<TSource> items = await source.ToListAsync(cancellationToken).ConfigureAwait(false);
-
-		// Create pagination with specified parameters
 		var pagination = Pagination.Create(
 			pageSize: pageSize,
 			currentPage: currentPage,

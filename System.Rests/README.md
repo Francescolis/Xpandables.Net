@@ -275,8 +275,9 @@ static readonly IRestRequestStream<Event> Events = RestRequestBuilder.CreateStre
 | `RequiresAuthorization()` | Marks the request secured, the header being supplied at send time (see [Authentication](#-authentication-and-authorization)) |
 | `WithScheme(scheme)` | Scheme of a secured request (`Bearer` by default) |
 
-`Build()` throws `InvalidOperationException` when the method or the path is missing. `WithPathParameter`,
-`WithQueryParameter` and `WithCookie` throw `ArgumentException` on a duplicate key; the dictionary overloads overwrite.
+`Build()` throws `InvalidOperationException` when the method or the path is missing. The last call wins: a parameter,
+query parameter or cookie set again replaces the earlier value, and a path, authentication header or headers replace
+the factory set for them earlier (and the other way round).
 The location is computed from what the request carries (`Query` for GET, DELETE, HEAD, OPTIONS and TRACE). Each
 factory runs once per send against the services of the caller, so a per-user token or a per-tenant path never leaks
 between concurrent sends. `RequiresAuthentication` sets the `Authorization` header: a header with a parameter is sent
@@ -548,7 +549,8 @@ var rename = new RenameUser(userId, "Jane") { PatchOperationsBuilder = r => [Pat
 ```
 
 The body is a JSON array sent with the attribute's `ContentType`: `application/json-patch+json` for `[RestPatch]`. Each
-operation is written with `op`, `from` (when set), `path` and `value` (when not null). Values are written as JSON:
+operation is written with `op`, `from` (when set), `path` and `value` (always for `add`, `replace` and `test`, `null`
+included, as RFC 6902 requires; otherwise when set). Values are written as JSON:
 primitives (`string`, `char`, `bool`, `byte`, `sbyte`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`, `float`,
 `double`, `decimal`, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`) directly; enums and any other type
 (`Half`, `Int128`, arrays…) through the metadata of your `IJsonSerializerContext` (register it with
@@ -649,7 +651,7 @@ per-attempt timeout.
 
 | Option | Default | Meaning |
 |--------|---------|---------|
-| `Timeout` | 30 s | Total budget of a send, every retry included (enforced by `RestClient`); the `HttpClient.Timeout` (100 s by default) and a handler's `ConnectTimeout` still apply, with the same `408` |
+| `Timeout` | 30 s | Total budget of a send, every retry included (enforced by `RestClient`); positive, at most about 49.7 days (`ArgumentOutOfRangeException` otherwise); the `HttpClient.Timeout` (100 s by default) and a handler's `ConnectTimeout` still apply, with the same `408` |
 | `PerAttemptTimeout` | `null` | Timeout of one attempt; must be shorter than `Timeout` for retries to be reachable |
 | `AttemptTimeout` | (computed) | `PerAttemptTimeout` when set to a positive value; otherwise `Timeout` divided by the attempts (`MaxRetryAttempts + 1` when `Retry` is set, else 1), never below 1 s |
 | `Retry` | `null` | Retry policy; `null` disables it |

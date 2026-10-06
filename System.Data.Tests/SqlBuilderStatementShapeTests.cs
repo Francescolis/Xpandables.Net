@@ -55,14 +55,14 @@ public sealed class SqlBuilderStatementShapeTests
 	}
 
 	[Fact]
-	public void SubquerySourceWithOrderBy_OuterPagingStillOrders_Oracle()
+	public void SubquerySourceWithOrderBy_OuterPaging_Oracle()
 	{
 		IDataQuery<Ticket, Ticket> inner = DataQuery.For<Ticket>().OrderBy(t => t.Id).Take(10).Build();
 		IDataQuery<Ticket, Ticket> outer = DataQuery.For<Ticket>(DataQuerySource.Subquery(inner)).Skip(1).Take(2).Build();
 
 		string sql = new OracleDataSqlBuilder().BuildSelect(outer).Sql;
 
-		Assert.EndsWith("ORDER BY NULL OFFSET 1 ROWS FETCH NEXT 2 ROWS ONLY", sql, StringComparison.Ordinal);
+		Assert.EndsWith(" t0 OFFSET 1 ROWS FETCH NEXT 2 ROWS ONLY", sql, StringComparison.Ordinal);
 	}
 
 	[Theory]

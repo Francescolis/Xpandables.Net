@@ -39,7 +39,6 @@ public interface IEventConverter
 	/// <returns>A data representation of the specified event. The returned data event should accurately reflect the properties and information contained in the original event, formatted according to the requirements of the data event structure.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the event parameter is null.</exception>
 	/// <exception cref="InvalidOperationException">Thrown when the conversion process fails due to issues such as serialization errors or missing required information in the event.</exception>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
 	IDataEvent ConvertEventToData(IEvent @event);
 
 	/// <summary>
@@ -49,7 +48,6 @@ public interface IEventConverter
 	/// <returns>An event representation of the specified data event. The returned event should accurately reflect the properties and information contained in the original data event, formatted according to the requirements of the event structure.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the data event parameter is null.</exception>
 	/// <exception cref="InvalidOperationException">Thrown when the conversion process fails due to issues such as deserialization errors or missing required information in the data event.</exception>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
 	IEvent ConvertDataToEvent(IDataEvent @event);
 }
 
@@ -66,8 +64,7 @@ public interface IEventConverter<TDataEvent, TEvent> : IEventConverter
 	where TDataEvent : class, IDataEvent
 	where TEvent : class, IEvent
 {
-
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "Derived from TDataEvent for every implementer: there is nothing for a derived type to call or replace.")]
 	string IEventConverter.EventDataType => typeof(TDataEvent).Name;
 
 	/// <summary>
@@ -75,7 +72,6 @@ public interface IEventConverter<TDataEvent, TEvent> : IEventConverter
 	/// </summary>
 	/// <param name="event">The event to convert. Cannot be null.</param>
 	/// <returns>A data representation of the specified event.</returns>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
 	TDataEvent ConvertEventToData(TEvent @event);
 
 	[EditorBrowsable(EditorBrowsableState.Never)]
@@ -94,7 +90,6 @@ public interface IEventConverter<TDataEvent, TEvent> : IEventConverter
 	/// </summary>
 	/// <param name="event">The data event to convert. Cannot be null.</param>
 	/// <returns>An event of type TEvent that represents the converted data event.</returns>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
 	TEvent ConvertDataToEvent(TDataEvent @event);
 
 	[EditorBrowsable(EditorBrowsableState.Never)]

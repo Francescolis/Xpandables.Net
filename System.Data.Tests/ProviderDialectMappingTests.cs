@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -21,11 +21,8 @@ namespace System.Data.Tests;
 /// Covers the single provider-to-dialect mapping.
 /// </summary>
 /// <remarks>
-/// Two implementations previously disagreed. <c>DataConnectionFactory</c> silently defaulted anything
-/// unrecognised to <see cref="SqlDialect.SqlServer"/>, while <c>DataSqlBuilderFactory</c> uppercased its input
-/// before comparing it against the mixed-case <c>DbProviders</c> constants — leaving those four comparisons
-/// unreachable and SQLite unmapped altogether, so <c>Microsoft.Data.Sqlite</c> threw "Unknown database provider"
-/// even though a SQLite builder and an <c>AddXDataConnectionSQLite</c> helper both exist.
+/// An unrecognised provider is rejected, never mapped to <see cref="SqlDialect.SqlServer"/>, and names are compared
+/// case-insensitively.
 /// </remarks>
 public sealed class ProviderDialectMappingTests
 {

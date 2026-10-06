@@ -190,14 +190,7 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 	/// <param name="key">The key of the element to get.</param>
 	/// <returns>The <see cref="ElementEntry"/> associated with the specified key, or <c>null</c> if the key is not found.</returns>
 	/// <exception cref="ArgumentException">Thrown when key is null or empty.</exception>
-	public ElementEntry? this[string key]
-	{
-		get
-		{
-			ArgumentException.ThrowIfNullOrEmpty(key);
-			return TryGetEntry(key, out ElementEntry? entry) ? entry : null;
-		}
-	}
+	public ElementEntry? this[string key] => TryGetEntry(key, out ElementEntry? entry) ? entry : null;
 
 	/// <summary>
 	/// Tries to get the <see cref="ElementEntry"/> associated with the specified key.
@@ -205,8 +198,10 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 	/// <param name="key">The key to locate.</param>
 	/// <param name="entry">When this method returns, contains the entry associated with the specified key, if the key is found; otherwise, <see langword="null"/>.</param>
 	/// <returns><c>true</c> if the collection contains an entry with the specified key; otherwise, <c>false</c>.</returns>
+	/// <exception cref="ArgumentException">Thrown when key is null or empty.</exception>
 	public bool TryGetEntry(string key, [NotNullWhen(true)] out ElementEntry? entry)
 	{
+		ArgumentException.ThrowIfNullOrEmpty(key);
 		lock (_entries)
 		{
 			int index = IndexOf(key);
@@ -226,6 +221,7 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 	/// </summary>
 	/// <param name="key">The key of the element entry to get.</param>
 	/// <returns>The element entry if found; otherwise, <see langword="null"/>.</returns>
+	/// <exception cref="ArgumentException">Thrown when key is null or empty.</exception>
 	public ElementEntry? TryGetEntry(string key) =>
 		TryGetEntry(key, out ElementEntry? entry) ? entry : null;
 
@@ -397,8 +393,10 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 	/// </summary>
 	/// <param name="key">The key to locate.</param>
 	/// <returns><c>true</c> if the collection contains an entry with the specified key; otherwise, <c>false</c>.</returns>
+	/// <exception cref="ArgumentException">Thrown when key is null or empty.</exception>
 	public bool ContainsKey(string key)
 	{
+		ArgumentException.ThrowIfNullOrEmpty(key);
 		lock (_entries)
 		{
 			return IndexOf(key) >= 0;

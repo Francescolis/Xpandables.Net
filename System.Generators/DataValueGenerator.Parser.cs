@@ -82,7 +82,7 @@ public sealed partial class DataValueGenerator
 			string fullName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 			string displayName = fullName.Replace("global::", string.Empty);
 
-			if (Unsupported(type, compilation) is { } reason)
+			if (ColumnTypes.Unregistrable(type, compilation) is { } reason)
 			{
 				return Failed(DiagnosticInfo.Create(_unsupportedType, location, displayName, reason));
 			}
@@ -118,33 +118,6 @@ public sealed partial class DataValueGenerator
 					.ToEquatableArray());
 
 			ValueModel Failed(DiagnosticInfo diagnostic) => new(fullName, string.Empty, string.Empty, string.Empty, new[] { diagnostic }.ToEquatableArray());
-		}
-
-		private static string? Unsupported(INamedTypeSymbol type, Compilation compilation)
-		{
-			if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct))
-			{
-				return "it must be a class or a struct";
-			}
-
-			for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
-			{
-				if (current.IsGenericType)
-				{
-					return "generic types are not supported";
-				}
-			}
-
-			if (type.IsAbstract || type.IsStatic)
-			{
-				return "the type must be concrete and instantiable";
-			}
-
-			return type.IsFileLocal || !compilation.IsSymbolAccessibleWithin(type, compilation.Assembly)
-				? "generated code in its assembly cannot access it"
-				: Usage.IsErrorObsolete(type)
-					? "it is [Obsolete] as an error, which generated code cannot reference"
-					: null;
 		}
 	}
 }

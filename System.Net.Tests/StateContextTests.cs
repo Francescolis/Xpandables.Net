@@ -121,4 +121,15 @@ public sealed class StateContextTests
 		protected override void OnStateTransitioned(TestState? previousState, TestState currentState) =>
 			Log.Add($"OnTransitioned {previousState?.Name}->{currentState.Name} current={CurrentState.Name}");
 	}
+
+	[Fact]
+	public void Constructor_EntersTheInitialState_WithoutTransitionHooksOrEvents()
+	{
+		var a = new TestState("A");
+
+		var context = new TestContext(a);
+
+		Assert.Equal(["Enter A"], context.Log);
+		Assert.Same(a, context.CurrentState);
+	}
 }

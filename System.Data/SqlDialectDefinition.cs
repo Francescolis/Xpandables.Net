@@ -113,6 +113,20 @@ public abstract class SqlDialectDefinition
 	/// <remarks>A builder quotes each identifier once and reuses the result: it must depend on the identifier alone.</remarks>
 	public abstract string QuoteIdentifier(string identifier);
 
+	/// <summary>
+	/// Quotes <paramref name="identifier"/> between <paramref name="open"/> and <paramref name="close"/>: quotes already
+	/// around it are removed, and a <paramref name="close"/> inside it is doubled so that the name cannot end early.
+	/// </summary>
+	/// <param name="identifier">The identifier, quoted or not.</param>
+	/// <param name="open">The opening quote character.</param>
+	/// <param name="close">The closing quote character.</param>
+	/// <returns>The quoted identifier.</returns>
+	protected static string Quote(string identifier, char open, char close)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
+		return $"{open}{identifier.Trim(open, close).Replace(new string(close, 1), new string(close, 2), StringComparison.Ordinal)}{close}";
+	}
+
 	/// <summary>Writes a table's name, qualified by its schema when it has one.</summary>
 	/// <param name="schema">The table's schema (<c>[Table(Schema = …)]</c>), or <see langword="null"/>.</param>
 	/// <param name="table">The table.</param>
@@ -325,10 +339,21 @@ public abstract class SqlDialectDefinition
 		}
 	}
 
-	/// <summary>Escapes the <c>LIKE</c> wildcards of a text matched literally. Default: none; every built-in overrides it.</summary>
+	/// <summary>
+	/// Escapes the <c>LIKE</c> wildcards of a text matched literally. Default: a backslash before <c>\</c>, <c>%</c> and
+	/// <c>_</c>, the escape character of PostgreSQL's and MySQL's <c>LIKE</c>, and of a <c>LIKE</c> written with
+	/// <c>ESCAPE '\'</c>.
+	/// </summary>
 	/// <param name="value">The raw text.</param>
 	/// <returns>The escaped text.</returns>
-	public virtual string EscapeLikePattern(string value) => value;
+	public virtual string EscapeLikePattern(string value)
+	{
+		ArgumentNullException.ThrowIfNull(value);
+		return value
+			.Replace("\\", "\\\\", StringComparison.Ordinal)
+			.Replace("%", "\\%", StringComparison.Ordinal)
+			.Replace("_", "\\_", StringComparison.Ordinal);
+	}
 
 	/// <summary>
 	/// Writes a date component. <see cref="SqlDatePart.DayOfWeek"/> must match <see cref="DayOfWeek"/> (0 = Sunday); the

@@ -4,6 +4,7 @@ using System.Diagnostics;
 
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -21,6 +22,41 @@ public sealed class EventContextMiddlewareTests
 
 		Assert.Equal(kept ? value : null, seen.CorrelationId);
 		Assert.Equal(kept, context.Response.Headers.ContainsKey("traceparent"));
+	}
+
+	[Fact] // UseExceptionHandler clears the response, its headers with it, before writing the error
+	public async Task CorrelationHeader_SurvivesAResponseClearedBeforeItStarts()
+	{
+		AsyncLocalCorrelationContextAccessor accessor = new();
+		EventContextMiddleware sut = new(accessor, new CountingOptionsMonitor(new EventContextOptions()));
+		StartingResponseFeature response = new();
+		DefaultHttpContext context = new();
+		context.Features.Set<IHttpResponseFeature>(response);
+		context.Request.Headers["traceparent"] = "abc";
+
+		await sut.InvokeAsync(context, static context =>
+		{
+			context.Response.Clear();
+			return Task.CompletedTask;
+		});
+		await response.StartAsync();
+
+		Assert.Equal("abc", context.Response.Headers["traceparent"]);
+	}
+
+	private sealed class StartingResponseFeature : HttpResponseFeature
+	{
+		private readonly List<(Func<object, Task> Callback, object State)> _starting = [];
+
+		public override void OnStarting(Func<object, Task> callback, object state) => _starting.Add((callback, state));
+
+		public async Task StartAsync()
+		{
+			foreach ((Func<object, Task> callback, object state) in Enumerable.Reverse(_starting))
+			{
+				await callback(state);
+			}
+		}
 	}
 
 	[Fact]

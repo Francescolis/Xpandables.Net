@@ -72,13 +72,13 @@ public class ResultBenchmarks
 		_nativeSuccess.Status == HttpStatusCode.OK ? new(_nativeSuccess.Value!.Name, _nativeSuccess.Status) : new(default, _nativeSuccess.Status);
 
 	[BenchmarkCategory("MapSuccess"), Benchmark]
-	public Result<string> LibraryMapSuccess() => _success.Map(static user => user.Name);
+	public Result<string> LibraryMapSuccess() => _success.Map(static user => user!.Name);
 
 	[BenchmarkCategory("MapFailure"), Benchmark(Baseline = true)]
 	public NativeResult<string> NativeMapFailure() => new(default, (HttpStatusCode)_nativeFailure.Status);
 
 	[BenchmarkCategory("MapFailure"), Benchmark]
-	public Result<string> LibraryMapFailure() => _failure.Map(static user => user.Name);
+	public Result<string> LibraryMapFailure() => _failure.Map(static user => user!.Name);
 
 	// ---- From exceptions and JSON -------------------------------------------------------------
 

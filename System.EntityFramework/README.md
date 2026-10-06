@@ -55,7 +55,7 @@ services.AddXDataContext<OrdersContext>(options =>
 ## Entity Lifecycle
 
 When the context saves (`SaveChanges`, `SaveChangesAsync`, through the unit of work or not), `DataContext` sets, with one
-UTC timestamp per save:
+UTC timestamp per save, read from the `TimeProvider` passed to its constructor (`TimeProvider.System` by default):
 
 - `CreatedOn` on an added `IEntity`;
 - `UpdatedOn` on a modified one, including one attached with `Update()` without being loaded (only `UpdatedOn` is
@@ -227,7 +227,7 @@ For a trimmed or Native AOT deployment, use `Xpandables.Data` instead — it is 
 ## Package Namespace
 
 The public types are in the `Microsoft.EntityFramework` namespace; the registration extensions are in
-`Microsoft.Extensions.DependencyInjection` (`ServiceCollectionExtensions`).
+`Microsoft.Extensions.DependencyInjection` (`EntityServiceCollectionExtensions`).
 
 ## License
 

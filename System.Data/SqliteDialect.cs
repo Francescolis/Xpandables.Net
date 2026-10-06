@@ -60,14 +60,7 @@ public class SqliteDialect : SqlDialectDefinition
 	public override bool SupportsRightAndFullJoins => false;
 
 	/// <inheritdoc/>
-	public override string QuoteIdentifier(string identifier)
-	{
-		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
-
-		// Escape an inner quote so the identifier cannot end early.
-		identifier = identifier.Trim('"').Replace("\"", "\"\"", StringComparison.Ordinal);
-		return $"\"{identifier}\"";
-	}
+	public override string QuoteIdentifier(string identifier) => Quote(identifier, '"', '"');
 
 	/// <inheritdoc/>
 	/// <remarks>SQLite requires <c>LIMIT</c> before <c>OFFSET</c>; <c>LIMIT -1</c> means no limit.</remarks>
@@ -269,15 +262,5 @@ public class SqliteDialect : SqlDialectDefinition
 			SqlLikeKind.EndsWith => writer.Write("(length(").Write(value).Write(") = 0 OR substr(").Write(operand).Write(", -length(").Write(value).Write(")) = ").Write(value).Write(')'),
 			_ => writer.Write("(instr(").Write(operand).Write(", ").Write(value).Write(") > 0)"),
 		};
-	}
-
-	/// <inheritdoc/>
-	public override string EscapeLikePattern(string value)
-	{
-		ArgumentNullException.ThrowIfNull(value);
-		return value
-			.Replace("\\", "\\\\", StringComparison.Ordinal)
-			.Replace("%", "\\%", StringComparison.Ordinal)
-			.Replace("_", "\\_", StringComparison.Ordinal);
 	}
 }

@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -73,53 +73,6 @@ internal sealed class ScopedAsyncEnumerable<T>(
 		}
 	}
 
-	/// <summary>
-	/// Runs <paramref name="step"/> with <paramref name="provider"/> ambient: one write enters the scope, the calling
-	/// method's return ends it when the step completes synchronously, and a second write restores the previous value
-	/// before an asynchronous step completes.
-	/// </summary>
-	internal static async ValueTask<TResult> InScopeAsync<TState, TResult>(
-		IServiceProvider provider,
-		TState state,
-		Func<TState, ValueTask<TResult>> step)
-	{
-		IServiceProvider? previous = RequestScopeAccessor.Exchange(provider);
-		ValueTask<TResult> pending = step(state);
-		if (pending.IsCompletedSuccessfully)
-		{
-			return pending.Result;
-		}
-
-		try
-		{
-			return await pending.ConfigureAwait(false);
-		}
-		finally
-		{
-			_ = RequestScopeAccessor.Exchange(previous);
-		}
-	}
-
-	/// <summary>Runs <paramref name="step"/> with <paramref name="provider"/> ambient, as <see cref="InScopeAsync{TState, TResult}"/> does.</summary>
-	internal static async ValueTask InScopeAsync<TState>(IServiceProvider provider, TState state, Func<TState, ValueTask> step)
-	{
-		IServiceProvider? previous = RequestScopeAccessor.Exchange(provider);
-		ValueTask pending = step(state);
-		if (pending.IsCompletedSuccessfully)
-		{
-			return;
-		}
-
-		try
-		{
-			await pending.ConfigureAwait(false);
-		}
-		finally
-		{
-			_ = RequestScopeAccessor.Exchange(previous);
-		}
-	}
-
 	private sealed class Enumerator(
 		IServiceProvider provider,
 		IAsyncEnumerator<T> inner,
@@ -138,18 +91,18 @@ internal sealed class ScopedAsyncEnumerable<T>(
 		public ValueTask<bool> MoveNextAsync() =>
 			_linked is not null ? MoveNextInScopeAsync()
 			: ReferenceEquals(RequestScopeAccessor.Current, provider) ? inner.MoveNextAsync()
-			: InScopeAsync(provider, inner, static source => source.MoveNextAsync());
+			: PipelineServices.InScopeAsync(provider, inner, static source => source.MoveNextAsync());
 
 		public ValueTask DisposeAsync() =>
 			_linked is not null ? DisposeInScopeAsync()
 			: ReferenceEquals(RequestScopeAccessor.Current, provider) ? inner.DisposeAsync()
-			: InScopeAsync(provider, inner, static source => source.DisposeAsync());
+			: PipelineServices.InScopeAsync(provider, inner, static source => source.DisposeAsync());
 
 		private async ValueTask<bool> MoveNextInScopeAsync()
 		{
 			bool moved = ReferenceEquals(RequestScopeAccessor.Current, provider)
 				? await inner.MoveNextAsync().ConfigureAwait(false)
-				: await InScopeAsync(provider, inner, static source => source.MoveNextAsync()).ConfigureAwait(false);
+				: await PipelineServices.InScopeAsync(provider, inner, static source => source.MoveNextAsync()).ConfigureAwait(false);
 			if (!moved)
 			{
 				ReleaseLinked();
@@ -168,7 +121,7 @@ internal sealed class ScopedAsyncEnumerable<T>(
 				}
 				else
 				{
-					await InScopeAsync(provider, inner, static source => source.DisposeAsync()).ConfigureAwait(false);
+					await PipelineServices.InScopeAsync(provider, inner, static source => source.DisposeAsync()).ConfigureAwait(false);
 				}
 			}
 			finally

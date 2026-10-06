@@ -7,7 +7,7 @@
         protected DataContext() { }
         [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The context requires dynamic code generation.")]
         [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The context may be trimmed.")]
-        protected DataContext(Microsoft.EntityFrameworkCore.DbContextOptions options) { }
+        protected DataContext(Microsoft.EntityFrameworkCore.DbContextOptions options, System.TimeProvider? timeProvider = null) { }
         protected override void ConfigureConventions(Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder) { }
         public override int SaveChanges(bool acceptAllChangesOnSuccess) { }
         public override System.Threading.Tasks.Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, System.Threading.CancellationToken cancellationToken = default) { }
@@ -99,7 +99,7 @@
 }
 namespace Microsoft.Extensions.DependencyInjection
 {
-    public static class ServiceCollectionExtensions
+    public static class EntityServiceCollectionExtensions
     {
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataContext<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TDataContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<Microsoft.EntityFrameworkCore.DbContextOptionsBuilder>? optionsAction = null, Microsoft.Extensions.DependencyInjection.ServiceLifetime contextLifetime = 1, Microsoft.Extensions.DependencyInjection.ServiceLifetime optionsLifetime = 1)
             where TDataContext : Microsoft.EntityFramework.DataContext { }

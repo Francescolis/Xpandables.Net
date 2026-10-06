@@ -94,7 +94,9 @@ public sealed class MediatorPipelineContractTests
 
 		ValueTask<bool> pending = mediator.SendAsync<GatedQuery, bool>(new GatedQuery());
 		var observed = new TaskCompletionSource<IServiceProvider?>(TaskCreationOptions.RunContinuationsAsynchronously);
+#pragma warning disable xUnit1030 // the continuation observed is one that runs without the test's context
 		pending.ConfigureAwait(false).GetAwaiter().UnsafeOnCompleted(() => observed.SetResult(RequestScopeAccessor.Current));
+#pragma warning restore xUnit1030
 
 		gate.SetResult();
 

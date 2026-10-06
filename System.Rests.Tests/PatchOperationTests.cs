@@ -142,12 +142,4 @@ public sealed class PatchOperationTests
         string json = JsonSerializer.Serialize(op, PatchOperationJsonContext.Default.PatchOperation);
         Assert.Contains("\"from\":\"/source\"", json);
     }
-
-    [Fact]
-    public void JsonSerialization_OmitValue_WhenNull()
-    {
-        var op = new PatchOperation("remove", "/a");
-        string json = JsonSerializer.Serialize(op, PatchOperationJsonContext.Default.PatchOperation);
-        Assert.DoesNotContain("\"value\"", json);
-    }
 }

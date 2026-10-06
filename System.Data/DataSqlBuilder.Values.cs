@@ -150,18 +150,9 @@ public partial class DataSqlBuilder
 			return false;
 		}
 
-		// A captured local reaches here as a field read off the closure object, and a literal as a constant. Both are the
-		// overwhelmingly common shapes, and reading them directly avoids building and compiling a lambda for every
-		// constant in every predicate of every query.
-		if (TryReadWithoutCompiling(expression, out value))
-		{
-			return true;
-		}
-
 		try
 		{
-			value = Expression.Lambda<Func<object?>>(
-				Expression.Convert(expression, typeof(object))).Compile(preferInterpretation: true)();
+			value = Evaluate(expression);
 			return true;
 		}
 		catch (InvalidOperationException)
@@ -172,6 +163,27 @@ public partial class DataSqlBuilder
 		{
 			throw new InvalidOperationException($"Evaluating '{expression}' failed: a member was read on null.", exception);
 		}
+	}
+
+	/// <summary>
+	/// Evaluates a parameter-free expression. A captured local reaches here as a field read off the closure object, and a
+	/// literal as a constant: both, the overwhelmingly common shapes, are read without building and compiling a lambda.
+	/// </summary>
+	/// <exception cref="NotSupportedException">The expression reads the query's row: it is neither a column the SQL can
+	/// name here nor a value known before the query runs.</exception>
+	private static object? Evaluate(Expression expression)
+	{
+		if (TryReadWithoutCompiling(expression, out object? value))
+		{
+			return value;
+		}
+
+		if (ContainsParameter(expression))
+		{
+			throw new NotSupportedException($"'{expression}' is not a column of the query nor a value known before it runs.");
+		}
+
+		return Expression.Lambda<Func<object?>>(Expression.Convert(expression, typeof(object))).Compile(preferInterpretation: true)();
 	}
 
 	/// <summary>
@@ -337,42 +349,7 @@ public partial class DataSqlBuilder
 				"value; it cannot supply a collection for an IN clause or a value the SQL text is built from.");
 		}
 
-		return expression switch
-		{
-			ConstantExpression constant => constant.Value,
-			MemberExpression member => ExtractValueFromMemberExpression(member),
-			UnaryExpression { NodeType: ExpressionType.Convert } unary => ExtractConstantValue(unary.Operand),
-			_ when TryReadWithoutCompiling(expression, out object? read) => read,
-			_ => Expression.Lambda<Func<object?>>(Expression.Convert(expression, typeof(object))).Compile(preferInterpretation: true)()
-		};
-	}
-
-	/// <summary>Extracts a value from a member expression (a closure variable, a static member, a nested member).</summary>
-	private static object? ExtractValueFromMemberExpression(MemberExpression member)
-	{
-		object? container;
-		switch (member.Expression)
-		{
-			case ConstantExpression constant:
-				container = constant.Value;
-				break;
-			case MemberExpression innerMember:
-				container = ExtractValueFromMemberExpression(innerMember);
-				break;
-			case null:
-				return ReadMember(member, null);
-			default:
-				throw new NotSupportedException($"Cannot extract value from member expression: {member}");
-		}
-
-		return container is null ? null : ReadMember(member, container);
-
-		static object? ReadMember(MemberExpression member, object? container) => member.Member switch
-		{
-			FieldInfo field => field.GetValue(container),
-			PropertyInfo property => property.GetValue(container),
-			_ => throw new NotSupportedException($"Member type '{member.Member.MemberType}' is not supported.")
-		};
+		return Evaluate(expression);
 	}
 
 	/// <summary>Extracts the values of a constant enumerable expression, for an <c>IN</c> clause.</summary>
@@ -393,7 +370,7 @@ public partial class DataSqlBuilder
 		return expression switch
 		{
 			ConstantExpression constant => ExtractEnumerableValues(constant.Value),
-			MemberExpression member => ExtractEnumerableValues(ExtractValueFromMemberExpression(member)),
+			MemberExpression member => ExtractEnumerableValues(ExtractConstantValue(member)),
 			NewArrayExpression newArray => newArray.Expressions.Select(ExtractConstantValue).ToList(),
 			ListInitExpression listInit => listInit.Initializers
 				.SelectMany(init => init.Arguments)
@@ -401,8 +378,8 @@ public partial class DataSqlBuilder
 				.ToList(),
 			MethodCallExpression methodCall when IsReadOnlySpanImplicitConversion(methodCall)
 				=> ExtractCollectionValuesInternal(methodCall.Arguments[0]),
-			MethodCallExpression methodCall when !ContainsEntityParameter(methodCall)
-				=> ExtractEnumerableValues(EvaluateExpression(methodCall)),
+			MethodCallExpression methodCall when !ContainsParameter(methodCall)
+				=> ExtractEnumerableValues(EvaluateCollection(methodCall)),
 			UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.Quote } unary
 				=> ExtractCollectionValuesInternal(unary.Operand),
 			_ => throw new NotSupportedException("Contains requires a constant enumerable collection expression.")
@@ -417,41 +394,15 @@ public partial class DataSqlBuilder
 			&& methodCall.Arguments.Count == 1;
 	}
 
-	private static object? EvaluateExpression(Expression expression)
+	private static object? EvaluateCollection(Expression expression)
 	{
 		try
 		{
-			UnaryExpression converted = Expression.Convert(expression, typeof(object));
-			return Expression.Lambda<Func<object?>>(converted).Compile(preferInterpretation: true)();
+			return Evaluate(expression);
 		}
 		catch (Exception exception)
 		{
 			throw new NotSupportedException("Contains requires a constant enumerable collection expression.", exception);
-		}
-	}
-
-	private static bool ContainsEntityParameter(Expression expression)
-		=> new ParameterExpressionVisitor().HasParameter(expression);
-
-	private sealed class ParameterExpressionVisitor : ExpressionVisitor
-	{
-		private bool _hasParameter;
-
-		public bool HasParameter(Expression expression)
-		{
-			_hasParameter = false;
-			Visit(expression);
-			return _hasParameter;
-		}
-
-		public override Expression? Visit(Expression? node)
-		{
-			if (node is ParameterExpression)
-			{
-				_hasParameter = true;
-			}
-
-			return base.Visit(node);
 		}
 	}
 

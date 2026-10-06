@@ -54,7 +54,7 @@ public sealed partial class OptionalJsonConverterGenerator
 				?? context.SemanticModel.GetTypeInfo(context.Node, cancellationToken).Type;
 			// typeof(Optional<>) names the unbound type: its argument is an error type, not a value type to register.
 			if (symbol is not INamedTypeSymbol { TypeArguments.Length: 1, IsUnboundGenericType: false } optional
-				|| optional.OriginalDefinition.ToDisplayString() != "System.Optionals.Optional<T>")
+				|| !Symbols.IsNamed(optional, "System.Optionals.Optional`1"))
 			{
 				return null;
 			}
@@ -72,7 +72,7 @@ public sealed partial class OptionalJsonConverterGenerator
 			}
 
 			Compilation compilation = context.SemanticModel.Compilation;
-			string? reason = !System.Generators.Reachability.IsReachable(value, compilation)
+			string? reason = !Reachability.IsReachable(value, compilation)
 				? $"generated code cannot access '{value.ToDisplayString()}'"
 				: Usage.IsErrorObsolete(value)
 					? $"'{value.ToDisplayString()}' is [Obsolete] as an error, which generated code cannot reference"
@@ -96,7 +96,5 @@ public sealed partial class OptionalJsonConverterGenerator
 				|| (named.ContainingType is { } container && ContainsTypeParameter(container)),
 			_ => false,
 		};
-
-		// Generated code in the compilation's assembly must name the type and every type argument in it.
 	}
 }

@@ -201,70 +201,30 @@ internal sealed class Mediator(IServiceProvider provider, IRequestProvider reque
 		return new ScopedAsyncPagedEnumerable<TResponse>(provider, handler(provider, request, cancellationToken));
 	}
 
-	// One write enters the scope. The method's return ends it when the pipeline completes synchronously (the method
-	// builder restores the caller's context); otherwise a second write restores the previous value before the task
-	// completes, so a continuation that does not flow the execution context does not run in it.
-	private async ValueTask SendInScopeAsync<TRequest>(TRequest request, CancellationToken cancellationToken)
-		where TRequest : class, IRequest
-	{
-		IServiceProvider? previous = RequestScopeAccessor.Exchange(provider);
-		ValueTask pending = RequestPipelineCache<TRequest>.SendAsync(provider, shapes, request, cancellationToken);
-		if (pending.IsCompletedSuccessfully)
-		{
-			return;
-		}
+	private ValueTask SendInScopeAsync<TRequest>(TRequest request, CancellationToken cancellationToken)
+		where TRequest : class, IRequest =>
+		PipelineServices.InScopeAsync(
+			provider,
+			(provider, shapes, request, cancellationToken),
+			static state => RequestPipelineCache<TRequest>.SendAsync(
+				state.provider, state.shapes, state.request, state.cancellationToken));
 
-		try
-		{
-			await pending.ConfigureAwait(false);
-		}
-		finally
-		{
-			_ = RequestScopeAccessor.Exchange(previous);
-		}
-	}
+	private ValueTask<TResponse> SendInScopeAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken)
+		where TRequest : class, IRequest<TResponse> =>
+		PipelineServices.InScopeAsync(
+			provider,
+			(provider, shapes, request, cancellationToken),
+			static state => RequestPipelineCache<TRequest, TResponse>.SendAsync(
+				state.provider, state.shapes, state.request, state.cancellationToken));
 
-	private async ValueTask<TResponse> SendInScopeAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken)
-		where TRequest : class, IRequest<TResponse>
-	{
-		IServiceProvider? previous = RequestScopeAccessor.Exchange(provider);
-		ValueTask<TResponse> pending = RequestPipelineCache<TRequest, TResponse>.SendAsync(provider, shapes, request, cancellationToken);
-		if (pending.IsCompletedSuccessfully)
-		{
-			return pending.Result;
-		}
-
-		try
-		{
-			return await pending.ConfigureAwait(false);
-		}
-		finally
-		{
-			_ = RequestScopeAccessor.Exchange(previous);
-		}
-	}
-
-	private async ValueTask<TResponse> SendInScopeAsync<TResponse>(
+	private ValueTask<TResponse> SendInScopeAsync<TResponse>(
 		Func<IServiceProvider, IRequest<TResponse>, CancellationToken, ValueTask<TResponse>> handler,
 		IRequest<TResponse> request,
-		CancellationToken cancellationToken)
-	{
-		IServiceProvider? previous = RequestScopeAccessor.Exchange(provider);
-		ValueTask<TResponse> pending = handler(provider, request, cancellationToken);
-		if (pending.IsCompletedSuccessfully)
-		{
-			return pending.Result;
-		}
-
-		try
-		{
-			return await pending.ConfigureAwait(false);
-		}
-		finally
-		{
-			_ = RequestScopeAccessor.Exchange(previous);
-		}
-	}
+		CancellationToken cancellationToken) =>
+		PipelineServices.InScopeAsync(
+			provider,
+			(handler, provider, request, cancellationToken),
+			static state => state.handler(state.provider, state.request, state.cancellationToken));
 
 	// A failure raised before the pipeline returned its task, reported through a task as an async method does (a
 	// cancellation makes it a cancelled task).

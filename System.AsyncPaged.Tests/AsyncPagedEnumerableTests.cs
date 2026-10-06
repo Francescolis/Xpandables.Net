@@ -273,4 +273,40 @@ public sealed class AsyncPagedEnumerableTests
 
 		Assert.Equal("totalCountAsync", exception.ParamName);
 	}
+
+	[Fact]
+	public async Task Create_FromAsyncQueryable_EnumeratesItsAsyncEnumerator_WithTheToken()
+	{
+		using var cancellation = new CancellationTokenSource();
+		var query = new AsyncOnlyQueryable<int>([1, 2, 3]);
+
+		List<int> items = await AsyncPagedEnumerable.Create((IQueryable<int>)query).ToListAsync(cancellation.Token);
+
+		Assert.Equal([1, 2, 3], items);
+		Assert.Equal(cancellation.Token, query.EnumeratedWith);
+	}
+
+	/// <summary>A query that, as an EF Core query, is enumerated asynchronously; enumerating it synchronously fails.</summary>
+	private sealed class AsyncOnlyQueryable<T>(T[] items) : IQueryable<T>, IAsyncEnumerable<T>
+	{
+		private readonly IQueryable<T> _inner = items.AsQueryable();
+
+		public CancellationToken? EnumeratedWith { get; private set; }
+
+		public Type ElementType => _inner.ElementType;
+
+		public System.Linq.Expressions.Expression Expression => _inner.Expression;
+
+		public IQueryProvider Provider => _inner.Provider;
+
+		public IEnumerator<T> GetEnumerator() => throw new InvalidOperationException("Enumerated synchronously.");
+
+		Collections.IEnumerator Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+		public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+		{
+			EnumeratedWith = cancellationToken;
+			return items.ToAsyncEnumerable().GetAsyncEnumerator(cancellationToken);
+		}
+	}
 }

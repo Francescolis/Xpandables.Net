@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -20,14 +20,9 @@ using System.Globalization;
 namespace System.Data.Tests;
 
 /// <summary>
-/// Covers scalar mapping after the general reflection conversion engine was removed from that path.
+/// Covers scalar mapping, which converts without reflection.
 /// </summary>
 /// <remarks>
-/// <para>Scalar mapping used to call <c>ChangeTypeNullable(value, resultType, culture)</c> — an engine built for
-/// collections, dictionaries and dynamic objects that reaches <c>MakeGenericType</c>,
-/// <c>Activator.CreateInstance</c>, <c>TypeDescriptor.GetConverter</c> and reflection-based <c>JsonSerializer</c>.
-/// None of that is reachable for a scalar, and none of it survives AOT compilation, yet IL2026/IL3050/IL2072 were
-/// suppressed unconditionally with <c>Justification = "&lt;Pending&gt;"</c>.</para>
 /// <para>These tests pin the shapes ADO.NET providers actually return, which is where a narrower conversion could
 /// plausibly regress: widened integers, a Guid arriving as text or bytes, and a date arriving as
 /// <see cref="DateTime"/>.</para>
@@ -150,7 +145,7 @@ public sealed class DataScalarConversionTests
     {
         using DbDataReader reader = CreateTypedReader("Value", typeof(string), "{not actually json");
 
-        // Previously this was fed to JsonSerializer.Deserialize purely because it started with '{'.
+        // Text starting with '{' is text, not JSON.
         Assert.Equal("{not actually json", _mapper.MapToScalar<string>(reader));
     }
 

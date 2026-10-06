@@ -245,7 +245,7 @@ IQueryable<User> query = dbContext.Users.Where(adult);
 | Method | Description |
 |--------|-------------|
 | `Equal<T, TValue>(selector, value)` / `NotEqual<T, TValue>(selector, value)` | Property equals / differs from the value |
-| `GreaterThan<T, TValue>(selector, value)` / `LessThan<T, TValue>(selector, value)` | Comparison with the value (`TValue : IComparable<TValue>`) |
+| `GreaterThan<T, TValue>(selector, value)` / `LessThan<T, TValue>(selector, value)` | Comparison with the value (`TValue : IComparable<TValue>`): the type's `>` / `<` operator, or `CompareTo(value)` against 0 for a type without one (`string`) |
 | `IsNull<T, TValue>(selector)` / `IsNotNull<T, TValue>(selector)` | Property is / is not null (`TValue : class`) |
 | `Contains<T>(selector, value, comparisonType)` / `StartsWith<T>(…)` / `EndsWith<T>(…)` | String tests; `comparisonType` defaults to `StringComparison.Ordinal`; a `null` `value` throws `ArgumentNullException` |
 | `True<T>()` / `False<T>()` | Always / never satisfied |
@@ -260,11 +260,12 @@ IQueryable<User> query = dbContext.Users.Where(adult);
 | `Specification.Or(a, b)` / `a.Or(b)` | `\|` | Either, evaluated without short-circuit (`ExpressionType.Or`) |
 | `Specification.OrElse(a, b)` / `a.OrElse(b)` | | Either, with short-circuit (`ExpressionType.OrElse`) |
 | `Specification.Not(a)` / `a.Not()` | `!` | Negation |
-| `Specification.All(specs)` / `specs.AllOf()` | | Every specification (`And`); none given: always satisfied |
-| `Specification.Any(specs)` / `specs.AnyOf()` | | At least one (`Or`); none given: never satisfied |
+| `Specification.All(specs)` / `specs.AllOf()` | | Every specification, with short-circuit (`AndAlso`); none given: always satisfied |
+| `Specification.Any(specs)` / `specs.AnyOf()` | | At least one, with short-circuit (`OrElse`); none given: never satisfied |
 
 On `Specification<T>`, `And(expression)`/`AndAlso(expression)` and `Or(expression)`/`OrElse(expression)` combine with
-an expression using short-circuit (`AndAlso` / `OrElse`). `expression.ToSpecification()` wraps an expression.
+an expression as their specification overloads do: `And`/`Or` without short-circuit, `AndAlso`/`OrElse` with it.
+`expression.ToSpecification()` wraps an expression.
 
 ### LINQ extensions (`SpecificationExtensions`)
 

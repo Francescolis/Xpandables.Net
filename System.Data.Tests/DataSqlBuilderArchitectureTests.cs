@@ -4,7 +4,7 @@ using System.Runtime.ExceptionServices;
 
 namespace System.Data.Tests;
 
-/// <summary>One translator, <see cref="DataSqlBuilder"/>, over the dialect definitions (System.Data review D3b).</summary>
+/// <summary>One translator, <see cref="DataSqlBuilder"/>, over the dialect definitions.</summary>
 public sealed class DataSqlBuilderArchitectureTests
 {
 	[Fact]

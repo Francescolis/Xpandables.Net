@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -29,7 +29,7 @@ namespace System.Rests.ResponseBuilders;
 /// into the exception message.</param>
 public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? options = null) : IRestResponseComposer
 {
-	private readonly int _maxBodyLength = (options?.Value ?? new RestClientOptions()).MaxLoggedBodyLength;
+	private readonly int _maxBodyLength = RestClientOptions.From(options).MaxLoggedBodyLength;
 
 	/// <inheritdoc/>
 	public bool CanCompose(RestResponseContext context)

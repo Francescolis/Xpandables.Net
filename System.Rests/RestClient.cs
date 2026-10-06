@@ -54,13 +54,13 @@ public partial class RestClient(
 	ILogger<RestClient>? logger = null) : IRestClient
 {
 	private readonly IRestAttributeProvider _attributeProvider = attributeProvider;
-	private readonly RestClientOptions _options = options?.Value ?? new RestClientOptions();
+	private readonly RestClientOptions _options = RestClientOptions.From(options);
 	private readonly IServiceProvider _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
 
 	// RestClientOptions.EnableLogging: resolving to the null logger when disabled applies the setting
 	// without threading a check through every call site.
 	private readonly ILogger<RestClient> _logger =
-		(options?.Value ?? new RestClientOptions()).EnableLogging
+		RestClientOptions.From(options).EnableLogging
 			? logger ?? NullLogger<RestClient>.Instance
 			: NullLogger<RestClient>.Instance;
 
@@ -80,7 +80,6 @@ public partial class RestClient(
 			? definition.Resolve(_serviceProvider)
 			: request;
 
-		// Create a linked cancellation token with timeout.
 		// Not a 'using': a streaming response transfers this source to the caller, because its token
 		// is handed to a lazy enumerable that is consumed long after this method returns. Disposing it
 		// here would make every registration on that token throw ObjectDisposedException.

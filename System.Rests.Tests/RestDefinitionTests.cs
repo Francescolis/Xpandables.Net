@@ -1,10 +1,10 @@
-using System.Collections;
+﻿using System.Collections;
 
 using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Rests.Tests;
 
-/// <summary>R2: a definition without factories is computed once; what it hands out cannot change it.</summary>
+/// <summary>A definition without factories is computed once; what it hands out cannot change it.</summary>
 public sealed class RestDefinitionTests
 {
 	[Fact]

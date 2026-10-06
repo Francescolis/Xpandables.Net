@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -53,8 +53,7 @@ public sealed class RestComposerCompositionTests
 
         string uri = context.Message.RequestUri!.OriginalString;
 
-        // The query composer used to rebuild from the attribute template, discarding the
-        // substitution and sending "{id}" literally.
+        // The query composer builds on the substituted path, never on the attribute template.
         Assert.StartsWith("/users/42/posts", uri, StringComparison.Ordinal);
         Assert.DoesNotContain("{id}", uri, StringComparison.Ordinal);
         Assert.Contains("page=1", uri, StringComparison.Ordinal);
@@ -96,8 +95,7 @@ public sealed class RestComposerCompositionTests
 
         await new RestCookieComposer().ComposeAsync(context);
 
-        // Cookies used to be written into HttpRequestMessage.Options, a client-local property bag
-        // that never reaches the wire, so IRestCookie was a silent no-op.
+        // Cookies go on the wire, in a Cookie header.
         Assert.True(context.Message.Headers.TryGetValues("Cookie", out IEnumerable<string>? values));
 
         string cookie = string.Join(string.Empty, values!);
@@ -129,9 +127,7 @@ public sealed class RestComposerCompositionTests
 
         string header = string.Join(string.Empty, values!);
 
-        // Pins the format against the redundant nested string.Join that used to build it. That code
-        // was not, as first reported, splitting values into characters: for a single string argument
-        // overload resolution picks params string[] over IEnumerable<char>, returning it unchanged.
+        // The model header is written as key,value, each intact.
         Assert.Equal("Authorization,token", header);
     }
 
@@ -147,7 +143,7 @@ public sealed class RestComposerCompositionTests
         Assert.Equal(["Authorization,token"], context.Message.Headers.GetValues("X-Model"));
     }
 
-    [Fact] // a model name of the body's scope is refused by the request's headers without throwing, as before
+    [Fact] // a model name of the body's scope is refused by the request's headers without throwing
     public async Task HeaderModel_WithAContentScopedName_DoesNotThrow()
     {
         var request = new ContentScopedModelHeaderRequest();

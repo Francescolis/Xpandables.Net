@@ -11,8 +11,8 @@ public sealed class EntityEdgeCaseTests
 	[Fact] // each overload needs a registration or an assembly: a call with neither is not ambiguous, it does not compile
 	public void AddXEntityRepositories_EveryOverloadRequiresAnArgument()
 	{
-		MethodInfo[] overloads = [.. typeof(ServiceCollectionExtensions).GetMethods()
-			.Where(method => method.Name == nameof(ServiceCollectionExtensions.AddXEntityRepositories))];
+		MethodInfo[] overloads = [.. typeof(EntityServiceCollectionExtensions).GetMethods()
+			.Where(method => method.Name == nameof(EntityServiceCollectionExtensions.AddXEntityRepositories))];
 
 		Assert.Equal(2, overloads.Length);
 		Assert.All(overloads, method =>

@@ -4,10 +4,10 @@ using Microsoft.CodeAnalysis;
 
 namespace System.Generators.Tests;
 
-/// <summary>The generator findings of the System.Rests R1 whole-branch review, each pinned by the source that exposed it.</summary>
+/// <summary>Edge cases of the REST request generator, each pinned by the source that exposes it.</summary>
 public sealed partial class RestRequestGeneratorTests
 {
-	[Fact] // Minor 1: an override of a virtual Build is written by hand
+	[Fact] // an override of a virtual Build is written by hand
 	public void OverrideOfAVirtualBuild_KeepsPriority()
 	{
 		GeneratorRun run = Run("""
@@ -29,7 +29,7 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.Empty(run.Sources);
 	}
 
-	[Fact] // Minor 4: an element type generated code cannot name is a diagnostic, not a compiler error
+	[Fact] // an element type generated code cannot name is a diagnostic, not a compiler error
 	public void UnreachableStreamElement_Xrr003()
 	{
 		GeneratorRun library = Compile("""
@@ -51,7 +51,7 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.Empty(run.Sources);
 	}
 
-	[Fact] // Minor 6: hint names are compared ignoring case
+	[Fact] // hint names are compared ignoring case
 	public void RequestsDifferingByCase_AreBothCompleted()
 	{
 		GeneratorRun run = Run("""
@@ -68,7 +68,7 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.Equal("/lower", Build(run, "App.item").Path);
 	}
 
-	[Fact] // Minor 7: an obsolete attribute member warns where it is applied, not in generated code
+	[Fact] // an obsolete attribute member warns where it is applied, not in generated code
 	public void ObsoleteAttributeMembers_DoNotWarnInGeneratedCode()
 	{
 		GeneratorRun run = Run("""
@@ -90,7 +90,7 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.Equal("/old", Build(run, "App.Legacy").Path);
 	}
 
-	[Fact] // declined-to-judge, ruled a finding: a namespace segment that is a keyword
+	[Fact] // a namespace segment that is a keyword is written escaped
 	public void RequestInAKeywordNamespace_IsCompleted()
 	{
 		GeneratorRun run = Run("""

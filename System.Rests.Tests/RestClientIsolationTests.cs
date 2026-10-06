@@ -12,10 +12,9 @@ namespace System.Rests.Tests;
 /// or held by the client — reaches another caller.
 /// <para>
 /// A request built with <see cref="RestRequestBuilder"/> is meant to be kept (often in a static field)
-/// and reused. Its path, authentication and headers factories read the caller's services. The
-/// definition used to store their results in its own fields during attribute building and read them
-/// back after the interceptors had awaited, so concurrent sends read each other's values: one user's
-/// bearer token went out on another user's request.
+/// and reused. Its path, authentication and headers factories read the caller's services: what they compute
+/// belongs to one send, so concurrent sends never read each other's values (one user's bearer token on another
+/// user's request).
 /// </para>
 /// </summary>
 public sealed class RestClientIsolationTests
@@ -78,7 +77,7 @@ public sealed class RestClientIsolationTests
 
 		IReadOnlyCollection<ElementEntry> handedOut = ((IRestHeader)request).GetHeaders();
 
-		// R2: what is handed out is a read-only snapshot, not the definition's collection.
+		// What is handed out is a read-only snapshot, not the definition's collection.
 		Assert.False(handedOut is ICollection<ElementEntry> { IsReadOnly: false });
 		Assert.Single(handedOut, entry => entry.Key == "X-Original");
 		Assert.ThrowsAny<NotSupportedException>(() => ((IRestPathString)request).GetPathString()["id"] = "2");

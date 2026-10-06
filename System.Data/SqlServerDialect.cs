@@ -45,15 +45,7 @@ public class SqlServerDialect : SqlDialectDefinition
 	public override int MaxSavepointNameLength => 32;
 
 	/// <inheritdoc/>
-	public override string QuoteIdentifier(string identifier)
-	{
-		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
-
-		// Remove any existing brackets, then escape a closing bracket inside the name so the identifier cannot end early:
-		// [a]]b] is the identifier a]b.
-		identifier = identifier.Trim('[', ']').Replace("]", "]]", StringComparison.Ordinal);
-		return $"[{identifier}]";
-	}
+	public override string QuoteIdentifier(string identifier) => Quote(identifier, '[', ']');
 
 	/// <inheritdoc/>
 	public override void WritePaging(SqlWriter writer, SqlFragment? skip, SqlFragment? take, bool hasOrderBy)

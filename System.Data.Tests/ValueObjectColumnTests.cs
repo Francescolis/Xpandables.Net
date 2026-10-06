@@ -37,7 +37,7 @@ public sealed class Ranked
 	public Rank Level { get; set; }
 }
 
-/// <summary>A <c>[DataValue]</c> property is a column holding its primitive (System.Data review D3c).</summary>
+/// <summary>A <c>[DataValue]</c> property is a column holding its primitive.</summary>
 public sealed class ValueObjectColumnTests
 {
 	private static readonly CustomerKey Key = new(5);

@@ -207,7 +207,5 @@ internal static class DataScalarConverter
 	private static InvalidCastException Incompatible(object value, Type target) =>
 		new($"Cannot convert a database value of type '{value.GetType()}' to '{target}'. Only scalar " +
 			"conversions are supported. A column that holds a serialized collection or object must be " +
-			"mapped to a string property and deserialized explicitly — the previous behaviour of splitting " +
-			"text on commas, or deserializing any value that merely started with '{' or '[', silently " +
-			"corrupted ordinary text columns.");
+			"mapped to a string property and deserialized explicitly.");
 }

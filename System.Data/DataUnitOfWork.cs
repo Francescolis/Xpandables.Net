@@ -38,7 +38,6 @@ namespace System.Data;
 /// (the DI registrations), it borrows the scope and leaves its disposal to the owner.
 /// </para>
 /// </remarks>
-#pragma warning disable CA1063 // Implement IDisposable correctly - simplified for sealed-like behavior
 public class DataUnitOfWork : IDataUnitOfWork
 {
 	private readonly IDataConnectionScope _connectionScope;
@@ -255,12 +254,28 @@ public class DataUnitOfWork : IDataUnitOfWork
 	/// </remarks>
 	public void Dispose()
 	{
+		Dispose(disposing: true);
+		GC.SuppressFinalize(this);
+	}
+
+	/// <summary>
+	/// Disposes the repositories and, when this unit of work created it, the connection scope (see <see cref="Dispose()"/>).
+	/// </summary>
+	/// <param name="disposing"><see langword="true"/> when called from <see cref="Dispose()"/>; <see langword="false"/>
+	/// from <see cref="DisposeAsync"/>, once the managed resources are released asynchronously, or from a finalizer a
+	/// derived class declares: only the unmanaged ones remain.</param>
+	protected virtual void Dispose(bool disposing)
+	{
 		if (_isDisposed)
 		{
 			return;
 		}
 
 		_isDisposed = true;
+		if (!disposing)
+		{
+			return;
+		}
 
 		List<Exception>? failures = null;
 
@@ -290,14 +305,24 @@ public class DataUnitOfWork : IDataUnitOfWork
 			}
 		}
 
-		GC.SuppressFinalize(this);
-
 		ThrowIfAny(failures);
 	}
 
 	/// <inheritdoc />
-	/// <remarks>See <see cref="Dispose"/>: disposal is fail-safe and the connection scope is always released.</remarks>
+	/// <remarks>See <see cref="Dispose()"/>: disposal is fail-safe and the connection scope is always released.</remarks>
 	public async ValueTask DisposeAsync()
+	{
+		await DisposeAsyncCore().ConfigureAwait(false);
+		Dispose(disposing: false);
+		GC.SuppressFinalize(this);
+	}
+
+	/// <summary>
+	/// Disposes the repositories and, when this unit of work created it, the connection scope, asynchronously (see
+	/// <see cref="Dispose()"/>).
+	/// </summary>
+	/// <returns>A task that completes when the unit of work is disposed.</returns>
+	protected virtual async ValueTask DisposeAsyncCore()
 	{
 		if (_isDisposed)
 		{
@@ -342,8 +367,6 @@ public class DataUnitOfWork : IDataUnitOfWork
 				await _connectionScope.DisposeAsync().ConfigureAwait(false);
 			}
 		}
-
-		GC.SuppressFinalize(this);
 
 		ThrowIfAny(failures);
 	}

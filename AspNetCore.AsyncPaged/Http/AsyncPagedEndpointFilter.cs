@@ -14,7 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Microsoft.AspNetCore.Http;
@@ -35,19 +34,7 @@ public sealed class AsyncPagedEndpointFilter<TResult> : IEndpointFilter
 
 		object? result = await next(context).ConfigureAwait(false);
 
-		if (result is null)
-		{
-			return result;
-		}
-
-		IAsyncPagedEnumerable<TResult>? paged = result switch
-		{
-			IAsyncPagedEnumerable<TResult> direct => direct,
-			ObjectResult { Value: IAsyncPagedEnumerable<TResult> wrapped } => wrapped,
-			_ => null
-		};
-
-		if (paged is null)
+		if (result is not IAsyncPagedEnumerable<TResult> paged)
 		{
 			return result;
 		}

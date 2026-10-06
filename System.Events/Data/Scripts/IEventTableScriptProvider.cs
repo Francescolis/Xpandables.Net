@@ -30,12 +30,14 @@ public interface IEventTableScriptProvider
 	/// <param name="eventOutbox">Table name for the event outbox.</param>
 	/// <param name="eventSnapshot">Table name for the event snapshot.</param>
 	/// <returns>The SQL script.</returns>
+	/// <exception cref="ArgumentException">A name is empty or holds a character other than an ASCII letter, a digit or an
+	/// underscore.</exception>
 	string GetCreateAllTablesScript(
 		string schema = "Event",
-		string? eventDomain = "EventDomain",
-		string? eventInbox = "EventInbox",
-		string? eventOutbox = "EventOutbox",
-		string? eventSnapshot = "EventSnapshot");
+		string eventDomain = "EventDomain",
+		string eventInbox = "EventInbox",
+		string eventOutbox = "EventOutbox",
+		string eventSnapshot = "EventSnapshot");
 
 	/// <summary>
 	/// Gets the SQL script to drop all event tables.
@@ -46,10 +48,12 @@ public interface IEventTableScriptProvider
 	/// <param name="eventOutbox">Table name for the event outbox.</param>
 	/// <param name="eventSnapshot">Table name for the event snapshot.</param>
 	/// <returns>The SQL script.</returns>
+	/// <exception cref="ArgumentException">A name is empty or holds a character other than an ASCII letter, a digit or an
+	/// underscore.</exception>
 	string GetDropAllTablesScript(
 		string schema = "Event",
-		string? eventDomain = "EventDomain",
-		string? eventInbox = "EventInbox",
-		string? eventOutbox = "EventOutbox",
-		string? eventSnapshot = "EventSnapshot");
+		string eventDomain = "EventDomain",
+		string eventInbox = "EventInbox",
+		string eventOutbox = "EventOutbox",
+		string eventSnapshot = "EventSnapshot");
 }

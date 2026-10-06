@@ -1,6 +1,6 @@
 ﻿namespace System.Data.Tests;
 
-/// <summary>The built-in dialect definitions write what the dialect builders wrote before System.Data review D3b.</summary>
+/// <summary>The SQL each built-in dialect definition writes.</summary>
 public sealed class SqlDialectDefinitionTests
 {
 	private static SqlDialectDefinition Definition(string dialect) => dialect switch
@@ -69,9 +69,10 @@ public sealed class SqlDialectDefinitionTests
 	[InlineData("Ms", null, "10", true, " OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY")]
 	[InlineData("Postgre", "0", "10", false, " LIMIT 10")]
 	[InlineData("My", "20", null, false, " LIMIT 18446744073709551615 OFFSET 20")]
-	[InlineData("Oracle", null, "10", false, " ORDER BY NULL OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY")]
+	[InlineData("Oracle", null, "10", false, " OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY")]
 	[InlineData("Oracle", "0", null, true, "")]
-	[InlineData("Oracle", "0", null, false, " ORDER BY NULL")]
+	[InlineData("Oracle", "0", null, false, "")]
+	[InlineData("Oracle", "20", null, false, " OFFSET 20 ROWS")]
 	[InlineData("Lite", "20", null, false, " LIMIT -1 OFFSET 20")]
 	[InlineData("Lite", "@p1", "@p0", true, " LIMIT @p0 OFFSET @p1")]
 	public void Paging(string dialect, string? skip, string? take, bool hasOrderBy, string expected) =>
@@ -104,12 +105,30 @@ public sealed class SqlDialectDefinitionTests
 	public void Like(string dialect, StringComparison? comparison, SqlLikeKind kind, string expected) =>
 		Assert.Equal(expected, Write(dialect, (d, w, f) => d.WriteLike(w, kind, comparison, f("x"), f("p"), f("v"))));
 
+	[Theory]
+	[InlineData("Ms", "a[b%_", "a[[]b[%][_]")]
+	[InlineData("Postgre", @"a\b%_", @"a\\b\%\_")]
+	[InlineData("My", @"a\b%_", @"a\\b\%\_")]
+	[InlineData("Oracle", @"a\b%_", @"a\\b\%\_")]
+	[InlineData("Lite", @"a\b%_", @"a\\b\%\_")]
+	public void EscapeLikePattern_PerDialect(string dialect, string value, string expected) =>
+		Assert.Equal(expected, Definition(dialect).EscapeLikePattern(value));
+
+	[Theory]
+	[InlineData("Ms", "a]b", "[a]]b]")]
+	[InlineData("Ms", "[a]", "[a]")]
+	[InlineData("Postgre", "\"a\"", "\"a\"")]
+	[InlineData("My", "a`b", "`a``b`")]
+	[InlineData("Oracle", "a\"b", "\"a\"\"b\"")]
+	[InlineData("Lite", "a", "\"a\"")]
+	public void QuoteIdentifier_PerDialect(string dialect, string identifier, string expected) =>
+		Assert.Equal(expected, Definition(dialect).QuoteIdentifier(identifier));
+
 	[Fact]
-	public void EscapeLikePattern_PerDialect()
-	{
-		Assert.Equal("a[[]b[%][_]", SqlDialectDefinition.SqlServer.EscapeLikePattern("a[b%_"));
-		Assert.Equal(@"a\\b\%\_", SqlDialectDefinition.PostgreSql.EscapeLikePattern(@"a\b%_"));
-	}
+	public void OracleDayOfWeek_IsSundayZero_BeforeTheEpochToo() =>
+		Assert.Equal(
+			"MOD(MOD(TRUNC(x) - DATE '1970-01-04', 7) + 7, 7)",
+			Write("Oracle", (d, w, f) => d.WriteDatePart(w, SqlDatePart.DayOfWeek, f("x"))));
 
 	[Theory]
 	[InlineData("Ms", "INSERT INTO t (c) OUTPUT INSERTED.a, INSERTED.b VALUES (v)")]

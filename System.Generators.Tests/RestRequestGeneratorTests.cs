@@ -90,7 +90,7 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.Equal("/derived", built.Path);
 	}
 
-	[Fact] // Review Focus 1
+	[Fact]
 	public void BaseOfAReferencedAssembly_ItsBuilderIsInherited()
 	{
 		GeneratorRun library = Run("""
@@ -168,7 +168,7 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.Equal("/pages", Build(run, "App.Pages").Path);
 	}
 
-	[Fact] // Review Focus 3
+	[Fact]
 	public void HandWrittenBuilderOnAStream_GetsItsDeserializerOnly()
 	{
 		GeneratorRun run = Run("""
@@ -223,7 +223,7 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.Equal("/page", ((IRestAttributeBuilder)page).Build(Services).Path);
 	}
 
-	[Fact] // I1
+	[Fact]
 	public void RequestsNestedInAGenericType_AreCompleted()
 	{
 		GeneratorRun run = Run("""
@@ -260,7 +260,7 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.IsType<RestDeleteAttribute>(Build(run, "App.Remove"));
 	}
 
-	[Fact] // I2: generated inside the request, private types are reachable
+	[Fact] // generated inside the request, private types are reachable
 	public void PrivateRequestWithAPrivateAttribute_IsCompleted()
 	{
 		GeneratorRun run = Run("""
@@ -284,7 +284,7 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.IsAssignableFrom<IRestStreamDeserializer>(Create(run, "App.Holder+Hidden"));
 	}
 
-	[Fact] // I2 (a): an internal attribute of the assembly declaring the base request
+	[Fact] // an internal attribute of the assembly declaring the base request
 	public void InternalAttributeOfAnotherAssembly_Xrr001()
 	{
 		GeneratorRun library = Compile("""
@@ -304,7 +304,7 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.Empty(run.Sources);
 	}
 
-	[Fact] // I2 (b): a public attribute whose constructor is internal to its assembly
+	[Fact] // a public attribute whose constructor is internal to its assembly
 	public void AttributeWithAnInternalConstructorOfAnotherAssembly_Xrr001()
 	{
 		GeneratorRun library = Compile("""
@@ -329,7 +329,7 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.Equal("XRR001", Assert.Single(run.Errors).Id);
 	}
 
-	[Fact] // I2 (c): a generated partial cannot extend a file-local type
+	[Fact] // a generated partial cannot extend a file-local type
 	public void FileLocalRequest_Xrr002()
 	{
 		GeneratorRun run = Run("""
@@ -343,7 +343,7 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.Empty(run.Sources);
 	}
 
-	[Fact] // M5 (b)
+	[Fact]
 	public void TwoRestAttributesOnARequest_Xrr004()
 	{
 		GeneratorRun run = Run("""
@@ -377,7 +377,7 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.Empty(run.Sources);
 	}
 
-	[Fact] // M1, M2, M3: literals of every kind compile
+	[Fact] // literals of every kind compile
 	public void Literals_OfEveryKind_Compile()
 	{
 		GeneratorRun run = Run("""
@@ -414,7 +414,59 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.Equal("e", built.GetType().GetProperty("event")!.GetValue(built));
 	}
 
-	[Fact] // M7 and M14: a partial whose base list is on its second declaration; the global namespace; a nested request
+	[Fact]
+	public void Literals_RoundTripExactly()
+	{
+		GeneratorRun run = Run("""
+			using System;
+			using System.Rests;
+			namespace App;
+			public enum Sign : long { Low = long.MinValue, High = long.MaxValue }
+			public sealed class ExactAttribute : RestAttribute
+			{
+				public ExactAttribute(string path) => Path = path;
+				public float Single { get; set; }
+				public float SingleNaN { get; set; }
+				public float SingleInfinity { get; set; }
+				public double Double { get; set; }
+				public double DoubleNegativeZero { get; set; }
+				public double DoubleNegativeInfinity { get; set; }
+				public double DoubleEpsilon { get; set; }
+				public long Long { get; set; }
+				public ulong ULong { get; set; }
+				public sbyte SByte { get; set; }
+				public char Quote { get; set; }
+				public char Nul { get; set; }
+				public Sign Sign { get; set; }
+				public object? Boxed { get; set; }
+			}
+			[Exact("say \"hi\"\\\r\n😀", Single = 0.1f, SingleNaN = float.NaN, SingleInfinity = float.PositiveInfinity,
+				Double = 1.0 / 3, DoubleNegativeZero = -0.0, DoubleNegativeInfinity = double.NegativeInfinity, DoubleEpsilon = double.Epsilon,
+				Long = long.MinValue, ULong = ulong.MaxValue, SByte = sbyte.MinValue, Quote = '\'', Nul = '\0', Sign = Sign.Low, Boxed = 2.5f)]
+			public sealed partial class Exact : IRestRequest;
+			""", "App");
+
+		RestAttribute built = Build(run, "App.Exact");
+		object? Value(string name) => built.GetType().GetProperty(name)!.GetValue(built);
+
+		Assert.Equal("say \"hi\"\\\r\n😀", built.Path);
+		Assert.Equal(BitConverter.SingleToInt32Bits(0.1f), BitConverter.SingleToInt32Bits((float)Value("Single")!));
+		Assert.True(float.IsNaN((float)Value("SingleNaN")!));
+		Assert.Equal(float.PositiveInfinity, (float)Value("SingleInfinity")!);
+		Assert.Equal(BitConverter.DoubleToInt64Bits(1.0 / 3), BitConverter.DoubleToInt64Bits((double)Value("Double")!));
+		Assert.Equal(BitConverter.DoubleToInt64Bits(-0.0), BitConverter.DoubleToInt64Bits((double)Value("DoubleNegativeZero")!));
+		Assert.Equal(double.NegativeInfinity, (double)Value("DoubleNegativeInfinity")!);
+		Assert.Equal(double.Epsilon, (double)Value("DoubleEpsilon")!);
+		Assert.Equal(long.MinValue, (long)Value("Long")!);
+		Assert.Equal(ulong.MaxValue, (ulong)Value("ULong")!);
+		Assert.Equal(sbyte.MinValue, (sbyte)Value("SByte")!);
+		Assert.Equal('\'', (char)Value("Quote")!);
+		Assert.Equal('\0', (char)Value("Nul")!);
+		Assert.Equal(long.MinValue, Convert.ToInt64(Value("Sign"), Globalization.CultureInfo.InvariantCulture));
+		Assert.Equal(2.5f, Assert.IsType<float>(Value("Boxed")));
+	}
+
+	[Fact] // a partial whose base list is on its second declaration; the global namespace; a nested request
 	public void PartialGlobalAndNestedRequests_AreCompleted()
 	{
 		GeneratorRun run = Run("""
@@ -436,7 +488,7 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.Equal("/nested", Build(run, "App.Outer+Nested").Path);
 	}
 
-	[Fact] // M14: an unrelated edit leaves the step cached
+	[Fact] // an unrelated edit leaves the step cached
 	public void UnrelatedEdit_IsCached()
 	{
 		CSharpCompilation compilation = CSharpCompilation.Create(
@@ -481,7 +533,7 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.Empty(result.GeneratedSources);
 	}
 
-	[Fact] // R2: the generated builder returns one immutable instance; init-only named arguments still bind
+	[Fact] // the generated builder returns one immutable instance; init-only named arguments bind
 	public void GeneratedBuild_ReturnsOneInstance_WithItsNamedArguments()
 	{
 		GeneratorRun run = Run("""

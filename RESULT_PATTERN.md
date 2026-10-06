@@ -64,10 +64,7 @@ Generic result type for operations returning a specific value type.
 ```csharp
 public class Result<TValue> : Result, IEquatable<Result<TValue>>
 {
-	[MemberNotNullWhen(true, nameof(Value))]
-	public new bool IsSuccess { get; }
-
-	public new TValue Value { get; init; }   // default when no value of type TValue is set
+	public new TValue Value { get; init; }   // default when no value of type TValue is set: read as maybe null
 
 	public static implicit operator Result<TValue>(TValue? value);   // Result.Success(value)
 }
@@ -217,13 +214,13 @@ An error that names no member is kept under `ValidationResultExtensions.ObjectLe
 ```csharp
 Result<Product> result = Result.Success(new Product { Id = 1 });
 
-if (result.IsSuccess)
+if (result.IsSuccess && result.Value is { } product)
 {
-	Product product = result.Value;   // not null when IsSuccess is true (nullable analysis)
+	// a success may carry no value (NoContent, Accepted, Success(null)): Value is read as maybe null
 }
 ```
 
-`Value` is `default` when no value of type `TValue` is set, including on a failure.
+`Value` is `default` when no value of type `TValue` is set, including on a failure and on a success without a value.
 
 ### TryGetValue<TValue>()
 
@@ -522,28 +519,29 @@ Result<User> result = FetchUser(id);
 
 // Match — fold into a single value
 string message = result.Match(
-	ok: user => $"Found: {user.Name}",
+	ok: user => $"Found: {user?.Name}",
 	fail: failure => $"Error: {failure.StatusCode}");
 
 // Switch — execute side effects
 result.Switch(
-	ok: user => Console.WriteLine($"Found {user.Name}"),
+	ok: user => Console.WriteLine($"Found {user?.Name}"),
 	fail: failure => Console.WriteLine($"Error {failure.StatusCode}"));
 
 // Map — transform the value of a success
-Result<string> name = result.Map(user => user.Name);
+Result<string?> name = result.Map(user => user?.Name);
 
 // Bind — chain a result-returning operation onto a success
-Result<Order> order = result.Bind(user => FetchLatestOrder(user.Id));
+Result<Order> order = result.Bind(user => user is null ? Result.NotFound<Order>("user", "No user.") : FetchLatestOrder(user.Id));
 
 // LINQ query syntax (Select / SelectMany)
 Result<OrderSummary> summary =
 	from user in FetchUser(id)
-	from latest in FetchLatestOrder(user.Id)
-	select new OrderSummary(user.Name, latest.Total);
+	from latest in FetchLatestOrder(user!.Id)   // FetchUser never succeeds without a user
+	select new OrderSummary(user.Name, latest!.Total);
 ```
 
-On a failure, `Map`, `Bind`, `Select` and `SelectMany` return the failure converted to the new value type (status,
+Their delegates receive a `TValue?`: a success may carry no value (`NoContent`, `Accepted`), and then receives the
+default one. On a failure, `Map`, `Bind`, `Select` and `SelectMany` return the failure converted to the new value type (status,
 title, detail, location, errors, headers, extensions and exception kept). On a success, `Map` and `Select` return the
 success with the mapped value: everything else it carries is kept (its status, a `201 Created` staying 201, its title,
 detail, location, errors, headers, extensions and exception), the collections copied.

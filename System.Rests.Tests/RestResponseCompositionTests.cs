@@ -1,8 +1,8 @@
-using System.Net;
+﻿using System.Net;
 
 namespace System.Rests.Tests;
 
-/// <summary>R2: a 204 or an empty body has no value, whatever the request kind and the composer order.</summary>
+/// <summary>A 204 or an empty body has no value, whatever the request kind and the composer order.</summary>
 public sealed class RestResponseCompositionTests
 {
 	[Fact]

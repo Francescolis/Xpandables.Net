@@ -173,7 +173,7 @@ public sealed class OptionalJsonConverterGeneratorTests
 		Assert.Empty(driver.GetRunResult().Results[0].GeneratedSources);
 	}
 
-	[Fact] // deferred minor NR5: nothing references the registration file, so the IDE need not build it
+	[Fact] // nothing references the registration file, so the IDE need not build it
 	public void ImplementationOutputsDisabled_ReportsDiagnosticsButEmitsNoRegistration()
 	{
 		CSharpCompilation compilation = Compile(Usings + "namespace App;\n" + Money + """

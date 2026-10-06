@@ -30,46 +30,46 @@ namespace System.Collections.Generic;
 /// </para>
 /// </remarks>
 public interface IAsyncPagedEnumerable<out T> : IAsyncEnumerable<T>, IAsyncDisposable
-    where T : allows ref struct
+	where T : allows ref struct
 {
-    // Inherits IAsyncDisposable. A paged sequence frequently owns something that must be released:
-    // a semaphore pair, an HTTP response message, or a PipeReader over a network stream. Because
-    // IAsyncEnumerable<T> is not disposable, a wrapper needs this to release what it wraps once the
-    // sequence is abandoned. Implementations that wrap another sequence must forward disposal to it;
-    // those holding nothing can return a completed task.
-    //
-    // Note: implementing both IAsyncEnumerable<T> and IAsyncDisposable makes a bare
-    // `pagedSource.ConfigureAwait(false)` ambiguous between the two TaskAsyncEnumerableExtensions
-    // overloads. Use `pagedSource.WithCancellation(token).ConfigureAwait(false)`, which is
-    // unambiguous, or cast to the interface you mean.
+	// Inherits IAsyncDisposable. A paged sequence frequently owns something that must be released:
+	// a semaphore pair, an HTTP response message, or a PipeReader over a network stream. Because
+	// IAsyncEnumerable<T> is not disposable, a wrapper needs this to release what it wraps once the
+	// sequence is abandoned. Implementations that wrap another sequence must forward disposal to it;
+	// those holding nothing can return a completed task.
+	//
+	// Note: implementing both IAsyncEnumerable<T> and IAsyncDisposable makes a bare
+	// `pagedSource.ConfigureAwait(false)` ambiguous between the two TaskAsyncEnumerableExtensions
+	// overloads. Use `pagedSource.WithCancellation(token).ConfigureAwait(false)`, which is
+	// unambiguous, or cast to the interface you mean.
 
-    /// <summary>
-    /// Returns an enumerator that iterates asynchronously through the collection with pagination support.
-    /// </summary>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that may be used to cancel the asynchronous iteration.</param>
-    /// <returns>An enumerator that can be used to iterate asynchronously through the collection.</returns>
-    new IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default);
+	/// <summary>
+	/// Returns an enumerator that iterates asynchronously through the collection with pagination support.
+	/// </summary>
+	/// <param name="cancellationToken">A <see cref="CancellationToken"/> that may be used to cancel the asynchronous iteration.</param>
+	/// <returns>An enumerator that can be used to iterate asynchronously through the collection.</returns>
+	new IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default);
 
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    IAsyncEnumerator<T> IAsyncEnumerable<T>.GetAsyncEnumerator(CancellationToken cancellationToken) =>
-        GetAsyncEnumerator(cancellationToken);
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	IAsyncEnumerator<T> IAsyncEnumerable<T>.GetAsyncEnumerator(CancellationToken cancellationToken) =>
+		GetAsyncEnumerator(cancellationToken);
 
-    /// <summary>
-    /// Asynchronously retrieves the current pagination metadata for this sequence.
-    /// </summary>
-    /// <param name="cancellationToken">A token to monitor for cancellation requests. The default value is <see cref="CancellationToken.None"/>.</param>
-    /// <returns>A task that represents the asynchronous operation and yields the current <see cref="Pagination"/>.</returns>
-    Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default);
+	/// <summary>
+	/// Asynchronously retrieves the current pagination metadata for this sequence.
+	/// </summary>
+	/// <param name="cancellationToken">A token to monitor for cancellation requests. The default value is <see cref="CancellationToken.None"/>.</param>
+	/// <returns>A task that represents the asynchronous operation and yields the current <see cref="Pagination"/>.</returns>
+	Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Configures the strategy to be used for managing pagination.
-    /// If the source is an IAsyncEnumerable that cannot be iterated twice, this should be used with caution.
-    /// </summary>
-    /// <remarks>
-    /// This method is pure; it returns a new enumerable view or the same instance with the updated configuration,
-    /// ensuring thread safety and immutability of the definition.
-    /// </remarks>
-    /// <param name="strategy">The <see cref="PaginationStrategy"/> to apply.</param>
-    /// <returns>A configured enumerable instance.</returns>
-    IAsyncPagedEnumerable<T> WithStrategy(PaginationStrategy strategy);
+	/// <summary>
+	/// Configures the strategy to be used for managing pagination.
+	/// If the source is an IAsyncEnumerable that cannot be iterated twice, this should be used with caution.
+	/// </summary>
+	/// <remarks>
+	/// This method is pure; it returns a new enumerable view or the same instance with the updated configuration,
+	/// ensuring thread safety and immutability of the definition.
+	/// </remarks>
+	/// <param name="strategy">The <see cref="PaginationStrategy"/> to apply.</param>
+	/// <returns>A configured enumerable instance.</returns>
+	IAsyncPagedEnumerable<T> WithStrategy(PaginationStrategy strategy);
 }

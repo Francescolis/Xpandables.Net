@@ -53,71 +53,43 @@ public static class ResultExtensions
 		bool isDevelopment = HttpResultContext.IsDevelopment(context);
 
 		var statusCode = (HttpStatusCode)exception.StatusCode;
+		Result result = Result
+			.Failure(statusCode)
+			.WithTitle(statusCodeExtension.GetTitle(statusCode))
+			.WithException(exception);
 
-		try
+		string message = exception.Message;
+		int startParameterNameIndex = message.IndexOf('"', StringComparison.Ordinal) + 1;
+		int endParameterNameIndex = startParameterNameIndex > 0 ? message.IndexOf('"', startParameterNameIndex) : -1;
+
+		// The quoted text is "<type> <name>": the error is keyed by the name, as validation errors are by member,
+		// and the type stays on the server.
+		string parameterName = string.Empty;
+		if (endParameterNameIndex > startParameterNameIndex)
 		{
-			int startParameterNameIndex = exception.Message
-				.IndexOf('"', StringComparison.InvariantCulture) + 1;
-
-			int endParameterNameIndex = exception.Message
-				.IndexOf('"', startParameterNameIndex);
-
-			if (startParameterNameIndex <= 0 || endParameterNameIndex <= startParameterNameIndex)
-			{
-				return CreateFallbackResult(exception, statusCode, isDevelopment, statusCodeExtension);
-			}
-
-			// The quoted text is "<type> <name>": the error is keyed by the name, as validation errors are by member,
-			// and the type stays on the server.
-			string quoted = exception
-				.Message[startParameterNameIndex..endParameterNameIndex]
-				.Trim();
-			string parameterName = quoted[(quoted.LastIndexOf(' ') + 1)..];
-
-			if (string.IsNullOrWhiteSpace(parameterName))
-			{
-				return CreateFallbackResult(exception, statusCode, isDevelopment, statusCodeExtension);
-			}
-
-			// Outside development the framework's message (types, binding sources) stays on the server.
-			string errorMessage = isDevelopment
-				? exception.Message
-					.Replace("\\", string.Empty, StringComparison.InvariantCulture)
-					.Replace("\"", string.Empty, StringComparison.InvariantCulture)
-				: statusCodeExtension.GetDetail(statusCode);
-
-			return Result
-				.Failure()
-				.WithTitle(statusCodeExtension.GetTitle(statusCode))
-				.WithDetail(statusCodeExtension.GetDetail(statusCode))
-				.WithStatusCode(statusCode)
-				.WithException(exception)
-				.WithError(parameterName, errorMessage);
-		}
-		catch (ArgumentOutOfRangeException)
-		{
-			return CreateFallbackResult(exception, statusCode, isDevelopment, statusCodeExtension);
+			string quoted = message[startParameterNameIndex..endParameterNameIndex].Trim();
+			parameterName = quoted[(quoted.LastIndexOf(' ') + 1)..];
 		}
 
-		static Result CreateFallbackResult(
-			BadHttpRequestException exception,
-			HttpStatusCode statusCode,
-			bool isDevelopment,
-			IHttpStatusCodeExtension statusCodeExtension)
+		if (string.IsNullOrWhiteSpace(parameterName))
 		{
 			// Development shows the underlying message. Outside development the generic status-code
 			// detail is used, so an unparsed framework message is never surfaced to a client.
-			string detail = isDevelopment && !string.IsNullOrWhiteSpace(exception.Message)
-				? exception.Message
-				: statusCodeExtension.GetDetail(statusCode);
-
-			return Result
-				.Failure()
-				.WithTitle(statusCodeExtension.GetTitle(statusCode))
-				.WithDetail(detail)
-				.WithStatusCode(statusCode)
-				.WithException(exception);
+			return result.WithDetail(isDevelopment && !string.IsNullOrWhiteSpace(message)
+				? message
+				: statusCodeExtension.GetDetail(statusCode));
 		}
+
+		// Outside development the framework's message (types, binding sources) stays on the server.
+		string errorMessage = isDevelopment
+			? message
+				.Replace("\\", string.Empty, StringComparison.InvariantCulture)
+				.Replace("\"", string.Empty, StringComparison.InvariantCulture)
+			: statusCodeExtension.GetDetail(statusCode);
+
+		return result
+			.WithDetail(statusCodeExtension.GetDetail(statusCode))
+			.WithError(parameterName, errorMessage);
 	}
 
 	/// <summary>
