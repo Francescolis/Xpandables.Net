@@ -100,6 +100,12 @@ public sealed class RestBuilderLastCallTests
 			Encoding.UTF8.GetString(await context.Message.Content!.ReadAsByteArrayAsync()));
 	}
 
+	[Fact]
+	public void PatchOperationJsonContext_WritesANullValue() =>
+		Assert.Equal(
+			"""{"op":"replace","path":"/b","value":null}""",
+			JsonSerializer.Serialize(new PatchOperation("replace", "/b") { Value = null }, PatchOperationJsonContext.Default.PatchOperation));
+
 	[Theory]
 	[InlineData(0)]
 	[InlineData(-1)]

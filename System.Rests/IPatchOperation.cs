@@ -76,8 +76,9 @@ public sealed record PatchOperation : IPatchOperation
 	/// <summary>
 	/// Gets the content value associated with the operation, if applicable.
 	/// </summary>
-	[JsonPropertyName("value"),
-		JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	/// <remarks>Always written, <see langword="null"/> included: RFC 6902 requires the member for an <c>add</c>, a
+	/// <c>replace</c> and a <c>test</c>, and the other operations ignore it.</remarks>
+	[JsonPropertyName("value")]
 	public object? Value { get; init; }
 
 	/// <summary>
