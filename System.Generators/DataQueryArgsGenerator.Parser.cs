@@ -126,20 +126,9 @@ public sealed partial class DataQueryArgsGenerator
 
 			// The required members the constructor does not set ([SetsRequiredMembers]) are set by the placeholder's
 			// object initializer.
-			var required = new HashSet<string>(StringComparer.Ordinal);
-			if (constructor is null || !RequiredMembers.SetBy(constructor))
-			{
-				for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
-				{
-					foreach (ISymbol member in current.GetMembers())
-					{
-						if (member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
-						{
-							_ = required.Add(member.Name);
-						}
-					}
-				}
-			}
+			var required = new HashSet<string>(
+				constructor is null || !RequiredMembers.SetBy(constructor) ? RequiredMembers.Of(type).Select(static member => member.Name) : [],
+				StringComparer.Ordinal);
 
 			for (int i = 0; i < slots.Length; i++)
 			{
@@ -186,7 +175,7 @@ public sealed partial class DataQueryArgsGenerator
 
 			return new ArgsTypeModel(
 				HintName: type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", string.Empty).Replace("@", string.Empty).Replace('<', '_').Replace('>', '_'),
-				Namespace: type.ContainingNamespace.IsGlobalNamespace ? null : type.ContainingNamespace.ToDisplayString(),
+				Namespace: Identifiers.Namespace(type.ContainingNamespace),
 				Containers: containers.Select(static c => new ContainerModel(c.Keyword, c.Name)).ToEquatableArray(),
 				Keyword: TypeKeyword(type),
 				Name: type.Name,

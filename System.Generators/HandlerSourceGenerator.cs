@@ -14,12 +14,9 @@
  * limitations under the License.
  *
  ********************************************************************************/
-using System.Collections.Immutable;
 using System.Generators;
 
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace System.Handlers;
 
@@ -53,16 +50,15 @@ public sealed partial class HandlerSourceGenerator : IIncrementalGenerator
 	{
 		IncrementalValuesProvider<TypeModel> types = context.SyntaxProvider
 			.CreateSyntaxProvider(
-				static (node, _) => IsCandidate(node),
+				static (node, _) => Pipeline.IsClassWithBaseList(node),
 				static (syntaxContext, cancellationToken) => Parser.Parse(syntaxContext, cancellationToken))
-			.Where(static model => model is not null)
-			.Select(static (model, _) => model!)
+			.WhereNotNull()
 			.WithTrackingName(TypesStep);
 
 		IncrementalValueProvider<(string Name, EquatableArray<string> Colliding)> assemblyName = context.CompilationProvider
 			.Select(static (compilation, cancellationToken) =>
 			{
-				string name = compilation.AssemblyName ?? "Assembly";
+				string name = Pipeline.AssemblyName(compilation);
 				return (name, GeneratedNames.Colliding(compilation, Emitter.MetadataName(name), cancellationToken));
 			});
 
@@ -77,11 +73,4 @@ public sealed partial class HandlerSourceGenerator : IIncrementalGenerator
 			static (sourceContext, input) => Emitter.Emit(sourceContext, input.Left.Right.Name, input.Left.Right.Colliding, input.Left.Left, input.Right));
 	}
 
-	private static bool IsCandidate(SyntaxNode node) =>
-		node switch
-		{
-			ClassDeclarationSyntax { BaseList: not null } => true,
-			RecordDeclarationSyntax { BaseList: not null } record => !record.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword),
-			_ => false,
-		};
 }

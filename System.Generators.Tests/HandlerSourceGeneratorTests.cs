@@ -353,7 +353,7 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains("Unused", unused.GetMessage(), StringComparison.Ordinal);
 	}
 
-	[Fact] // A1: the AspNetCore.Net behaviors are built-ins closed by HandlerBehaviors flags, never application open behaviors
+	[Fact] // the AspNetCore.Net behaviors are built-ins closed by HandlerBehaviors flags, never application open behaviors
 	public void BuiltInAspNetCoreBehaviors_DeclaredInALibrary_AreNotClosedNorReported()
 	{
 		const string source = Usings + """
@@ -409,7 +409,7 @@ public sealed class HandlerSourceGeneratorTests
 
 		""";
 
-	[Fact] // A1: validation and unit of work closed per marker when AspNetCore.Net is referenced
+	[Fact] // validation and unit of work closed per marker when AspNetCore.Net is referenced
 	public void ValidationAndUnitOfWork_EmittedClosed_WhenAspNetCoreNetIsReferenced()
 	{
 		const string source = Usings + AspNetCoreBehaviorStubs + """
@@ -442,14 +442,14 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXValidationBehavior<global::Marked2.Both, int>(services)", run.Output);
 		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXDataUnitOfWorkBehavior<global::Marked2.Both, int>(services)", run.Output);
 		Assert.DoesNotContain("AddXValidationBehavior<global::Marked2.Plain", run.Output);
-		// Every shape the behaviors serve (final review: a command without a response got neither behavior).
+		// Every shape the behaviors serve, a command without a response included.
 		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXValidationBehavior<global::Marked2.Ship>(services)", run.Output);
 		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXDataUnitOfWorkBehavior<global::Marked2.Ship>(services)", run.Output);
 		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXStreamValidationBehavior<global::Marked2.Numbers, int>(services)", run.Output);
 		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXStreamPagedValidationBehavior<global::Marked2.Pages, int>(services)", run.Output);
 	}
 
-	[Fact] // final review: a marker no behavior can serve was silently ignored
+	[Fact] // a marker no behavior can serve is reported
 	public void UnitOfWorkOnAStream_ReportsXHG004()
 	{
 		const string source = Usings + AspNetCoreBehaviorStubs + """
@@ -472,7 +472,7 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.DoesNotContain("AddXDataUnitOfWorkBehavior<global::Marked5.Numbers", run.Output);
 	}
 
-	[Fact] // final review: handlers in a library without ASP.NET Core got no behavior from the flags
+	[Fact] // handlers in a library without ASP.NET Core get their behaviors from the application's flags
 	public void Host_ClosesTheBehaviors_OfAReferencedLibrary()
 	{
 		// The real IRequiresValidation (Xpandables.Validations is referenced): a stub in the library would clash with it in
@@ -628,7 +628,7 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains(skipped.Location.SourceTree, run.Compilation.SyntaxTrees);
 	}
 
-	[Fact] // deferred minor H5: a handler nested in a generic type was skipped without a word
+	[Fact] // a handler nested in a generic type is reported
 	public void HandlerNestedInAGenericType_IsSkippedWithXHG001()
 	{
 		const string source = Usings + """
@@ -655,7 +655,7 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains(skipped.Location.SourceTree, run.Compilation.SyntaxTrees);
 	}
 
-	[Fact] // deferred minor H1: an open behavior named by a keyword was written unescaped
+	[Fact] // an open behavior named by a keyword is written escaped
 	public void OpenBehaviorNamedByAKeyword_IsEscaped()
 	{
 		const string source = Usings + """
@@ -681,7 +681,7 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains("global::Keywords.@struct<global::Keywords.Text, string>", run.Output);
 	}
 
-	[Fact] // deferred minor H2: int? satisfied a struct constraint; notnull was ignored
+	[Fact] // int? does not satisfy a struct constraint; notnull rejects a nullable argument
 	public void OpenBehaviorConstraints_RejectNullableArguments()
 	{
 		const string source = Usings + """
@@ -732,7 +732,7 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.DoesNotContain(run.Diagnostics, diagnostic => diagnostic.Id == "CS8714");
 	}
 
-	[Fact] // deferred minor E1-8: My.App and MyApp both generate MyAppHandlerRegistrations
+	[Fact] // My.App and MyApp both generate MyAppHandlerRegistrations
 	public void ReferencedAssemblyWithTheSameIdentifier_ReportsXGN001()
 	{
 		const string source = Usings + """
@@ -787,7 +787,7 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.DoesNotContain("global::Required.Fresh<global::Required.Tagged, int>", run.Output);
 	}
 
-	[Fact] // final review I1: [Obsolete]/[Experimental] handlers and requests were written unguarded
+	[Fact] // [Obsolete]/[Experimental] handlers and requests: the registration disables their ids
 	public void ObsoleteAndExperimentalTypes_AreRegisteredWithTheirIdsSuppressed()
 	{
 		const string source = Usings + """
@@ -829,7 +829,7 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains("global::Deprecated.Logging<global::Deprecated.OldQuery, string>", run.Output);
 	}
 
-	[Fact] // final review I1: an error-form [Obsolete] (CS0619) cannot be suppressed: the type is reported, not written
+	[Fact] // an error-form [Obsolete] (CS0619) cannot be suppressed: the type is reported, not written
 	public void ErrorFormObsoleteHandler_IsSkippedWithXHG001()
 	{
 		const string source = Usings + """
@@ -852,7 +852,7 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains("[Obsolete] as an error", skipped.GetMessage(), StringComparison.Ordinal);
 	}
 
-	[Fact] // final review M1: type constraints and unmanaged against nullable or managed arguments
+	[Fact] // type constraints and unmanaged against nullable or managed arguments
 	public void OpenBehaviorConstraints_HonourTypeConstraintNullabilityAndUnmanaged()
 	{
 		const string source = Usings + """
@@ -945,7 +945,7 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains("make it internal or public", skipped.GetMessage(), StringComparison.Ordinal);
 	}
 
-	[Fact] // final review M2: hidden by its request, the handler is told so (not "make it internal or public")
+	[Fact] // hidden by its request, the handler is told so (not "make it internal or public")
 	public void HandlerOfAnErrorFormObsoleteRequest_IsSkippedWithXHG001NamingTheRequest()
 	{
 		const string source = Usings + """

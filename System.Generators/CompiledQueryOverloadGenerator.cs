@@ -36,10 +36,6 @@ public sealed partial class CompiledQueryOverloadGenerator : IIncrementalGenerat
 	/// <summary>The tracking name of the step that turns the marked class into its model.</summary>
 	internal const string TargetsStep = "CompiledQueryTargets";
 
-	// Keywords escaped (namespace App.@event, class @class), no global:: prefix.
-	private static readonly SymbolDisplayFormat NamespaceFormat =
-		SymbolDisplayFormat.FullyQualifiedFormat.WithGlobalNamespaceStyle(SymbolDisplayGlobalNamespaceStyle.Omitted);
-
 	/// <inheritdoc/>
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
@@ -47,7 +43,7 @@ public sealed partial class CompiledQueryOverloadGenerator : IIncrementalGenerat
 			MarkerMetadataName,
 			static (node, _) => node is ClassDeclarationSyntax,
 			static (syntaxContext, _) => new TargetModel(
-				syntaxContext.TargetSymbol.ContainingNamespace.IsGlobalNamespace ? null : syntaxContext.TargetSymbol.ContainingNamespace.ToDisplayString(NamespaceFormat),
+				Identifiers.Namespace(syntaxContext.TargetSymbol.ContainingNamespace),
 				syntaxContext.TargetSymbol.Name,
 				Identifiers.Member(syntaxContext.TargetSymbol.Name),
 				SyntaxFacts.GetText(syntaxContext.TargetSymbol.DeclaredAccessibility)))

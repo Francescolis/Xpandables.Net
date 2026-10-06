@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
 namespace System.Generators;
@@ -21,6 +22,9 @@ namespace System.Generators;
 /// <summary>Turns names into C# identifiers for generated types.</summary>
 internal static class Identifiers
 {
+	private static readonly SymbolDisplayFormat NamespaceFormat =
+		SymbolDisplayFormat.FullyQualifiedFormat.WithGlobalNamespaceStyle(SymbolDisplayGlobalNamespaceStyle.Omitted);
+
 	/// <summary>
 	/// Turns a dotted name into one identifier: <c>_</c> becomes <c>__</c> and every other character that cannot appear in
 	/// an identifier becomes <c>_</c>, so <c>A.B_C</c> and <c>A_B.C</c> stay distinct; a leading digit is prefixed.
@@ -81,4 +85,11 @@ internal static class Identifiers
 	/// <summary>Writes a member name as an identifier: a keyword (<c>class</c>) is escaped (<c>@class</c>).</summary>
 	public static string Member(string name) =>
 		SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name;
+
+	/// <summary>
+	/// The name a <c>namespace</c> declaration gives <paramref name="ns"/>, keywords escaped (<c>App.@event</c>), or
+	/// <see langword="null"/> for the global namespace.
+	/// </summary>
+	public static string? Namespace(INamespaceSymbol ns) =>
+		ns.IsGlobalNamespace ? null : ns.ToDisplayString(NamespaceFormat);
 }

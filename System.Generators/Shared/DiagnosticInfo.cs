@@ -26,4 +26,13 @@ internal sealed record DiagnosticInfo(DiagnosticDescriptor Descriptor, LocationI
 
 	public Diagnostic ToDiagnostic() =>
 		Diagnostic.Create(Descriptor, Location?.ToLocation() ?? Microsoft.CodeAnalysis.Location.None, [.. Arguments.Items]);
+
+	/// <summary>Reports each of <paramref name="diagnostics"/> once: a type declared twice yields its diagnostics twice.</summary>
+	public static void ReportDistinct(SourceProductionContext context, IEnumerable<DiagnosticInfo> diagnostics)
+	{
+		foreach (DiagnosticInfo diagnostic in diagnostics.Distinct())
+		{
+			context.ReportDiagnostic(diagnostic.ToDiagnostic());
+		}
+	}
 }

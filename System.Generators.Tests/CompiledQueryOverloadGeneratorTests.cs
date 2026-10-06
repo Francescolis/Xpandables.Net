@@ -20,7 +20,7 @@ public sealed class CompiledQueryOverloadGeneratorTests
 
 		""";
 
-	[Fact] // final review M10, M12: a keyword-named class or namespace, and CRLF output
+	[Fact] // a keyword-named class or namespace, and CRLF output
 	public void KeywordNamedClass_Compiles_WithCrlfLineEndings()
 	{
 		(string output, IReadOnlyList<Diagnostic> errors) = Run(Marker + """
@@ -37,7 +37,7 @@ public sealed class CompiledQueryOverloadGeneratorTests
 		Assert.DoesNotMatch(@"(?<!\r)\n", output);
 	}
 
-	[Fact] // final review M11: the step had no tracking name, so its caching could not be checked
+	[Fact] // the step is tracked, so its caching is checked
 	public void UnrelatedEdit_KeepsTheTargetCached()
 	{
 		CSharpCompilation compilation = CSharpCompilation.Create(

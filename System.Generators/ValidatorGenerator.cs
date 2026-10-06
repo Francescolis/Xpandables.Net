@@ -17,8 +17,6 @@
 using System.Generators;
 
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace System.ComponentModel.DataAnnotations;
 
@@ -66,32 +64,24 @@ public sealed partial class ValidatorGenerator : IIncrementalGenerator
 	{
 		IncrementalValuesProvider<TypeModel> types = context.SyntaxProvider
 			.CreateSyntaxProvider(
-				static (node, _) => IsCandidate(node),
+				static (node, _) => Pipeline.IsClassWithBaseList(node),
 				static (syntax, cancellationToken) => Parser.Parse(syntax, cancellationToken))
-			.Where(static model => model is not null)
-			.Select(static (model, _) => model!)
+			.WhereNotNull()
 			.WithTrackingName(TypesStep);
 
 		context.RegisterSourceOutput(types, static (sourceContext, type) => Emitter.EmitValidator(sourceContext, type));
 
 		IncrementalValueProvider<CompilationModel> compilation = context.CompilationProvider
 			.Select(static (compilation, cancellationToken) => new CompilationModel(
-				compilation.AssemblyName ?? "Assembly",
+				Pipeline.AssemblyName(compilation),
 				compilation.Options.OutputKind is OutputKind.ConsoleApplication or OutputKind.WindowsApplication,
 				compilation.GetTypeByMetadataName(Parser.RequiresValidationName) is { } contract
 					&& !SymbolEqualityComparer.Default.Equals(contract.ContainingAssembly, compilation.Assembly),
-				GeneratedNames.Colliding(compilation, Emitter.MetadataName(compilation.AssemblyName ?? "Assembly"), cancellationToken)));
+				GeneratedNames.Colliding(compilation, Emitter.MetadataName(Pipeline.AssemblyName(compilation)), cancellationToken)));
 
 		context.RegisterSourceOutput(
 			types.Collect().Combine(compilation),
 			static (sourceContext, input) => Emitter.EmitRegistration(sourceContext, input.Left, input.Right));
 	}
 
-	private static bool IsCandidate(SyntaxNode node) =>
-		node switch
-		{
-			ClassDeclarationSyntax { BaseList: not null } => true,
-			RecordDeclarationSyntax { BaseList: not null } record => !record.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword),
-			_ => false,
-		};
 }
