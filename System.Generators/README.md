@@ -53,6 +53,19 @@ dotnet add package Xpandables.Generators
 </ItemGroup>
 ```
 
+The generators are built against Roslyn 5.9, the compiler of the .NET SDK 10.0.400 and later. An older SDK cannot load
+them (warning CS8032) and nothing is generated, so a solution using these libraries builds with the latest .NET 10 SDK;
+a `global.json` keeps every machine on it:
+
+```json
+{
+  "sdk": {
+    "version": "10.0.401",
+    "rollForward": "latestFeature"
+  }
+}
+```
+
 The generators run at compile time; there is nothing to configure. The generated files are visible in the IDE under
 *Dependencies › Analyzers › Xpandables.Generators* and, with `<EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>`,
 under `obj/`.

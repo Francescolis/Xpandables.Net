@@ -368,3 +368,7 @@ FodyWeavers.xsd
 System.AsyncPaged.Tests/PublicApi/*.received.txt
 System.Handlers.Tests/PublicApi/*.received.txt
 System.Data.Tests/PublicApi/*.received.txt
+
+# Local agent and review workspaces
+.claude/
+.superpowers/

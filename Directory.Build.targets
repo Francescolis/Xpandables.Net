@@ -1,0 +1,9 @@
+<Project>
+
+  <!-- Items of the packed projects: after the project body, where the SDK's default items (README.md) exist to update. -->
+  <ItemGroup Condition="'$(XpandablesShipped)' == 'true' And '$(IsPackable)' != 'false'">
+    <None Include="$(MSBuildThisFileDirectory)Xpandables.Net.png" Pack="true" PackagePath="\" Visible="false" />
+    <None Update="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

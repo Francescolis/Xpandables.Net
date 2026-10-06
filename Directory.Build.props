@@ -1,57 +1,93 @@
 <Project>
 
   <!--
-    Repository-wide defaults.
+    Repository-wide defaults. A project overrides any of them by setting the property itself: this file is imported
+    before the project body.
 
-    IsAotCompatible is set here rather than in each shipped library's .csproj. A library that had to set
-    the property itself would, if it forgot, compile with the trim and AOT analyzers silently off, ship,
-    and be discovered only when a consumer's Native AOT publish failed.
-
-    Setting it here makes analysis the default: a new library is analysed unless it deliberately opts
-    out, and an opt-out has to be written down next to a reason.
-
-    Only project-independent properties belong here. Packaging, signing, versioning and icon settings
-    stay in the individual .csproj files because they resolve against paths relative to each project
-    (PackageOutputPath, AssemblyOriginatorKeyFile, PackageIcon) and would silently change meaning if
-    evaluated from the repository root. GeneratePackageOnBuild is the exception: it is a switch, not a
-    path, so it lives here with the other defaults.
+    Three kinds of projects:
+      shipped    - the libraries, the generators and their code fixes: identity, signing, analysis, warnings as errors;
+      packed     - the shipped ones that are packages: metadata, icon, symbols, output folder;
+      the others - tests (*.Tests, *.IntegrationTests), benchmarks (*.Benchmarks) and the AOT probes (AotProbe*).
   -->
+  <PropertyGroup>
+    <XpandablesShipped Condition="
+      !$(MSBuildProjectName.EndsWith('.Tests'))
+      And !$(MSBuildProjectName.EndsWith('.IntegrationTests'))
+      And !$(MSBuildProjectName.EndsWith('.Benchmarks'))
+      And !$(MSBuildProjectName.StartsWith('AotProbe'))">true</XpandablesShipped>
+
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(XpandablesShipped)' == 'true'">
+    <Version>10.1.0</Version>
+    <Company>Kamersoft</Company>
+    <Authors>Francescolis</Authors>
+    <Copyright>Copyright © Kamersoft 2025-2026</Copyright>
+    <NeutralLanguage>en-US</NeutralLanguage>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <SignAssembly>true</SignAssembly>
+    <AssemblyOriginatorKeyFile>$(MSBuildThisFileDirectory)Xpandables.Net.snk</AssemblyOriginatorKeyFile>
+
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <AnalysisMode>All</AnalysisMode>
+    <RunAnalyzersDuringLiveAnalysis>true</RunAnalyzersDuringLiveAnalysis>
+    <WarningLevel>9999</WarningLevel>
+    <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CA1034;CA1812;CS1106</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(XpandablesShipped)' == 'true' And '$(IsPackable)' != 'false'">
+    <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
+    <PackageIcon>Xpandables.Net.png</PackageIcon>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <IncludeSource>true</IncludeSource>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageOutputPath>$(MSBuildThisFileDirectory)..\Nugets</PackageOutputPath>
+  </PropertyGroup>
 
   <PropertyGroup>
     <!--
-      Excluded, each for a different reason:
+      IsAotCompatible is set here rather than in each library: a library that had to set it itself would, if it forgot,
+      compile with the trim and AOT analyzers silently off, ship, and be discovered only when a consumer's Native AOT
+      publish failed. Analysis is the default; an opt-out is written down here next to its reason:
 
-      *.Tests / *.UnitTests  - test projects are never published AOT, and enabling the analyzers on them
-                               reports warnings about test scaffolding rather than shipped code.
-      System.Generators, System.Generators.CodeFixes - netstandard2.0. IsAotCompatible requires net6.0+, and
-                               a Roslyn generator or code fix runs inside the compiler or the IDE, never in a
-                               published application.
-      System.EntityFramework - depends on EF Core, which compiles queries at run time. See that project's
-                               README; the exclusion is the honest position, not an oversight.
-      AspNetCore.Mvc         - ASP.NET Core MVC is not supported with Native AOT; minimal APIs with
-                               AspNetCore.Net are.
+      the non-shipped projects       - never published AOT; the analyzers would report test and benchmark scaffolding.
+      System.Generators(.CodeFixes)  - netstandard2.0, where IsAotCompatible does not apply: they run inside the compiler
+                                       or the IDE, never in a published application.
+      System.EntityFramework         - EF Core compiles queries at run time; see that project's README.
+      AspNetCore.Mvc                 - ASP.NET Core MVC is not supported with Native AOT; minimal APIs with AspNetCore.Net are.
     -->
     <IsAotCompatible Condition="
       '$(IsAotCompatible)' == ''
-      And !$(MSBuildProjectName.EndsWith('.Tests'))
-      And !$(MSBuildProjectName.EndsWith('.UnitTests'))
+      And '$(XpandablesShipped)' == 'true'
       And '$(MSBuildProjectName)' != 'System.Generators'
       And '$(MSBuildProjectName)' != 'System.Generators.CodeFixes'
       And '$(MSBuildProjectName)' != 'System.EntityFramework'
       And '$(MSBuildProjectName)' != 'AspNetCore.Mvc'">true</IsAotCompatible>
 
     <!--
-      Pack on Release builds only. Packing every build would let a Debug build (IDE, test run) re-pack
-      the library and overwrite the Release .nupkg of the same version in PackageOutputPath with a
-      Debug one. Test projects never
-      pack (and are IsPackable=false anyway); AotProbe and System.Data.Benchmarks are IsPackable=false,
-      which the Pack target honours. A project or command line can still override the value.
+      Packs on Release builds of shipped projects only: packing every build would let a Debug build (IDE, test run)
+      overwrite the Release .nupkg of the same version in PackageOutputPath. A project that is not a package says
+      IsPackable=false, which the Pack target honours; a command line can still override the value.
     -->
     <GeneratePackageOnBuild Condition="
       '$(GeneratePackageOnBuild)' == ''
       And '$(Configuration)' == 'Release'
-      And !$(MSBuildProjectName.EndsWith('.Tests'))
-      And !$(MSBuildProjectName.EndsWith('.UnitTests'))">true</GeneratePackageOnBuild>
+      And '$(XpandablesShipped)' == 'true'">true</GeneratePackageOnBuild>
   </PropertyGroup>
 
 </Project>

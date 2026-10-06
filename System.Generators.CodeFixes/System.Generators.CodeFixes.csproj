@@ -8,43 +8,16 @@
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <PublishAot>false</PublishAot>
-    <Platforms>AnyCPU</Platforms>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <LangVersion>latest</LangVersion>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <AssemblyName>Xpandables.Generators.CodeFixes</AssemblyName>
     <RootNamespace>System</RootNamespace>
     <IsPackable>false</IsPackable>
     <IsRoslynComponent>true</IsRoslynComponent>
-    <SignAssembly>true</SignAssembly>
-    <AssemblyOriginatorKeyFile>..\System.Generators\Xpandables.Net.snk</AssemblyOriginatorKeyFile>
 
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
-    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
-    <EnableNETAnalyzers>true</EnableNETAnalyzers>
-    <AnalysisLevel>latest</AnalysisLevel>
-    <AnalysisMode>All</AnalysisMode>
-    <WarningLevel>9999</WarningLevel>
-    <Deterministic>true</Deterministic>
-
-    <Company>Kamersoft</Company>
-    <Authors>Francescolis</Authors>
-    <Copyright>Copyright © Kamersoft 2025-2026</Copyright>
-    <NeutralLanguage>en-US</NeutralLanguage>
-    <Version>10.1.0</Version>
-    <AssemblyVersion>10.1.0.0</AssemblyVersion>
-    <FileVersion>10.1.0.0</FileVersion>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(Configuration)' == 'Debug' Or '$(Configuration)' == 'Release'">
-    <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <NoWarn>1701;1702;</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.9.0" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" PrivateAssets="all" />
   </ItemGroup>
 
 </Project>
