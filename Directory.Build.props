@@ -6,7 +6,7 @@
 
     Three kinds of projects:
       shipped    - the libraries, the generators and their code fixes: identity, signing, analysis, warnings as errors;
-      packed     - the shipped ones that are packages: metadata, icon, symbols, output folder;
+      packed     - the shipped ones that are packages (not IsPackable=false): metadata, icon, symbols, output folder;
       the others - tests (*.Tests, *.IntegrationTests), benchmarks (*.Benchmarks) and the AOT probes (AotProbe*).
   -->
   <PropertyGroup>
@@ -42,7 +42,9 @@
     <NoWarn>$(NoWarn);CA1034;CA1812;CS1106</NoWarn>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(XpandablesShipped)' == 'true' And '$(IsPackable)' != 'false'">
+  <!-- Package metadata for every shipped project: one that is not a package (IsPackable=false, set in its body after this
+       file is read) is never packed, so the metadata is inert there. -->
+  <PropertyGroup Condition="'$(XpandablesShipped)' == 'true'">
     <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
     <RepositoryType>git</RepositoryType>

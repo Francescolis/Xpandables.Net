@@ -22,8 +22,10 @@
       IncludeBuildOutput=false means there is no build output for it to collect — so the symbol package
       comes out empty and pack fails the whole build with NU5017. The PDB is packed next to the analyzer
       assembly below instead, which is where a debugger attached to the compiler would look for it.
+      IncludeSource asks for a symbol package too, so it is off as well.
     -->
     <IncludeSymbols>false</IncludeSymbols>
+    <IncludeSource>false</IncludeSource>
 
     <!--
       Analyzer packaging. A source generator must ship under analyzers/dotnet/cs, not lib/: NuGet only
