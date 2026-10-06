@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -41,8 +41,7 @@ public sealed class SchedulerAmbientScopeTests
 
 		await scheduler.ScheduleAsync();
 
-		// The publisher observed a non-null ambient provider (the batch scope) — before the fix this
-		// was null on the background thread and consumers resolved from root.
+		// The publisher observes the batch scope as its ambient provider, so consumers do not resolve from the root.
 		Assert.True(publisher.AmbientProviderWasPresent);
 	}
 

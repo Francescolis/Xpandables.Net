@@ -65,34 +65,14 @@ public interface IEvent
 	/// </summary>
 	/// <param name="causationId">The parsed guid when successful; otherwise <see cref="Guid.Empty"/>.</param>
 	/// <returns><see langword="true"/> when the value exists and is a valid <see cref="Guid"/>; otherwise <see langword="false"/>.</returns>
-	bool TryGetCausationGuidId(out Guid causationId)
-	{
-		causationId = Guid.Empty;
-
-		if (string.IsNullOrWhiteSpace(CausationId))
-		{
-			return false;
-		}
-
-		return Guid.TryParse(CausationId, out causationId);
-	}
+	bool TryGetCausationGuidId(out Guid causationId) => Guid.TryParse(CausationId, out causationId);
 
 	/// <summary>
 	/// Tries to parse <see cref="CorrelationId"/> as a <see cref="Guid"/>.
 	/// </summary>
 	/// <param name="correlationId">The parsed guid when successful; otherwise <see cref="Guid.Empty"/>.</param>
 	/// <returns><see langword="true"/> when the value exists and is a valid <see cref="Guid"/>; otherwise <see langword="false"/>.</returns>
-	bool TryGetCorrelationGuidId(out Guid correlationId)
-	{
-		correlationId = Guid.Empty;
-
-		if (string.IsNullOrWhiteSpace(CorrelationId))
-		{
-			return false;
-		}
-
-		return Guid.TryParse(CorrelationId, out correlationId);
-	}
+	bool TryGetCorrelationGuidId(out Guid correlationId) => Guid.TryParse(CorrelationId, out correlationId);
 }
 
 /// <summary>

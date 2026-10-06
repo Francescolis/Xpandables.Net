@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -24,10 +24,9 @@ namespace System.Events.Tests;
 /// Covers the dependency-injection wiring of the event publishers.
 /// </summary>
 /// <remarks>
-/// The composite registration previously produced a service whose implementation factory enumerated
-/// <c>IEnumerable&lt;IEventPublisher&gt;</c> while being itself registered as <c>IEventPublisher</c>. MS.DI does not
-/// detect cycles through an implementation factory, so resolving it overflowed the stack. A regression therefore
-/// crashes the test host rather than failing an assertion — which is exactly why it is worth pinning here.
+/// A composite whose implementation factory enumerated <c>IEnumerable&lt;IEventPublisher&gt;</c> while registered as
+/// <c>IEventPublisher</c> would overflow the stack on resolve (MS.DI does not detect cycles through an implementation
+/// factory): such a failure crashes the test host rather than failing an assertion.
 /// </remarks>
 public sealed class EventPublisherRegistrationTests
 {
@@ -99,8 +98,7 @@ public sealed class EventPublisherRegistrationTests
 
         using ServiceProvider provider = services.BuildServiceProvider();
 
-        // Regression: IEventSubscriber used to be resolved by casting IEventPublisher to
-        // EventPublisherSubscriber, which throws InvalidCastException once the composite wins.
+        // Casting IEventPublisher to EventPublisherSubscriber would throw InvalidCastException once the composite wins.
         IEventSubscriber subscriber = provider.GetRequiredService<IEventSubscriber>();
 
         Assert.IsType<EventPublisherSubscriber>(subscriber);

@@ -35,7 +35,6 @@ public interface IDomainEventEnricher
     /// <param name="event">The domain event to be enriched. Cannot be <see langword="null"/>.</param>
     /// <returns>The enriched domain event instance. Returns the same instance with added information, or a new instance if
     /// enrichment requires replacement.</returns>
-    [Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
     TDomainEvent Enrich<TDomainEvent>(TDomainEvent @event)
         where TDomainEvent : class, IDomainEvent;
 }

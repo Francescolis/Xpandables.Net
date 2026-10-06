@@ -161,7 +161,7 @@ public sealed class EventConsumerRegistrationIdempotenceTests
 		Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IEventConsumer<OrderPlacedProbe>));
 	}
 
-	[Fact] // final review I3: a factory registered after the generated (type) registration of its consumer is used
+	[Fact] // a factory registered after the generated (type) registration of its consumer is used
 	public void AddXEventConsumer_FactoryAfterATypeRegistration_ReplacesIt()
 	{
 		var services = new ServiceCollection();
@@ -174,7 +174,7 @@ public sealed class EventConsumerRegistrationIdempotenceTests
 		Assert.Same(factory, descriptor.ImplementationFactory);
 	}
 
-	[Fact] // final review M6: two consumers of one event, each with its factory, are both kept
+	[Fact] // two consumers of one event, each with its factory, are both kept
 	public void AddXEventConsumer_TwoConsumersWithFactories_AreBothKept()
 	{
 		var services = new ServiceCollection();
@@ -185,7 +185,7 @@ public sealed class EventConsumerRegistrationIdempotenceTests
 		Assert.Equal(2, services.Count(descriptor => descriptor.ServiceType == typeof(IEventConsumer<OrderPlacedProbe>)));
 	}
 
-	[Fact] // final review M1: a factory typed as the interface names no consumer: it is added, not refused
+	[Fact] // a factory typed as the interface names no consumer: it is added, not refused
 	public void AddXEventConsumer_FactoryTypedAsTheInterface_IsAdded()
 	{
 		var services = new ServiceCollection();

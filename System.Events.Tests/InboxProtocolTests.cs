@@ -162,7 +162,7 @@ public sealed class InboxProtocolTests : IDisposable
 		Assert.Equal(EventStatus.PROCESSING, mine.Status);
 	}
 
-	[Fact] // guard: rows written by 10.0; passes before and after the change
+	[Fact]
 	public async Task Receive_FailedRowWithoutNextAttempt_IsClaimed()
 	{
 		SqliteShipped shipped = New();

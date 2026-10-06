@@ -85,7 +85,6 @@ public interface IInboxStore
 	/// <see cref="EventStatus.DUPLICATE"/> (already processed), <see cref="EventStatus.PROCESSING"/> (another receiver
 	/// holds it), <see cref="EventStatus.ONERROR"/> (failed, waiting for its retry) or <see cref="EventStatus.SUSPENDED"/>
 	/// (failed <see cref="InboxOptions.MaxAttempts"/> times).</returns>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
 	Task<InboxReceiveResult> ReceiveAsync(
 		IIntegrationEvent @event,
 		string consumer,

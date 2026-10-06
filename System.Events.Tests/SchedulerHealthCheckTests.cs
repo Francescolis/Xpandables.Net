@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -26,8 +26,7 @@ namespace System.Events.Tests;
 /// Covers the health check backing <see cref="SchedulerOptions.EnableHealthChecks"/>.
 /// </summary>
 /// <remarks>
-/// The setting previously configured nothing. A scheduler that has stopped delivering integration events
-/// is invisible from outside the process — it stays up and keeps serving requests — so this is the signal
+/// A scheduler that has stopped delivering integration events is invisible from outside the process — it stays up and keeps serving requests — so this is the signal
 /// that surfaces it.
 /// </remarks>
 public sealed class SchedulerHealthCheckTests

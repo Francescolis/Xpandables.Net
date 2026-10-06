@@ -15,7 +15,6 @@
  *
 ********************************************************************************/
 
-using System.Collections.Concurrent;
 using System.Reflection;
 
 namespace System.Events;
@@ -55,8 +54,6 @@ public sealed class EventNameAttribute(string name) : Attribute
 /// </summary>
 public static class EventNameResolver
 {
-	private static readonly ConcurrentDictionary<Type, string> s_names = new();
-
 	/// <summary>
 	/// Gets the persisted name for <paramref name="eventType"/>: the value of its <see cref="EventNameAttribute"/>
 	/// when present, otherwise the simple type name.
@@ -71,9 +68,7 @@ public static class EventNameResolver
 	{
 		ArgumentNullException.ThrowIfNull(eventType);
 
-		return s_names.GetOrAdd(
-			eventType,
-			static type => type.GetCustomAttribute<EventNameAttribute>(inherit: false)?.Name ?? type.Name);
+		return CacheTypeNames.Of<EventNameAttribute>(eventType, static attribute => attribute.Name);
 	}
 
 	/// <summary>

@@ -11,7 +11,7 @@ public sealed class ConverterTests
 		new CacheTypeResolver(new Dictionary<string, Type> { [nameof(SqliteDeposited)] = typeof(SqliteDeposited) }),
 		new DefaultJsonSerializerContext(new JsonSerializerOptions { TypeInfoResolver = SqliteEventsJsonContext.Default }));
 
-	[Fact] // guard
+	[Fact]
 	public void Domain_RoundTrips()
 	{
 		var deposited = new SqliteDeposited { StreamId = Guid.CreateVersion7(), StreamVersion = 3, Amount = 4.5m };
@@ -68,7 +68,7 @@ public sealed class ConverterTests
 		}
 	}
 
-	[Fact] // guard
+	[Fact]
 	public void Domain_UnknownEventName_ThrowsInvalidOperation()
 	{
 		DataEventDomain written = Domain.ConvertEventToData(new SqliteDeposited { StreamId = Guid.CreateVersion7(), Amount = 1m });

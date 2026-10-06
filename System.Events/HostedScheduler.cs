@@ -150,7 +150,7 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	#region Background Service Implementation
 
 	/// <inheritdoc />
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failing run is logged and backed off: the loop runs until the host stops it.")]
 	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 	{
 		s_logBackgroundServiceStarting(_logger, null);
@@ -207,17 +207,15 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 
 				while (!stoppingToken.IsCancellationRequested)
 				{
-					// 1. Check for configuration changes
+					// A new frequency: the outer loop recreates the timer.
 					if (_options.SchedulerFrequency != currentFrequency)
 					{
-						// Break inner loop to recreate timer with new frequency
 						break;
 					}
 
 					try
 					{
-						// 2. Wait for next tick, or an immediate wake-up signal — whichever comes first. A signal
-						// that already cut a backoff short is not waited for a second time.
+						// A signal that already cut a backoff short is not waited for a second time.
 						if (runNow)
 						{
 							runNow = false;
@@ -236,7 +234,6 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 							s_logWokenByTimer(_logger, null);
 						}
 
-						// 3. Execute Task
 						await _scheduler.ScheduleAsync(stoppingToken).ConfigureAwait(false);
 
 						// A run can fail without throwing: if most of the batch errored, the
@@ -261,7 +258,7 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 					{
 						s_logBackgroundServiceError(_logger, exception);
 
-						// 5. Backoff, through the one policy and the one failure count shared with the scheduler
+						// Backoff, through the one policy and the one failure count shared with the scheduler
 						// (at least one step: a throwing run always backs off).
 						TimeSpan backoffDelay = SchedulerBackoff.GetDelay(Math.Max(1, _scheduler.ConsecutiveFailures), _options);
 
@@ -307,8 +304,6 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 			return true;
 		}
 	}
-
-	// Backoff is computed by SchedulerBackoff, the single policy shared with the scheduler.
 
 	#endregion
 

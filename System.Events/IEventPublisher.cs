@@ -64,7 +64,6 @@ public interface IEventPublisher
 	/// <remarks>A handler's failure propagates as it is: <see cref="EventPublisherSubscriber"/> does not wrap it.
 	/// <see cref="EventBusPublisher"/> throws <see cref="InvalidOperationException"/> for an event that is not an
 	/// integration event.</remarks>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
 	Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
 		where TEvent : class, IEvent;
 }

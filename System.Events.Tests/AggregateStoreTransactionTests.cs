@@ -28,7 +28,7 @@ public sealed class AggregateStoreTransactionTests
 		Assert.False(unitOfWork.Last.RollbackToken.CanBeCanceled);
 	}
 
-	[Fact] // deferred minor E1-2: a failing rollback after a failed commit no longer replaces the commit's failure
+	[Fact]
 	public async Task AppendAsync_CommitAndRollbackFail_ThrowsTheCommitFailure()
 	{
 		var commitFailure = new InvalidOperationException("commit failed");

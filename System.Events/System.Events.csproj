@@ -58,7 +58,9 @@
   <PropertyGroup Condition="'$(Configuration)' == 'Debug' Or '$(Configuration)' == 'Release'">
     <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <NoWarn>1701;1702;CA1034;CA1812;CS1106;</NoWarn>
+    <!-- CA1716: the parameters carrying an event are named "event" across the public API (@event in C#). It is the
+         domain's word, and a keyword only for overriders in C# and Visual Basic, who escape or rename it. -->
+    <NoWarn>1701;1702;CA1034;CA1812;CS1106;CA1716;</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

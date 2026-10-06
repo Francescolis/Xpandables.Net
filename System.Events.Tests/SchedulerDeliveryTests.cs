@@ -108,7 +108,7 @@ public sealed class SchedulerDeliveryTests
 		Assert.Equal(0, scheduler.ConsecutiveFailures);
 	}
 
-	[Fact] // guard: passes before and after the change
+	[Fact]
 	public async Task RunThatPublished_ResetsTheFailureCount()
 	{
 		var outbox = new FakeOutbox(eventCount: 2);
