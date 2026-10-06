@@ -1,6 +1,9 @@
 using System.Data;
 using System.Events.Domain;
+using System.Events.Generated;
 using System.Events.IntegrationEvents;
+using System.Handlers;
+using System.Handlers.Generated;
 using System.Security.Claims;
 using System.Text;
 
@@ -31,6 +34,8 @@ builder.Services.Configure<SnapshotOptions>(options => options.SnapshotFrequency
 builder.Services.Configure<EventContextOptions>(options => options.CorrelationIdHeaderName = "X-Correlation-Id");
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<DeletedAccounts>();
+builder.Services.AddSingleton<PasswordHasher>();
+builder.Services.AddSingleton<TokenService>();
 
 // HTTP JSON, and the IJsonSerializerContext the event store and the paged results serialize through.
 builder.Services
@@ -52,6 +57,7 @@ builder.Services
 	.AddXDomainEventEnricher()
 	.AddXIntegrationEventEnricher()
 	.AddXEventPublisher()
+	.AddXSocialApiEventConsumers()
 	.AddXEventConverterProvider()
 	.AddXEventConverters()
 	.AddXAllEventStores()
@@ -68,6 +74,7 @@ builder.Services
 	.AddXResultEndpointValidator()
 	.AddXSocialApiValidators()
 	.AddXMediator()
+	.AddXSocialApiHandlers(HandlerBehaviors.Validation | HandlerBehaviors.DataUnitOfWork)
 	.AddXMinimalEndpointRoutesGenerated();
 
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");

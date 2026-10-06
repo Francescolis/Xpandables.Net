@@ -10,6 +10,12 @@ namespace Social.Api;
 /// snapshot (the event store serializes by runtime type through the same context).</summary>
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(Result))]
+[JsonSerializable(typeof(Social.Api.Features.Accounts.RegisterAccount))]
+[JsonSerializable(typeof(Social.Api.Features.Accounts.IssueToken))]
+[JsonSerializable(typeof(Social.Contracts.AccountDto))]
+[JsonSerializable(typeof(Social.Contracts.TokenDto))]
+[JsonSerializable(typeof(Result<Social.Contracts.AccountDto>))]
+[JsonSerializable(typeof(Result<Social.Contracts.TokenDto>))]
 [JsonSerializable(typeof(AccountRegistered))]
 [JsonSerializable(typeof(AccountDeleted))]
 [JsonSerializable(typeof(FriendRequested))]
