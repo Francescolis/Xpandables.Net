@@ -2,6 +2,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Events.Tests;
 
+// XEC001: the consumers here are private and registered by hand, each test choosing the ones it measures.
+#pragma warning disable XEC001
+
 /// <summary>
 /// What a publish costs besides its consumers: nothing for an event nobody handles; one scope, from a factory resolved
 /// once, for consumers published without an ambient scope.

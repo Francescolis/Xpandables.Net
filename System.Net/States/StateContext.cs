@@ -39,6 +39,7 @@ namespace System.States;
 public abstract class StateContext<TState> : IStateContext<TState>
 	where TState : class, IState
 {
+	private readonly IStateContext _context;
 	private volatile TState? _currentState;
 
 	/// <inheritdoc/>
@@ -63,8 +64,28 @@ public abstract class StateContext<TState> : IStateContext<TState>
 	protected StateContext(TState initialState)
 	{
 		ArgumentNullException.ThrowIfNull(initialState);
+		_context = this;
 		_currentState = initialState;
 		initialState.EnterStateContext(this);
+	}
+
+	/// <summary>
+	/// Initializes a new instance of the <see cref="StateContext{TState}"/> class that manages the state of another
+	/// context, the one its states enter and exit and its events come from.
+	/// </summary>
+	/// <param name="initialState">The initial state.</param>
+	/// <param name="context">The context this one works for: a type that cannot derive from
+	/// <see cref="StateContext{TState}"/> (it has another base class) holds one and forwards to it.</param>
+	/// <remarks>The initial state is not a transition: no hook runs and no event is raised; the state only enters
+	/// <paramref name="context"/>.</remarks>
+	/// <exception cref="ArgumentNullException">Thrown when the initial state or the context is null.</exception>
+	protected StateContext(TState initialState, IStateContext context)
+	{
+		ArgumentNullException.ThrowIfNull(initialState);
+		ArgumentNullException.ThrowIfNull(context);
+		_context = context;
+		_currentState = initialState;
+		initialState.EnterStateContext(context);
 	}
 
 	/// <summary>
@@ -102,7 +123,7 @@ public abstract class StateContext<TState> : IStateContext<TState>
 		OnStateTransitioning(previousState, state);
 		if (StateTransitioning is { } transitioning)
 		{
-			transitioning.Invoke(this, transitionArgs ??= TransitionArgs(previousState, state));
+			transitioning.Invoke(_context, transitionArgs ??= TransitionArgs(previousState, state));
 		}
 
 		if (!ReferenceEquals(_currentState, previousState))
@@ -110,7 +131,7 @@ public abstract class StateContext<TState> : IStateContext<TState>
 			throw CreateConcurrentTransitionException(previousState, state, _currentState);
 		}
 
-		previousState?.ExitStateContext(this);
+		previousState?.ExitStateContext(_context);
 
 		TState? replaced = Interlocked.CompareExchange(ref _currentState, state, previousState);
 		if (!ReferenceEquals(replaced, previousState))
@@ -118,12 +139,12 @@ public abstract class StateContext<TState> : IStateContext<TState>
 			throw CreateConcurrentTransitionException(previousState, state, replaced);
 		}
 
-		state.EnterStateContext(this);
+		state.EnterStateContext(_context);
 
 		OnStateTransitioned(previousState, state);
 		if (StateTransitioned is { } transitioned)
 		{
-			transitioned.Invoke(this, transitionArgs ?? TransitionArgs(previousState, state));
+			transitioned.Invoke(_context, transitionArgs ?? TransitionArgs(previousState, state));
 		}
 	}
 
