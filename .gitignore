@@ -372,3 +372,9 @@ System.Data.Tests/PublicApi/*.received.txt
 # Local agent and review workspaces
 .claude/
 .superpowers/
+
+# Samples package folder and logs (restored from the local Xpandables packages)
+Samples/.packages/
+Samples/.test.log
+Samples/.aot.log
+Samples/.aot-warnings.log
