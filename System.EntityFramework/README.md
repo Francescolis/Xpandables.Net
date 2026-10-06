@@ -55,7 +55,7 @@ services.AddXDataContext<OrdersContext>(options =>
 ## Entity Lifecycle
 
 When the context saves (`SaveChanges`, `SaveChangesAsync`, through the unit of work or not), `DataContext` sets, with one
-UTC timestamp per save:
+UTC timestamp per save, read from the `TimeProvider` passed to its constructor (`TimeProvider.System` by default):
 
 - `CreatedOn` on an added `IEntity`;
 - `UpdatedOn` on a modified one, including one attached with `Update()` without being loaded (only `UpdatedOn` is

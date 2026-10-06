@@ -31,9 +31,12 @@ namespace Microsoft.EntityFramework;
 /// <see cref="IEntity"/> hierarchy root mapping <see cref="IEntity.DeletedOn"/>) is soft-deleted: only its
 /// <see cref="IEntity.DeletedOn"/> is written, its dependents are untouched (the cascade timing is
 /// <see cref="CascadeTiming.OnSaveChanges"/>), it leaves the context once saved, and the filter hides it from queries.
-/// To delete rows, use <c>IgnoreQueryFilters([SoftDeleteQueryFilter.Name]).ExecuteDelete()</c>.</remarks>
+/// To delete rows, use <c>IgnoreQueryFilters([SoftDeleteQueryFilter.Name]).ExecuteDelete()</c>. The stamps are the
+/// UTC time of the context's <see cref="TimeProvider"/>.</remarks>
 public class DataContext : DbContext
 {
+	private readonly TimeProvider _clock;
+
 	/// <summary>
 	/// Initializes a new instance of the <see cref="DataContext"/> class with default options.
 	/// </summary>
@@ -45,8 +48,6 @@ public class DataContext : DbContext
 	[RequiresUnreferencedCode("The context may be trimmed.")]
 	protected DataContext() : this(new DbContextOptions<DataContext>())
 	{
-		// Default constructor initializes the context with default options.
-		// This is useful for scenarios where no specific options are provided.
 	}
 
 	/// <summary>  
@@ -55,10 +56,15 @@ public class DataContext : DbContext
 	/// </summary>  
 	/// <param name="options">The options to be used by a 
 	/// <see cref="DbContext"/>.</param>  
+	/// <param name="timeProvider">The clock of the <see cref="IEntity"/> stamps; <see cref="TimeProvider.System"/> when
+	/// <see langword="null"/>. A pooled context (<c>AddDbContextPool</c>) has one constructor taking only its options: it
+	/// passes its clock here itself.</param>
 	[RequiresDynamicCode("The context requires dynamic code generation.")]
 	[RequiresUnreferencedCode("The context may be trimmed.")]
-	protected DataContext(DbContextOptions options) : base(options)
+	protected DataContext(DbContextOptions options, TimeProvider? timeProvider = null) : base(options)
 	{
+		_clock = timeProvider ?? TimeProvider.System;
+
 		// Soft delete turns a Deleted entry back into an update when saving: a cascade applied as soon as Remove() is
 		// called (EF Core's default) would already have nulled the foreign keys of the dependents of an entity that stays.
 		ChangeTracker.CascadeDeleteTiming = CascadeTiming.OnSaveChanges;
@@ -101,7 +107,7 @@ public class DataContext : DbContext
 	// would break SavingChanges handlers that modify entities.
 	private List<EntityEntry<IEntity>>? StampEntities()
 	{
-		DateTime now = DateTime.UtcNow;
+		DateTime now = _clock.GetUtcNow().UtcDateTime;
 		List<EntityEntry<IEntity>>? softDeleted = null;
 
 		// A snapshot: the loop moves Deleted entries to Unchanged, which the live enumeration would revisit.

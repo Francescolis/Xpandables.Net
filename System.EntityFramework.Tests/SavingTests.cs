@@ -60,7 +60,7 @@ public sealed class SavingTests
 		Assert.Equal(1, await context.Orders.CountAsync());
 	}
 
-	[Fact] // review: the changes were accepted before the unit of work's own commit, so a retried commit saved nothing
+	[Fact]
 	public async Task SaveChangesAsync_RetriedAfterAFailedCommit_SavesTheChanges()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -80,7 +80,7 @@ public sealed class SavingTests
 		Assert.Equal(1, await check.Orders.CountAsync());
 	}
 
-	[Fact] // review: DbUpdateConcurrencyException was wrapped in InvalidOperationException
+	[Fact]
 	public async Task SaveChangesAsync_ConcurrencyConflict_PropagatesDbUpdateConcurrencyException()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();
@@ -96,7 +96,7 @@ public sealed class SavingTests
 		await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => unitOfWork.SaveChangesAsync());
 	}
 
-	[Fact] // review: the synchronous path wrapped too
+	[Fact]
 	public void SaveChanges_ConcurrencyConflict_PropagatesDbUpdateConcurrencyException()
 	{
 		using SqliteConnection connection = Shop.OpenConnection();

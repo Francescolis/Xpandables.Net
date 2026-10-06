@@ -7,7 +7,7 @@
         protected DataContext() { }
         [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The context requires dynamic code generation.")]
         [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The context may be trimmed.")]
-        protected DataContext(Microsoft.EntityFrameworkCore.DbContextOptions options) { }
+        protected DataContext(Microsoft.EntityFrameworkCore.DbContextOptions options, System.TimeProvider? timeProvider = null) { }
         protected override void ConfigureConventions(Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder) { }
         public override int SaveChanges(bool acceptAllChangesOnSuccess) { }
         public override System.Threading.Tasks.Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, System.Threading.CancellationToken cancellationToken = default) { }
