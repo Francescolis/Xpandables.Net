@@ -705,8 +705,8 @@ public static partial class ResultExtensions
 	}
 
 	/// <summary>Transforms the value of a successful result using the specified mapper.</summary>
-	/// <remarks>The mapped result keeps everything else the result carries: its status, title, detail, location, headers
-	/// and extensions (copies). A failure is converted as it is.</remarks>
+	/// <remarks>The mapped result keeps everything else the result carries: its status, title, detail, location, errors,
+	/// headers, extensions (copies) and exception. A failure is converted as it is.</remarks>
 	public static Result<TResult> Map<TValue, TResult>(
 		this Result<TValue> @this,
 		Func<TValue, TResult> mapper)

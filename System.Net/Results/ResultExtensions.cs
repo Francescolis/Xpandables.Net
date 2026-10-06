@@ -368,13 +368,17 @@ public static partial class ResultExtensions
 			return false;
 		}
 
-		// Read once, as UTF-8, from a pooled buffer: the known members' values are kept as ranges of it and read after the
-		// pass, every other member becomes an extension as it is met.
-		byte[] buffer = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(jsonPayload.Length));
+		// Read once, as UTF-8, from a pooled buffer of the payload's size, cleared before it goes back (problem details carry
+		// what users sent): the known members' values are kept as ranges of it and read after the pass, every other member
+		// becomes an extension as it is met. Text that is not valid UTF-16 is not problem details.
+		byte[]? buffer = null;
+		int written = 0;
 #pragma warning disable CA1031 // Do not catch general exception types
 		try
 		{
-			ReadOnlySpan<byte> json = buffer.AsSpan(0, Encoding.UTF8.GetBytes(jsonPayload, buffer));
+			buffer = ArrayPool<byte>.Shared.Rent(StrictUtf8.GetByteCount(jsonPayload));
+			written = StrictUtf8.GetBytes(jsonPayload, buffer);
+			ReadOnlySpan<byte> json = buffer.AsSpan(0, written);
 			var reader = new Utf8JsonReader(json);
 			if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
 			{
@@ -438,10 +442,17 @@ public static partial class ResultExtensions
 		}
 		finally
 		{
-			ArrayPool<byte>.Shared.Return(buffer);
+			if (buffer is not null)
+			{
+				buffer.AsSpan(0, written).Clear();
+				ArrayPool<byte>.Shared.Return(buffer);
+			}
 		}
 #pragma warning restore CA1031 // Do not catch general exception types
 	}
+
+	// Throws on text that is not valid UTF-16 (a lone surrogate), as JsonDocument does.
+	private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
 	// The problem-details fields, in the order of the indexes below; "type" is known so that it is not an extension.
 	private static readonly string[] KnownFields = ["type", "title", "status", "detail", "instance", "errors"];
@@ -463,7 +474,7 @@ public static partial class ResultExtensions
 			if (exact
 				|| (name is null
 					? Ascii.EqualsIgnoreCase(reader.ValueSpan, KnownFieldsUtf8[index])
-					: string.Equals(name, KnownFields[index], StringComparison.OrdinalIgnoreCase)))
+					: Ascii.EqualsIgnoreCase(name, KnownFields[index])))
 			{
 				return index;
 			}

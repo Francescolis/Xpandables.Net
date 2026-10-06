@@ -86,8 +86,11 @@ public abstract class StateContext<TState> : IStateContext<TState>
 				$"Invalid state transition from {previousState?.GetType().Name ?? "null"} to {state.GetType().Name}");
 		}
 
-		// Built (and the clock read) for the events' subscribers only, once for both events.
-		StateTransitionEventArgs? transitionArgs = null;
+		// Built (and the clock read) when the transition starts, for the events' subscribers only, once for both events; a
+		// subscriber added during the transition gets them when its event is raised.
+		StateTransitionEventArgs? transitionArgs = StateTransitioning is null && StateTransitioned is null
+			? null
+			: TransitionArgs(previousState, state);
 
 		OnStateTransitioning(previousState, state);
 		if (StateTransitioning is { } transitioning)

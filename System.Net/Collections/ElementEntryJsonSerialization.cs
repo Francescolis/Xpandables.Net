@@ -53,7 +53,6 @@ public sealed class ElementEntryJsonConverterFactory : JsonConverterFactory
 /// </remarks>
 public sealed class ElementEntryJsonConverter : JsonConverter<ElementEntry>
 {
-	/// <inheritdoc/>
 	// The property names, encoded once.
 	private static readonly JsonEncodedText KeyName = JsonEncodedText.Encode("key");
 	private static readonly JsonEncodedText ValuesName = JsonEncodedText.Encode("values");
@@ -125,7 +124,7 @@ public sealed class ElementEntryJsonConverter : JsonConverter<ElementEntry>
 	{
 		if (reader.ValueIsEscaped || reader.HasValueSequence)
 		{
-			return string.Equals(reader.GetString(), name, StringComparison.OrdinalIgnoreCase);
+			return reader.GetString() is { } text && System.Text.Ascii.EqualsIgnoreCase(text, name);
 		}
 
 		return System.Text.Ascii.EqualsIgnoreCase(reader.ValueSpan, utf8Name);

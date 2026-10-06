@@ -35,7 +35,7 @@ public sealed class OptionalPassTests
 		Assert.Equal(0, await LeastCostAsync(() => one.BindAsync(static _ => SomeText)));
 	}
 
-	[Fact] // a reference type: an unoptimized method boxes a generic value type for "is not null", the JIT's later tier does not
+	[Fact] // a reference type: measured, a value-type T allocates in the first, unoptimized tier of the JIT (the benchmark measures the optimized code)
 	public async Task Chain_OfCompletedTasks_AllocatesNothing()
 	{
 		Optional<string> one = Optional.Some("one");
@@ -61,6 +61,18 @@ public sealed class OptionalPassTests
 		ValueTask<Optional<int>> pending = Optional.Some(1).MapAsync((Func<int, Task<int>>)(static _ => throw new InvalidOperationException("boom")));
 
 		await Assert.ThrowsAsync<InvalidOperationException>(async () => await pending);
+	}
+
+	[Fact]
+	public void ValueTaskReceivers_CheckTheirArguments()
+	{
+		ValueTask<Optional<int>> some = new(Optional.Some(1));
+
+		Assert.Throws<ArgumentNullException>(() => some.MapAsync((Func<int, Task<int>>)null!));
+		Assert.Throws<ArgumentNullException>(() => some.BindAsync((Func<int, Task<string>>)null!));
+		Assert.Throws<ArgumentNullException>(() => some.EmptyAsync((Func<Task<int>>)null!));
+		Assert.Throws<ArgumentNullException>(() => some.SelectAsync((Func<int, Task<string>>)null!));
+		Assert.Throws<ArgumentNullException>(() => some.SelectManyAsync((Func<int, Task<Optional<string>>>)null!, (Func<int, string, Task<string>>)null!));
 	}
 
 	[Fact]

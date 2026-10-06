@@ -134,6 +134,40 @@ public sealed class ElementCollectionPassTests
 	}
 
 	[Fact]
+	public void Merge_Replace_PastTheIndex_MovesTheEntryLast()
+	{
+		Result left = Result.Failure();
+		for (int index = 0; index < 12; index++)
+		{
+			left.WithError($"k{index}", $"v{index}");
+		}
+
+		Result merged = left.Merge(Result.Failure().WithError("K3", "new"), MergeStrategy.Replace);
+
+		Assert.Equal(12, merged.Errors.Count);
+		Assert.Equal("new", merged.Errors["k3"]!.Values.ToString());
+		Assert.Equal("K3", merged.Errors.Last().Key);
+		Assert.Equal("v4", merged.Errors["K4"]!.Values.ToString());
+		Assert.Equal("v11", merged.Errors["k11"]!.Values.ToString());
+	}
+
+	[Fact]
+	public void Merge_UndefinedStrategy_Concatenates()
+	{
+		Result merged = Result.Failure().WithError("k", "a").Merge(Result.Failure().WithError("k", "b"), (MergeStrategy)42);
+
+		Assert.Equal("a,b", merged.Errors["k"]!.Values.ToString());
+	}
+
+	[Fact]
+	public void DefaultEnumerator_EnumeratesNothing()
+	{
+		ElementCollection.Enumerator enumerator = default;
+
+		Assert.False(enumerator.MoveNext());
+	}
+
+	[Fact]
 	public void Merge_Throw_OnADuplicateKey()
 	{
 		Result left = Result.Failure().WithError("k", "a");

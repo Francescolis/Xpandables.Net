@@ -260,8 +260,8 @@ Result<string> asString = result.ToResult<string>();
 ### Monadic Operations
 
 `Match`, `Switch`, `Map`, `Bind`, `Select` and `SelectMany` compose `Result<TValue>`. On failure, `Map`/`Bind` carry
-the failing result over to the new value type. On success, `Map` keeps the result's status, title, detail, location,
-headers and extensions with the mapped value.
+the failing result over to the new value type. On success, `Map` keeps everything the result carries (status, title,
+detail, location, errors, headers, extensions and exception) with the mapped value.
 
 ```csharp
 Result<User> result = FetchUser(id);
@@ -423,7 +423,7 @@ User cast = (User)some;                          // explicit: throws when empty
 | `Bind<TU>(Func<T, TU>)` / `Bind<TU>(Func<T, Optional<TU>>)` | Project to another type |
 | `Empty(Func<T>)` / `Empty(Func<Optional<T>>)` / `Empty(Action)` | Run only when empty (fallback) |
 | `ToOptional<TU>()` | The value as `TU` when it is one, otherwise empty |
-| `MapAsync`, `BindAsync`, `EmptyAsync` | Async forms returning `ValueTask<Optional<T>>` (no allocation when the delegate's task has completed), on `Optional<T>`, `ValueTask<Optional<T>>` and `Task<Optional<T>>` |
+| `MapAsync`, `BindAsync`, `EmptyAsync` | Async forms returning `ValueTask<Optional<T>>` (no allocation when the delegate's task has completed, the three-argument `SelectManyAsync` aside), on `Optional<T>`, `ValueTask<Optional<T>>` and `Task<Optional<T>>` |
 | `Where`, `Select`, `SelectMany`, `SelectAsync`, `SelectManyAsync` | LINQ support |
 
 ```csharp
@@ -481,8 +481,9 @@ var multi = new ElementEntry("roles", new StringValues(["admin", "user"]));
 
 ### ElementCollection
 
-- **Thread-safe**: every read and write takes an internal lock; enumeration walks an immutable snapshot cached until
-  the next write, so enumerating while other threads write never throws.
+- **Thread-safe**: writes and key lookups take an internal lock; the count and the enumeration read an immutable
+  snapshot, published under the lock and replaced by the next write, so enumerating while other threads write never
+  throws.
 - **Insertion-ordered, case-insensitive keys** (`OrdinalIgnoreCase`, as HTTP header names are).
 - **`Add` merges** into an existing key (its values are appended unless they are identical); a null or empty key
   throws.

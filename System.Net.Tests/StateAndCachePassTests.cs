@@ -25,6 +25,21 @@ public sealed class StateAndCachePassTests
 	}
 
 	[Fact]
+	public void TransitionTime_IsTheStart_TheSameForBothEvents()
+	{
+		var machine = new Machine(new Off());
+		List<DateTimeOffset> times = [];
+		var slow = new Slow();
+		machine.StateTransitioned += (_, args) => times.Add(args.TransitionTime);
+		machine.TransitionToState(slow);
+		machine.StateTransitioning += (_, args) => times.Add(args.TransitionTime);
+		machine.TransitionToState(new Off());
+
+		Assert.True(times[0] < slow.EnteredAt, "the time is read before the state is entered");
+		Assert.Equal(times[1], times[2]);
+	}
+
+	[Fact]
 	public void Transition_WithoutSubscribers_Changes_TheState()
 	{
 		var off = new Off();
@@ -71,4 +86,15 @@ public sealed class StateAndCachePassTests
 	}
 
 	public sealed class Off : MachineState;
+
+	public sealed class Slow : MachineState
+	{
+		public DateTimeOffset EnteredAt { get; private set; }
+
+		protected override void OnEnteringStateContext(Machine context)
+		{
+			Thread.Sleep(20);
+			EnteredAt = DateTimeOffset.UtcNow;
+		}
+	}
 }

@@ -4,7 +4,7 @@ using System.Results;
 namespace System.Net.Tests;
 
 /// <summary>
-/// Problem details read in one pass over their UTF-8 bytes: every member as before, at the cost of what the result keeps.
+/// Problem details read in one pass over their UTF-8 bytes: every member, at the cost of what the result keeps.
 /// </summary>
 public sealed class ProblemDetailsReadTests
 {
@@ -87,6 +87,26 @@ public sealed class ProblemDetailsReadTests
 
 		Assert.True(result.IsFailure);
 		Assert.NotEqual("t", result.Title);
+	}
+
+	[Fact] // a lone surrogate is not UTF-16: not problem details
+	public void InvalidText_IsTheDefaultFailure()
+	{
+		Result lone = ("{\"title\":\"t" + '\ud800' + "x\"}").ToResult();
+
+		// The default failure: the message as its title, not the title read with a replacement character.
+		Assert.StartsWith("{", lone.Title, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("{\"\\u017Ftatus\":409}")]
+	[InlineData("{\"\u017Ftatus\":409}")]
+	public void NonAsciiLookalikes_AreNotKnownNames(string json)
+	{
+		Result result = json.ToResult();
+
+		Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
+		Assert.True(result.HasExtensions);
 	}
 
 	[Fact]

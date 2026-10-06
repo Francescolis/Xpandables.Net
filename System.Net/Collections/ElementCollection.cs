@@ -29,9 +29,9 @@ namespace System.Collections;
 /// keys, allowing addition, removal and merging of entries.
 /// </summary>
 /// <remarks>
-/// <para>Every read and write takes an internal lock. Enumeration runs over an immutable snapshot of the entries that
-/// is cached until the next write, so enumerating while other threads write never throws and repeated reads do not
-/// copy the entries again.</para>
+/// <para>Writes and key lookups take an internal lock; the count and the enumeration read an immutable snapshot of the
+/// entries, published under the lock and replaced by the next write, so enumerating while other threads write never
+/// throws and repeated reads do not copy the entries again.</para>
 /// <para><see cref="Add(ElementEntry)"/> merges the values of an entry whose key is already present (compared with
 /// <see cref="StringComparer.OrdinalIgnoreCase"/>) instead of adding a second entry.</para>
 /// <para>Equality is content-based and ignores entry order; the hash code combines the case-insensitive keys. The
@@ -555,6 +555,11 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 					RemoveAtCore(index);
 					AddCore(entry);
 				}
+				else if (strategy is not Results.MergeStrategy.KeepExisting)
+				{
+					// Any other value concatenates, as the default strategy does.
+					AddCore(entry);
+				}
 			}
 		}
 	}
@@ -590,7 +595,6 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 		return copy;
 	}
 
-	/// <inheritdoc/>
 	/// <summary>Enumerates the entries as they are when the enumeration starts, without allocating: later writes do not
 	/// change it.</summary>
 	public Enumerator GetEnumerator() => new(Snapshot());
@@ -617,7 +621,7 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 		readonly object IEnumerator.Current => Current;
 
 		/// <inheritdoc/>
-		public bool MoveNext() => ++_index < _entries.Length;
+		public bool MoveNext() => _entries is not null && ++_index < _entries.Length;
 
 		/// <inheritdoc/>
 		public void Reset() => _index = -1;

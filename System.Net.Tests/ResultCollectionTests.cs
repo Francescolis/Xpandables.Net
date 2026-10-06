@@ -151,7 +151,11 @@ public sealed class ResultCollectionTests
 			.Where(static type => type.IsSubclassOf(typeof(System.Text.Json.Serialization.JsonSerializerContext)))];
 
 		Assert.NotEmpty(contexts);
-		Assert.DoesNotContain(contexts, static context => context.GetProperty(nameof(Result), System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance) is not null);
+		Assert.DoesNotContain(
+			contexts.SelectMany(static context => context.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)),
+			static property => property.PropertyType.IsGenericType
+				&& property.PropertyType.GetGenericArguments()[0] is { } type
+				&& (type == typeof(Result) || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Result<>))));
 	}
 
 	[Fact]
