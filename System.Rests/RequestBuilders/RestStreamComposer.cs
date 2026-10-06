@@ -19,8 +19,7 @@ using static System.Rests.RestSettings;
 namespace System.Rests.RequestBuilders;
 
 /// <summary>
-/// Composes the request content for HTTP requests based on the provided context. It handles stream content and multipart
-/// form data.
+/// Composes the body of an <see cref="IRestStream"/> request (<see cref="BodyFormat.Stream"/>) from its stream content.
 /// </summary>
 public sealed class RestStreamComposer : IRestRequestComposer
 {
@@ -32,7 +31,7 @@ public sealed class RestStreamComposer : IRestRequestComposer
     {
         ArgumentNullException.ThrowIfNull(context);
         return context.Request is IRestStream
-            && (context.Attribute.Location & Location.Body) == Location.Body
+            && context.Attribute.Location.Includes(Location.Body)
             && context.Attribute.BodyFormat == BodyFormat.Stream;
     }
 

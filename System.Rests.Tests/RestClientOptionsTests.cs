@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Logging;
+﻿using Microsoft.Extensions.Logging;
 
 using System.Rests;
 
@@ -15,8 +15,7 @@ public sealed class RestClientOptionsTests
         Assert.Null(options.CircuitBreaker);
         Assert.Null(options.PerAttemptTimeout);
 
-        // Defaults to true: the client logged unconditionally before this setting was wired up, so
-        // false would have silently turned existing logging off.
+        // Logging is on unless turned off.
         Assert.True(options.EnableLogging);
         Assert.Equal(LogLevel.Information, options.LogLevel);
 

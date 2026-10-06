@@ -32,7 +32,7 @@ public sealed class RestMultipartComposer : IRestRequestComposer
     {
         ArgumentNullException.ThrowIfNull(context);
         return context.Request is IRestMultipart
-            && (context.Attribute.Location & Location.Body) == Location.Body
+            && context.Attribute.Location.Includes(Location.Body)
             && context.Attribute.BodyFormat == BodyFormat.Multipart;
     }
 

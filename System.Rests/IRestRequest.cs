@@ -36,10 +36,7 @@ public interface IRestRequest
 	/// value is then what the logs show.</remarks>
 	string Name => GetType().Name;
 
-	/// <summary>
-	/// Returns the default value of the ResultType, which can be null. 
-	/// It indicates the type of the result.
-	/// </summary>
+	/// <summary>The type of the result the request produces; <see langword="null"/> for a request without a result.</summary>
 	Type? ResultType => default;
 }
 
@@ -69,10 +66,7 @@ public interface IRestRequestResult : IRestRequest
 public interface IRestRequestResult<TResult> : IRestRequestResult
 	where TResult : notnull
 {
-	/// <summary>
-	/// Returns the default value of the ResultType, which can be null. 
-	/// It indicates the type of the result.
-	/// </summary>
+	/// <summary>The type of the result: <typeparamref name="TResult"/>.</summary>
 	new Type ResultType => typeof(TResult);
 
 	[EditorBrowsable(EditorBrowsableState.Never)]
@@ -129,10 +123,7 @@ public interface IRestRequestStream : IRestRequest
 public interface IRestRequestStream<TResult> : IRestRequestStream
 	where TResult : notnull
 {
-	/// <summary>
-	/// Returns the default value of the ResultType, which can be null. 
-	/// It indicates the type of the result.
-	/// </summary>
+	/// <summary>The type of the result: <typeparamref name="TResult"/>.</summary>
 	new Type ResultType => typeof(TResult);
 
 	[EditorBrowsable(EditorBrowsableState.Never)]
@@ -164,9 +155,7 @@ public interface IRestRequestStreamPaged : IRestRequest
 public interface IRestRequestStreamPaged<TResult> : IRestRequestStreamPaged
 	where TResult : notnull
 {
-	/// <summary>
-	/// Returns the type of the result for this paged stream request.
-	/// </summary>
+	/// <summary>The type of the result: <typeparamref name="TResult"/>.</summary>
 	new Type ResultType => typeof(TResult);
 
 	[EditorBrowsable(EditorBrowsableState.Never)]

@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
@@ -9,7 +9,7 @@ using Polly.Timeout;
 
 namespace System.Rests.Tests;
 
-/// <summary>R2: resilience rejections are not server answers, and the server's Retry-After is honoured.</summary>
+/// <summary>Resilience rejections are not server answers, and the server's Retry-After is honoured.</summary>
 public sealed class RestResilienceTests
 {
 	[Fact]

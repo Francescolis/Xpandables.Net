@@ -20,16 +20,29 @@ using System.Net.Mime;
 
 namespace System.Rests.RequestBuilders;
 
+/// <summary>The configuration a request builder accumulates. A value and its factory are one setting: setting either
+/// clears the other, so the last call wins.</summary>
 internal sealed class RestBuilderState
 {
 	internal RestSettings.Method? Method { get; set; }
-	internal string? Path { get; set; }
-	internal Func<IServiceProvider, string>? PathFactory { get; set; }
-	internal AuthenticationHeaderValue? AuthenticationHeader { get; set; }
-	internal Func<IServiceProvider, AuthenticationHeaderValue>? AuthenticationFactory { get; set; }
-	internal ElementCollection? Headers { get; set; }
+
+	internal string? Path { get; set { field = value; if (value is not null) { PathFactory = null; } } }
+
+	internal Func<IServiceProvider, string>? PathFactory { get; set { field = value; if (value is not null) { Path = null; } } }
+
+	internal AuthenticationHeaderValue? AuthenticationHeader
+	{ get; set { field = value; if (value is not null) { AuthenticationFactory = null; } } }
+
+	internal Func<IServiceProvider, AuthenticationHeaderValue>? AuthenticationFactory
+	{ get; set { field = value; if (value is not null) { AuthenticationHeader = null; } } }
+
+	internal ElementCollection? Headers { get; set { field = value; if (value is not null) { HeadersFactory = null; } } }
+
 	internal string? HeaderModelName { get; set; }
-	internal Func<IServiceProvider, ElementCollection>? HeadersFactory { get; set; }
+
+	internal Func<IServiceProvider, ElementCollection>? HeadersFactory
+	{ get; set { field = value; if (value is not null) { Headers = null; } } }
+
 	internal Dictionary<string, string>? PathParameters { get; set; }
 	internal Dictionary<string, string?>? QueryParameters { get; set; }
 	internal IDictionary<string, object?>? Cookies { get; set; }

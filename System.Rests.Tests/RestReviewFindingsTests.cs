@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
@@ -9,10 +9,11 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Rests.Tests;
 
-/// <summary>The runtime findings of the System.Rests R1 final review, each pinned by the scenario that exposed it.</summary>
+/// <summary>Stream deserializers, composer registration and cancellation while a body streams, each pinned by a
+/// scenario.</summary>
 public sealed partial class RestReviewFindingsTests
 {
-	[Fact] // I3: the deserializer is the request's own, not the one of another request sharing its result type
+	[Fact] // The deserializer is the request's own, not the one of another request sharing its result type
 	public async Task StreamComposer_UsesTheDeserializerOfItsOwnRequest()
 	{
 		IRestResponseComposer composer = StreamComposer(new ServiceCollection().AddXRestResponseComposers());
@@ -21,7 +22,7 @@ public sealed partial class RestReviewFindingsTests
 		Assert.Equal(new[] { 2 }, await ComposeAsync(composer, new SharedB()));
 	}
 
-	[Fact] // M13: the stream composer registered on its own still finds the generated deserializer
+	[Fact] // The stream composer registered on its own still finds the generated deserializer
 	public async Task StreamComposer_RegisteredAlone_ComposesThroughTheRequest()
 	{
 		IRestResponseComposer composer = StreamComposer(new ServiceCollection().AddTransient<IRestResponseComposer, RestResponseStreamComposer>());
@@ -32,7 +33,7 @@ public sealed partial class RestReviewFindingsTests
 		Assert.Equal([7], (await rows.ToListAsync()).Select(row => row!.Id));
 	}
 
-	[Fact] // M12: registering the composers twice registers each once
+	[Fact] // Registering the composers twice registers each once
 	public void Composers_RegisteredTwice_AreRegisteredOnce()
 	{
 		ServiceProvider services = new ServiceCollection()
@@ -47,7 +48,7 @@ public sealed partial class RestReviewFindingsTests
 		Assert.Equal(responseComposers.Length, responseComposers.Select(composer => composer.GetType()).Distinct().Count());
 	}
 
-	[Fact] // M14 / Review Focus 5: the caller cancelling while the body streams
+	[Fact] // The caller cancelling while the body streams
 	public async Task CallerCancellation_WhileTheBodyStreams_Surfaces()
 	{
 		using var cancel = new CancellationTokenSource();

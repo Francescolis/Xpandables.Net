@@ -33,7 +33,7 @@ public sealed class RestQueryStringComposer : IRestRequestComposer
     {
         ArgumentNullException.ThrowIfNull(context);
         return context.Request is IRestQueryString
-            && (context.Attribute.Location & Location.Query) == Location.Query;
+            && context.Attribute.Location.Includes(Location.Query);
     }
 
     /// <inheritdoc/>

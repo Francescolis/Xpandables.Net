@@ -60,7 +60,6 @@ public static class RestSettings
 		/// Requests that a set of changes described in the request 
 		/// entity be applied to the resource identified by the Request- URI.
 		/// </summary>
-		/// <remarks>Note that there is no support for minimal Api.</remarks>
 		PATCH,
 
 		/// <summary>
@@ -265,7 +264,7 @@ public static class RestSettings
 		/// added.</param>
 		/// <returns>The "Add" operation with the specified path and value
 		/// .</returns>
-		public static IPatchOperation Add(string path, object value)
+		public static IPatchOperation Add(string path, object? value)
 			=> new PatchOperation(Operation.Add, path) { Value = value };
 
 		/// <summary>
@@ -304,7 +303,6 @@ public static class RestSettings
 		/// "value" member whose content specifies the replacement value.
 		/// <para>This operation is functionally the same as a remove followed 
 		/// by an add.</para>
-		/// <para></para>
 		/// <example>
 		/// For example:
 		/// <code> { "op": "replace", "path": "/a/b/c", "value": 42 }</code>
@@ -316,7 +314,7 @@ public static class RestSettings
 		/// <param name="value">The content of the new value.</param>
 		/// <returns>The "Replace" operation with the specified path and the 
 		/// value.</returns>
-		public static IPatchOperation Replace(string path, object value)
+		public static IPatchOperation Replace(string path, object? value)
 			=> new PatchOperation(Operation.Replace, path) { Value = value };
 
 		/// <summary>
@@ -339,7 +337,6 @@ public static class RestSettings
 		///         </list>
 		///     </item>
 		/// </list>
-		/// <para></para>
 		/// <example>
 		/// For example:
 		/// <code> { "op": "move", "from": "/a/b/c", "path": "/a/b/d" }</code>
@@ -361,7 +358,6 @@ public static class RestSettings
 		/// a "from" member, which is a string containing a JSON Pointer value 
 		/// that references the location in the target document to copy the 
 		/// value from.
-		/// <para></para>
 		/// <example>
 		/// For example:
 		/// <code> { "op": "copy", "from": "/a/b/c", "path": "/a/b/e" }</code>
@@ -386,7 +382,6 @@ public static class RestSettings
 		///  from the value provided in value, the request fails. 
 		///  In that case, the whole PATCH request fails even if all other 
 		///  operations in the patch document would otherwise succeed.</para>
-		/// <para></para>
 		/// <example>
 		/// For example:
 		/// <code>  { "op": "test", "path": "/a/b/c", "value": "foo" }</code>
@@ -400,7 +395,7 @@ public static class RestSettings
 		/// .</param>
 		/// <returns>The "test" operation with the specified path and value
 		/// .</returns>
-		public static IPatchOperation Test(string path, object value)
+		public static IPatchOperation Test(string path, object? value)
 			=> new PatchOperation(Operation.Test, path) { Value = value };
 	}
 }

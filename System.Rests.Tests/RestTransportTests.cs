@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Text;
 using System.Text.Json;
 
@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace System.Rests.Tests;
 
-/// <summary>R2: responses stream from the transport; results deserialize from the body; logging reads only what it logs.</summary>
+/// <summary>Responses stream from the transport; results deserialize from the body; logging reads only what it logs.</summary>
 public sealed class RestTransportTests
 {
 	[Fact]
@@ -43,7 +43,7 @@ public sealed class RestTransportTests
 		Assert.IsAssignableFrom<JsonException>(response.Result.Exception);
 	}
 
-	[Fact] // Review Focus 2
+	[Fact]
 	public async Task ResultRequest_EmptyBodyOfUnknownLength_HasNoValue()
 	{
 		IRestClient client = RestClientBehaviourTests.Client(RestResponseCompositionTests.Respond(HttpStatusCode.OK));
@@ -83,7 +83,7 @@ public sealed class RestTransportTests
 		Assert.Equal(0, upload.Reads);
 	}
 
-	[Fact] // Review Focus 3
+	[Fact]
 	public async Task ResponseBodyLogging_LogsAndStillComposes()
 	{
 		var logger = new CapturingLogger();
@@ -126,7 +126,7 @@ public sealed class RestTransportTests
 		Assert.True(typed.Result.Headers.ContainsKey("X-Probe"));
 	}
 
-	[Fact] // R2 final review 1: a transport failure while reading the body is a 502, as before ResponseHeadersRead
+	[Fact] // A transport failure while reading the body is a 502
 	public async Task ResultRequest_BodyReadFailure_Is502()
 	{
 		IRestClient client = RestClientBehaviourTests.Client(new RestClientBehaviourTests.StubHandler((_, _) =>
@@ -140,7 +140,7 @@ public sealed class RestTransportTests
 		Assert.Equal(HttpStatusCode.BadGateway, response.Result.StatusCode);
 	}
 
-	[Fact] // R2 final review 5: a binary download is neither buffered nor logged as text
+	[Fact] // A binary download is neither buffered nor logged as text
 	public async Task ResponseBodyLogging_SkipsBinaryBodies()
 	{
 		var logger = new CapturingLogger();
@@ -160,7 +160,7 @@ public sealed class RestTransportTests
 		Assert.DoesNotContain(logger.Messages, message => message.StartsWith("Response body", StringComparison.Ordinal));
 	}
 
-	[Fact] // R2 final review 6: HttpClient.MaxResponseContentBufferSize still bounds what is buffered
+	[Fact] // HttpClient.MaxResponseContentBufferSize bounds what is buffered
 	public async Task MaxResponseContentBufferSize_StillApplies()
 	{
 		IRestClient client = RestClientBehaviourTests.Client(

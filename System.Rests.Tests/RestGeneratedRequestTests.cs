@@ -1,9 +1,9 @@
-using Microsoft.Extensions.DependencyInjection;
+﻿using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Rests.Tests;
 
 /// <summary>
-/// Requests completed by the RestRequestGenerator (System.Rests R1, spec amendment A): the runtime reads their attribute
+/// Requests completed by the RestRequestGenerator: the runtime reads their attribute
 /// through the generated <see cref="IRestAttributeBuilder"/>; no registry, no lookup layer.
 /// </summary>
 public sealed partial class RestGeneratedRequestTests
@@ -23,7 +23,7 @@ public sealed partial class RestGeneratedRequestTests
 		Assert.Same(first, second);
 	}
 
-	[Fact] // Review Focus 2
+	[Fact]
 	public void GenericRequest_BuildsTheAttributeOfItsDeclaration() =>
 		Assert.Equal("/page", Provider.GetRestAttribute(new PageRequest<int>(), Services).Path);
 
@@ -54,7 +54,7 @@ public sealed partial class RestGeneratedRequestTests
 	[RestGet("/items/{id}", IsSecured = true)]
 	private sealed partial class ItemRequest : IRestRequest;
 
-	[Fact] // R2 Review Focus 5: only the generated builder caches its attribute
+	[Fact] // Only the generated builder caches its attribute
 	public void HandWrittenBuilder_IsCalledPerSend()
 	{
 		var request = new CountingBuilderRequest();
