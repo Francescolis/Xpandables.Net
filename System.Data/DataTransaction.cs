@@ -68,6 +68,10 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 	/// <summary>Marks the transaction rollback-only: an inner transaction that joined it rolled back.</summary>
 	internal void MarkRollbackOnly() => IsRollbackOnly = true;
 
+	/// <summary>Restores the rollback-only mark a savepoint saw when it was set: rolling back to it undoes the inner
+	/// transactions that rolled back after it.</summary>
+	internal void RestoreRollbackOnly(bool rollbackOnly) => IsRollbackOnly = rollbackOnly;
+
 	/// <inheritdoc />
 	public void OnCommitted(Action callback)
 	{

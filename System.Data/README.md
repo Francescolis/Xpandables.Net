@@ -581,8 +581,9 @@ Disposing a transaction that was not committed rolls it back, so `await using` i
   committed. A participant cannot change the isolation level of the running transaction.
 - **Isolation.** The default is `IsolationLevel.Unspecified`, the provider's own default; pass a level to choose one.
 - **Savepoints.** `IDataConnectionScope.BeginSavepointAsync(name?)` (`unitOfWork.ConnectionScope` from a unit of
-  work) rolls back part of a transaction: rolling the savepoint back undoes only the work done since, and the
-  transaction can still commit; committing the savepoint releases it, and disposing it without either rolls back to
+  work) rolls back part of a transaction: rolling the savepoint back undoes only the work done since — including an
+  inner transaction that rolled back after it, whose rollback-only mark it clears — and the transaction can still
+  commit; committing the savepoint releases it, and disposing it without either rolls back to
   it. Without an active transaction it begins one. A name holds letters, digits and underscores, does not start with a
   digit, and is checked against the dialect's limit (SQL Server 32, PostgreSQL 63, MySQL 64, Oracle 128 characters);
   otherwise `ArgumentException`. A savepoint inside an ambient `TransactionScope` throws `NotSupportedException` (it

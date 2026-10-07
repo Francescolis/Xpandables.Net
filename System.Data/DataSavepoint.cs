@@ -27,6 +27,10 @@ internal sealed class DataSavepoint(DataTransaction owner, string name) : IDataT
 {
 	// The owner's callbacks registered after the savepoint was set belong to work its rollback undoes.
 	private readonly int _callbackMark = owner.CallbackMark;
+
+	// An inner transaction that rolls back after the savepoint marks the owner rollback-only; a rollback to the savepoint
+	// undoes that inner transaction's work, so it undoes the mark too.
+	private readonly bool _rollbackOnly = owner.IsRollbackOnly;
 	private bool _isCommitted;
 	private bool _isRolledBack;
 
@@ -60,6 +64,7 @@ internal sealed class DataSavepoint(DataTransaction owner, string name) : IDataT
 		await owner.DbTransaction.RollbackAsync(name, cancellationToken).ConfigureAwait(false);
 		_isRolledBack = true;
 		owner.DropCallbacksFrom(_callbackMark);
+		owner.RestoreRollbackOnly(_rollbackOnly);
 	}
 
 	public void Rollback()
@@ -68,6 +73,7 @@ internal sealed class DataSavepoint(DataTransaction owner, string name) : IDataT
 		owner.DbTransaction.Rollback(name);
 		_isRolledBack = true;
 		owner.DropCallbacksFrom(_callbackMark);
+		owner.RestoreRollbackOnly(_rollbackOnly);
 	}
 
 	// The savepoint's work commits with its transaction (released or left open) unless a rollback to this savepoint, or
