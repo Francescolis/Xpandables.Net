@@ -954,7 +954,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		Assert.Contains("[\"from.event\"] = typeof(global::App.EventNamed),", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("AbstractEvent", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("NotCached", generated, StringComparison.Ordinal);
-		Assert.Contains("services.AddSingleton<global::System.ICacheTypeResolver>(new global::System.CacheTypeResolver(types));", generated, StringComparison.Ordinal);
+		Assert.Contains("global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<global::System.ICacheTypeResolver>(services, new global::System.CacheTypeResolver(types));", generated, StringComparison.Ordinal);
 		Assert.Empty(result.Diagnostics);
 		AssertCompiles(result, output);
 	}

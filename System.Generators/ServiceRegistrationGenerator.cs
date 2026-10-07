@@ -651,7 +651,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// <summary>Registers the cache types discovered at compile time.</summary>
 internal static class GeneratedCacheTypeExtensions
 {
-    /// <summary>Registers a singleton <c>ICacheTypeResolver</c> mapping every discovered cache type name to its type.</summary>
+    /// <summary>Registers a singleton <c>ICacheTypeResolver</c> mapping every discovered cache type name to its type, unless one is already registered.</summary>
     public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddXCacheTypesGenerated(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)
     {
         global::System.ArgumentNullException.ThrowIfNull(services);
@@ -672,7 +672,7 @@ internal static class GeneratedCacheTypeExtensions
 		sb.Append("""
         };
 
-        services.AddSingleton<global::System.ICacheTypeResolver>(new global::System.CacheTypeResolver(types));
+        global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<global::System.ICacheTypeResolver>(services, new global::System.CacheTypeResolver(types));
         return services;
     }
 }

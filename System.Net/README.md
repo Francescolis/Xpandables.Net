@@ -54,11 +54,12 @@ installed for the generated registrations and `Optional<T>` converters described
 ## 🔧 Dependency Injection
 
 The package is usable without dependency injection. Register the optional infrastructure services only when the
-application needs them. All registration methods live in `Microsoft.Extensions.DependencyInjection`. The library's
-`AddXJsonSerializerContext`, `AddXHttpStatusCodeExtension` and `AddXCacheTypeResolver` use `TryAdd*`, so an earlier
-registration of the same service wins. The generated `AddXCacheTypesGenerated` registers its resolver with
-`AddSingleton`, so it wins over an earlier `ICacheTypeResolver` registration and a later `AddXCacheTypeResolver` call
-has no effect.
+application needs them. All registration methods live in `Microsoft.Extensions.DependencyInjection`. A method that
+takes your implementation (`AddXJsonSerializerContext<TContext>()`, `AddXHttpStatusCodeExtension<TExtension>()`,
+`AddXCacheTypeResolver<TResolver>()` / `(Type)`) replaces any earlier registration of the service, whatever the order;
+the default ones (`AddXJsonSerializerContext()`, `AddXHttpStatusCodeExtension()`) and the generated
+`AddXCacheTypesGenerated()` register only when the service is not registered yet. The default
+`IJsonSerializerContext` reads the registered `JsonSerializerOptions`, and says so when there is none.
 
 | Method | Registers |
 |--------|-----------|
@@ -137,8 +138,8 @@ services.XTryDecorate<IOrderService>(inner => new TimingOrderService(inner));
 services.XTryDecorate(typeof(IOrderService), typeof(AuditOrderService)); // non-generic overloads also take a Func<object, …>
 ```
 
-A decorator type is built with `ActivatorUtilities` (annotated for the trimmer), the way Microsoft's container builds
-every registered type.
+A decorator type is built by an `ObjectFactory` made once with `ActivatorUtilities.CreateFactory` (annotated for the
+trimmer), the way Microsoft's container builds every registered type.
 
 - Each registration is replaced by a factory registration, and the original is registered again under a key of its
   own (an object no other code holds). The container builds the wrapped service from it, with its lifetime, and
@@ -149,7 +150,18 @@ every registered type.
   constructor taking it (`InvalidOperationException`). Its constructor is found once, not on each resolution.
 - Decorating a service that is not registered does nothing; decorating a closed generic service (`IHandler<Order>`)
   served only by an open generic registration throws `InvalidOperationException`.
-- Keyed registrations of the service type are not decorated: they keep their key and their implementation.
+- Keyed registrations of the service type are not decorated by `XTryDecorate`; `XTryDecorateKeyed` decorates the
+  registrations of one key, the same way:
+
+  ```csharp
+  services.XTryDecorateKeyed<IOrderService, LoggingOrderService>("reporting");
+  services.XTryDecorateKeyed<IOrderService>("reporting", (inner, provider) => new TimingOrderService(inner));
+  ```
+
+- The original is kept under a `DecoratedServiceKey` (its implementation type and its key). `TryAddEnumerable` no
+  longer recognises a decorated implementation, so registering it again would add it a second time, undecorated:
+  `XTryAddEnumerable(descriptor)` reads the key and adds nothing. The Xpandables libraries register their enumerable
+  services (behaviors, validators, consumers, composers, interceptors, routes) with it.
 - With an open generic service type, the decorator must be a delegate or a closed type that fits every closed
   registration. An open generic decorator type (`typeof(LoggingHandler<>)`) throws `ArgumentException`, and an open
   generic registration (`services.AddScoped(typeof(IHandler<>), typeof(Handler<>))`) throws
