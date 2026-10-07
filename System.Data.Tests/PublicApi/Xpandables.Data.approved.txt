@@ -606,7 +606,7 @@ namespace System.Data
             where TData :  class { }
         public static System.Data.DataQuerySource Table(string name, string? schema = null) { }
     }
-    public sealed class DataQuery<TData, TResult> : System.Data.IDataQuery<TData, TResult>, System.IEquatable<System.Data.DataQuery<TData, TResult>>
+    public sealed class DataQuery<TData, TResult> : System.Data.IDataQuery, System.Data.IDataQuery<TData, TResult>, System.IEquatable<System.Data.DataQuery<TData, TResult>>
         where TData :  class
     {
         public System.Collections.Generic.IReadOnlyList<System.Linq.Expressions.LambdaExpression> GroupBy { get; }
@@ -692,6 +692,7 @@ namespace System.Data
         public virtual System.Threading.Tasks.Task<int> InsertAsync(System.Collections.Generic.IEnumerable<TData> entities, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<int> InsertAsync(TData data, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<TIdentity> InsertAsync<TIdentity>(TData entity, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<System.Data.DataResults> QueryAsync(System.Threading.CancellationToken cancellationToken, params System.Data.IDataQuery[] queries) { }
         public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<TResult> QueryFirstAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
@@ -704,6 +705,11 @@ namespace System.Data
         protected void ThrowIfDisposed() { }
         public virtual System.Threading.Tasks.Task UpdateAsync(TData entity, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<int> UpdateAsync(System.Data.IDataQuery<TData, TData> query, System.Data.DataUpdater<TData> updater, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public sealed class DataResults
+    {
+        public System.Collections.Generic.IReadOnlyList<TResult> Of<TData, TResult>(System.Data.IDataQuery<TData, TResult> query)
+            where TData :  class { }
     }
     public class DataSqlBuilder : System.Data.IDataSqlBuilder
     {
@@ -897,7 +903,7 @@ namespace System.Data
             public const string InvariantName = "Microsoft.Data.Sqlite";
         }
     }
-    public interface IBoundDataQuery<TData, TResult> : System.Data.IDataQuery<TData, TResult>
+    public interface IBoundDataQuery<TData, TResult> : System.Data.IDataQuery, System.Data.IDataQuery<TData, TResult>
         where TData :  class
     {
         System.Data.SqlQueryResult BuildCount(System.Data.IDataSqlBuilder builder);
@@ -969,11 +975,12 @@ namespace System.Data
         System.Linq.Expressions.Expression ValueExpression { get; }
         void Apply<TBuilder>(TBuilder builder, System.Data.IPropertyUpdateApplicator<TData, TBuilder> applicator);
     }
+    public interface IDataQuery { }
     public interface IDataQueryArgs
     {
         object?[] ReadSlots();
     }
-    public interface IDataQuery<TData, TResult>
+    public interface IDataQuery<TData, TResult> : System.Data.IDataQuery
         where TData :  class
     {
         System.Collections.Generic.IReadOnlyList<System.Linq.Expressions.LambdaExpression> GroupBy { get; }
@@ -1001,6 +1008,7 @@ namespace System.Data
         System.Threading.Tasks.Task<int> InsertAsync(System.Collections.Generic.IEnumerable<TData> data, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<int> InsertAsync(TData data, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<TIdentity> InsertAsync<TIdentity>(TData data, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<System.Data.DataResults> QueryAsync(System.Threading.CancellationToken cancellationToken, params System.Data.IDataQuery[] queries);
         System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<TResult> QueryFirstAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
@@ -1357,6 +1365,8 @@ namespace System.Data
         public static T Max<T>(T column) { }
         public static T Min<T>(T column) { }
         public static bool NotLike(string column, string pattern) { }
+        public static T Scalar<TData, T>(System.Data.IDataQuery<TData, T> subquery, T fallback)
+            where TData :  class { }
         public static T Sum<T>(T column) { }
     }
     public sealed class SqlInsertReturning

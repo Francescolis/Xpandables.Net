@@ -361,7 +361,11 @@ public sealed record OrderMemento(string? OrderNumber, decimal TotalAmount) : IM
 ```
 
 `IEventStore.AppendSnapshotAsync` and `GetLatestSnapshotAsync` (the newest visible snapshot of a stream, or `null`) are
-available for custom stores.
+available for custom stores. `ReadFromLatestSnapshotAsync(streamId)` returns the latest snapshot and the events after
+its stream version (the whole stream without one) as a `StreamFromSnapshot`: the data store reads both queries at once —
+one round trip where the provider batches commands — when its snapshot rows store their stream version, and the
+aggregate store reads a snapshotted aggregate through it. Its default implementation, for a store of your own, reads the
+snapshot then the events.
 
 ---
 

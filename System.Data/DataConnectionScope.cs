@@ -330,6 +330,39 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		return command;
 	}
 
+	/// <summary>A batch on the connection, in the current transaction (the savepoint statements waiting are sent first by
+	/// <see cref="SendPendingAsync"/>).</summary>
+	internal DbBatch NewBatch()
+	{
+		ThrowIfDisposed();
+
+		DbBatch batch = _connection.CreateBatch();
+
+		if (_currentTransaction is { IsCompleted: false })
+		{
+			batch.Transaction = _currentTransaction.DbTransaction;
+		}
+
+		return batch;
+	}
+
+	/// <summary>Sends the savepoint statements waiting, if any, on their own.</summary>
+	[Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "Savepoint statements over validated names.")]
+	internal async ValueTask SendPendingAsync(CancellationToken cancellationToken)
+	{
+		if (_pending.Count == 0)
+		{
+			return;
+		}
+
+		DbCommand pending = NewCommand();
+		await using (pending.ConfigureAwait(false))
+		{
+			pending.CommandText = WithPending(string.Empty);
+			_ = await pending.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+		}
+	}
+
 	/// <summary>The text of a command with the savepoint statements waiting before it, which it then carries.</summary>
 	internal string WithPending(string sql)
 	{

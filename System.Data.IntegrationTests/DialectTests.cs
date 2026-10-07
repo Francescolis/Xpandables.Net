@@ -51,6 +51,35 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 	}
 
 	[Fact]
+	public async Task QueryAsync_SeveralQueries_ReadsEachOne_InATransaction()
+	{
+		DataRepository<Measure> measures = await MeasuresAsync();
+		IDataQuery<Measure, int> ids = DataQuery.For<Measure>().OrderBy(m => m.Id).Select(m => m.Id);
+		IDataQuery<Measure, Measure> second = DataQuery.For<Measure>().Where(m => m.Id == 2).Build();
+
+		DataResults results;
+		await using (IDataTransaction transaction = await Db.Scope.BeginTransactionAsync())
+		{
+			results = await measures.QueryAsync(CancellationToken.None, ids, second);
+			await transaction.CommitAsync();
+		}
+
+		Assert.Equal([1, 2], results.Of(ids));
+		Assert.Equal("ABC", Assert.Single(results.Of(second)).Name);
+	}
+
+	[Fact]
+	public async Task Scalar_Subquery_InAPredicate()
+	{
+		DataRepository<Measure> measures = await MeasuresAsync();
+		IDataQuery<Measure, int> lowest = DataQuery.For<Measure>().Where(m => m.Value < 500m).Select(m => SqlFunctions.Max(m.Id));
+		IDataQuery<Measure, int> none = DataQuery.For<Measure>().Where(m => m.Value > 5000m).Select(m => SqlFunctions.Max(m.Id));
+
+		Assert.Equal(new[] { 2 }, await IdsAsync(measures, m => m.Id > SqlFunctions.Scalar(lowest, 0)));
+		Assert.Equal(new[] { 1, 2 }, await IdsAsync(measures, m => m.Id > SqlFunctions.Scalar(none, 0)));
+	}
+
+	[Fact]
 	public async Task IndexOfEmpty_IsZero() =>
 		Assert.Equal(new[] { 1, 2 }, await IdsAsync(await MeasuresAsync(), m => m.Name.IndexOf("") == 0));
 

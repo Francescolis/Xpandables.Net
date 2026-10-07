@@ -20,6 +20,23 @@ using System.Linq.Expressions;
 namespace System.Data;
 
 /// <summary>
+/// A query of any data and result: what <see cref="IDataRepository{TData}.QueryAsync(CancellationToken, IDataQuery[])"/>
+/// reads several of at once. Every <see cref="IDataQuery{TData, TResult}"/> is one.
+/// </summary>
+public interface IDataQuery
+{
+	// Calls the visitor with the query's own data and result types, without reflection.
+	internal TReturn Accept<TReturn>(IDataQueryVisitor<TReturn> visitor);
+}
+
+/// <summary>What <see cref="IDataQuery"/> calls back with its data and result types.</summary>
+internal interface IDataQueryVisitor<out TReturn>
+{
+	TReturn Visit<TData, TResult>(IDataQuery<TData, TResult> query)
+		where TData : class;
+}
+
+/// <summary>
 /// Defines a query over data with SQL-specific filtering, joins, grouping, sorting, and paging.
 /// </summary>
 /// <typeparam name="TData">The type of data to query.</typeparam>
@@ -27,9 +44,12 @@ namespace System.Data;
 /// <remarks>
 /// <para>Use <see cref="DataQuery.For{TEntity}()"/> to create queries using a fluent builder pattern.</para>
 /// </remarks>
-public interface IDataQuery<TData, TResult>
+public interface IDataQuery<TData, TResult> : IDataQuery
 	where TData : class
 {
+	[SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "The dispatch is the library's own: it is internal by design.")]
+	TReturn IDataQuery.Accept<TReturn>(IDataQueryVisitor<TReturn> visitor) => visitor.Visit(this);
+
 	/// <summary>
 	/// Gets the predicate expression to filter data.
 	/// </summary>

@@ -318,34 +318,29 @@ public sealed partial class AggregateStore<TAggregate>(
 		Guid streamId,
 		CancellationToken cancellationToken)
 	{
-		EnvelopeResult? envelope = await _eventStore
-			.GetLatestSnapshotAsync(streamId, cancellationToken)
+		// The latest snapshot and the events after it, in one read.
+		StreamFromSnapshot read = await _eventStore
+			.ReadFromLatestSnapshotAsync(streamId, cancellationToken)
 			.ConfigureAwait(false);
 
-		if (!envelope.HasValue)
-		{
-			return await ReadFullStreamAsync(streamId, cancellationToken)
-				.ConfigureAwait(false);
-		}
-
-		if (envelope.Value.Event is not ISnapshotEvent snapshot)
+		if (read.Snapshot is { } envelope && envelope.Event is not ISnapshotEvent)
 		{
 			throw new InvalidOperationException(
 				$"Latest snapshot for aggregate '{streamId}' is not an ISnapshotEvent.");
 		}
 
-		// A snapshot whose stream version is unknown (-1) cannot say where the tail starts, and one whose business
-		// version is unknown (0) cannot restore it: the stream is replayed in full.
-		if (snapshot.StreamVersion < 0 || snapshot.BusinessVersion < 1)
-		{
-			return await ReadFullStreamAsync(streamId, cancellationToken)
-				.ConfigureAwait(false);
-		}
-
 		TAggregate aggregate = TAggregate.Create(CreateArgs.Empty);
 
-		if (aggregate is IOriginator originator)
+		// Without a snapshot, or with one whose stream version is unknown (-1), the events read are the whole stream. A
+		// snapshot whose business version is unknown (0) cannot be restored: the stream is replayed in full.
+		if (read.Snapshot is { Event: ISnapshotEvent { StreamVersion: >= 0 } snapshot })
 		{
+			if (snapshot.BusinessVersion < 1 || aggregate is not IOriginator originator)
+			{
+				return await ReadFullStreamAsync(streamId, cancellationToken)
+					.ConfigureAwait(false);
+			}
+
 			originator.Restore(snapshot.Memento);
 
 			// The store restores identity and version itself: Restore only rebuilds the state.
@@ -354,15 +349,21 @@ public sealed partial class AggregateStore<TAggregate>(
 				concrete.RestoreStreamPosition(snapshot.OwnerId, snapshot.StreamVersion, snapshot.BusinessVersion);
 			}
 		}
-		else
+
+		foreach (EnvelopeResult tailEnvelope in read.Events)
 		{
-			return await ReadFullStreamAsync(streamId, cancellationToken)
-				.ConfigureAwait(false);
+			if (tailEnvelope.Event is IDomainEvent domainEvent)
+			{
+				aggregate.LoadFromHistory(domainEvent);
+			}
 		}
 
-		// Reads are inclusive: the snapshot covers its own version.
-		await ReplayAsync(aggregate, new ReadStreamRequest { StreamId = streamId, FromVersion = aggregate.StreamVersion + 1, MaxCount = 0 }, cancellationToken)
-			.ConfigureAwait(false);
+		if (aggregate.IsEmpty && read.Snapshot is null)
+		{
+			throw new ValidationException(new ValidationResult(
+				$"The {SplitTypeName(typeof(TAggregate).Name)} was not found.",
+				[nameof(streamId)]), null, streamId);
+		}
 
 		if (aggregate.IsEmpty)
 		{

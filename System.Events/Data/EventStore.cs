@@ -112,6 +112,27 @@ public sealed class EventStore<
 			.Take(100)
 			.Build());
 
+	// The latest snapshot by stream version, and the events after that version: compiled, so a read binds them.
+	private static readonly CompiledDataQuery<TDataEventSnapshot, Guid, TDataEventSnapshot> LatestSnapshotByVersion =
+		DataQuery.Compile<TDataEventSnapshot, Guid, TDataEventSnapshot>(args => DataQuery.For<TDataEventSnapshot>()
+			.Where(s => s.OwnerId == args.Value && s.Status != DeletedStatus)
+			.OrderByDescending(s => s.StreamVersion)
+			.ThenByDescending(s => s.Sequence)
+			.Take(1)
+			.Build());
+
+	private static readonly CompiledDataQuery<TDataEventDomain, Guid, TDataEventDomain> TailAfterLatestSnapshot =
+		DataQuery.Compile<TDataEventDomain, Guid, TDataEventDomain>(args =>
+		{
+			IDataQuery<TDataEventSnapshot, long> latestVersion = DataQuery.For<TDataEventSnapshot>()
+				.Where(s => s.OwnerId == args.Value && s.Status != DeletedStatus)
+				.Select(s => SqlFunctions.Max(s.StreamVersion));
+			return DataQuery.For<TDataEventDomain>()
+				.Where(e => e.StreamId == args.Value && e.Status != DeletedStatus && e.StreamVersion > SqlFunctions.Scalar(latestVersion, -1L))
+				.OrderBy(e => e.StreamVersion)
+				.Build();
+		});
+
 	private static readonly CompiledDataQuery<TDataEventSnapshot, Guid, TDataEventSnapshot> LatestSnapshot =
 		DataQuery.Compile<TDataEventSnapshot, Guid, TDataEventSnapshot>(args => DataQuery.For<TDataEventSnapshot>()
 			.Where(e => e.OwnerId == args.Value && e.Status != DeletedStatus)
@@ -309,23 +330,55 @@ public sealed class EventStore<
 			.QueryFirstOrDefaultAsync(LatestSnapshot.Bind(ownerId), cancellationToken)
 			.ConfigureAwait(false);
 
-		if (last == null)
+		return last is null ? null : ToEnvelope(last);
+	}
+
+	private EnvelopeResult ToEnvelope(TDataEventSnapshot snapshot) => new()
+	{
+		Event = _snapshotConverter.ConvertDataToEvent(snapshot),
+		EventId = snapshot.KeyId,
+		EventName = snapshot.EventName,
+		GlobalPosition = snapshot.Sequence,
+		OccurredOn = StoredTime.ToOffset(snapshot.CreatedOn),
+		StreamId = snapshot.OwnerId,
+		StreamName = null,
+		StreamVersion = snapshot.StreamVersion
+	};
+
+	/// <inheritdoc/>
+	/// <remarks>The latest snapshot and the events after its stream version are two queries read at once (one round trip
+	/// where the provider batches commands). A snapshot type that does not store its stream version reads them one after
+	/// the other.</remarks>
+	public async Task<StreamFromSnapshot> ReadFromLatestSnapshotAsync(Guid streamId, CancellationToken cancellationToken = default)
+	{
+		if (!SnapshotsStoreTheirVersion)
 		{
-			return null;
+			return await ((IEventStore)this).ReadFromLatestSnapshotAsync(streamId, cancellationToken).ConfigureAwait(false);
 		}
 
-		return new EnvelopeResult
+		IDataQuery<TDataEventSnapshot, TDataEventSnapshot> snapshotQuery = LatestSnapshotByVersion.Bind(streamId);
+		IDataQuery<TDataEventDomain, TDataEventDomain> tailQuery = TailAfterLatestSnapshot.Bind(streamId);
+
+		DataResults results = await _domainRepository
+			.QueryAsync(cancellationToken, snapshotQuery, tailQuery)
+			.ConfigureAwait(false);
+
+		IReadOnlyList<TDataEventSnapshot> snapshots = results.Of(snapshotQuery);
+		IReadOnlyList<TDataEventDomain> tail = results.Of(tailQuery);
+		var events = new List<EnvelopeResult>(tail.Count);
+		foreach (TDataEventDomain entity in tail)
 		{
-			Event = _snapshotConverter.ConvertDataToEvent(last),
-			EventId = last.KeyId,
-			EventName = last.EventName,
-			GlobalPosition = last.Sequence,
-			OccurredOn = StoredTime.ToOffset(last.CreatedOn),
-			StreamId = last.OwnerId,
-			StreamName = null,
-			StreamVersion = last.StreamVersion
-		};
+			events.Add(ToEnvelope(entity));
+		}
+
+		return new StreamFromSnapshot(snapshots.Count == 0 ? null : ToEnvelope(snapshots[0]), events);
 	}
+
+	// Whether the snapshot rows have a StreamVersion column (IDataEventSnapshot.StreamVersion is -1 by default): the tail
+	// after the latest snapshot can then be read with it.
+	private static readonly bool SnapshotsStoreTheirVersion =
+		DataRecords.TryGet(typeof(TDataEventSnapshot), out DataRecordMetadata? metadata)
+		&& metadata.Columns.Any(column => column.PropertyName == nameof(IDataEventSnapshot.StreamVersion));
 
 	/// <inheritdoc/>
 	public async Task<long> GetStreamVersionAsync(Guid streamId, CancellationToken cancellationToken = default) =>

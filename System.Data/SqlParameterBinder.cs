@@ -42,7 +42,41 @@ internal static class SqlParameterBinder
 	public static void Apply(DbCommand command, IReadOnlyList<SqlParameter> parameters, SqlDialect dialect)
 	{
 		ArgumentNullException.ThrowIfNull(command);
+		Apply(new CommandTarget(command), parameters, dialect);
+	}
 
+	/// <summary>Adds the parameters to a command of a <see cref="DbBatch"/>, as <see cref="Apply(DbCommand, IReadOnlyList{SqlParameter}, SqlDialect)"/> does to a command.</summary>
+	public static void Apply(DbBatchCommand command, IReadOnlyList<SqlParameter> parameters, SqlDialect dialect)
+	{
+		ArgumentNullException.ThrowIfNull(command);
+		Apply(new BatchCommandTarget(command), parameters, dialect);
+	}
+
+	// What receives the parameters: a command or a batch command, without a delegate or a box per call.
+	private interface IParameterTarget
+	{
+		DbParameter CreateParameter();
+
+		void Add(DbParameter parameter);
+	}
+
+	private readonly struct CommandTarget(DbCommand command) : IParameterTarget
+	{
+		public DbParameter CreateParameter() => command.CreateParameter();
+
+		public void Add(DbParameter parameter) => command.Parameters.Add(parameter);
+	}
+
+	private readonly struct BatchCommandTarget(DbBatchCommand command) : IParameterTarget
+	{
+		public DbParameter CreateParameter() => command.CreateParameter();
+
+		public void Add(DbParameter parameter) => command.Parameters.Add(parameter);
+	}
+
+	private static void Apply<TTarget>(TTarget target, IReadOnlyList<SqlParameter> parameters, SqlDialect dialect)
+		where TTarget : struct, IParameterTarget
+	{
 		if (parameters.Count == 0)
 		{
 			return;
@@ -62,7 +96,7 @@ internal static class SqlParameterBinder
 		{
 			for (int i = 0; i < parameters.Count; i++)
 			{
-				Apply(command, parameters[i], dialect, typeMapper);
+				Apply(target, parameters[i], dialect, typeMapper);
 			}
 
 			return;
@@ -70,11 +104,12 @@ internal static class SqlParameterBinder
 
 		foreach (ref readonly SqlParameter param in span)
 		{
-			Apply(command, param, dialect, typeMapper);
+			Apply(target, param, dialect, typeMapper);
 		}
 	}
 
-	private static void Apply(DbCommand command, in SqlParameter param, SqlDialect dialect, ISqlParameterTypeMapper typeMapper)
+	private static void Apply<TTarget>(TTarget target, in SqlParameter param, SqlDialect dialect, ISqlParameterTypeMapper typeMapper)
+		where TTarget : struct, IParameterTarget
 	{
 		if (param.IsArgument)
 		{
@@ -83,7 +118,7 @@ internal static class SqlParameterBinder
 				"and has no value. Bind the compiled query with its arguments before executing it.");
 		}
 
-		DbParameter dbParam = command.CreateParameter();
+		DbParameter dbParam = target.CreateParameter();
 		dbParam.ParameterName = param.Name;
 
 		// Apply direction (Input, Output, InputOutput, ReturnValue)
@@ -96,7 +131,7 @@ internal static class SqlParameterBinder
 			// rewrites the internal metatype — and would defeat Npgsql's array inference, which
 			// only runs when nothing has been set.
 			ApplyCollection(dbParam, param);
-			command.Parameters.Add(dbParam);
+			target.Add(dbParam);
 			return;
 		}
 
@@ -140,7 +175,7 @@ internal static class SqlParameterBinder
 			dbParam.Scale = param.Scale;
 		}
 
-		command.Parameters.Add(dbParam);
+		target.Add(dbParam);
 	}
 
 	/// <summary>

@@ -209,4 +209,19 @@ public static class SqlFunctions
 	/// </remarks>
 	/// <exception cref="InvalidOperationException">Always thrown if called directly.</exception>
 	public static bool Exists(string subquery) => throw new InvalidOperationException(s_markerMethodError);
+
+	/// <summary>
+	/// Translates to the scalar subquery <c>COALESCE((SELECT ...), fallback)</c>: the value of the subquery's row, or
+	/// <paramref name="fallback"/> when it has none or its value is <c>NULL</c>.
+	/// </summary>
+	/// <typeparam name="TData">The subquery's data type.</typeparam>
+	/// <typeparam name="T">The value's type.</typeparam>
+	/// <param name="subquery">A query of one column and at most one row — an aggregate such as
+	/// <c>Select(e =&gt; SqlFunctions.Max(e.Version))</c>; a second row is the database's error. Built with the outer
+	/// query: its values are parameters of the same statement. Capture it in a variable: it is then read without compiling.</param>
+	/// <param name="fallback">The value when the subquery has none.</param>
+	/// <returns>This method is never executed; it serves as a translation marker.</returns>
+	/// <exception cref="InvalidOperationException">Always thrown if called directly.</exception>
+	public static T Scalar<TData, T>(IDataQuery<TData, T> subquery, T fallback)
+		where TData : class => throw new InvalidOperationException(s_markerMethodError);
 }

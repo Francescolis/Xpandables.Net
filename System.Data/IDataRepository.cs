@@ -115,6 +115,20 @@ public interface IDataRepository<TData> : IDataRepository
 	Task<long> CountAsync<TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
 
 	/// <summary>
+	/// Reads several queries at once — of this repository's data or of any other — and returns the rows of each.
+	/// </summary>
+	/// <param name="cancellationToken">A token to cancel the read.</param>
+	/// <param name="queries">Two or more queries, each given once.</param>
+	/// <returns>The results, read back by query with <see cref="DataResults.Of{TData, TResult}"/>.</returns>
+	/// <remarks>Where the provider batches commands (<see cref="Common.DbConnection.CanCreateBatch"/>: Npgsql, SqlClient,
+	/// MySqlConnector) the queries travel in one round trip; otherwise they run one after the other, with the same
+	/// results. The interceptors observe each query as if it ran alone.</remarks>
+	/// <exception cref="ArgumentNullException"><paramref name="queries"/> or one of them is <see langword="null"/>.</exception>
+	/// <exception cref="ArgumentException">Fewer than two queries, or one given twice: <c>QueryAsync(query)</c> reads
+	/// one.</exception>
+	Task<DataResults> QueryAsync(CancellationToken cancellationToken, params IDataQuery[] queries);
+
+	/// <summary>
 	/// Asynchronously checks if any data matches the query.
 	/// </summary>
 	/// <typeparam name="TResult">The result type (used for query compatibility).</typeparam>

@@ -171,9 +171,20 @@ beyond `int.MaxValue` throws `ArgumentOutOfRangeException`.
 | Math | `Abs`, `Ceiling`, `Floor`, `Round` (a `decimal`, with `MidpointRounding.AwayFromZero`), `Sqrt`, `Pow`, `Exp`, `Log` (natural), `Log10`, `Sign` |
 | Set | `collection.Contains(e.Id)`, `SqlFunctions.In` |
 | Markers | `SqlFunctions.Like`, `NotLike`, `Between`, `In`, `InTable`, `InArray`, `Exists` |
+| Subquery | `SqlFunctions.Scalar(subquery, fallback)`: `COALESCE((SELECT ...), fallback)`, the value of a one-column, one-row query built into the statement |
 | Aggregates | `SqlFunctions.Count`, `CountDistinct`, `Sum`, `Avg`, `Min`, `Max` (in `Select` and `Having` of a grouped query) |
 
 An expression is translated exactly or the builder throws `NotSupportedException`: `Math.Round` needs a `decimal` and `MidpointRounding.AwayFromZero` (SQL's `ROUND` on exact numbers; C# rounds half to even by default, and databases round floating-point values differently), `IndexOf` takes no start index, MySQL trims a single character only, `enum.ToString()` over a numeric column is only compared with a constant name, concatenation accepts strings, characters and integers only (SQL formats other values differently from C#), and `SqlFunctions.Exists(text)` accepts a string literal only.
+
+```csharp
+// The events after the latest snapshot, in one statement.
+IDataQuery<Snapshot, long> latest = DataQuery.For<Snapshot>().Where(s => s.OwnerId == id).Select(s => SqlFunctions.Max(s.Version));
+IDataQuery<Event, Event> tail = DataQuery.For<Event>()
+    .Where(e => e.StreamId == id && e.Version > SqlFunctions.Scalar(latest, -1L))
+    .Build();
+```
+
+The subquery of `SqlFunctions.Scalar` returns one column and at most one row (an aggregate, typically): a second row is the database's error. Its values are parameters of the outer statement. Capture it in a variable: it is then read without compiling the expression.
 
 String and date functions are emitted per dialect, with the meaning of the C# expression:
 
@@ -515,6 +526,25 @@ ends or stops early.
 An `IDataCommandInterceptor` observes every command: an exception it throws never changes the command's outcome. The
 registered chain logs it (see *Interceptors*); an interceptor handed straight to a repository's constructor has its
 failure written to `System.Diagnostics.Trace`.
+
+### Several queries at once
+
+`QueryAsync(cancellationToken, params IDataQuery[] queries)` reads two or more queries — of the repository's data or of
+any other — and returns a `DataResults` that gives each query's rows back by the query itself:
+
+```csharp
+IDataQuery<Order, Order> open = DataQuery.For<Order>().Where(order => order.Status == "open").Build();
+IDataQuery<Customer, string> names = DataQuery.For<Customer>().Where(c => c.Region == region).Select(c => c.Name);
+
+DataResults results = await orders.QueryAsync(cancellationToken, open, names);
+IReadOnlyList<Order> openOrders = results.Of(open);
+IReadOnlyList<string> customerNames = results.Of(names);
+```
+
+Where the provider batches commands (`DbConnection.CanCreateBatch`: Npgsql, SqlClient, MySqlConnector) the queries
+travel in one `DbBatch`, one round trip; elsewhere (SQLite, ODP.NET) they run one after the other with the same results.
+Each query is observed by the interceptors as if it ran alone. Fewer than two queries, or one given twice, throw
+`ArgumentException`; a null query `ArgumentNullException`; `Of` with a query that was not read, `ArgumentException`.
 
 ### Update and delete by entity
 
