@@ -123,6 +123,34 @@ public sealed class EventStoreBehaviorTests : IDisposable
 	}
 
 	[Fact]
+	public async Task ReadFromLatestSnapshot_WithoutOne_ReadsTheWholeStream()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), Deposit(id)], ExpectedVersion = -1 });
+
+		StreamFromSnapshot read = await store.Events.ReadFromLatestSnapshotAsync(id);
+
+		Assert.Null(read.Snapshot);
+		Assert.Equal(new long?[] { 0, 1 }, read.Events.Select(envelope => envelope.StreamVersion));
+	}
+
+	[Fact]
+	public async Task ReadFromLatestSnapshot_TheLatestSnapshot_AndTheEventsAfterIt()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), Deposit(id), Deposit(id), Deposit(id), Deposit(id)], ExpectedVersion = -1 });
+		await store.Events.AppendSnapshotAsync(new SnapshotEvent { OwnerId = id, StreamVersion = 1, BusinessVersion = 2, Memento = new StoreMemento(2) });
+		await store.Events.AppendSnapshotAsync(new SnapshotEvent { OwnerId = id, StreamVersion = 3, BusinessVersion = 4, Memento = new StoreMemento(4) });
+
+		StreamFromSnapshot read = await store.Events.ReadFromLatestSnapshotAsync(id);
+
+		Assert.Equal(new StoreMemento(4), ((ISnapshotEvent)read.Snapshot!.Value.Event).Memento);
+		Assert.Equal(new long?[] { 4 }, read.Events.Select(envelope => envelope.StreamVersion));
+	}
+
+	[Fact]
 	public async Task HardDelete_RemovesTheSnapshots()
 	{
 		await using Store store = Open();

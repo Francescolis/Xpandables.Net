@@ -130,6 +130,28 @@ public interface IEventStore
 	Task<EnvelopeResult?> GetLatestSnapshotAsync(Guid ownerId, CancellationToken cancellationToken = default);
 
 	/// <summary>
+	/// Reads a stream from its latest snapshot: the snapshot, when there is one, and the events after its stream version.
+	/// </summary>
+	/// <param name="streamId">The stream, and the owner of its snapshots.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the read.</param>
+	/// <returns>The snapshot and the events after it; without a snapshot (or one whose stream version is unknown), the whole
+	/// stream.</returns>
+	/// <remarks>This implementation reads the snapshot, then the events; a store may read both at once.</remarks>
+	async Task<StreamFromSnapshot> ReadFromLatestSnapshotAsync(Guid streamId, CancellationToken cancellationToken = default)
+	{
+		EnvelopeResult? snapshot = await GetLatestSnapshotAsync(streamId, cancellationToken).ConfigureAwait(false);
+		long from = snapshot is { Event: ISnapshotEvent { StreamVersion: >= 0 } taken } ? taken.StreamVersion + 1 : 0;
+		List<EnvelopeResult> events = [];
+		await foreach (EnvelopeResult envelope in ReadStreamAsync(
+			new ReadStreamRequest { StreamId = streamId, FromVersion = from, MaxCount = 0 }, cancellationToken).ConfigureAwait(false))
+		{
+			events.Add(envelope);
+		}
+
+		return new StreamFromSnapshot(snapshot, events);
+	}
+
+	/// <summary>
 	/// Asynchronously appends a snapshot event to the store.
 	/// </summary>
 	/// <param name="event">The snapshot event to be saved. Cannot be null.</param>

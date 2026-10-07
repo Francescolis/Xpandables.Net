@@ -1,4 +1,5 @@
-﻿using System.Events.DomainEvents;
+﻿using System.Data;
+using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
 using System.Events.IntegrationTests.Support;
 
@@ -65,7 +66,66 @@ public abstract class EventsCycleTests(EventsFixture fixture)
 		Assert.Equal(correlation, (await ReadAsync(store, id)).Single().CorrelationId);
 	}
 
+	[Fact]
+	public async Task ReadFromLatestSnapshot_SendsTheSnapshotAndTheTail_InOneBatch()
+	{
+		var order = new CommandOrder();
+		await using ServiceProvider provider = Fixture.CreateProvider(
+			configure: services => services.AddSingleton(order),
+			configureData: data => data.AddInterceptor<CommandOrderInterceptor>());
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IEventStore store = scope.ServiceProvider.GetRequiredService<IEventStore>();
+		Guid id = Guid.CreateVersion7();
+		await store.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id, 1m), Deposit(id, 2m), Deposit(id, 3m)], ExpectedVersion = -1 });
+		await store.AppendSnapshotAsync(new SnapshotEvent { OwnerId = id, StreamVersion = 1, BusinessVersion = 2, Memento = new CountMemento(2) });
+		order.Clear();
+
+		StreamFromSnapshot read = await store.ReadFromLatestSnapshotAsync(id);
+
+		Assert.Equal(new CountMemento(2), ((ISnapshotEvent)read.Snapshot!.Value.Event).Memento);
+		Assert.Equal(new long?[] { 2 }, read.Events.Select(envelope => envelope.StreamVersion));
+		Assert.Equal(["start", "start", "end", "end"], order.Entries);
+	}
+
 	protected static IntegrationDeposited Deposit(Guid id, decimal amount) => new() { StreamId = id, Amount = amount };
+
+	// When each command starts and ends: a batch starts every command before the first ends.
+	internal sealed class CommandOrder
+	{
+		private readonly List<string> _entries = [];
+
+		public IReadOnlyList<string> Entries
+		{
+			get { lock (_entries) { return [.. _entries]; } }
+		}
+
+		public void Add(string entry)
+		{
+			lock (_entries) { _entries.Add(entry); }
+		}
+
+		public void Clear()
+		{
+			lock (_entries) { _entries.Clear(); }
+		}
+	}
+
+	internal sealed class CommandOrderInterceptor(CommandOrder order) : IDataCommandInterceptor
+	{
+		public ValueTask CommandExecutingAsync(DataCommandContext context, CancellationToken cancellationToken = default)
+		{
+			order.Add("start");
+			return default;
+		}
+
+		public ValueTask CommandExecutedAsync(DataCommandContext context, TimeSpan duration, int? rowsAffected, CancellationToken cancellationToken = default)
+		{
+			order.Add("end");
+			return default;
+		}
+
+		public ValueTask CommandFailedAsync(DataCommandContext context, TimeSpan duration, Exception exception, CancellationToken cancellationToken = default) => default;
+	}
 
 	protected static async Task<List<EnvelopeResult>> ReadAsync(IEventStore store, Guid id)
 	{
