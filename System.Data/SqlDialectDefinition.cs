@@ -97,6 +97,10 @@ public abstract class SqlDialectDefinition
 	/// <summary>Gets the longest savepoint name the database accepts.</summary>
 	public virtual int MaxSavepointNameLength => int.MaxValue;
 
+	/// <summary>Gets whether a savepoint and its release are sent with the next command (<c>SAVEPOINT x; ...</c>) instead
+	/// of a round trip each: the provider runs several statements in one command and counts only the rows of the last.</summary>
+	internal virtual bool DefersSavepoints => false;
+
 	/// <summary>Gets the shared definition of <paramref name="dialect"/>.</summary>
 	internal static SqlDialectDefinition Of(SqlDialect dialect) => dialect switch
 	{

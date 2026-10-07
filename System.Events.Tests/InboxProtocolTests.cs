@@ -1,4 +1,5 @@
-﻿using System.Events.Data;
+﻿using System.Data;
+using System.Events.Data;
 using System.Events.IntegrationEvents;
 using System.Events.Tests.Support;
 
@@ -254,6 +255,116 @@ public sealed class InboxProtocolTests : IDisposable
 		await behavior.ConsumeAsync(New());
 
 		Assert.Equal(0, consumer.Calls);
+	}
+
+	[Fact]
+	public async Task Behavior_OnTheEventsUnitOfWork_CommitsTheConsumersWritesWithTheCompletion()
+	{
+		SqliteShipped shipped = New();
+
+		await ConsumeInTransactionAsync(shipped, fail: false);
+
+		Assert.Equal(1, await CountOutboxAsync());
+		Assert.Equal(EventStatus.DUPLICATE, (await ReceiveAsync(shipped)).Status);
+	}
+
+	[Fact]
+	public async Task Behavior_OnTheEventsUnitOfWork_ConsumerFails_ItsWritesAreUndone_TheFailureIsRecorded()
+	{
+		SqliteShipped shipped = New();
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() => ConsumeInTransactionAsync(shipped, fail: true));
+
+		Assert.Equal(0, await CountOutboxAsync());
+		Assert.Equal(EventStatus.ONERROR, (await ReceiveAsync(shipped)).Status);
+	}
+
+	[Fact]
+	public async Task Behavior_OnTheEventsUnitOfWork_ConsumerJoinsTheTransactionAndFails_TheFailureIsStillRecorded()
+	{
+		SqliteShipped shipped = New();
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() => ConsumeInTransactionAsync(shipped, fail: true, join: true));
+
+		Assert.Equal(0, await CountOutboxAsync());
+		Assert.Equal(EventStatus.ONERROR, (await ReceiveAsync(shipped)).Status);
+	}
+
+	[Fact]
+	public async Task Behavior_OnTheEventsUnitOfWork_CompletionFails_NothingIsKept()
+	{
+		SqliteShipped shipped = New();
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() => ConsumeInTransactionAsync(shipped, fail: false, failCompletion: true));
+
+		Assert.Equal(0, await CountOutboxAsync());
+		Assert.Equal(EventStatus.ACCEPTED, (await ReceiveAsync(shipped)).Status);
+	}
+
+	private async Task ConsumeInTransactionAsync(SqliteShipped shipped, bool fail, bool failCompletion = false, bool join = false)
+	{
+		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
+		IInboxStore inbox = scope.ServiceProvider.GetRequiredService<IInboxStore>();
+		IDataUnitOfWork unitOfWork = scope.ServiceProvider.GetRequiredKeyedService<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork);
+		var behavior = new InboxEventConsumerBehavior<SqliteShipped, EnqueuingConsumer>(
+			new EnqueuingConsumer(scope.ServiceProvider.GetRequiredService<IOutboxStore>(), fail, join ? unitOfWork : null),
+			failCompletion ? new FailingCompletionInbox(inbox) : inbox,
+			NullLogger<InboxEventConsumerBehavior<SqliteShipped, EnqueuingConsumer>>.Instance,
+			unitOfWork);
+		await behavior.ConsumeAsync(shipped);
+	}
+
+	private async Task<int> CountOutboxAsync()
+	{
+		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
+		int count = 0;
+		await foreach (DataEventOutbox _ in scope.ServiceProvider
+			.GetRequiredKeyedService<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork)
+			.GetRepository<DataEventOutbox>()
+			.QueryAsync(DataQuery.For<DataEventOutbox>().Build()))
+		{
+			count++;
+		}
+
+		return count;
+	}
+
+	// The store, except that the completion fails.
+	private sealed class FailingCompletionInbox(IInboxStore inner) : IInboxStore
+	{
+		public Task<InboxReceiveResult> ReceiveAsync(IIntegrationEvent @event, string consumer, TimeSpan? visibilityTimeout = default, CancellationToken cancellationToken = default) =>
+			inner.ReceiveAsync(@event, consumer, visibilityTimeout, cancellationToken);
+
+		public Task CompleteAsync(CancellationToken cancellationToken, params CompletedInboxEvent[] events) =>
+			throw new InvalidOperationException("complete failed");
+
+		public Task FailAsync(CancellationToken cancellationToken, params FailedInboxEvent[] failures) =>
+			inner.FailAsync(cancellationToken, failures);
+	}
+
+	// Writes through the events unit of work (an outbox row), in a transaction of its own that joins the caller's when
+	// given one (as an aggregate store's append does), then fails when asked to.
+	internal sealed class EnqueuingConsumer(IOutboxStore outbox, bool fail, IDataUnitOfWork? join = null) : IEventConsumer<SqliteShipped>, IInboxConsumer
+	{
+		public string Consumer => "billing";
+
+		public async Task ConsumeAsync(SqliteShipped @event, CancellationToken cancellationToken = default)
+		{
+			IDataTransaction? transaction = join is null ? null : await join.BeginTransactionAsync(cancellationToken: cancellationToken);
+			await using (transaction)
+			{
+				await outbox.EnqueueAsync([new SqliteShipped { Reference = "follow-up" }], cancellationToken);
+				if (fail)
+				{
+					throw new InvalidOperationException("consumer failed");
+				}
+
+				if (transaction is not null)
+				{
+					await transaction.CommitAsync(cancellationToken);
+				}
+			}
+		}
 	}
 
 	private static SqliteShipped New() => new() { Reference = "I-1" };

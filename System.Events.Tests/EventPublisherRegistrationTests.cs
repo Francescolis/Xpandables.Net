@@ -169,7 +169,7 @@ public sealed class EventPublisherRegistrationTests
     {
         public int ConsecutiveFailures => 0;
 
-        public Task ScheduleAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<bool> ScheduleAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
 
         public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 

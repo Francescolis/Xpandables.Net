@@ -48,6 +48,42 @@ public sealed class HostedSchedulerTests
 		await hosted.StopAsync(CancellationToken.None);
 	}
 
+	[Fact]
+	public async Task FullBatch_RunsAgainAtOnce_WithoutWaitingForTheTick()
+	{
+		var scheduler = new BacklogScheduler(fullBatches: 2);
+		using var trigger = new EventSchedulerTrigger();
+		using var hosted = new HostedScheduler(scheduler, trigger, new Monitor(LongBackoff), NullLogger<HostedScheduler>.Instance);
+
+		await hosted.StartAsync(CancellationToken.None);
+		trigger.Signal();
+
+		await scheduler.Drained.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		await hosted.StopAsync(CancellationToken.None);
+	}
+
+	private sealed class BacklogScheduler(int fullBatches) : IScheduler
+	{
+		private int _calls;
+
+		public TaskCompletionSource Drained { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public int ConsecutiveFailures => 0;
+
+		public Task<bool> ScheduleAsync(CancellationToken cancellationToken = default)
+		{
+			int call = Interlocked.Increment(ref _calls);
+			if (call > fullBatches)
+			{
+				Drained.TrySetResult();
+			}
+
+			return Task.FromResult(call <= fullBatches);
+		}
+
+		public void Dispose() { }
+	}
+
 	private sealed class FailingOnceScheduler : IScheduler
 	{
 		private int _calls;
@@ -58,11 +94,11 @@ public sealed class HostedSchedulerTests
 		// The first run fails without throwing (most of its events failed): the host backs off.
 		public int ConsecutiveFailures => Volatile.Read(ref _calls) == 1 ? 1 : 0;
 
-		public Task ScheduleAsync(CancellationToken cancellationToken = default)
+		public Task<bool> ScheduleAsync(CancellationToken cancellationToken = default)
 		{
 			int call = Interlocked.Increment(ref _calls);
 			(call == 1 ? FirstRun : SecondRun).TrySetResult();
-			return Task.CompletedTask;
+			return Task.FromResult(false);
 		}
 
 		public void Dispose() { }
@@ -77,7 +113,7 @@ public sealed class HostedSchedulerTests
 
 		public int ConsecutiveFailures => consecutiveFailures;
 
-		public Task ScheduleAsync(CancellationToken cancellationToken = default)
+		public Task<bool> ScheduleAsync(CancellationToken cancellationToken = default)
 		{
 			int call = Interlocked.Increment(ref _calls);
 			(call == 1 ? Ran : RanTwice).TrySetResult();
