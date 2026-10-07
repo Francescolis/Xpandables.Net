@@ -8,6 +8,7 @@ using System.Results;
 
 using Social.Api.Domain;
 using Social.Api.Persistence;
+using Social.Api.Projections;
 
 namespace Social.Api.Features.Friendships;
 
@@ -25,12 +26,12 @@ public enum FriendshipAction
 /// <summary>What <see cref="Caller"/> does to the pair it forms with <see cref="Other"/>.</summary>
 public sealed record FriendshipCommand(Guid Caller, Guid Other, FriendshipAction Action) : IRequest<Result>, IRequiresDataUnitOfWork;
 
-public sealed class FriendshipCommandHandler(IAggregateStore<Friendship> pairs, IDataRepository<UserRow> users)
+public sealed class FriendshipCommandHandler(IAggregateStore<Friendship> pairs, IDataRepository<UserRow> users, UserNames names)
 	: IRequestHandler<FriendshipCommand, Result>
 {
 	// Both accounts locked for share until the commit: a deletion (which locks its account for update) waits for this
-	// command, or this command finds the account gone.
-	private const string LockBoth = """SELECT "Id" FROM "Social"."Users" WHERE "Id" = @caller OR "Id" = @other FOR SHARE""";
+	// command, or this command finds the account gone. Their names are kept for the notifications.
+	private const string LockBoth = """SELECT "Id", "Name" FROM "Social"."Users" WHERE "Id" = @caller OR "Id" = @other FOR SHARE""";
 
 	public async ValueTask<Result> HandleAsync(FriendshipCommand request, CancellationToken cancellationToken = default)
 	{
@@ -40,9 +41,16 @@ public sealed class FriendshipCommandHandler(IAggregateStore<Friendship> pairs, 
 			return FriendshipResults.From(FriendshipError.Self);
 		}
 
-		List<Guid> present = await users.QueryRawAsync(LockBoth, static (DbDataReader row) => row.GetGuid(0),
+		List<(Guid Id, string Name)> locked = await users.QueryRawAsync(LockBoth, static (DbDataReader row) => (row.GetGuid(0), row.GetString(1)),
 			[new SqlParameter { Name = "caller", Value = caller }, new SqlParameter { Name = "other", Value = other }],
 			cancellationToken).ToListAsync(cancellationToken).ConfigureAwait(false);
+		List<Guid> present = [];
+		foreach ((Guid id, string name) in locked)
+		{
+			names.Remember(id, name);
+			present.Add(id);
+		}
+
 		if (!present.Contains(caller))
 		{
 			return Result.Unauthorized();

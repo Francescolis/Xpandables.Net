@@ -12,7 +12,7 @@ namespace Social.Api.Projections;
 public sealed class FriendshipProjection(
 	IDataRepository<FriendshipRow> friendships,
 	IDataRepository<BlockRow> blocks,
-	IDataRepository<UserRow> users,
+	UserNames names,
 	IDataRepository<NotificationRow> notifications,
 	TimeProvider clock) :
 	IEventConsumer<FriendRequested>,
@@ -119,7 +119,7 @@ public sealed class FriendshipProjection(
 			UserId = recipient,
 			Kind = kind,
 			OtherUserId = other,
-			OtherUserName = await users.OfAsync(other, cancellationToken).ConfigureAwait(false),
+			OtherUserName = await names.OfAsync(other, cancellationToken).ConfigureAwait(false),
 			OccurredOn = now,
 			DeliveredOn = now,
 		}, cancellationToken).ConfigureAwait(false);
