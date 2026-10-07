@@ -41,6 +41,7 @@ public sealed partial class DataRepositoryRegistrationGenerator
 
 			// A repository is a sealed, concrete class that generated code can reference.
 			if (!type.IsSealed
+				|| Usage.IsExcludedFromRegistration(type)
 				|| type.IsAbstract
 				|| type.IsStatic
 				|| IsGenericOrFileLocal(type)

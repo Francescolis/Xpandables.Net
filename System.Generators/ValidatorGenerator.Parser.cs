@@ -59,7 +59,7 @@ public sealed partial class ValidatorGenerator
 				return null;
 			}
 
-			if (type.IsAbstract || type.IsStatic)
+			if (type.IsAbstract || type.IsStatic || Usage.IsExcludedFromRegistration(type))
 			{
 				return null;
 			}

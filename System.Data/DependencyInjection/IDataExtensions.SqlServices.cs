@@ -44,7 +44,7 @@ public static partial class IDataExtensions
 		where TSqlMapper : class, IDataSqlMapper
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddSingleton<IDataSqlMapper, TSqlMapper>();
+		return services.ReplaceService(ServiceDescriptor.Singleton<IDataSqlMapper, TSqlMapper>());
 	}
 
 	/// <summary>
@@ -60,7 +60,8 @@ public static partial class IDataExtensions
 	public static IServiceCollection AddXDataSqlMapper(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddXDataSqlMapper<DataSqlMapper>();
+		services.TryAddSingleton<IDataSqlMapper, DataSqlMapper>();
+		return services;
 	}
 
 	/// <summary>
@@ -75,7 +76,7 @@ public static partial class IDataExtensions
 	public static IServiceCollection AddXDataMsSqlBuilder(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddSingleton<IDataSqlBuilder, MsDataSqlBuilder>();
+		return services.ReplaceService(ServiceDescriptor.Singleton<IDataSqlBuilder, MsDataSqlBuilder>());
 	}
 
 	/// <summary>
@@ -89,7 +90,7 @@ public static partial class IDataExtensions
 	public static IServiceCollection AddXDataPostgreSqlBuilder(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddSingleton<IDataSqlBuilder, PostgreDataSqlBuilder>();
+		return services.ReplaceService(ServiceDescriptor.Singleton<IDataSqlBuilder, PostgreDataSqlBuilder>());
 	}
 
 	/// <summary>
@@ -104,7 +105,7 @@ public static partial class IDataExtensions
 	public static IServiceCollection AddXDataMySqlBuilder(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddSingleton<IDataSqlBuilder, MyDataSqlBuilder>();
+		return services.ReplaceService(ServiceDescriptor.Singleton<IDataSqlBuilder, MyDataSqlBuilder>());
 	}
 
 	/// <summary>
@@ -118,7 +119,7 @@ public static partial class IDataExtensions
 		where TBuilder : class, IDataSqlBuilder
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddSingleton<IDataSqlBuilder, TBuilder>();
+		return services.ReplaceService(ServiceDescriptor.Singleton<IDataSqlBuilder, TBuilder>());
 	}
 
 	/// <summary>
@@ -170,7 +171,7 @@ public static partial class IDataExtensions
 		where TFactory : class, IDataSqlServiceAccessorFactory
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddSingleton<IDataSqlServiceAccessorFactory, TFactory>();
+		return services.ReplaceService(ServiceDescriptor.Singleton<IDataSqlServiceAccessorFactory, TFactory>());
 	}
 
 	/// <summary>
@@ -184,7 +185,8 @@ public static partial class IDataExtensions
 	public static IServiceCollection AddXDataSqlServiceAccessorFactory(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddXDataSqlServiceAccessorFactory<DataSqlServiceAccessorFactory>();
+		services.TryAddSingleton<IDataSqlServiceAccessorFactory, DataSqlServiceAccessorFactory>();
+		return services;
 	}
 
 	/// <summary>
@@ -207,7 +209,7 @@ public static partial class IDataExtensions
 		ArgumentNullException.ThrowIfNull(services);
 		services.AddXDataSqlBuilder<TSqlBuilder>();
 		services.AddXDataSqlMapper<TSqlMapper>();
-		return services.AddSingleton<IDataSqlServiceAccessor, DataSqlServiceAccessor>();
+		return services.ReplaceService(ServiceDescriptor.Singleton<IDataSqlServiceAccessor, DataSqlServiceAccessor>());
 	}
 
 	/// <summary>
@@ -226,7 +228,7 @@ public static partial class IDataExtensions
 		ArgumentNullException.ThrowIfNull(services);
 		services.AddXDataSqlBuilder<TSqlBuilder>();
 		services.AddXDataSqlMapper();
-		return services.AddSingleton<IDataSqlServiceAccessor, DataSqlServiceAccessor>();
+		return services.ReplaceService(ServiceDescriptor.Singleton<IDataSqlServiceAccessor, DataSqlServiceAccessor>());
 	}
 
 	/// <summary>

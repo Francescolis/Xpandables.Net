@@ -44,7 +44,7 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 		ArgumentNullException.ThrowIfNull(services);
 
 		services.AddXCompositeValidator<TRequest>();
-		services.TryAddEnumerable(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest, TResponse>, ValidationBehavior<TRequest, TResponse>>());
+		services.XTryAddEnumerable(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest, TResponse>, ValidationBehavior<TRequest, TResponse>>());
 		return services;
 	}
 
@@ -60,7 +60,7 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 		ArgumentNullException.ThrowIfNull(services);
 
 		services.AddXCompositeValidator<TRequest>();
-		services.TryAddEnumerable(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest>, ValidationBehavior<TRequest>>());
+		services.XTryAddEnumerable(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest>, ValidationBehavior<TRequest>>());
 		return services;
 	}
 
@@ -77,7 +77,7 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 		ArgumentNullException.ThrowIfNull(services);
 
 		services.AddXCompositeValidator<TRequest>();
-		services.TryAddEnumerable(ServiceDescriptor.Scoped<IStreamPipelineBehavior<TRequest, TResponse>, StreamValidationBehavior<TRequest, TResponse>>());
+		services.XTryAddEnumerable(ServiceDescriptor.Scoped<IStreamPipelineBehavior<TRequest, TResponse>, StreamValidationBehavior<TRequest, TResponse>>());
 		return services;
 	}
 
@@ -94,7 +94,7 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 		ArgumentNullException.ThrowIfNull(services);
 
 		services.AddXCompositeValidator<TRequest>();
-		services.TryAddEnumerable(ServiceDescriptor.Scoped<IStreamPagedPipelineBehavior<TRequest, TResponse>, PagedValidationBehavior<TRequest, TResponse>>());
+		services.XTryAddEnumerable(ServiceDescriptor.Scoped<IStreamPagedPipelineBehavior<TRequest, TResponse>, PagedValidationBehavior<TRequest, TResponse>>());
 		return services;
 	}
 
@@ -108,7 +108,7 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		services.TryAddEnumerable(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest, TResponse>, DataUnitOfWorkBehavior<TRequest, TResponse>>());
+		services.XTryAddEnumerable(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest, TResponse>, DataUnitOfWorkBehavior<TRequest, TResponse>>());
 		return services;
 	}
 
@@ -121,7 +121,7 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		services.TryAddEnumerable(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest>, DataUnitOfWorkBehavior<TRequest>>());
+		services.XTryAddEnumerable(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest>, DataUnitOfWorkBehavior<TRequest>>());
 		return services;
 	}
 }

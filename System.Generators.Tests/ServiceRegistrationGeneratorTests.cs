@@ -465,6 +465,40 @@ public sealed class ServiceRegistrationGeneratorTests
 				public void AddServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.Configuration.IConfiguration configuration) { }
 		""";
 
+	[Fact]
+	public void ExcludedModule_IsNotInstantiated()
+	{
+		const string source = """
+			using System.Composition;
+			using Microsoft.Extensions.Configuration;
+			using Microsoft.Extensions.DependencyInjection;
+
+			namespace App;
+
+			public sealed class ExcludeFromRegistrationAttribute : System.Attribute;
+
+			public sealed class OrderModule : IAddService
+			{
+				public void AddServices(IServiceCollection services) { }
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+			}
+
+			[ExcludeFromRegistration]
+			public sealed class HiddenModule : IAddService
+			{
+				public void AddServices(IServiceCollection services) { }
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(ServiceStubs, source);
+		string generated = GetSource(result, RegistrationHint);
+
+		Assert.Contains("global::App.OrderModule", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("global::App.HiddenModule", generated, StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
 	private static string[] Instantiated(string generated) =>
 		[.. System.Text.RegularExpressions.Regex.Matches(generated, @"new (global::[\w.]+)\(\)")
 			.Select(static m => m.Groups[1].Value)
@@ -954,7 +988,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		Assert.Contains("[\"from.event\"] = typeof(global::App.EventNamed),", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("AbstractEvent", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("NotCached", generated, StringComparison.Ordinal);
-		Assert.Contains("services.AddSingleton<global::System.ICacheTypeResolver>(new global::System.CacheTypeResolver(types));", generated, StringComparison.Ordinal);
+		Assert.Contains("global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<global::System.ICacheTypeResolver>(services, new global::System.CacheTypeResolver(types));", generated, StringComparison.Ordinal);
 		Assert.Empty(result.Diagnostics);
 		AssertCompiles(result, output);
 	}

@@ -207,8 +207,9 @@ interfaces, and disposed after the publish.
 
 ### Registry modes
 
-`AddXEventPublisher(EventRegistryMode registryMode = Default, ServiceLifetime lifetime = Singleton)` chooses where DI
-consumers come from:
+`AddXEventPublisher(EventRegistryMode registryMode = Default)` chooses where DI consumers come from (the publisher is a
+singleton: one instance holds the subscriptions publishing reads). The registry is resolved by the mode recorded, so
+`AddXEventSubscriber()` and `AddXCompositeEventPublisher()` work alone (static registry) and in any order with it:
 
 | Mode | Registry | Consumers |
 |---|---|---|
@@ -238,11 +239,12 @@ services.AddXCompositeEventPublisher();    // IEventPublisher publishes to both
 ```
 
 `EventBusPublisher` sends integration events to the `IEventBus` and throws `InvalidOperationException` for any other
-event. `AddXEventBus<T>()` registers it as `IEventPublisher` only when no publisher is registered yet.
-`AddXCompositeEventPublisher()` replaces `IEventPublisher` with a `CompositeEventPublisher` over the in-process
-publisher and, when an `IEventBus` is registered, the bus publisher: they publish concurrently, and domain events never
-reach the bus. Register `AddXEventPublisher()` as well, in any order: it provides the consumer registry the in-process
-publisher needs. A `CompositeEventPublisher` built by hand ignores nested composites.
+event. `AddXEventBus<T>()` registers the bus (replacing an earlier one) and `EventBusPublisher` under its own type, never
+as `IEventPublisher`: the aggregate store publishes domain events to `IEventPublisher`, which the bus publisher would
+refuse. `AddXCompositeEventPublisher()` replaces `IEventPublisher` with a `CompositeEventPublisher` over the in-process
+publisher, a publisher of your own registered before it, and, when an `IEventBus` is registered, the bus publisher: they
+publish concurrently, and domain events never reach the bus. It registers the in-process publisher and its consumer
+registry itself. A `CompositeEventPublisher` built by hand ignores nested composites.
 
 ---
 
@@ -769,8 +771,9 @@ The built-in entities are `DataEventDomain`, `DataEventSnapshot`, `DataEventOutb
 events are stored as JSON, written by their runtime type through the registered `IJsonSerializerContext` and read back
 by their stored name through the `ICacheTypeResolver`; the inbox stores only the event's id, name and correlation.
 `AddXEventConverters()` registers the four built-in converters (`EventConverterDomain`, `EventConverterSnapshot`,
-`EventConverterOutbox`, `EventConverterInbox`) and `AddXEventConverterProvider()` the `IEventConverterProvider` the
-stores obtain them from. A conversion failure throws `InvalidOperationException`; an `InvalidOperationException`,
+`EventConverterOutbox`, `EventConverterInbox`), except for a pair that already has one (yours, registered before with
+`AddXEventConverter`, which replaces the converter of its pair), so calling it twice adds nothing; and
+`AddXEventConverterProvider()` the `IEventConverterProvider` the stores obtain them from. A conversion failure throws `InvalidOperationException`; an `InvalidOperationException`,
 `ValidationException` or `ArgumentException` raised by the conversion itself propagates as it is. A missing converter
 throws
 `InvalidOperationException` when the store is built.
@@ -833,18 +836,18 @@ All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtension
 | `AddXEventContextAccessor()` | `ICorrelationContextAccessor` (`AsyncLocalCorrelationContextAccessor`, singleton) |
 | `AddXDomainEventEnricher()` / `<T>()` | `IDomainEventEnricher` (`DefaultDomainEventEnricher`, scoped) |
 | `AddXIntegrationEventEnricher()` / `<T>()` | `IIntegrationEventEnricher` (`IntegrationEventEnricher`, scoped) |
-| `AddXEventPublisher(registryMode, lifetime)` | `EventPublisherSubscriber` as itself, `IEventSubscriber` and (when none is registered) `IEventPublisher`, and the consumer registry |
-| `AddXEventPublisher<T>(lifetime)` | A custom `IEventPublisher` (when none is registered) |
-| `AddXEventSubscriber()` / `<T>(lifetime)` | `IEventSubscriber` (the `EventPublisherSubscriber` singleton, or a custom one) |
+| `AddXEventPublisher(registryMode)` | The `EventPublisherSubscriber` singleton as itself, `IEventSubscriber` and (when none is registered) `IEventPublisher`, and the consumer registry |
+| `AddXEventPublisher<T>(lifetime)` | Your `IEventPublisher`, replacing any |
+| `AddXEventSubscriber()` / `<T>(lifetime)` | `IEventSubscriber`: the `EventPublisherSubscriber` singleton with its consumer registry, or yours (replacing any) |
 | `AddXEventConsumer<TEvent, TConsumer>(factory)` | One consumer (transient) and its wrapper |
-| `AddXInboxEventConsumer<TEvent, TConsumer>()` | One consumer wrapped in `InboxEventConsumerBehavior` |
+| `AddXInboxEventConsumer<TEvent, TConsumer>(factory)` | One consumer wrapped in `InboxEventConsumerBehavior`; a factory replaces the consumer's registration (`AddXEventConsumer` with a factory refuses an inbox consumer) |
 | `AddXEventConsumerWrapper<TEvent>()` | The `EventConsumerWrapper<TEvent>` the static registry dispatches through |
 | `AddX{Assembly}EventConsumers()` (generated) | Every consumer of the assembly, closed |
-| `AddXEventBus<TEventBus>()` | `IEventBus` (singleton) and `EventBusPublisher` as `IEventPublisher` (when none is registered) |
-| `AddXCompositeEventPublisher()` | Replaces `IEventPublisher` with the in-process + bus composite |
+| `AddXEventBus<TEventBus>()` | `IEventBus` (singleton, replacing any) and `EventBusPublisher` under its own type |
+| `AddXCompositeEventPublisher()` | Replaces `IEventPublisher` with the composite of the in-process publisher, a publisher of your own and the bus |
 | `AddXEventConverterProvider()` / `<T>()` | `IEventConverterProvider` (singleton) |
-| `AddXEventConverters()` | The four built-in converters |
-| `AddXEventConverter<TDataEvent, TEvent, TConverter>()` | One converter (singleton) |
+| `AddXEventConverters()` | The four built-in converters, except where a pair has one |
+| `AddXEventConverter<TDataEvent, TEvent, TConverter>()` | One converter (singleton), replacing the converter of its pair |
 | `AddXEventStore()` / `<T>()` | `IEventStore` (scoped; `EventStore<DataEventDomain, DataEventSnapshot>` by default) |
 | `AddXOutboxStore()` / `<T>()` | `IOutboxStore` (scoped; `OutboxStore<DataEventOutbox>` by default) |
 | `AddXInboxStore()` / `<T>()` | `IInboxStore` (scoped; `InboxStore<DataEventInbox>` by default) |
@@ -855,7 +858,7 @@ All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtension
 | `AddXAggregateStore()` / `(Type)` | The open generic `IAggregateStore<>` (scoped), the events unit of work and the scheduler trigger |
 | `AddXScheduler()` / `<T>()` | `IScheduler` (singleton; `Scheduler` by default) |
 | `AddXHostedScheduler()` / `<T>()` | `IHostedScheduler` as a hosted service, and the scheduler trigger |
-| `AddXSchedulerHealthCheck(name, failureStatus, tags)` | `SchedulerHealthCheck` |
+| `AddXSchedulerHealthCheck(name, failureStatus, tags)` | The `SchedulerHealthCheck` singleton, checked under `name` once (a second call with the name adds nothing) |
 
 The stores also need Xpandables.Data (`AddXData`), an `IJsonSerializerContext` and an `ICacheTypeResolver`
 (Xpandables.Net; `AddXCacheTypesGenerated()` registers the generated event-name registry). `SnapshotOptions`,

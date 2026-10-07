@@ -675,10 +675,12 @@ services.AddXData(data => data
 | `UseSqlDialect(SqlDialectDefinition)` | Writes this database's SQL with a custom dialect definition (its `Dialect` must be the connection's) |
 | `ConfigureSqlBuilder(…)` | SQL builder options of this database |
 | `AddRepository<TEntity>()`, `AddRepository<TService, TImplementation>()` | Scoped repositories over this database's scope (a custom one receives the scope, the SQL service accessor and the interceptor chain its constructor asks for) |
-| `AddInterceptor<TInterceptor>()`, `AddLogging(…)` | Interceptors of this database, run in order |
+| `AddInterceptor<TInterceptor>(lifetime)`, `AddLogging(…)` | Interceptors of this database, run in order (singleton unless a lifetime is passed) |
 | `ConfigureTelemetry(…)` | Telemetry options (`RecordCommandText`) |
 
-Exactly one `Use…` call is required; without one, or with a second, `AddXData` throws `InvalidOperationException`.
+Exactly one `Use…` call is required; without one, or with a second, `AddXData` throws `InvalidOperationException`, as
+does a second `AddXData` for the same database (the default one, or one key): it would replace the database's services
+silently.
 Invalid `ConfigureSqlBuilder` options (a `CollectionParameterThreshold` or `InClauseBatchSize` not greater than zero) are
 rejected too. A `UseSqlDialect` definition whose `Dialect` is not the connection's throws `InvalidOperationException`
 when the database's services are resolved.
@@ -693,8 +695,16 @@ The individual `AddXData*` methods give finer control:
 | `AddXDataMsSqlBuilder`, `AddXDataPostgreSqlBuilder`, `AddXDataMySqlBuilder`, `AddXDataSqlBuilder<TBuilder>`, `AddXDataSqlBuilderOptions` | The SQL builder and its options |
 | `AddXDataSqlMapper`, `AddXDataSqlServiceAccessor<T>`, `AddXDataSqlServiceAccessorFor`, `AddXDataSqlServiceAccessorFactory` | The mapper and the accessor pairing builder and mapper |
 | `AddXDataUnitOfWork`, `AddXDataUnitOfWork<T>`, `AddXDataUnitOfWorkKeyed<T>` | The scoped unit of work |
-| `AddXDataRepository<TEntity>`, `AddXDataRepository<TService, TImplementation>`, `AddXDataRepositoryKeyed<…>`, `AddXDataRepositories(lifetime, (interface, implementation)…)` | Repositories (transient unless a lifetime is passed; `AddXDataRepositories` takes the lifetime and at least one pair) |
-| `AddXDataCommandInterceptor(options)`, `AddXDataCommandInterceptor<TInterceptor>()` | Members of the interceptor chain |
+| `AddXDataRepository<TEntity>`, `AddXDataRepository<TService, TImplementation>`, `AddXDataRepositoryKeyed<…>`, `AddXDataRepositories(lifetime, DataRepositoryRegistration.For<TService, TImplementation>()…)` | Repositories (scoped unless a lifetime is passed; a singleton is refused: a repository works on a scoped connection) |
+| `AddXDataCommandInterceptor(options)`, `AddXDataCommandInterceptor<TInterceptor>(lifetime)` | Members of the interceptor chain |
+
+A method that names what it registers (a connection, a builder, a mapper, a repository, a unit of work, a scope
+factory delegate) replaces an earlier registration of the service, whatever the order; a default one
+(`AddXDataSqlMapper()`, `AddXDataConnectionScopeFactory()`, `AddXDataConnectionScope()`, `AddXDataUnitOfWork()`,
+`AddXDataSqlServiceAccessorFactory()`) registers only when none is, so `AddXDataSqlServiceAccessorFor` keeps your
+mapper; `AddXDataRepositories` registers only the interfaces not registered yet. A keyed repository or unit of work of
+your own type works on the database of its key (`AddXData(key, …)`), with that database's scope, SQL services and
+interceptor chain.
 
 `AddXDataUnitOfWork()` resolves with only a connection factory and a SQL service accessor (or a SQL builder and mapper)
 beside it, and registers no interceptor. The repository overloads that take a scope factory
@@ -703,7 +713,9 @@ beside it, and registers no interceptor. The repository overloads that take a sc
 
 An assembly that declares repository classes (`sealed class OrderRepository : DataRepository<Order>, IOrderRepository`)
 gets a generated, internal `services.AddXDataRepositoriesGenerated(lifetime)` (scoped by default) that registers each
-sealed, non-generic one under its repository interfaces, unless one is already registered.
+sealed, non-generic one under its own type and forwards each of its repository interfaces to it (one instance per scope,
+however many interfaces it serves), unless one is already registered. `[ExcludeFromRegistration]` leaves a repository
+out.
 
 Outside a container, `DataUnitOfWorkFactory` (`IDataUnitOfWorkFactory.Create`/`CreateAsync`) builds a unit of work that
 owns a new connection scope, from a scope factory, an `IDataSqlServiceAccessorFactory` and a provider invariant name.
@@ -746,8 +758,10 @@ Every interceptor added — `AddInterceptor<T>()` on the builder, or `AddXDataCo
 registration order, once per type, through a `DataCommandInterceptorChain`. An interceptor that throws is logged at
 `Warning` through `ILogger<DataCommandInterceptorChain>` (its type, the operation and the entity, never the SQL text or
 the parameter values; a cancellation at `Debug`) and skipped; the next one still runs, and the command's outcome never
-changes. An interceptor registered directly as the `IDataCommandInterceptor` becomes a member of the chain. No
-interceptor runs unless one is added.
+changes. Every interceptor registered directly as the `IDataCommandInterceptor` becomes a member of the chain. The
+chain is a singleton unless one of its members is scoped or transient (an audit interceptor reading the current user,
+say: `AddXDataCommandInterceptor<AuditInterceptor>(ServiceLifetime.Scoped)`): it is then built per scope, so no scope's
+member outlives it. No interceptor runs unless one is added.
 
 `AddLogging(…)` on the builder, or `AddXDataCommandInterceptor(options => …)`, adds `DataLoggingCommandInterceptor`,
 which logs through source-generated `[LoggerMessage]` methods:

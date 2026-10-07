@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -43,8 +44,8 @@ public static class NetServiceCollectionExtensions
 		where TJsonSerializerContext : class, IJsonSerializerContext
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.TryAddSingleton<IJsonSerializerContext, TJsonSerializerContext>();
-		return services;
+		services.RemoveAll<IJsonSerializerContext>();
+		return services.AddSingleton<IJsonSerializerContext, TJsonSerializerContext>();
 	}
 
 	/// <summary>
@@ -57,7 +58,12 @@ public static class NetServiceCollectionExtensions
 	public static IServiceCollection AddXJsonSerializerContext(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddXJsonSerializerContext<DefaultJsonSerializerContext>();
+		services.TryAddSingleton<IJsonSerializerContext>(static provider => new DefaultJsonSerializerContext(
+			provider.GetService<JsonSerializerOptions>()
+			?? throw new InvalidOperationException(
+				"The default IJsonSerializerContext reads the registered JsonSerializerOptions, and none is registered: " +
+				"register JsonSerializerOptions whose TypeInfoResolver is a source-generated context (AddXJsonSerializerOptions " +
+				"in ASP.NET Core does), or register a context with AddXJsonSerializerContext<TJsonSerializerContext>().")));
 		return services;
 	}
 
@@ -73,8 +79,8 @@ public static class NetServiceCollectionExtensions
 		where THttpStatusCodeExtension : class, IHttpStatusCodeExtension
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.TryAddSingleton<IHttpStatusCodeExtension, THttpStatusCodeExtension>();
-		return services;
+		services.RemoveAll<IHttpStatusCodeExtension>();
+		return services.AddSingleton<IHttpStatusCodeExtension, THttpStatusCodeExtension>();
 	}
 
 	/// <summary>
@@ -86,7 +92,8 @@ public static class NetServiceCollectionExtensions
 	public static IServiceCollection AddXHttpStatusCodeExtension(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddXHttpStatusCodeExtension<HttpStatusCodeExtension>();
+		services.TryAddSingleton<IHttpStatusCodeExtension, HttpStatusCodeExtension>();
+		return services;
 	}
 
 	/// <summary>
@@ -105,8 +112,8 @@ public static class NetServiceCollectionExtensions
 		where TCacheTypeResolver : class, ICacheTypeResolver
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.TryAddSingleton<ICacheTypeResolver, TCacheTypeResolver>();
-		return services;
+		services.RemoveAll<ICacheTypeResolver>();
+		return services.AddSingleton<ICacheTypeResolver, TCacheTypeResolver>();
 	}
 
 	/// <summary>
@@ -120,7 +127,8 @@ public static class NetServiceCollectionExtensions
 	public static IServiceCollection AddXCacheTypeResolver(this IServiceCollection services, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type cacheTypeResolver)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.TryAddSingleton(typeof(ICacheTypeResolver), cacheTypeResolver);
-		return services;
+		ArgumentNullException.ThrowIfNull(cacheTypeResolver);
+		services.RemoveAll<ICacheTypeResolver>();
+		return services.AddSingleton(typeof(ICacheTypeResolver), cacheTypeResolver);
 	}
 }

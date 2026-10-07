@@ -148,9 +148,8 @@ public static partial class IDataExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
-		services.TryAddSingleton<IDataConnectionFactory>(
-			_ => new DataConnectionFactory(DbProviders.MsSqlServer.InvariantName, connectionString));
-		return services;
+		return services.ReplaceService(ServiceDescriptor.Singleton<IDataConnectionFactory>(
+			_ => new DataConnectionFactory(DbProviders.MsSqlServer.InvariantName, connectionString)));
 	}
 
 	/// <summary>
@@ -171,9 +170,8 @@ public static partial class IDataExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
-		services.TryAddSingleton<IDataConnectionFactory>(
-			_ => new DataConnectionFactory(DbProviders.PostgreSql.InvariantName, connectionString));
-		return services;
+		return services.ReplaceService(ServiceDescriptor.Singleton<IDataConnectionFactory>(
+			_ => new DataConnectionFactory(DbProviders.PostgreSql.InvariantName, connectionString)));
 	}
 
 	/// <summary>
@@ -193,9 +191,8 @@ public static partial class IDataExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
-		services.TryAddSingleton<IDataConnectionFactory>(
-			_ => new DataConnectionFactory(DbProviders.MySql.InvariantName, connectionString));
-		return services;
+		return services.ReplaceService(ServiceDescriptor.Singleton<IDataConnectionFactory>(
+			_ => new DataConnectionFactory(DbProviders.MySql.InvariantName, connectionString)));
 	}
 
 	/// <summary>
@@ -208,9 +205,8 @@ public static partial class IDataExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
-		services.TryAddSingleton<IDataConnectionFactory>(
-			_ => new DataConnectionFactory(DbProviders.Oracle.InvariantName, connectionString));
-		return services;
+		return services.ReplaceService(ServiceDescriptor.Singleton<IDataConnectionFactory>(
+			_ => new DataConnectionFactory(DbProviders.Oracle.InvariantName, connectionString)));
 	}
 
 	/// <summary>
@@ -228,9 +224,8 @@ public static partial class IDataExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
-		services.TryAddSingleton<IDataConnectionFactory>(
-			_ => new DataConnectionFactory(DbProviders.SQLite.InvariantName, connectionString));
-		return services;
+		return services.ReplaceService(ServiceDescriptor.Singleton<IDataConnectionFactory>(
+			_ => new DataConnectionFactory(DbProviders.SQLite.InvariantName, connectionString)));
 	}
 
 	/// <summary>
@@ -248,10 +243,8 @@ public static partial class IDataExtensions
 		ArgumentException.ThrowIfNullOrWhiteSpace(providerInvariantName);
 		ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
-		services.TryAddSingleton<IDataConnectionFactory>(
-			_ => new DataConnectionFactory(providerInvariantName, connectionString));
-
-		return services;
+		return services.ReplaceService(ServiceDescriptor.Singleton<IDataConnectionFactory>(
+			_ => new DataConnectionFactory(providerInvariantName, connectionString)));
 	}
 
 	/// <summary>
@@ -265,7 +258,7 @@ public static partial class IDataExtensions
 		where TFactory : class, IDataConnectionFactory
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddSingleton<IDataConnectionFactory, TFactory>();
+		return services.ReplaceService(ServiceDescriptor.Singleton<IDataConnectionFactory, TFactory>());
 	}
 
 	/// <summary>
@@ -277,7 +270,8 @@ public static partial class IDataExtensions
 	public static IServiceCollection AddXDataConnectionScopeFactory(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddSingleton<IDataConnectionScopeFactory, DataConnectionScopeFactory>();
+		services.TryAddSingleton<IDataConnectionScopeFactory, DataConnectionScopeFactory>();
+		return services;
 	}
 
 	/// <summary>
@@ -293,8 +287,8 @@ public static partial class IDataExtensions
 	public static IServiceCollection AddXDataConnectionScope(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddXDataConnectionScope(sp =>
-			sp.GetRequiredService<IDataConnectionScopeFactory>().CreateScope());
+		services.TryAddScoped(static sp => sp.GetRequiredService<IDataConnectionScopeFactory>().CreateScope());
+		return services;
 	}
 
 	/// <summary>
@@ -311,7 +305,7 @@ public static partial class IDataExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(factory);
-		return services.AddScoped(factory);
+		return services.ReplaceService(ServiceDescriptor.Scoped(factory));
 	}
 
 	/// <summary>

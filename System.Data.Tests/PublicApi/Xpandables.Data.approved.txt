@@ -2,7 +2,7 @@
 {
     public sealed class DataBuilder
     {
-        public Microsoft.Extensions.DependencyInjection.DataBuilder AddInterceptor<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TInterceptor>()
+        public Microsoft.Extensions.DependencyInjection.DataBuilder AddInterceptor<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TInterceptor>(Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime = 0)
             where TInterceptor :  class, System.Data.IDataCommandInterceptor { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder AddLogging(System.Action<System.Data.DataCommandInterceptorOptions>? configure = null) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder AddRepository<TData>()
@@ -21,12 +21,18 @@
         public Microsoft.Extensions.DependencyInjection.DataBuilder UseSqlServer(string connectionString) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder UseSqlite(string connectionString) { }
     }
+    public sealed class DataRepositoryRegistration
+    {
+        public static Microsoft.Extensions.DependencyInjection.DataRepositoryRegistration For<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>()
+            where TRepository :  class, System.Data.IDataRepository
+            where TImplementation :  class, TRepository { }
+    }
     public static class IDataExtensions
     {
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXData(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<Microsoft.Extensions.DependencyInjection.DataBuilder> configure) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXData(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, System.Action<Microsoft.Extensions.DependencyInjection.DataBuilder> configure) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataCommandInterceptor(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<System.Data.DataCommandInterceptorOptions>? configure = null) { }
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataCommandInterceptor<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TInterceptor>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataCommandInterceptor<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TInterceptor>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime = 0)
             where TInterceptor :  class, System.Data.IDataCommandInterceptor { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionFactory(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string providerInvariantName, string connectionString) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionFactory<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TFactory>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
@@ -49,27 +55,25 @@
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataMsSqlBuilder(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataMySqlBuilder(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataPostgreSqlBuilder(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositories(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime, [System.Runtime.CompilerServices.TupleElementNames(new string[] {
-                "InterfaceType",
-                "ImplementationType"})] params System.ValueTuple<System.Type, System.Type>[] repositoryRegistrations) { }
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositories(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime, params Microsoft.Extensions.DependencyInjection.DataRepositoryRegistration[] repositoryRegistrations) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 1)
             where TData :  class { }
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 1)
             where TData :  class { }
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 1)
             where TRepository :  class, System.Data.IDataRepository
             where TImplementation :  class, TRepository { }
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 1)
             where TRepository :  class, System.Data.IDataRepository
             where TImplementation :  class, TRepository { }
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 1)
             where TData :  class { }
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 1)
             where TData :  class { }
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 1)
             where TRepository :  class, System.Data.IDataRepository
             where TImplementation :  class, TRepository { }
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 1)
             where TRepository :  class, System.Data.IDataRepository
             where TImplementation :  class, TRepository { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlBuilder<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TBuilder>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)

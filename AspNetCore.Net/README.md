@@ -84,6 +84,9 @@ await app.RunAsync();
   which does not survive ahead-of-time compilation.
 - **One open-generic registration remains**: `AddXLazyResolved()` registers `Lazy<>`, closed by the container at run
   time; under Native AOT it works for reference types only (`Lazy<int>` fails). Every other registration is closed.
+- **Calling a registration twice registers once**: `AddXLazyResolved()`, `AddXResultMiddleware()` and
+  `AddXEventContextMiddleware<T>()` keep an earlier registration, and the behaviors are added once, also after a
+  decoration.
 
 ---
 

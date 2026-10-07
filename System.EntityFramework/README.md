@@ -209,7 +209,7 @@ The available registrations are:
 | `AddXEntityUnitOfWork<TInterface, TImplementation>()` | A custom unit of work contract and implementation (scoped) |
 | `AddXEntityUnitOfWorkKeyed<TUnitOfWork>(key)` | `IEntityUnitOfWork` → a custom unit of work under a key (keyed scoped) |
 | `AddXEntityUnitOfWorkKeyed<TInterface, TImplementation>(key)` | A custom contract and implementation under a key (keyed scoped) |
-| `AddXEntityRepository<TRepository, TImplementation>(lifetime)` | One repository, unless `TRepository` is registered (`TryAdd`; `lifetime` defaults to `Scoped`) |
+| `AddXEntityRepository<TRepository, TImplementation>(lifetime)` | One repository, replacing an earlier registration of `TRepository` (`lifetime` defaults to `Scoped`); the units of work are replaced the same way, so a second call registers nothing more |
 | `AddXEntityRepositories(lifetime, (Type, Type), params (Type, Type)[])` | Explicit interface/implementation pairs, at least one (`TryAdd`); throws `ArgumentException` for a pair that does not implement `IEntityRepository` or does not match |
 | `AddXEntityRepositories(lifetime, assembly, params assemblies)` | Reflection-scans the assemblies, at least one, for sealed repository classes and registers each against its interfaces derived from `IEntityRepository` (`TryAdd`) |
 

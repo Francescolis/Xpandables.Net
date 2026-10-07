@@ -499,6 +499,25 @@ public sealed class EventConsumerRegistrationGeneratorTests
 		public MetadataReference Reference => Compilation.ToMetadataReference();
 	}
 
+	[Fact]
+	public void ExcludedConsumer_IsNotRegistered()
+	{
+		GeneratorRun run = Run(Shapes + """
+
+			public sealed class ExcludeFromRegistrationAttribute : System.Attribute;
+
+			[ExcludeFromRegistration]
+			public sealed class Excluded : IEventConsumer<Paid>
+			{
+				public Task ConsumeAsync(Paid @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""", "Shop.Orders");
+
+		Assert.Empty(run.Errors);
+		Assert.DoesNotContain("global::Shop.Excluded", run.Output);
+		Assert.Contains("global::Shop.PaidConsumer", run.Output);
+	}
+
 	private static GeneratorRun Run(string source, string assemblyName, params MetadataReference[] references)
 	{
 		CSharpCompilation compilation = CSharpCompilation.Create(

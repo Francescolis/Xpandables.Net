@@ -144,6 +144,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		// Endpoint routes are built by the container (constructor injection). One the application declares but that
 		// cannot be registered is reported; an abstract or generic route is a base, silently skipped.
 		if (known.EndpointRoute is { } endpointRoute
+			&& !Usage.IsExcludedFromRegistration(type)
 			&& !type.IsAbstract
 			&& !type.IsStatic
 			&& type.TypeParameters.IsEmpty
@@ -164,6 +165,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		}
 
 		if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct)
+			|| Usage.IsExcludedFromRegistration(type)
 			|| type.IsAbstract
 			|| type.IsStatic
 			// A file-local type — or a type nested inside one, which is invisible outside the declaring file too
@@ -651,7 +653,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// <summary>Registers the cache types discovered at compile time.</summary>
 internal static class GeneratedCacheTypeExtensions
 {
-    /// <summary>Registers a singleton <c>ICacheTypeResolver</c> mapping every discovered cache type name to its type.</summary>
+    /// <summary>Registers a singleton <c>ICacheTypeResolver</c> mapping every discovered cache type name to its type, unless one is already registered.</summary>
     public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddXCacheTypesGenerated(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)
     {
         global::System.ArgumentNullException.ThrowIfNull(services);
@@ -672,7 +674,7 @@ internal static class GeneratedCacheTypeExtensions
 		sb.Append("""
         };
 
-        services.AddSingleton<global::System.ICacheTypeResolver>(new global::System.CacheTypeResolver(types));
+        global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<global::System.ICacheTypeResolver>(services, new global::System.CacheTypeResolver(types));
         return services;
     }
 }

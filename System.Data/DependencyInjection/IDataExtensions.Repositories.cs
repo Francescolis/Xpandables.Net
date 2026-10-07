@@ -42,12 +42,11 @@ public static partial class IDataExtensions
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
 	public static IServiceCollection AddXDataRepository<TData>(
 		this IServiceCollection services,
-		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+		ServiceLifetime serviceLifetime = ServiceLifetime.Scoped)
 		where TData : class
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.Add(new ServiceDescriptor(typeof(IDataRepository<TData>), typeof(DataRepository<TData>), serviceLifetime));
-		return services;
+		return services.ReplaceService(new ServiceDescriptor(typeof(IDataRepository<TData>), typeof(DataRepository<TData>), RepositoryLifetime(serviceLifetime)));
 	}
 
 	/// <summary>
@@ -65,15 +64,14 @@ public static partial class IDataExtensions
 	public static IServiceCollection AddXDataRepository<TData>(
 		this IServiceCollection services,
 		Func<IServiceProvider, IDataConnectionScope> factory,
-		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+		ServiceLifetime serviceLifetime = ServiceLifetime.Scoped)
 		where TData : class
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(factory);
 
 		Func<IServiceProvider, DataRepository<TData>> create = RepositoryOver<DataRepository<TData>>(factory);
-		services.Add(new ServiceDescriptor(typeof(IDataRepository<TData>), create, serviceLifetime));
-		return services;
+		return services.ReplaceService(new ServiceDescriptor(typeof(IDataRepository<TData>), create, RepositoryLifetime(serviceLifetime)));
 	}
 
 	/// <summary>
@@ -93,22 +91,21 @@ public static partial class IDataExtensions
 	public static IServiceCollection AddXDataRepositoryKeyed<TData>(
 		this IServiceCollection services,
 		string key,
-		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+		ServiceLifetime serviceLifetime = ServiceLifetime.Scoped)
 		where TData : class
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(key);
 
 		// The repository works on the database registered with AddXData(key, …) when there is one, else on the default.
-		services.Add(new ServiceDescriptor(typeof(IDataRepository<TData>), key, static (provider, serviceKey) =>
+		return services.ReplaceService(new ServiceDescriptor(typeof(IDataRepository<TData>), key, static (provider, serviceKey) =>
 		{
 			object? database = DatabaseKeyOf(provider, serviceKey);
 			return new DataRepository<TData>(
 				DatabaseService<IDataConnectionScope>(provider, database),
 				DatabaseService<IDataSqlServiceAccessor>(provider, database),
 				OptionalDatabaseService<IDataCommandInterceptor>(provider, database));
-		}, serviceLifetime));
-		return services;
+		}, RepositoryLifetime(serviceLifetime)));
 	}
 
 	/// <summary>
@@ -129,7 +126,7 @@ public static partial class IDataExtensions
 		this IServiceCollection services,
 		string key,
 		Func<IServiceProvider, IDataConnectionScope> factory,
-		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+		ServiceLifetime serviceLifetime = ServiceLifetime.Scoped)
 		where TData : class
 	{
 		ArgumentNullException.ThrowIfNull(services);
@@ -137,8 +134,7 @@ public static partial class IDataExtensions
 		ArgumentNullException.ThrowIfNull(factory);
 
 		Func<IServiceProvider, DataRepository<TData>> create = RepositoryOver<DataRepository<TData>>(factory);
-		services.Add(new ServiceDescriptor(typeof(IDataRepository<TData>), key, (provider, _) => create(provider), serviceLifetime));
-		return services;
+		return services.ReplaceService(new ServiceDescriptor(typeof(IDataRepository<TData>), key, (provider, _) => create(provider), RepositoryLifetime(serviceLifetime)));
 	}
 
 	/// <summary>
@@ -156,15 +152,12 @@ public static partial class IDataExtensions
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
 	public static IServiceCollection AddXDataRepository<TRepository, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(
 		this IServiceCollection services,
-		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+		ServiceLifetime serviceLifetime = ServiceLifetime.Scoped)
 		where TRepository : class, IDataRepository
 		where TImplementation : class, TRepository
 	{
 		ArgumentNullException.ThrowIfNull(services);
-
-		services.TryAdd(new ServiceDescriptor(typeof(TRepository), typeof(TImplementation), serviceLifetime));
-
-		return services;
+		return services.ReplaceService(new ServiceDescriptor(typeof(TRepository), typeof(TImplementation), RepositoryLifetime(serviceLifetime)));
 	}
 
 	/// <summary>
@@ -183,16 +176,17 @@ public static partial class IDataExtensions
 	public static IServiceCollection AddXDataRepositoryKeyed<TRepository, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(
 		this IServiceCollection services,
 		string key,
-		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+		ServiceLifetime serviceLifetime = ServiceLifetime.Scoped)
 		where TRepository : class, IDataRepository
 		where TImplementation : class, TRepository
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(key);
 
-		services.Add(new ServiceDescriptor(typeof(TRepository), key, typeof(TImplementation), serviceLifetime));
-
-		return services;
+		// Built on the database registered with AddXData(key, …) when there is one, else on the default.
+		Func<IServiceProvider, object?, TImplementation> activate = DatabaseActivator<TImplementation>();
+		return services.ReplaceService(new ServiceDescriptor(typeof(TRepository), key,
+			(provider, serviceKey) => activate(provider, DatabaseKeyOf(provider, serviceKey)), RepositoryLifetime(serviceLifetime)));
 	}
 
 	/// <summary>
@@ -218,7 +212,7 @@ public static partial class IDataExtensions
 	public static IServiceCollection AddXDataRepository<TRepository, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(
 		this IServiceCollection services,
 		Func<IServiceProvider, IDataConnectionScope> factory,
-		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+		ServiceLifetime serviceLifetime = ServiceLifetime.Scoped)
 		where TRepository : class, IDataRepository
 		where TImplementation : class, TRepository
 	{
@@ -226,8 +220,7 @@ public static partial class IDataExtensions
 		ArgumentNullException.ThrowIfNull(factory);
 
 		Func<IServiceProvider, TImplementation> create = RepositoryOver<TImplementation>(factory);
-		services.Add(new ServiceDescriptor(typeof(TRepository), create, serviceLifetime));
-		return services;
+		return services.ReplaceService(new ServiceDescriptor(typeof(TRepository), create, RepositoryLifetime(serviceLifetime)));
 	}
 
 	/// <summary>
@@ -253,7 +246,7 @@ public static partial class IDataExtensions
 		this IServiceCollection services,
 		string key,
 		Func<IServiceProvider, IDataConnectionScope> factory,
-		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+		ServiceLifetime serviceLifetime = ServiceLifetime.Scoped)
 		where TRepository : class, IDataRepository
 		where TImplementation : class, TRepository
 	{
@@ -262,8 +255,7 @@ public static partial class IDataExtensions
 		ArgumentNullException.ThrowIfNull(factory);
 
 		Func<IServiceProvider, TImplementation> create = RepositoryOver<TImplementation>(factory);
-		services.Add(new ServiceDescriptor(typeof(TRepository), key, (provider, _) => create(provider), serviceLifetime));
-		return services;
+		return services.ReplaceService(new ServiceDescriptor(typeof(TRepository), key, (provider, _) => create(provider), RepositoryLifetime(serviceLifetime)));
 	}
 
 	/// <summary>
@@ -291,46 +283,32 @@ public static partial class IDataExtensions
 	}
 
 	/// <summary>
-	/// Registers multiple data repository interfaces and their corresponding implementations with the specified
-	/// service lifetime in the dependency injection container.
+	/// Registers several repositories in one call, each built from its <see cref="DataRepositoryRegistration"/>
+	/// (<see cref="DataRepositoryRegistration.For{TRepository, TImplementation}"/>), unless its interface is registered
+	/// already.
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
-	/// <remarks>This method allows for registering multiple data repositories in a single call,
-	/// ensuring that each interface and implementation pair is valid. It is useful for configuring repository
-	/// dependencies in a modular and maintainable way.</remarks>
-	/// <param name="lifetime">The lifetime with which to register each data repository service. Determines how long the service instance
-	/// is retained by the container.</param>
-	/// <param name="repositoryRegistrations">An array of tuples, each containing a data repository interface type and its corresponding implementation
-	/// type to be registered. Each interface type must implement IDataRepository, and each implementation type must
-	/// implement its associated interface.</param>
-	/// <returns>The IServiceCollection instance with the specified data repository registrations added. This enables method
-	/// chaining.</returns>
+	/// <param name="lifetime">The lifetime of every repository (scoped or transient: a repository works on a scoped
+	/// connection).</param>
+	/// <param name="repositoryRegistrations">The repositories: at least one.</param>
+	/// <returns>The service collection for chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> or <paramref name="repositoryRegistrations"/> is null.</exception>
-	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="repositoryRegistrations"/> is empty.</exception>
-	/// <exception cref="ArgumentException">Thrown if any interface type does not implement IDataRepository, or if any implementation type does not
-	/// implement its corresponding interface type.</exception>
+	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="repositoryRegistrations"/> is empty, or
+	/// <paramref name="lifetime"/> is <see cref="ServiceLifetime.Singleton"/>.</exception>
 	public static IServiceCollection AddXDataRepositories(
 		this IServiceCollection services,
 		ServiceLifetime lifetime,
-		params (Type InterfaceType, Type ImplementationType)[] repositoryRegistrations)
+		params DataRepositoryRegistration[] repositoryRegistrations)
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(repositoryRegistrations);
 		ArgumentOutOfRangeException.ThrowIfZero(repositoryRegistrations.Length, nameof(repositoryRegistrations));
+		lifetime = RepositoryLifetime(lifetime);
 
-		foreach ((Type? interfaceType, Type? implementationType) in repositoryRegistrations)
+		foreach (DataRepositoryRegistration registration in repositoryRegistrations)
 		{
-			if (!typeof(IDataRepository).IsAssignableFrom(interfaceType))
-			{
-				throw new ArgumentException($"Interface type {interfaceType.Name} must implement IDataRepository.", nameof(repositoryRegistrations));
-			}
-
-			if (!interfaceType.IsAssignableFrom(implementationType))
-			{
-				throw new ArgumentException($"Implementation type {implementationType.Name} must implement {interfaceType.Name}.", nameof(repositoryRegistrations));
-			}
-
-			services.TryAdd(new ServiceDescriptor(interfaceType, implementationType, lifetime));
+			ArgumentNullException.ThrowIfNull(registration, nameof(repositoryRegistrations));
+			services.TryAdd(registration.Describe(lifetime));
 		}
 
 		return services;

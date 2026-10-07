@@ -71,7 +71,7 @@ public static class EntityServiceCollectionExtensions
 		ArgumentNullException.ThrowIfNull(services);
 
 		services.AddXEntityUnitOfWork<IEntityUnitOfWork<TDataContext>, EntityUnitOfWork<TDataContext>>();
-		services.AddScoped<IEntityUnitOfWork>(provider => provider.GetRequiredService<IEntityUnitOfWork<TDataContext>>());
+		services.ReplaceService(ServiceDescriptor.Scoped<IEntityUnitOfWork>(static provider => provider.GetRequiredService<IEntityUnitOfWork<TDataContext>>()));
 
 		return services;
 	}
@@ -86,8 +86,11 @@ public static class EntityServiceCollectionExtensions
 	/// constructor.</typeparam>
 	/// <returns>The IServiceCollection instance with the unit of work service registered. This enables method chaining.</returns>
 	public static IServiceCollection AddXEntityUnitOfWork<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TUnitOfWork>(this IServiceCollection services)
-		where TUnitOfWork : class, IEntityUnitOfWork =>
-		services.AddScoped<IEntityUnitOfWork, TUnitOfWork>();
+		where TUnitOfWork : class, IEntityUnitOfWork
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		return services.ReplaceService(ServiceDescriptor.Scoped<IEntityUnitOfWork, TUnitOfWork>());
+	}
 
 	/// <summary>
 	/// Adds a keyed scoped registration of the specified unit of work implementation to the service collection.
@@ -104,7 +107,7 @@ public static class EntityServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(key);
-		return services.AddKeyedScoped<IEntityUnitOfWork, TUnitOfWork>(key);
+		return services.ReplaceService(ServiceDescriptor.KeyedScoped<IEntityUnitOfWork, TUnitOfWork>(key));
 	}
 
 	/// <summary>
@@ -119,8 +122,11 @@ public static class EntityServiceCollectionExtensions
 	/// <returns>The IServiceCollection instance for chaining additional service registrations.</returns>
 	public static IServiceCollection AddXEntityUnitOfWork<TInterface, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(this IServiceCollection services)
 		where TInterface : class, IEntityUnitOfWork
-		where TImplementation : class, TInterface =>
-		services.AddScoped<TInterface, TImplementation>();
+		where TImplementation : class, TInterface
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		return services.ReplaceService(ServiceDescriptor.Scoped<TInterface, TImplementation>());
+	}
 
 	/// <summary>
 	/// Registers a keyed scoped unit of work service with the specified interface and implementation types in the
@@ -140,7 +146,8 @@ public static class EntityServiceCollectionExtensions
 		where TImplementation : class, TInterface
 	{
 		ArgumentNullException.ThrowIfNull(key);
-		return services.AddKeyedScoped<TInterface, TImplementation>(key);
+		ArgumentNullException.ThrowIfNull(services);
+		return services.ReplaceService(ServiceDescriptor.KeyedScoped<TInterface, TImplementation>(key));
 	}
 
 	/// <summary>
@@ -160,7 +167,7 @@ public static class EntityServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		services.TryAdd(new ServiceDescriptor(typeof(TRepository), typeof(TImplementation), lifetime));
+		services.ReplaceService(new ServiceDescriptor(typeof(TRepository), typeof(TImplementation), lifetime));
 
 		return services;
 	}
@@ -261,6 +268,21 @@ public static class EntityServiceCollectionExtensions
 			}
 		}
 
+		return services;
+	}
+
+	// An explicit registration: it replaces the registrations of the service under the same key, whatever the order.
+	private static IServiceCollection ReplaceService(this IServiceCollection services, ServiceDescriptor descriptor)
+	{
+		for (int index = services.Count - 1; index >= 0; index--)
+		{
+			if (services[index].ServiceType == descriptor.ServiceType && Equals(services[index].ServiceKey, descriptor.ServiceKey))
+			{
+				services.RemoveAt(index);
+			}
+		}
+
+		services.Add(descriptor);
 		return services;
 	}
 }

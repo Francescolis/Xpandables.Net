@@ -645,7 +645,17 @@ builder.Services.AddXRestClientWithResilience<IMyApiClient, MyApiClient>(
 
 `AddXRestClientWithResilience` adds a resilience handler (`RestClientResilience`) built from `RestClientOptions` when
 the pipeline is first created: a retry when `Retry` is set, a circuit breaker when `CircuitBreaker` is set, and always a
-per-attempt timeout.
+per-attempt timeout. It is added once per client: calling the method again for the same client adds no second handler.
+A named client reads the options of its name, so each client has its own retry, breaker and timeouts:
+
+```csharp
+builder.Services.ConfigureXRestClientOptions(options => options.Timeout = TimeSpan.FromSeconds(30)); // every client
+builder.Services.ConfigureXRestClientOptions("payments", options => options.Retry = new RestRetryOptions { MaxRetryAttempts = 2 });
+builder.Services.AddXRestClientWithResilience("payments", (_, http) => http.BaseAddress = paymentsUri);
+builder.Services.AddXRestClientWithResilience("search", (_, http) => http.BaseAddress = searchUri);
+
+IRestClient payments = provider.GetRequiredKeyedService<IRestClient>("payments");
+```
 
 ### `RestClientOptions`
 
@@ -719,17 +729,17 @@ All registration methods live in `Microsoft.Extensions.DependencyInjection` (`IR
 
 | Method | Registers |
 |--------|-----------|
-| `AddXRestClient(configureClient)` / `AddXRestClient(name, configureClient)` | `IRestClient` → `RestClient`, as a typed (optionally named) `HttpClient` |
+| `AddXRestClient(configureClient)` / `AddXRestClient(name, configureClient)` | `IRestClient` → `RestClient`, as a typed `HttpClient`; a named one is also the keyed `IRestClient` of its name, built with that name's `HttpClient` and options |
 | `AddXRestClient<TRestClient>([name,] configureClient)` | `IRestClient` → your client |
 | `AddXRestClient<TRestClientService, TRestClient>([name,] configureClient)` | Your service interface → your client |
 | `AddXRestClientWithResilience([name,] configureClient)` / `AddXRestClientWithResilience<TRestClientService, TRestClient>([name,] configureClient)` | The same, plus the [resilience handler](#%EF%B8%8F-resilience) |
-| `ConfigureXRestClientOptions(configure)` | `RestClientOptions` |
+| `ConfigureXRestClientOptions(configure)` / `ConfigureXRestClientOptions(name, configure)` | `RestClientOptions` of every client / of one named client (after the shared ones) |
 | `AddXRestRequestComposers()` | The eleven request composers (singletons) |
 | `AddXRestResponseComposers()` | The six response composers (singletons) |
 | `AddXRestAttributeProvider()` / `AddXRestAttributeProvider<T>()` | `IRestAttributeProvider` (singleton) |
 | `AddXRestRequestFactory()` / `AddXRestRequestFactory<T>()` | `IRestRequestFactory` (singleton) |
 | `AddXRestResponseFactory()` / `AddXRestResponseFactory<T>()` | `IRestResponseFactory` (singleton) |
-| `AddXRestRequestInterceptor<T>()` / `AddXRestResponseInterceptor<T>()` | An interceptor (transient) |
+| `AddXRestRequestInterceptor<T>(lifetime)` / `AddXRestResponseInterceptor<T>(lifetime)` | An interceptor (transient unless a lifetime is passed), once — also after a decoration |
 | `AddXRestAcceptLanguage()` | `RestAcceptLanguageInterceptor` |
 
 ```csharp
@@ -749,8 +759,11 @@ builder.Services
 ```
 
 - Every `AddXRestClient*` also registers the attribute provider and the request and response factories, only when absent.
-  The parameterless `AddXRest…Provider/Factory()` methods add the defaults only when none is registered, so a custom
-  `AddXRestRequestFactory<MyFactory>()` wins whatever the order of the calls.
+  The parameterless `AddXRest…Provider/Factory()` methods add the defaults only when none is registered, and a custom
+  `AddXRestRequestFactory<MyFactory>()` replaces any, so it wins whatever the order of the calls and stays single.
+- The typed `HttpClient` registration of Microsoft.Extensions.Http is not keyed: several unnamed clients of one service
+  type would be one (the last). Name them, and resolve each with `GetRequiredKeyedService<IRestClient>(name)`, or give
+  each its own service interface (`AddXRestClient<TRestClientService, TRestClient>`).
 - The composers are not registered by `AddXRestClient*`: call `AddXRestRequestComposers()` and
   `AddXRestResponseComposers()`. The JSON composers need an `IJsonSerializerContext` (`AddXJsonSerializerContext()`):
   without it the composers cannot be resolved, and `SendAsync` throws `RestConfigurationException` (wrapping the

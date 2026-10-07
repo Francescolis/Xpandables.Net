@@ -23,7 +23,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 
 /// <summary>
 /// Registrations of the validators, Native AOT safe: closed types only. The generated
-/// <c>AddX{Assembly}Validators()</c> calls <see cref="AddXValidator{TArgument, TValidator}(IServiceCollection)"/> for every
+/// <c>AddX{Assembly}Validators()</c> calls <see cref="AddXValidator{TArgument, TValidator}(IServiceCollection, ServiceLifetime)"/> for every
 /// validator of its assembly, the generated attribute validators included.
 /// </summary>
 public static class ValidatorServiceCollectionExtensions
@@ -36,16 +36,29 @@ public static class ValidatorServiceCollectionExtensions
 	/// <typeparam name="TArgument">The validated type.</typeparam>
 	/// <typeparam name="TValidator">The validator type.</typeparam>
 	/// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
+	/// <param name="lifetime">The validator's lifetime (transient by default). An earlier registration of the pair is kept,
+	/// so register yours before the generated registration to choose its lifetime.</param>
 	/// <returns>The updated <see cref="IServiceCollection"/> instance.</returns>
 	public static IServiceCollection AddXValidator<
 		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TArgument,
-		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TValidator>(this IServiceCollection services)
+		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TValidator>(this IServiceCollection services,
+		ServiceLifetime lifetime = ServiceLifetime.Transient)
 		where TArgument : class, IRequiresValidation
 		where TValidator : class, IValidator<TArgument>
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IValidator<TArgument>, TValidator>());
+		// A validator a decorator wraps (Xpandables.Net's XTryDecorate) is kept under a DecoratedServiceKey, which
+		// TryAddEnumerable does not see: registering it again would run it twice, once undecorated.
+		if (!services.Any(static descriptor =>
+			descriptor.ServiceType == typeof(IValidator<TArgument>)
+			&& descriptor.IsKeyedService
+			&& descriptor.ServiceKey?.GetType().FullName == "Microsoft.Extensions.DependencyInjection.DecoratedServiceKey"
+			&& descriptor.KeyedImplementationType == typeof(TValidator)))
+		{
+			services.TryAddEnumerable(new ServiceDescriptor(typeof(IValidator<TArgument>), typeof(TValidator), lifetime));
+		}
+
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidatorResolver, ValidatorResolver<TArgument>>());
 		return services.AddXCompositeValidator<TArgument>().AddXValidatorProvider();
 	}

@@ -60,13 +60,15 @@ public static partial class IDataExtensions
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
 	/// <typeparam name="TInterceptor">The interceptor type. Must implement <see cref="IDataCommandInterceptor"/>.</typeparam>
+	/// <param name="lifetime">The interceptor's lifetime: a chain with a scoped or transient member is built per scope.</param>
 	/// <returns>The <see cref="IServiceCollection"/> instance for chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
-	public static IServiceCollection AddXDataCommandInterceptor<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TInterceptor>(this IServiceCollection services)
+	public static IServiceCollection AddXDataCommandInterceptor<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TInterceptor>(this IServiceCollection services,
+		ServiceLifetime lifetime = ServiceLifetime.Singleton)
 		where TInterceptor : class, IDataCommandInterceptor
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return AddInterceptor<TInterceptor>(services, databaseKey: null);
+		return AddInterceptor<TInterceptor>(services, databaseKey: null, lifetime);
 	}
 
 	/// <summary>The service key of the members of a database's interceptor chain (<see langword="null"/>: the default database).</summary>
@@ -78,10 +80,11 @@ public static partial class IDataExtensions
 	/// </summary>
 	private static IServiceCollection AddInterceptor<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TInterceptor>(
 		IServiceCollection services,
-		object? databaseKey)
+		object? databaseKey,
+		ServiceLifetime lifetime = ServiceLifetime.Singleton)
 		where TInterceptor : class, IDataCommandInterceptor
 	{
-		services.TryAddEnumerable(ServiceDescriptor.KeyedSingleton<IDataCommandInterceptor, TInterceptor>(new DataInterceptorKey(databaseKey)));
+		services.TryAddEnumerable(new ServiceDescriptor(typeof(IDataCommandInterceptor), new DataInterceptorKey(databaseKey), typeof(TInterceptor), lifetime));
 		return AddInterceptorChain(services, databaseKey);
 	}
 
@@ -93,24 +96,30 @@ public static partial class IDataExtensions
 	{
 		var membersKey = new DataInterceptorKey(databaseKey);
 
-		// An interceptor registered directly as the database's IDataCommandInterceptor becomes a member of the chain
+		// Every interceptor registered directly as the database's IDataCommandInterceptor becomes a member of the chain
 		// instead of being replaced by it; a chain already registered (AddXData) keeps its telemetry options.
-		ServiceDescriptor? existing = services.LastOrDefault(descriptor =>
-			descriptor.ServiceType == typeof(IDataCommandInterceptor) && Equals(descriptor.ServiceKey, databaseKey));
-		if (existing is not null && !ChainFactory.Creates(existing))
+		ServiceDescriptor[] registered = [.. services.Where(descriptor =>
+			descriptor.ServiceType == typeof(IDataCommandInterceptor) && Equals(descriptor.ServiceKey, databaseKey))];
+		foreach (ServiceDescriptor direct in registered.Where(descriptor => !ChainFactory.Creates(descriptor)))
 		{
-			services.Add(AsMember(existing, membersKey));
+			services.Add(AsMember(direct, membersKey));
 		}
 
-		telemetry ??= services
-			.Where(descriptor => descriptor.ServiceType == typeof(IDataCommandInterceptor) && Equals(descriptor.ServiceKey, databaseKey))
-			.Select(ChainFactory.Of)
-			.LastOrDefault(factory => factory is not null)?.Telemetry;
+		telemetry ??= registered.Select(ChainFactory.Of).LastOrDefault(factory => factory is not null)?.Telemetry;
 		var chain = new ChainFactory(membersKey, telemetry);
 
-		return databaseKey is null
-			? services.Replace(ServiceDescriptor.Singleton<IDataCommandInterceptor>(chain.Create))
-			: services.Replace(ServiceDescriptor.KeyedSingleton<IDataCommandInterceptor>(databaseKey, chain.CreateKeyed));
+		// A scoped or transient member is built per scope, so the chain is too: a singleton chain would keep the first
+		// scope's member for the application's lifetime.
+		ServiceLifetime lifetime = services.Any(descriptor =>
+			descriptor.ServiceType == typeof(IDataCommandInterceptor)
+			&& Equals(descriptor.ServiceKey, membersKey)
+			&& descriptor.Lifetime is not ServiceLifetime.Singleton)
+			? ServiceLifetime.Scoped
+			: ServiceLifetime.Singleton;
+
+		return services.ReplaceService(databaseKey is null
+			? ServiceDescriptor.Describe(typeof(IDataCommandInterceptor), chain.Create, lifetime)
+			: ServiceDescriptor.DescribeKeyed(typeof(IDataCommandInterceptor), databaseKey, chain.CreateKeyed, lifetime));
 	}
 
 	private static ServiceDescriptor AsMember(ServiceDescriptor descriptor, DataInterceptorKey membersKey)

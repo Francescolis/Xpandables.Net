@@ -31,7 +31,10 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// registration of the service type is replaced by a factory registration with the same lifetime as the registration
 /// it wraps; when the service type is not registered, nothing happens. The original registration is kept under a key
 /// of its own, so the container builds, tracks and disposes the wrapped service; the container must support keyed
-/// services. Keyed registrations of the service type are not decorated. An open generic service type (for example
+/// services. Keyed registrations of the service type are not decorated by <c>XTryDecorate</c>: <c>XTryDecorateKeyed</c>
+/// decorates the registrations of one key. The wrapped registration is kept under a <see cref="DecoratedServiceKey"/>;
+/// register an enumerable service with <see cref="XTryAddEnumerable(IServiceCollection, ServiceDescriptor)"/> so that a
+/// decorated implementation is not added again. An open generic service type (for example
 /// <c>typeof(IHandler&lt;&gt;)</c>) matches every closed registration of it; an open generic registration throws
 /// <see cref="InvalidOperationException"/> and an open generic decorator type <see cref="ArgumentException"/>. These
 /// methods support both type-based and delegate-based decorators. All methods throw
@@ -252,8 +255,8 @@ public static class IServiceDecoratorExtensions
 	/// Multiple decorators may be applied to the same 
 	/// <paramref name="serviceType"/>. The decorated
 	/// registration keeps the lifetime of the registration it wraps. When the
-	/// service type is not registered, nothing happens. The decorator is built
-	/// with <see cref="ActivatorUtilities.CreateInstance(IServiceProvider, Type, object[])"/>,
+	/// service type is not registered, nothing happens. The decorator is built by an
+	/// <see cref="ObjectFactory"/> made once with <see cref="ActivatorUtilities.CreateFactory(Type, Type[])"/>,
 	/// the wrapped service being passed as an explicit argument.
 	/// <para>
 	/// Multiple decorators can be applied to the same service type. The order 
@@ -311,6 +314,88 @@ public static class IServiceDecoratorExtensions
 				});
 	}
 
+	/// <summary>
+	/// Decorates the registrations of <typeparamref name="TService"/> under <paramref name="serviceKey"/> with
+	/// <typeparamref name="TDecorator"/>, as <see cref="XTryDecorate{TService, TDecorator}(IServiceCollection)"/> does
+	/// for the non-keyed ones. When no registration has that key, nothing happens.
+	/// </summary>
+	/// <typeparam name="TService">The service type.</typeparam>
+	/// <typeparam name="TDecorator">The decorator, built with the decorated service as a constructor argument.</typeparam>
+	/// <param name="services">The <see cref="IServiceCollection"/> instance.</param>
+	/// <param name="serviceKey">The key of the registrations to decorate.</param>
+	/// <returns>The <see cref="IServiceCollection"/> instance.</returns>
+	public static IServiceCollection XTryDecorateKeyed<TService, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TDecorator>(
+		this IServiceCollection services,
+		object serviceKey)
+		where TService : class
+		where TDecorator : class, TService
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		ArgumentNullException.ThrowIfNull(serviceKey);
+
+		ObjectFactory factory = ActivatorUtilities.CreateFactory(typeof(TDecorator), [typeof(TService)]);
+		return services.DecorateDescriptors(typeof(TService), serviceKey, _ => (provider, inner) => factory(provider, [inner]));
+	}
+
+	/// <summary>
+	/// Decorates the registrations of <typeparamref name="TService"/> under <paramref name="serviceKey"/> with
+	/// <paramref name="decorator"/>, as <see cref="XTryDecorate{TService}(IServiceCollection, Func{TService, IServiceProvider, TService})"/>
+	/// does for the non-keyed ones. When no registration has that key, nothing happens.
+	/// </summary>
+	/// <typeparam name="TService">The service type.</typeparam>
+	/// <param name="services">The <see cref="IServiceCollection"/> instance.</param>
+	/// <param name="serviceKey">The key of the registrations to decorate.</param>
+	/// <param name="decorator">Builds the decoration from the decorated service.</param>
+	/// <returns>The <see cref="IServiceCollection"/> instance.</returns>
+	public static IServiceCollection XTryDecorateKeyed<TService>(
+		this IServiceCollection services,
+		object serviceKey,
+		Func<TService, IServiceProvider, TService> decorator)
+		where TService : class
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		ArgumentNullException.ThrowIfNull(serviceKey);
+		ArgumentNullException.ThrowIfNull(decorator);
+
+		return services.DecorateDescriptors(typeof(TService), serviceKey, _ => (provider, inner) => decorator((TService)inner, provider));
+	}
+
+	/// <summary>
+	/// Adds <paramref name="descriptor"/> as <see cref="Extensions.ServiceCollectionDescriptorExtensions.TryAddEnumerable(IServiceCollection, ServiceDescriptor)"/>
+	/// does, unless the same implementation is already registered for the service — including one that a decorator wraps
+	/// (<see cref="DecoratedServiceKey"/>), which TryAddEnumerable no longer recognises.
+	/// </summary>
+	/// <param name="services">The <see cref="IServiceCollection"/> instance.</param>
+	/// <param name="descriptor">The registration to add.</param>
+	/// <returns>The <see cref="IServiceCollection"/> instance.</returns>
+	public static IServiceCollection XTryAddEnumerable(this IServiceCollection services, ServiceDescriptor descriptor)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		ArgumentNullException.ThrowIfNull(descriptor);
+
+		Type? implementationType = ImplementationTypeOf(descriptor);
+		bool decorated = implementationType is not null && services.Any(existing =>
+			existing.ServiceType == descriptor.ServiceType
+			&& existing.ServiceKey is DecoratedServiceKey key
+			&& key.ImplementationType == implementationType
+			&& Equals(key.ServiceKey, descriptor.ServiceKey));
+		if (!decorated)
+		{
+			Extensions.ServiceCollectionDescriptorExtensions.TryAddEnumerable(services, descriptor);
+		}
+
+		return services;
+	}
+
+	// The implementation type TryAddEnumerable compares: the type, the instance's type, or the factory's return type.
+	private static Type? ImplementationTypeOf(ServiceDescriptor descriptor) =>
+		(descriptor.IsKeyedService
+			? descriptor.KeyedImplementationType ?? descriptor.KeyedImplementationInstance?.GetType() ?? FactoryResult(descriptor.KeyedImplementationFactory)
+			: descriptor.ImplementationType ?? descriptor.ImplementationInstance?.GetType() ?? FactoryResult(descriptor.ImplementationFactory));
+
+	private static Type? FactoryResult(Delegate? factory) =>
+		factory?.GetType().GenericTypeArguments is { Length: > 0 } arguments ? arguments[^1] : null;
+
 	// Every non-keyed registration of the service type is replaced by a factory registration with its lifetime, and the
 	// original is registered again under a key of its own: the container builds, tracks and disposes the wrapped
 	// service, whatever the original is (an instance, a factory or a type).
@@ -328,12 +413,42 @@ public static class IServiceDecoratorExtensions
 		{
 			ServiceDescriptor descriptor = descriptors[i];
 			Func<IServiceProvider, object, object> decorate = decorations[i];
-			object key = new();
+			var key = new DecoratedServiceKey(ImplementationTypeOf(descriptor), serviceKey: null);
 			Type type = descriptor.ServiceType;
 
 			services[services.IndexOf(descriptor)] = ServiceDescriptor.Describe(
 				type,
 				provider => decorate(provider, provider.GetRequiredKeyedService(type, key)),
+				descriptor.Lifetime);
+			services.Add(descriptor.WithKey(key));
+		}
+
+		return services;
+	}
+
+	// The keyed counterpart: every registration of the service type under serviceKey is replaced by a keyed factory
+	// registration, and the original is kept under a DecoratedServiceKey that remembers serviceKey.
+	internal static IServiceCollection DecorateDescriptors(
+		this IServiceCollection services,
+		Type serviceType,
+		object serviceKey,
+		Func<Type, Func<IServiceProvider, object, object>> decorateFor)
+	{
+		ServiceDescriptor[] descriptors = [.. services.Where(service =>
+			service.IsKeyedService && service.ServiceType == serviceType && Equals(service.ServiceKey, serviceKey))];
+		Func<IServiceProvider, object, object>[] decorations = [.. descriptors.Select(descriptor => decorateFor(descriptor.ServiceType))];
+
+		for (int i = 0; i < descriptors.Length; i++)
+		{
+			ServiceDescriptor descriptor = descriptors[i];
+			Func<IServiceProvider, object, object> decorate = decorations[i];
+			var key = new DecoratedServiceKey(ImplementationTypeOf(descriptor), serviceKey);
+			Type type = descriptor.ServiceType;
+
+			services[services.IndexOf(descriptor)] = new ServiceDescriptor(
+				type,
+				serviceKey,
+				(provider, _) => decorate(provider, provider.GetRequiredKeyedService(type, key)),
 				descriptor.Lifetime);
 			services.Add(descriptor.WithKey(key));
 		}
@@ -375,6 +490,12 @@ public static class IServiceDecoratorExtensions
 	private static ServiceDescriptor WithKey(this ServiceDescriptor descriptor, object key) =>
 		descriptor switch
 		{
+			{ IsKeyedService: true, KeyedImplementationInstance: { } keyedInstance } =>
+				new ServiceDescriptor(descriptor.ServiceType, key, keyedInstance),
+			{ IsKeyedService: true, KeyedImplementationType: { } keyedType } =>
+				new ServiceDescriptor(descriptor.ServiceType, key, keyedType, descriptor.Lifetime),
+			{ IsKeyedService: true, KeyedImplementationFactory: { } keyedFactory } =>
+				new ServiceDescriptor(descriptor.ServiceType, key, (provider, _) => keyedFactory(provider, descriptor.ServiceKey), descriptor.Lifetime),
 			{ ImplementationInstance: { } instance } => new ServiceDescriptor(descriptor.ServiceType, key, instance),
 			{ ImplementationType: { } implementationType } =>
 				new ServiceDescriptor(descriptor.ServiceType, key, implementationType, descriptor.Lifetime),

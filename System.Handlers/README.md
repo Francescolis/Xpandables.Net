@@ -446,8 +446,8 @@ The response, stream and paged handler registrations also register the resolver 
 |---------|----------|------------------|
 | `IMediator` | scoped | ignored |
 | `IRequestProvider`, `IRequestResolver`, `HandlerOptions` | singleton | ignored (`AddXHandlerOptions` replaces) |
-| Handlers, exception handlers | scoped | ignored: the first registration for a request wins |
-| Pre-behaviors, behaviors, post-behaviors (built-in or yours) | scoped | a behavior type is added once per request, however often it is registered |
+| Handlers, exception handlers | scoped, or the `lifetime` passed (`AddXRequestHandler<TRequest, THandler>(ServiceLifetime.Singleton)`) | ignored: the first registration for a request wins, so register yours before the generated `AddX{Assembly}Handlers` to choose its lifetime |
+| Pre-behaviors, behaviors, post-behaviors (built-in or yours) | scoped | a behavior type is added once per request, however often it is registered — also after `XTryDecorate` wrapped it |
 
 A second call of the generated `AddX{Assembly}Handlers` therefore registers nothing more. Registration is always
 explicit and closed: the library does not scan assemblies or register open generic types, which need run-time

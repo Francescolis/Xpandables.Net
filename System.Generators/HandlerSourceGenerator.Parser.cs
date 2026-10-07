@@ -47,7 +47,8 @@ public sealed partial class HandlerSourceGenerator
 				return null;
 			}
 
-			if (!Pipeline.IsFirstCandidate(type, context.Node, Pipeline.IsClassWithBaseList, cancellationToken))
+			if (!Pipeline.IsFirstCandidate(type, context.Node, Pipeline.IsClassWithBaseList, cancellationToken)
+				|| Usage.IsExcludedFromRegistration(type))
 			{
 				return null;
 			}
@@ -349,6 +350,7 @@ public sealed partial class HandlerSourceGenerator
 				}
 
 				if (type is { TypeKind: TypeKind.Class, IsAbstract: false, IsStatic: false, TypeParameters.Length: 0 }
+					&& !Usage.IsExcludedFromRegistration(type)
 					&& compilation.IsSymbolAccessibleWithin(type, compilation.Assembly)
 					&& (Implements(type, RequiresValidation) || Implements(type, RequiresDataUnitOfWork)))
 				{
