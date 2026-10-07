@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Social.Contracts/Social.Contracts.csproj" />
+  <Project Path="Social.Api/Social.Api.csproj" />
+  <Project Path="Social.Api.Tests/Social.Api.Tests.csproj" />
+  <Project Path="Social.LoadTest/Social.LoadTest.csproj" />
+  <Project Path="Social.LoadTest.Tests/Social.LoadTest.Tests.csproj" />
+</Solution>
