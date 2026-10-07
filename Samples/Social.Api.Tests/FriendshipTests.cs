@@ -18,13 +18,13 @@ public sealed class FriendshipTests(ApiFixture api)
 		(AccountDto b, string bToken) = await _client.SignUpAsync();
 
 		Assert.Equal(HttpStatusCode.NoContent, await Act(HttpMethod.Post, $"/users/{b.Id}/friend-request", aToken));
-		await Notifications.WaitForAsync(_client, bToken, n => n.Any(x => x.Kind == NotificationKinds.FriendRequestReceived && x.OtherUserId == a.Id));
+		Assert.Contains(await Notifications.ReadAsync(_client, bToken), x => x.Kind == NotificationKinds.FriendRequestReceived && x.OtherUserId == a.Id);
 		Assert.Equal(HttpStatusCode.NoContent, await Act(HttpMethod.Post, $"/users/{a.Id}/friend-request/accept", bToken));
-		await Notifications.WaitForAsync(_client, aToken, n => n.Any(x => x.Kind == NotificationKinds.FriendRequestAccepted && x.OtherUserId == b.Id));
+		Assert.Contains(await Notifications.ReadAsync(_client, aToken), x => x.Kind == NotificationKinds.FriendRequestAccepted && x.OtherUserId == b.Id);
 		Assert.Equal(HttpStatusCode.NoContent, await Act(HttpMethod.Delete, $"/users/{b.Id}/friendship", aToken));
 
-		IReadOnlyList<NotificationDto> forA = await Notifications.WaitForAsync(_client, aToken, n => n.Any(x => x.Kind == NotificationKinds.FriendshipEnded));
-		IReadOnlyList<NotificationDto> forB = await Notifications.WaitForAsync(_client, bToken, n => n.Any(x => x.Kind == NotificationKinds.FriendshipEnded));
+		IReadOnlyList<NotificationDto> forA = await Notifications.ReadAsync(_client, aToken);
+		IReadOnlyList<NotificationDto> forB = await Notifications.ReadAsync(_client, bToken);
 		Assert.Contains(forA, x => x.Kind == NotificationKinds.FriendshipEnded && x.OtherUserId == b.Id && x.OtherUserName == b.Name);
 		Assert.Contains(forB, x => x.Kind == NotificationKinds.FriendshipEnded && x.OtherUserId == a.Id);
 		Assert.Single(forB, x => x.Kind == NotificationKinds.FriendshipEnded);
@@ -67,7 +67,7 @@ public sealed class FriendshipTests(ApiFixture api)
 
 		Assert.Equal(HttpStatusCode.NotFound, await Act(HttpMethod.Post, $"/users/{a.Id}/friend-request", bToken));
 		Assert.Equal(HttpStatusCode.Conflict, await Act(HttpMethod.Post, $"/users/{b.Id}/friend-request", aToken));
-		IReadOnlyList<NotificationDto> forB = await Notifications.WaitForAsync(_client, bToken, n => n.Any(x => x.Kind == NotificationKinds.FriendshipEnded));
+		IReadOnlyList<NotificationDto> forB = await Notifications.ReadAsync(_client, bToken);
 		Assert.Contains(forB, x => x.Kind == NotificationKinds.FriendshipEnded && x.OtherUserId == a.Id);
 		Assert.Equal(HttpStatusCode.NoContent, await Act(HttpMethod.Delete, $"/users/{b.Id}/block", aToken));
 		Assert.Equal(HttpStatusCode.NoContent, await Act(HttpMethod.Post, $"/users/{a.Id}/friend-request", bToken));
@@ -129,11 +129,11 @@ public sealed class FriendshipTests(ApiFixture api)
 		(AccountDto a, string aToken) = await _client.SignUpAsync();
 		(AccountDto b, string bToken) = await _client.SignUpAsync();
 		Assert.Equal(HttpStatusCode.NoContent, await Act(HttpMethod.Post, $"/users/{b.Id}/friend-request", aToken));
-		await Notifications.WaitForAsync(_client, bToken, n => n.Count == 1);
+		Assert.Single(await Notifications.ReadAsync(_client, bToken));
 
 		Assert.Equal(HttpStatusCode.NoContent, await Act(HttpMethod.Post, "/me/notifications/read", bToken));
 
-		IReadOnlyList<NotificationDto> read = await Notifications.WaitForAsync(_client, bToken, n => n.All(x => x.ReadOn is not null));
+		IReadOnlyList<NotificationDto> read = await Notifications.ReadAsync(_client, bToken);
 		Assert.All(read, x => Assert.NotNull(x.ReadOn));
 	}
 }

@@ -25,7 +25,6 @@ public sealed class ListNotificationsHandler(IDataRepository<NotificationRow> no
 		SELECT "Id", "Kind", "OtherUserId", "OtherUserName", "OccurredOn", "ReadOn" FROM "Social"."Notifications"
 		WHERE "UserId" = @me AND "Id" > @after ORDER BY "Id" LIMIT @size
 		""";
-	private const string CountSql = """SELECT count(*) FROM "Social"."Notifications" WHERE "UserId" = @me""";
 
 	public IAsyncPagedEnumerable<NotificationDto> HandleAsync(ListNotifications request, CancellationToken cancellationToken = default) =>
 		AsyncPagedEnumerable.Create(async ct =>
@@ -40,8 +39,6 @@ public sealed class ListNotificationsHandler(IDataRepository<NotificationRow> no
 				row.GetGuid(0), row.GetString(1), row.GetGuid(2), row.GetString(3),
 				row.GetFieldValue<DateTimeOffset>(4), row.IsDBNull(5) ? null : row.GetFieldValue<DateTimeOffset>(5)),
 				page, ct).ToListAsync(ct).ConfigureAwait(false);
-			long total = await notifications.QueryRawAsync<long>(CountSql, [new SqlParameter { Name = "me", Value = request.Caller }], ct)
-				.FirstAsync(ct).ConfigureAwait(false);
-			return Paging.Page(items, request.PageSize, total, static item => item.Id);
+			return Paging.Page(items, request.PageSize, static item => item.Id);
 		});
 }

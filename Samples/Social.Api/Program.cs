@@ -35,7 +35,6 @@ builder.Services.Configure<SnapshotOptions>(options => options.SnapshotFrequency
 builder.Services.Configure<EventContextOptions>(options => options.CorrelationIdHeaderName = "X-Correlation-Id");
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<DeletedAccounts>();
-builder.Services.AddSingleton<PasswordHasher>();
 builder.Services.AddSingleton<TokenService>();
 
 // HTTP JSON, and the IJsonSerializerContext the event store and the paged results serialize through.

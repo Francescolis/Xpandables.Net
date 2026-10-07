@@ -1,21 +1,19 @@
 using System.Data;
 using System.Events;
-using System.Events.IntegrationEvents;
 
 using Social.Api.Domain;
-using Social.Api.Notifications;
 using Social.Api.Persistence;
 using Social.Contracts;
 
 namespace Social.Api.Projections;
 
-/// <summary>Keeps <c>Friendships</c> and <c>Blocks</c> in the append's transaction and queues the notifications in its
-/// outbox.</summary>
+/// <summary>Keeps <c>Friendships</c>, <c>Blocks</c> and <c>Notifications</c> in the append's transaction: a notification
+/// is there as soon as the action that raised it returns.</summary>
 public sealed class FriendshipProjection(
 	IDataRepository<FriendshipRow> friendships,
 	IDataRepository<BlockRow> blocks,
 	IDataRepository<UserRow> users,
-	IPendingIntegrationEvents pending,
+	IDataRepository<NotificationRow> notifications,
 	TimeProvider clock) :
 	IEventConsumer<FriendRequested>,
 	IEventConsumer<FriendRequestAccepted>,
@@ -112,12 +110,18 @@ public sealed class FriendshipProjection(
 		await NotifyAsync(@event.UserHigh, NotificationKinds.FriendshipEnded, @event.UserLow, cancellationToken).ConfigureAwait(false);
 	}
 
-	private async Task NotifyAsync(Guid recipient, string kind, Guid other, CancellationToken cancellationToken) =>
-		pending.Add(new NotificationRaised
+	private async Task NotifyAsync(Guid recipient, string kind, Guid other, CancellationToken cancellationToken)
+	{
+		DateTimeOffset now = clock.GetUtcNow();
+		_ = await notifications.InsertAsync(new NotificationRow
 		{
-			RecipientId = recipient,
+			Id = Guid.CreateVersion7(),
+			UserId = recipient,
 			Kind = kind,
 			OtherUserId = other,
 			OtherUserName = await users.OfAsync(other, cancellationToken).ConfigureAwait(false),
-		});
+			OccurredOn = now,
+			DeliveredOn = now,
+		}, cancellationToken).ConfigureAwait(false);
+	}
 }

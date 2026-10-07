@@ -32,7 +32,6 @@ public sealed class ListFriendRequestsHandler(IDataRepository<FriendshipRow> fri
 		AND ((@incoming AND f."RequestedBy" <> @me) OR (NOT @incoming AND f."RequestedBy" = @me))
 		""";
 	private const string PageSql = "SELECT u.\"Id\", u.\"Name\", f.\"UpdatedOn\" " + Pending + " AND u.\"Id\" > @after ORDER BY u.\"Id\" LIMIT @size";
-	private const string CountSql = "SELECT count(*) " + Pending;
 
 	public IAsyncPagedEnumerable<FriendRequestDto> HandleAsync(ListFriendRequests request, CancellationToken cancellationToken = default) =>
 		AsyncPagedEnumerable.Create(async ct =>
@@ -47,9 +46,6 @@ public sealed class ListFriendRequestsHandler(IDataRepository<FriendshipRow> fri
 					new SqlParameter { Name = "after", Value = request.After ?? Guid.Empty },
 					new SqlParameter { Name = "size", Value = request.PageSize },
 				], ct).ToListAsync(ct).ConfigureAwait(false);
-			long total = await friendships.QueryRawAsync<long>(CountSql,
-				[new SqlParameter { Name = "me", Value = request.Caller }, new SqlParameter { Name = "incoming", Value = incoming }], ct)
-				.FirstAsync(ct).ConfigureAwait(false);
-			return Paging.Page(items, request.PageSize, total, static item => item.UserId);
+			return Paging.Page(items, request.PageSize, static item => item.UserId);
 		});
 }

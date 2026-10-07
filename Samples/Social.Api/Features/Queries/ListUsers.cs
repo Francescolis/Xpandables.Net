@@ -26,7 +26,6 @@ public sealed class ListUsersHandler(IDataRepository<UserRow> users) : IStreamPa
 		AND NOT EXISTS (SELECT 1 FROM "Social"."Blocks" b WHERE b."BlockerId" = u."Id" AND b."BlockedId" = @me)
 		""";
 	private const string PageSql = "SELECT u.\"Id\", u.\"Name\" " + Visible + " AND u.\"Id\" > @after ORDER BY u.\"Id\" LIMIT @size";
-	private const string CountSql = "SELECT count(*) " + Visible;
 
 	public IAsyncPagedEnumerable<UserDto> HandleAsync(ListUsers request, CancellationToken cancellationToken = default) =>
 		AsyncPagedEnumerable.Create(async ct =>
@@ -37,8 +36,6 @@ public sealed class ListUsersHandler(IDataRepository<UserRow> users) : IStreamPa
 					new SqlParameter { Name = "after", Value = request.After ?? Guid.Empty },
 					new SqlParameter { Name = "size", Value = request.PageSize },
 				], ct).ToListAsync(ct).ConfigureAwait(false);
-			long total = await users.QueryRawAsync<long>(CountSql, [new SqlParameter { Name = "me", Value = request.Caller }], ct)
-				.FirstAsync(ct).ConfigureAwait(false);
-			return Paging.Page(items, request.PageSize, total, static user => user.Id);
+			return Paging.Page(items, request.PageSize, static user => user.Id);
 		});
 }

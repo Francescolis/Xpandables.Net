@@ -7,9 +7,6 @@ namespace Social.Api.Security;
 /// <summary>Section <c>Security</c>.</summary>
 public sealed class SecurityOptions
 {
-	[Range(1, 10_000_000)]
-	public int PasswordIterations { get; set; } = System.TextCryptography.DefaultPasswordIterations;
-
 	[Required, StringLength(512, MinimumLength = 32)]
 	public string JwtKey { get; set; } = string.Empty;
 

@@ -24,7 +24,6 @@ public sealed class ApiFixture : IAsyncLifetime
 		await _database.StartAsync();
 		Environment.SetEnvironmentVariable("ConnectionStrings__Social", ConnectionString);
 		Environment.SetEnvironmentVariable("Security__JwtKey", "tests-only-signing-key-of-at-least-32-bytes");
-		Environment.SetEnvironmentVariable("Security__PasswordIterations", "1000");
 		Environment.SetEnvironmentVariable("Scheduler__SchedulerFrequency", "1000");
 		_factory = new WebApplicationFactory<Program>();
 		_ = _factory.Server;

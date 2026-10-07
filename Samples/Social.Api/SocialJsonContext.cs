@@ -27,7 +27,6 @@ namespace Social.Api;
 [JsonSerializable(typeof(UserUnblocked))]
 [JsonSerializable(typeof(PairDissolved))]
 [JsonSerializable(typeof(FriendshipMemento))]
-[JsonSerializable(typeof(Social.Api.Notifications.NotificationRaised))]
 [JsonSerializable(typeof(Social.Contracts.NotificationDto))]
 [JsonSerializable(typeof(IAsyncPagedEnumerable<Social.Contracts.NotificationDto>))]
 [JsonSerializable(typeof(Social.Contracts.UserDto))]

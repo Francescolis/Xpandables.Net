@@ -1,39 +1,30 @@
-using Microsoft.Extensions.Options;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Social.Api.Security;
 
-/// <summary>Hashes and verifies passwords with the configured iteration count, as many at a time as there are cores:
-/// each call costs the whole PBKDF2 run, and the other requests keep their threads.</summary>
-public sealed class PasswordHasher(IOptions<SecurityOptions> options) : IDisposable
+/// <summary>Salted SHA-256 (<c>salt.hash</c>, base64): one hash per call, so sign-up and sign-in cost microseconds.</summary>
+// ponytail: a single fast hash is brute-forceable from a stolen table; a key-stretching hash (PBKDF2, Argon2) if this
+// ever stores real passwords.
+public static class PasswordHasher
 {
-	private readonly SemaphoreSlim _gate = new(Environment.ProcessorCount);
-	private readonly int _iterations = options.Value.PasswordIterations;
-
-	public async ValueTask<string> HashAsync(string password, CancellationToken cancellationToken)
+	public static string Hash(string password)
 	{
-		await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-		try
-		{
-			return System.TextCryptography.HashPassword(password, _iterations);
-		}
-		finally
-		{
-			_ = _gate.Release();
-		}
+		byte[] salt = RandomNumberGenerator.GetBytes(16);
+		return $"{Convert.ToBase64String(salt)}.{Convert.ToBase64String(Digest(salt, password))}";
 	}
 
-	public async ValueTask<bool> VerifyAsync(string password, string hash, CancellationToken cancellationToken)
+	public static bool Verify(string password, string hash)
 	{
-		await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-		try
-		{
-			return System.TextCryptography.VerifyPassword(password, hash);
-		}
-		finally
-		{
-			_ = _gate.Release();
-		}
+		int dot = hash.IndexOf('.', StringComparison.Ordinal);
+		Span<byte> salt = stackalloc byte[16];
+		Span<byte> expected = stackalloc byte[SHA256.HashSizeInBytes];
+		return dot > 0
+			&& Convert.TryFromBase64String(hash[..dot], salt, out int saltLength) && saltLength == salt.Length
+			&& Convert.TryFromBase64String(hash[(dot + 1)..], expected, out int hashLength) && hashLength == expected.Length
+			&& CryptographicOperations.FixedTimeEquals(Digest(salt, password), expected);
 	}
 
-	public void Dispose() => _gate.Dispose();
+	private static byte[] Digest(ReadOnlySpan<byte> salt, string password) =>
+		SHA256.HashData([.. salt, .. Encoding.UTF8.GetBytes(password)]);
 }

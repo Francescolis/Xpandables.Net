@@ -15,8 +15,7 @@ using Social.Contracts;
 namespace Social.Api.Features.Accounts;
 
 /// <summary>The body of <c>POST /accounts</c>, sent through the mediator.</summary>
-/// <remarks>Not <see cref="IRequiresDataUnitOfWork"/>: the password is hashed before any database access (a hash waits
-/// for a free core and must not hold a connection meanwhile), and the append opens its own transaction.</remarks>
+/// <remarks>Not <see cref="IRequiresDataUnitOfWork"/>: the append opens its own transaction.</remarks>
 public sealed record RegisterAccount : IRequest<Result<AccountDto>>, IRequiresValidation
 {
 	[Required, StringLength(100, MinimumLength = 1)]
@@ -34,12 +33,11 @@ public sealed record RegisterAccount : IRequest<Result<AccountDto>>, IRequiresVa
 
 public sealed class RegisterAccountHandler(
 	IAggregateStore<UserAccount> accounts,
-	IDataRepository<UserRow> users,
-	PasswordHasher hasher) : IRequestHandler<RegisterAccount, Result<AccountDto>>
+	IDataRepository<UserRow> users) : IRequestHandler<RegisterAccount, Result<AccountDto>>
 {
 	public async ValueTask<Result<AccountDto>> HandleAsync(RegisterAccount request, CancellationToken cancellationToken = default)
 	{
-		string hash = await hasher.HashAsync(request.Password, cancellationToken).ConfigureAwait(false);
+		string hash = PasswordHasher.Hash(request.Password);
 		string email = Emails.Normalize(request.Email);
 		if (await users.ExistsAsync(DataQuery.For<UserRow>().Where(row => row.Email == email).Build(), cancellationToken).ConfigureAwait(false))
 		{

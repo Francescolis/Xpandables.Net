@@ -8,8 +8,7 @@ using Social.Contracts;
 
 namespace Social.Api.Tests;
 
-/// <summary>Hashing a password costs the whole PBKDF2 run and waits for a free core: it must not hold a database
-/// connection meanwhile, or concurrent sign-ups exhaust the pool.</summary>
+/// <summary>Concurrent sign-ups and sign-ins share the pool without exhausting it.</summary>
 [Collection("api")]
 public sealed class HashingLoadTests(ApiFixture api)
 {
@@ -17,8 +16,7 @@ public sealed class HashingLoadTests(ApiFixture api)
 	public async Task ConcurrentSignUps_OnAOneConnectionPool_AllSucceed()
 	{
 		await using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host => host
-			.UseSetting("ConnectionStrings:Social", api.ConnectionString + ";Maximum Pool Size=1;Timeout=2")
-			.UseSetting("Security:PasswordIterations", "1000000"));
+			.UseSetting("ConnectionStrings:Social", api.ConnectionString + ";Maximum Pool Size=1;Timeout=2"));
 		using HttpClient http = factory.CreateClient();
 		RegisterAccountBody[] bodies = [.. Enumerable.Range(0, 12).Select(_ => ApiClient.NewAccount())];
 

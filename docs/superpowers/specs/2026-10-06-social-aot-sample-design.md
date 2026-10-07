@@ -12,9 +12,8 @@ exists.
 - Lives in this repository, under `Samples/`, outside `Xpandables.Net.slnx`; references the local 10.1.0 packages
   (`C:\Users\Kamersoft\Software\Nugets`), not the library projects, so packaging and generator delivery are tested.
 - Friendship = request then accept or decline; no request while the reverse one is pending; directional blocks.
-- Event sourcing for the aggregates, read tables for queries, notifications through integration events.
+- Event sourcing for the aggregates, read tables for queries, notifications written with the action that raises them.
 - Load profile in steps (100, 1 000, 5 000, 10 000 users), correctness as the gate, latency report-only at first.
-- `TextCryptography.HashPassword` takes its iteration count (library change, its own PR: `feat/password-iterations`).
 
 ## Projects
 
@@ -73,9 +72,9 @@ store, outbox and inbox tables come from the System.Events PostgreSQL scripts.
 
 ### Notifications
 
-Integration events `FriendRequestReceived`, `FriendRequestAccepted`, `FriendshipEnded`, `FriendAccountDeleted`, one per
-recipient, queued by the domain consumers (outbox, same transaction), published by the hosted scheduler to the
-in-process bus, consumed through the inbox (idempotent) into `notifications`.
+`FriendRequestReceived`, `FriendRequestAccepted`, `FriendshipEnded`, `FriendAccountDeleted`, one row per recipient,
+inserted into `notifications` by the domain consumers in the append's transaction: a notification is readable as soon as
+the request that raised it returns.
 
 ## API
 
@@ -101,9 +100,8 @@ validated by `Microsoft.AspNetCore.Authentication.JwtBearer`. A deleted account'
 `AccountDeleted` is applied; the token validation refuses it. Single instance only: several instances would check the
 `users` table instead.
 
-**Passwords:** `TextCryptography.HashPassword(password, iterations)` with `Security:PasswordIterations` (default
-`DefaultPasswordIterations`, 600 000). Hashing and verification run behind a semaphore of `Environment.ProcessorCount`
-so they do not starve the other endpoints; the report shows their cost apart.
+**Passwords:** salted SHA-256 (`salt.hash`, base64), compared in constant time: microseconds per sign-up and sign-in, so
+the load measures the API, not a key-stretching hash. Not for real passwords: a stolen table is brute-forceable.
 
 **Errors:** problem details for every failure (Result and the result middleware): 400 validation, 401, 404, 409 (rule,
 email taken, concurrency with `retryable`), 500 never expected. `X-Correlation-Id` flows from the client to the events

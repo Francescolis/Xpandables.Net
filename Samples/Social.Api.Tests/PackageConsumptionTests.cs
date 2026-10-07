@@ -15,8 +15,4 @@ public sealed class PackageConsumptionTests
 
 		Assert.Equal(new Version(10, 1, 0, 0), assembly.GetName().Version);
 	}
-
-	[Fact]
-	public void PasswordIterations_AreSettable_InThePackedLibrary() =>
-		Assert.Equal(600_000, System.TextCryptography.DefaultPasswordIterations);
 }

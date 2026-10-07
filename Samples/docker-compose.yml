@@ -23,7 +23,6 @@ services:
     environment:
       ConnectionStrings__Social: "Host=db;Database=social;Username=social;Password=social;Maximum Pool Size=300"
       Security__JwtKey: "load-test-signing-key-of-at-least-32-bytes"
-      Security__PasswordIterations: "${PASSWORD_ITERATIONS:-600000}"
     ports:
       - "${API_PORT:-8088}:8080"
     depends_on:

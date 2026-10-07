@@ -15,8 +15,6 @@ services.AddXRestRequestComposers();
 services.AddXRestResponseComposers();
 services.ConfigureXRestClientOptions(o =>
 {
-	// 10 000 simultaneous sign-ups wait for 20 000 PBKDF2 runs: minutes on a few cores.
-	o.Timeout = TimeSpan.FromMinutes(10);
 	o.EnableLogging = false;
 });
 services
@@ -66,7 +64,7 @@ foreach (int users in options.Steps)
 	Console.WriteLine($"  {step.Requests} requests in {elapsed.TotalSeconds:F1} s, outbox drained in {drained.TotalSeconds:F1} s, {step.Unexpected} unexpected, {violations.Count} violations");
 }
 
-string environment = $"API {options.Api}, {Environment.ProcessorCount} client cores, seed {options.Seed}, password iterations from the API configuration.";
+string environment = $"API {options.Api}, {Environment.ProcessorCount} client cores, seed {options.Seed}.";
 Directory.CreateDirectory(options.Reports);
 string file = Path.Combine(options.Reports, $"{DateTimeOffset.UtcNow:yyyyMMdd-HHmm}.md");
 await File.WriteAllTextAsync(file, Report.Markdown(results, environment), stop.Token);
