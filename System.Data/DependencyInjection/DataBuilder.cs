@@ -178,47 +178,22 @@ public sealed class DataBuilder
 		where TImplementation : class, TService
 	{
 		object? key = Key;
-
-		// ActivatorUtilities rejects an argument no constructor takes: pass only the database services the repository
-		// asks for (read from its public constructors, which the type parameter keeps).
-		Type[] parameterTypes = [.. typeof(TImplementation).GetConstructors().SelectMany(constructor => constructor.GetParameters()).Select(parameter => parameter.ParameterType)];
-		bool Takes(Type type) => parameterTypes.Any(parameterType => parameterType.IsAssignableFrom(type) && parameterType != typeof(object));
-		bool takesScope = Takes(typeof(IDataConnectionScope));
-		bool takesAccessor = Takes(typeof(IDataSqlServiceAccessor));
-		bool takesInterceptor = Takes(typeof(IDataCommandInterceptor));
-
-		_registrations.Add(services => Add(services, key, typeof(TService), ServiceLifetime.Scoped, provider =>
-		{
-			List<object> arguments = [];
-			if (takesScope)
-			{
-				arguments.Add(Required<IDataConnectionScope>(provider, key));
-			}
-
-			if (takesAccessor)
-			{
-				arguments.Add(Required<IDataSqlServiceAccessor>(provider, key));
-			}
-
-			if (takesInterceptor && Optional<IDataCommandInterceptor>(provider, key) is { } interceptor)
-			{
-				arguments.Add(interceptor);
-			}
-
-			return ActivatorUtilities.CreateInstance<TImplementation>(provider, [.. arguments]);
-		}));
+		Func<IServiceProvider, object?, TImplementation> activate = IDataExtensions.DatabaseActivator<TImplementation>();
+		_registrations.Add(services => Add(services, key, typeof(TService), ServiceLifetime.Scoped, provider => activate(provider, key)));
 		return this;
 	}
 
 	/// <summary>Adds an interceptor to this database's chain (once per type).</summary>
 	/// <typeparam name="TInterceptor">The interceptor type.</typeparam>
+	/// <param name="lifetime">The interceptor's lifetime: a chain with a scoped or transient member is built per scope.</param>
 	/// <returns>The builder.</returns>
-	public DataBuilder AddInterceptor<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TInterceptor>()
+	public DataBuilder AddInterceptor<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TInterceptor>(
+		ServiceLifetime lifetime = ServiceLifetime.Singleton)
 		where TInterceptor : class, IDataCommandInterceptor
 	{
 		object? key = Key;
-		_registrations.Add(services => services.TryAddEnumerable(
-			ServiceDescriptor.KeyedSingleton<IDataCommandInterceptor, TInterceptor>(new IDataExtensions.DataInterceptorKey(key))));
+		_registrations.Add(services => services.TryAddEnumerable(new ServiceDescriptor(
+			typeof(IDataCommandInterceptor), new IDataExtensions.DataInterceptorKey(key), typeof(TInterceptor), lifetime)));
 		return this;
 	}
 
@@ -242,6 +217,20 @@ public sealed class DataBuilder
 		}
 
 		object? key = Key;
+
+		// A second AddXData of a database would replace its services silently: its repositories would then work on the
+		// second one.
+		if (services.Any(descriptor => descriptor.ServiceType == typeof(DatabaseRegistered) && Equals(descriptor.ServiceKey, key)))
+		{
+			throw new InvalidOperationException(key is null
+				? "The default database is registered already: AddXData configures it once."
+				: $"The database '{key}' is registered already: AddXData configures it once.");
+		}
+
+		services.Add(key is null
+			? ServiceDescriptor.Singleton(new DatabaseRegistered())
+			: ServiceDescriptor.KeyedSingleton(key, new DatabaseRegistered()));
+
 		DataSqlBuilderOptions sqlBuilderOptions = _sqlBuilderOptions;
 		SqlDialectDefinition? sqlDialect = _sqlDialect;
 
@@ -311,6 +300,9 @@ public sealed class DataBuilder
 		services.Add(key is null
 			? new ServiceDescriptor(serviceType, factory, lifetime)
 			: new ServiceDescriptor(serviceType, key, (provider, _) => factory(provider), lifetime));
+
+	// Marks a database registered by AddXData.
+	private sealed class DatabaseRegistered;
 
 	private static T Required<T>(IServiceProvider provider, object? key)
 		where T : notnull =>
