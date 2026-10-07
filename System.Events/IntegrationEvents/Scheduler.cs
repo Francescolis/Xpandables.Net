@@ -120,7 +120,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 	public long ParkedEvents => Interlocked.Read(ref _parkedEvents);
 
 	/// <inheritdoc />
-	public async Task ScheduleAsync(CancellationToken cancellationToken = default)
+	public async Task<bool> ScheduleAsync(CancellationToken cancellationToken = default)
 	{
 		// Snapshot once. _options is replaced wholesale by the options monitor, so re-reading the
 		// field through a single run could mix values from two different configurations.
@@ -129,7 +129,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		if (!options.IsEventSchedulerEnabled)
 		{
 			LogSchedulerDisabled(_logger);
-			return;
+			return false;
 		}
 
 		if (_circuitBreakerState == CircuitBreakerState.Open)
@@ -145,7 +145,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 					(int)CircuitBreakerState.Open) != (int)CircuitBreakerState.Open)
 			{
 				LogCircuitBreakerOpen(_logger);
-				return;
+				return false;
 			}
 
 			LogCircuitBreakerHalfOpen(_logger);
@@ -156,6 +156,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		try
 		{
 			// The claim has its own scope, disposed before publishing: its connection is not held for the whole run.
+			int batchSize = Math.Min((int)options.BatchSize, SchedulerOptions.MaxBatchSize);
 			OutboxClaim claim;
 			AsyncServiceScope claimScope = _serviceScopeFactory.CreateAsyncScope();
 			await using (claimScope.ConfigureAwait(false))
@@ -163,7 +164,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 				claim = await claimScope.ServiceProvider
 					.GetRequiredService<IOutboxStore>()
 					.ClaimAsync(
-						Math.Min((int)options.BatchSize, SchedulerOptions.MaxBatchSize),
+						batchSize,
 						GetClaimLease(options),
 						(int)options.MaxSchedulerRetries,
 						cancellationToken)
@@ -181,7 +182,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 					HandleCircuitBreakerSuccess();
 				}
 
-				return;
+				return false;
 			}
 
 			var outcomes = new Outcome[claim.Events.Count];
@@ -221,6 +222,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			await CompletePublishedAsync(claim, outcomes).ConfigureAwait(false);
 			await RecordFailuresAsync(claim, outcomes, errors, options).ConfigureAwait(false);
 			RecordRun(claim, outcomes, options, stopwatch);
+			return claim.Events.Count >= batchSize;
 		}
 		catch (Exception exception) when (exception is not OperationCanceledException)
 		{

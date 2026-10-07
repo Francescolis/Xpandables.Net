@@ -25,6 +25,15 @@ public sealed class SchedulerDeliveryTests
 	}
 
 	[Fact]
+	public async Task FullBatch_ReportsMoreWaiting_ThePartialBatchDoesNot()
+	{
+		using Scheduler scheduler = Create(new Publisher(), new FakeOutbox(eventCount: 3), o => o.BatchSize = 2);
+
+		Assert.True(await scheduler.ScheduleAsync());
+		Assert.False(await scheduler.ScheduleAsync());
+	}
+
+	[Fact]
 	public async Task ClaimLease_IsAtLeastFiveMinutes_AndAnExplicitValueWins()
 	{
 		var derived = new FakeOutbox(eventCount: 1);
