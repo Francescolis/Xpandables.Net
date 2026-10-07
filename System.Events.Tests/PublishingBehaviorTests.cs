@@ -16,8 +16,8 @@ public sealed class PublishingBehaviorTests
 		var bus = new RecordingBus();
 		var services = new ServiceCollection();
 		services.AddXEventPublisher();
-		services.AddSingleton<IEventBus>(bus);
 		services.AddXEventBus<RecordingBus>();
+		services.AddSingleton<IEventBus>(bus);
 		services.AddXCompositeEventPublisher();
 		await using ServiceProvider provider = services.BuildServiceProvider(Strict);
 		bool handled = false;
