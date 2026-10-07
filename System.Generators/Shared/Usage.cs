@@ -28,6 +28,12 @@ internal static class Usage
 {
 	private const string ObsoleteAttribute = "System.ObsoleteAttribute";
 	private const string ExperimentalAttribute = "System.Diagnostics.CodeAnalysis.ExperimentalAttribute";
+	private const string ExcludeFromRegistrationAttribute = "ExcludeFromRegistrationAttribute";
+
+	/// <summary>Whether <paramref name="type"/> carries an <c>[ExcludeFromRegistration]</c> attribute — matched by name in any
+	/// namespace, so a project without Xpandables.Net can declare its own: the registration generators leave it out.</summary>
+	public static bool IsExcludedFromRegistration(ISymbol type) =>
+		type.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name == ExcludeFromRegistrationAttribute);
 
 	/// <summary>The ids a <c>#pragma warning disable</c> needs for generated code to reference <paramref name="type"/>, sorted.</summary>
 	public static EquatableArray<string> SuppressedIds(ITypeSymbol type)

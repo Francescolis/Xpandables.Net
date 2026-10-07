@@ -35,8 +35,8 @@ public sealed partial class DataRepositoryRegistrationGenerator
 			sb.Append("/// <summary>Registers the data repositories declared in this assembly.</summary>\n");
 			sb.Append("internal static class GeneratedDataRepositoryRegistrationExtensions\n{\n");
 			sb.Append("\t/// <summary>\n");
-			sb.Append("\t/// Registers each data repository declared in this assembly under each of its repository interfaces, unless the\n");
-			sb.Append("\t/// interface is already registered.\n");
+			sb.Append("\t/// Registers each data repository declared in this assembly, served under each of its repository interfaces\n");
+			sb.Append("\t/// by one instance, unless the repository or the interface is already registered.\n");
 			sb.Append("\t/// </summary>\n");
 			sb.Append("\t/// <param name=\"services\">The service collection.</param>\n");
 			sb.Append("\t/// <param name=\"lifetime\">The lifetime of the repositories.</param>\n");
@@ -47,10 +47,14 @@ public sealed partial class DataRepositoryRegistrationGenerator
 			sb.Append("\t\tglobal::System.ArgumentNullException.ThrowIfNull(services);\n");
 			foreach (RepositoryModel repository in repositories)
 			{
+				// The repository once, and each interface forwarding to it: a class serving two interfaces is not built twice.
+				sb.Append("\t\t").Append(Di).Append("Extensions.ServiceCollectionDescriptorExtensions.TryAdd(services, new ").Append(Di)
+					.Append("ServiceDescriptor(typeof(").Append(repository.Implementation).Append("), typeof(").Append(repository.Implementation).Append("), lifetime));\n");
 				foreach (string contract in repository.Interfaces)
 				{
 					sb.Append("\t\t").Append(Di).Append("Extensions.ServiceCollectionDescriptorExtensions.TryAdd(services, new ").Append(Di)
-						.Append("ServiceDescriptor(typeof(").Append(contract).Append("), typeof(").Append(repository.Implementation).Append("), lifetime));\n");
+						.Append("ServiceDescriptor(typeof(").Append(contract).Append("), static provider => ").Append(Di)
+						.Append("ServiceProviderServiceExtensions.GetRequiredService<").Append(repository.Implementation).Append(">(provider), lifetime));\n");
 				}
 			}
 

@@ -545,6 +545,27 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.DoesNotContain("AddXValidationBehavior", run.Output);
 	}
 
+	[Fact]
+	public void ExcludedHandler_IsNotRegistered()
+	{
+		GeneratorRun run = Run(EveryShape + """
+
+			public sealed class ExcludeFromRegistrationAttribute : System.Attribute;
+
+			public sealed record Hidden : IRequest;
+
+			[ExcludeFromRegistration]
+			public sealed class HiddenHandler : IRequestHandler<Hidden>
+			{
+				public ValueTask HandleAsync(Hidden request, CancellationToken cancellationToken = default) => default;
+			}
+			""", "Shapes");
+
+		Assert.Empty(run.Errors);
+		Assert.DoesNotContain("global::Shapes.HiddenHandler", run.Output);
+		Assert.Contains("global::Shapes.CommandHandler", run.Output);
+	}
+
 	private static MetadataReference DataReference() =>
 		MetadataReference.CreateFromFile(typeof(System.Data.IRequiresDataUnitOfWork).Assembly.Location);
 

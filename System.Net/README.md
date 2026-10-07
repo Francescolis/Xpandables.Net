@@ -91,6 +91,18 @@ services.AddXJsonSerializerContext<MyJsonContext>();
 `ResolveJsonTypeInfo<T>()` returns a typed `JsonTypeInfo<T>`. `DefaultJsonSerializerContext.ResolveJsonTypeInfo`
 throws `InvalidOperationException` for a type its resolvers do not know.
 
+### Excluding a type from generated registration
+
+`[ExcludeFromRegistration]` (namespace `System`) leaves a type out of every registration the Xpandables generators
+write — service modules, endpoint routes, repositories, event consumers, handlers and validators — so you register it
+yourself (with another lifetime, a key, a factory) or not at all. The generators match the attribute by its name, in any
+namespace: a project without Xpandables.Net declares its own `ExcludeFromRegistrationAttribute`.
+
+```csharp
+[ExcludeFromRegistration]
+public sealed class LegacyOrderHandler : IRequestHandler<PlaceOrder> { /* registered by hand */ }
+```
+
 ### Service modules (source-generated)
 
 Implement `IAddService` (or derive from `AddService`, whose configuration overload calls the plain one by default)
@@ -161,7 +173,7 @@ trimmer), the way Microsoft's container builds every registered type.
 - The original is kept under a `DecoratedServiceKey` (its implementation type and its key). `TryAddEnumerable` no
   longer recognises a decorated implementation, so registering it again would add it a second time, undecorated:
   `XTryAddEnumerable(descriptor)` reads the key and adds nothing. The Xpandables libraries register their enumerable
-  services (behaviors, validators, consumers, composers, interceptors, routes) with it.
+  services (behaviors, validators, consumers, composers, interceptors) with it.
 - With an open generic service type, the decorator must be a delegate or a closed type that fits every closed
   registration. An open generic decorator type (`typeof(LoggingHandler<>)`) throws `ArgumentException`, and an open
   generic registration (`services.AddScoped(typeof(IHandler<>), typeof(Handler<>))`) throws

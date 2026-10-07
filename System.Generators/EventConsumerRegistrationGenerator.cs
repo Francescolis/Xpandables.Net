@@ -107,7 +107,8 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 			return null;
 		}
 
-		if (context.SemanticModel.GetDeclaredSymbol(context.Node, cancellationToken) is not INamedTypeSymbol { TypeKind: TypeKind.Class, IsAbstract: false, IsStatic: false } type)
+		if (context.SemanticModel.GetDeclaredSymbol(context.Node, cancellationToken) is not INamedTypeSymbol { TypeKind: TypeKind.Class, IsAbstract: false, IsStatic: false } type
+			|| Usage.IsExcludedFromRegistration(type))
 		{
 			return null;
 		}

@@ -144,6 +144,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		// Endpoint routes are built by the container (constructor injection). One the application declares but that
 		// cannot be registered is reported; an abstract or generic route is a base, silently skipped.
 		if (known.EndpointRoute is { } endpointRoute
+			&& !Usage.IsExcludedFromRegistration(type)
 			&& !type.IsAbstract
 			&& !type.IsStatic
 			&& type.TypeParameters.IsEmpty
@@ -164,6 +165,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		}
 
 		if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct)
+			|| Usage.IsExcludedFromRegistration(type)
 			|| type.IsAbstract
 			|| type.IsStatic
 			// A file-local type — or a type nested inside one, which is invisible outside the declaring file too

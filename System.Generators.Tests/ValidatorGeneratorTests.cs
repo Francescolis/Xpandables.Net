@@ -636,6 +636,36 @@ public sealed class ValidatorGeneratorTests
 			[.. Result.Diagnostics.Concat(Compilation.GetDiagnostics()).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)];
 	}
 
+	[Fact]
+	public void ExcludedValidator_IsNotRegistered()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class ExcludeFromRegistrationAttribute : System.Attribute;
+
+			public sealed class Order : IRequiresValidation
+			{
+				public string? Name { get; set; }
+			}
+
+			public sealed class OrderRule : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+
+			[ExcludeFromRegistration]
+			public sealed class HiddenRule : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("AddXValidator<global::App.Order, global::App.OrderRule>(services);", run.Output, StringComparison.Ordinal);
+		Assert.DoesNotContain("global::App.HiddenRule", run.Output, StringComparison.Ordinal);
+	}
+
 	private static GeneratorRun Run(string source, string assemblyName, params MetadataReference[] references) =>
 		Run(source, assemblyName, OutputKind.DynamicallyLinkedLibrary, references);
 

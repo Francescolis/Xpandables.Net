@@ -713,7 +713,9 @@ beside it, and registers no interceptor. The repository overloads that take a sc
 
 An assembly that declares repository classes (`sealed class OrderRepository : DataRepository<Order>, IOrderRepository`)
 gets a generated, internal `services.AddXDataRepositoriesGenerated(lifetime)` (scoped by default) that registers each
-sealed, non-generic one under its repository interfaces, unless one is already registered.
+sealed, non-generic one under its own type and forwards each of its repository interfaces to it (one instance per scope,
+however many interfaces it serves), unless one is already registered. `[ExcludeFromRegistration]` leaves a repository
+out.
 
 Outside a container, `DataUnitOfWorkFactory` (`IDataUnitOfWorkFactory.Create`/`CreateAsync`) builds a unit of work that
 owns a new connection scope, from a scope factory, an `IDataSqlServiceAccessorFactory` and a provider invariant name.

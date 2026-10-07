@@ -33,8 +33,8 @@ public sealed class DataRepositoryRegistrationGeneratorTests
 		Assert.Empty(errors);
 		Assert.Contains("internal static class GeneratedDataRepositoryRegistrationExtensions", output);
 		Assert.Contains("AddXDataRepositoriesGenerated(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, global::Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime = global::Microsoft.Extensions.DependencyInjection.ServiceLifetime.Scoped)", output);
-		Assert.Contains("new global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor(typeof(global::App.IOrderRepository), typeof(global::App.OrderRepository), lifetime)", output);
-		Assert.Contains("new global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor(typeof(global::System.Data.IDataRepository<global::App.Order>), typeof(global::App.OrderRepository), lifetime)", output);
+		Assert.Contains("new global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor(typeof(global::App.IOrderRepository), static provider => global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::App.OrderRepository>(provider), lifetime)", output);
+		Assert.Contains("new global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor(typeof(global::System.Data.IDataRepository<global::App.Order>), static provider => global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::App.OrderRepository>(provider), lifetime)", output);
 		Assert.DoesNotContain("typeof(global::System.Data.IDataRepository),", output);
 		Assert.DoesNotMatch(@"(?<!\r)\n", output); // CRLF
 	}
@@ -150,6 +150,50 @@ public sealed class DataRepositoryRegistrationGeneratorTests
 		Assert.Contains("typeof(global::App.IOrderRepository)", output, StringComparison.Ordinal);
 		Assert.DoesNotContain("IGoneRepository)", output, StringComparison.Ordinal);
 		Assert.DoesNotContain("IHidden)", output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ExcludedRepository_IsNotRegistered()
+	{
+		(string output, IReadOnlyList<Diagnostic> errors) = Run(Usings + """
+			namespace App;
+
+			public sealed class ExcludeFromRegistrationAttribute : System.Attribute;
+
+			public sealed class Order { public int Id { get; set; } }
+
+			public interface IOrderRepository : IDataRepository<Order> { }
+
+			public sealed class OrderRepository(IDataConnectionScope scope, IDataSqlServiceAccessor accessor)
+				: DataRepository<Order>(scope, accessor), IOrderRepository;
+
+			[ExcludeFromRegistration]
+			public sealed class HiddenRepository(IDataConnectionScope scope, IDataSqlServiceAccessor accessor)
+				: DataRepository<Order>(scope, accessor), IOrderRepository;
+			""");
+
+		Assert.Empty(errors);
+		Assert.Contains("typeof(global::App.OrderRepository)", output);
+		Assert.DoesNotContain("global::App.HiddenRepository", output);
+	}
+
+	[Fact]
+	public void Repository_IsBuiltOnce_AndEachInterfaceForwardsToIt()
+	{
+		(string output, IReadOnlyList<Diagnostic> errors) = Run(Usings + """
+			namespace App;
+
+			public sealed class Order { public int Id { get; set; } }
+
+			public interface IOrderRepository : IDataRepository<Order> { }
+
+			public sealed class OrderRepository(IDataConnectionScope scope, IDataSqlServiceAccessor accessor)
+				: DataRepository<Order>(scope, accessor), IOrderRepository;
+			""");
+
+		Assert.Empty(errors);
+		Assert.Contains("new global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor(typeof(global::App.OrderRepository), typeof(global::App.OrderRepository), lifetime)", output);
+		Assert.Contains("new global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor(typeof(global::App.IOrderRepository), static provider => global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::App.OrderRepository>(provider), lifetime)", output);
 	}
 
 	private static (string Output, IReadOnlyList<Diagnostic> Errors) Run(string source)
