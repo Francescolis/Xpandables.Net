@@ -129,6 +129,171 @@ public class DataRepository<TData>(
 		return ReadRowsAsync(() => PrepareRead(query, BuildSelect(query)), CommandBehavior.Default, cancellationToken);
 	}
 
+	/// <inheritdoc/>
+	public virtual async Task<DataResults> QueryAsync(CancellationToken cancellationToken, params IDataQuery[] queries)
+	{
+		ThrowIfDisposed();
+		ArgumentNullException.ThrowIfNull(queries);
+		if (queries.Length < 2)
+		{
+			throw new ArgumentException("Two or more queries are read at once: QueryAsync(query) reads one.", nameof(queries));
+		}
+
+		var seen = new HashSet<IDataQuery>(ReferenceEqualityComparer.Instance);
+		var reads = new QueryRead[queries.Length];
+		var factory = new QueryReadFactory(this);
+		for (int index = 0; index < queries.Length; index++)
+		{
+			IDataQuery query = queries[index] ?? throw new ArgumentNullException(nameof(queries), "A query is null.");
+			if (!seen.Add(query))
+			{
+				throw new ArgumentException("A query is read once: it is given twice.", nameof(queries));
+			}
+
+			reads[index] = query.Accept(factory);
+		}
+
+		if (ConnectionScope is DataConnectionScope scope && scope.Connection.CanCreateBatch)
+		{
+			await ReadBatchAsync(scope, reads, cancellationToken).ConfigureAwait(false);
+		}
+		else
+		{
+			foreach (QueryRead read in reads)
+			{
+				await read.ReadAloneAsync(cancellationToken).ConfigureAwait(false);
+			}
+		}
+
+		var results = new DataResults();
+		for (int index = 0; index < reads.Length; index++)
+		{
+			reads[index].AddTo(results, queries[index]);
+		}
+
+		return results;
+	}
+
+	// The queries in one DbBatch: one round trip, a result set each, every query observed as if it ran alone.
+	private async Task ReadBatchAsync(DataConnectionScope scope, QueryRead[] reads, CancellationToken cancellationToken)
+	{
+		await scope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
+		await scope.SendPendingAsync(cancellationToken).ConfigureAwait(false);
+
+		DbBatch batch = scope.NewBatch();
+		await using (batch.ConfigureAwait(false))
+		{
+			foreach (QueryRead read in reads)
+			{
+				DbBatchCommand command = batch.CreateBatchCommand();
+				command.CommandText = read.Sql.Sql;
+				SqlParameterBinder.Apply(command, read.Sql.Parameters, scope.Dialect);
+				batch.BatchCommands.Add(command);
+			}
+
+			var observations = new CommandObservation[reads.Length];
+			for (int index = 0; index < reads.Length; index++)
+			{
+				observations[index] = await StartObservingAsync(reads[index].Context, cancellationToken).ConfigureAwait(false);
+			}
+
+			try
+			{
+				DbDataReader reader = await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+				await using (reader.ConfigureAwait(false))
+				{
+					for (int index = 0; index < reads.Length; index++)
+					{
+						if (index > 0 && !await reader.NextResultAsync(cancellationToken).ConfigureAwait(false))
+						{
+							throw new InvalidOperationException($"The batch returned {index} result sets for {reads.Length} queries.");
+						}
+
+						await reads[index].ReadAsync(reader, cancellationToken).ConfigureAwait(false);
+						await observations[index].SucceedAsync(rowsAffected: null, cancellationToken).ConfigureAwait(false);
+					}
+				}
+			}
+			catch (Exception exception)
+			{
+				foreach (CommandObservation observation in observations)
+				{
+					await observation.FailAsync(exception).ConfigureAwait(false);
+				}
+
+				throw;
+			}
+		}
+	}
+
+	// One query of a multiple read: its statement, and the rows it reads, alone or from a batch's result set.
+	private abstract class QueryRead
+	{
+		public abstract SqlQueryResult Sql { get; }
+
+		public abstract DataCommandContext Context { get; }
+
+		public abstract Task ReadAloneAsync(CancellationToken cancellationToken);
+
+		public abstract Task ReadAsync(DbDataReader reader, CancellationToken cancellationToken);
+
+		public abstract void AddTo(DataResults results, IDataQuery query);
+	}
+
+	private sealed class QueryRead<TQueryData, TResult> : QueryRead
+		where TQueryData : class
+	{
+		private readonly DataRepository<TData> _owner;
+		private readonly IDataQuery<TQueryData, TResult> _query;
+		private readonly List<TResult> _rows = [];
+
+		public QueryRead(DataRepository<TData> owner, IDataQuery<TQueryData, TResult> query)
+		{
+			_owner = owner;
+			_query = query;
+			Sql = query is IBoundDataQuery<TQueryData, TResult> bound
+				? bound.BuildSelect(owner._sqlBuilder)
+				: owner._sqlBuilder.BuildSelect(query);
+			Context = new DataCommandContext(Sql.Sql, Sql.Parameters, DataCommandOperationType.Reader, typeof(TQueryData).Name);
+		}
+
+		public override SqlQueryResult Sql { get; }
+
+		public override DataCommandContext Context { get; }
+
+		public override async Task ReadAloneAsync(CancellationToken cancellationToken)
+		{
+			await foreach (TResult row in _owner.ReadRowsAsync<TResult>(
+				() => (_owner.ConnectionScope.CreateCommand(Sql), Context, Map),
+				CommandBehavior.Default,
+				cancellationToken).ConfigureAwait(false))
+			{
+				_rows.Add(row);
+			}
+		}
+
+		public override async Task ReadAsync(DbDataReader reader, CancellationToken cancellationToken)
+		{
+			Func<DbDataReader, TResult>? map = null;
+			while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+			{
+				map ??= Map(reader);
+				_rows.Add(map(reader));
+			}
+		}
+
+		public override void AddTo(DataResults results, IDataQuery query) => results.Add(query, _rows);
+
+		private Func<DbDataReader, TResult> Map(DbDataReader reader) =>
+			_owner._sqlMapper.CreateRowMapper(_query, reader, Sql.ProjectionLayout);
+	}
+
+	private sealed class QueryReadFactory(DataRepository<TData> owner) : IDataQueryVisitor<QueryRead>
+	{
+		public QueryRead Visit<TQueryData, TResult>(IDataQuery<TQueryData, TResult> query)
+			where TQueryData : class => new QueryRead<TQueryData, TResult>(owner, query);
+	}
+
 	/// <summary>The command of a statement built for <paramref name="query"/>, and the row mapper of its reader.</summary>
 	private (DbCommand Command, DataCommandContext Context, Func<DbDataReader, Func<DbDataReader, TResult>> Mapper) PrepareRead<TResult>(
 		IDataQuery<TData, TResult> query,

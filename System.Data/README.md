@@ -516,6 +516,25 @@ An `IDataCommandInterceptor` observes every command: an exception it throws neve
 registered chain logs it (see *Interceptors*); an interceptor handed straight to a repository's constructor has its
 failure written to `System.Diagnostics.Trace`.
 
+### Several queries at once
+
+`QueryAsync(cancellationToken, params IDataQuery[] queries)` reads two or more queries — of the repository's data or of
+any other — and returns a `DataResults` that gives each query's rows back by the query itself:
+
+```csharp
+IDataQuery<Order, Order> open = DataQuery.For<Order>().Where(order => order.Status == "open").Build();
+IDataQuery<Customer, string> names = DataQuery.For<Customer>().Where(c => c.Region == region).Select(c => c.Name);
+
+DataResults results = await orders.QueryAsync(cancellationToken, open, names);
+IReadOnlyList<Order> openOrders = results.Of(open);
+IReadOnlyList<string> customerNames = results.Of(names);
+```
+
+Where the provider batches commands (`DbConnection.CanCreateBatch`: Npgsql, SqlClient, MySqlConnector) the queries
+travel in one `DbBatch`, one round trip; elsewhere (SQLite, ODP.NET) they run one after the other with the same results.
+Each query is observed by the interceptors as if it ran alone. Fewer than two queries, or one given twice, throw
+`ArgumentException`; a null query `ArgumentNullException`; `Of` with a query that was not read, `ArgumentException`.
+
 ### Update and delete by entity
 
 ```csharp
