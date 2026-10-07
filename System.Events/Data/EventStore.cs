@@ -112,6 +112,27 @@ public sealed class EventStore<
 			.Take(100)
 			.Build());
 
+	// The latest snapshot by stream version, and the events after that version: compiled, so a read binds them.
+	private static readonly CompiledDataQuery<TDataEventSnapshot, Guid, TDataEventSnapshot> LatestSnapshotByVersion =
+		DataQuery.Compile<TDataEventSnapshot, Guid, TDataEventSnapshot>(args => DataQuery.For<TDataEventSnapshot>()
+			.Where(s => s.OwnerId == args.Value && s.Status != DeletedStatus)
+			.OrderByDescending(s => s.StreamVersion)
+			.ThenByDescending(s => s.Sequence)
+			.Take(1)
+			.Build());
+
+	private static readonly CompiledDataQuery<TDataEventDomain, Guid, TDataEventDomain> TailAfterLatestSnapshot =
+		DataQuery.Compile<TDataEventDomain, Guid, TDataEventDomain>(args =>
+		{
+			IDataQuery<TDataEventSnapshot, long> latestVersion = DataQuery.For<TDataEventSnapshot>()
+				.Where(s => s.OwnerId == args.Value && s.Status != DeletedStatus)
+				.Select(s => SqlFunctions.Max(s.StreamVersion));
+			return DataQuery.For<TDataEventDomain>()
+				.Where(e => e.StreamId == args.Value && e.Status != DeletedStatus && e.StreamVersion > SqlFunctions.Scalar(latestVersion, -1L))
+				.OrderBy(e => e.StreamVersion)
+				.Build();
+		});
+
 	private static readonly CompiledDataQuery<TDataEventSnapshot, Guid, TDataEventSnapshot> LatestSnapshot =
 		DataQuery.Compile<TDataEventSnapshot, Guid, TDataEventSnapshot>(args => DataQuery.For<TDataEventSnapshot>()
 			.Where(e => e.OwnerId == args.Value && e.Status != DeletedStatus)
@@ -335,19 +356,8 @@ public sealed class EventStore<
 			return await ((IEventStore)this).ReadFromLatestSnapshotAsync(streamId, cancellationToken).ConfigureAwait(false);
 		}
 
-		IDataQuery<TDataEventSnapshot, TDataEventSnapshot> snapshotQuery = DataQuery.For<TDataEventSnapshot>()
-			.Where(s => s.OwnerId == streamId && s.Status != DeletedStatus)
-			.OrderByDescending(s => s.StreamVersion)
-			.ThenByDescending(s => s.Sequence)
-			.Take(1)
-			.Build();
-		IDataQuery<TDataEventSnapshot, long> latestVersion = DataQuery.For<TDataEventSnapshot>()
-			.Where(s => s.OwnerId == streamId && s.Status != DeletedStatus)
-			.Select(s => SqlFunctions.Max(s.StreamVersion));
-		IDataQuery<TDataEventDomain, TDataEventDomain> tailQuery = DataQuery.For<TDataEventDomain>()
-			.Where(e => e.StreamId == streamId && e.Status != DeletedStatus && e.StreamVersion > SqlFunctions.Scalar(latestVersion, -1L))
-			.OrderBy(e => e.StreamVersion)
-			.Build();
+		IDataQuery<TDataEventSnapshot, TDataEventSnapshot> snapshotQuery = LatestSnapshotByVersion.Bind(streamId);
+		IDataQuery<TDataEventDomain, TDataEventDomain> tailQuery = TailAfterLatestSnapshot.Bind(streamId);
 
 		DataResults results = await _domainRepository
 			.QueryAsync(cancellationToken, snapshotQuery, tailQuery)

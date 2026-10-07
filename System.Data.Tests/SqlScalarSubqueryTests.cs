@@ -31,6 +31,23 @@ public sealed class SqlScalarSubqueryTests
 		Assert.Equal(expected, ids);
 	}
 
+	[Theory]
+	[InlineData("x", new[] { 2, 3 })]
+	[InlineData("none", new[] { 1, 2, 3 })]
+	public async Task Scalar_InACompiledQuery_TheSubqueryTakesTheArguments(string name, int[] expected)
+	{
+		await using SqliteDb db = await CreateAsync();
+		CompiledDataQuery<Note, string, int> after = DataQuery.Compile<Note, string, int>(args =>
+		{
+			IDataQuery<Tag, int> highest = DataQuery.For<Tag>().Where(t => t.Name == args.Value).Select(t => SqlFunctions.Max(t.Id));
+			return DataQuery.For<Note>().Where(n => n.Id > SqlFunctions.Scalar(highest, 0)).OrderBy(n => n.Id).Select(n => n.Id);
+		});
+
+		List<int> ids = await db.Repository<Note>().QueryAsync(after.Bind(name)).ToListAsync();
+
+		Assert.Equal(expected, ids);
+	}
+
 	[Fact]
 	public async Task Scalar_SubqueryParameters_AreTheirOwn()
 	{
