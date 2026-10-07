@@ -1178,11 +1178,16 @@ public class DataRepository<TData>(
 	{
 		IReadOnlyList<SqlParameter> paramList = parameters as IReadOnlyList<SqlParameter> ?? [.. parameters ?? []];
 
-		DbCommand command = ConnectionScope.CreateCommand();
+		DataConnectionScope? scope = ConnectionScope as DataConnectionScope;
+		DbCommand command = scope?.NewCommand() ?? ConnectionScope.CreateCommand();
 		try
 		{
 			command.CommandText = sql;
 			ApplyParameters(command, paramList);
+			if (scope is not null)
+			{
+				command.CommandText = scope.WithPending(sql);
+			}
 		}
 		catch
 		{

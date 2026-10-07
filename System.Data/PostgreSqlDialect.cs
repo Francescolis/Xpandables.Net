@@ -49,6 +49,9 @@ public class PostgreSqlDialect : SqlDialectDefinition
 	public override int MaxSavepointNameLength => 63;
 
 	/// <inheritdoc/>
+	internal override bool DefersSavepoints => true;
+
+	/// <inheritdoc/>
 	public override int MaxParametersPerCommand => 65535;
 
 	/// <inheritdoc/>

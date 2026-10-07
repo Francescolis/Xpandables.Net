@@ -587,7 +587,9 @@ Disposing a transaction that was not committed rolls it back, so `await using` i
   it. Without an active transaction it begins one. A name holds letters, digits and underscores, does not start with a
   digit, and is checked against the dialect's limit (SQL Server 32, PostgreSQL 63, MySQL 64, Oracle 128 characters);
   otherwise `ArgumentException`. A savepoint inside an ambient `TransactionScope` throws `NotSupportedException` (it
-  needs a local transaction).
+  needs a local transaction). On PostgreSQL the `SAVEPOINT` and its `RELEASE` are sent with the next command instead
+  of a round trip each; a savepoint released or rolled back before any command sends nothing, and a command made with
+  `CreateCommand()` (whose text the caller writes) sends a waiting savepoint first.
 - **`TransactionScope`.** Inside an ambient `System.Transactions` transaction the connection enlists in it;
   `BeginTransaction(Async)` returns a handle whose commit does nothing (call `Complete()` on the scope) and whose
   rollback — or disposal without a commit — aborts the ambient transaction. A connection opened before the scope is
