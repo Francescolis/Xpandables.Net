@@ -42,11 +42,56 @@ public static class IRestsExtensions
 	/// <summary>
 	/// Configures resilience policies (retry, circuit breaker, timeout) on the given <see cref="IHttpClientBuilder"/>.
 	/// </summary>
-	private static IHttpClientBuilder ConfigureResilience(IHttpClientBuilder builder)
+	// The client of a name, keyed by it, built with the HttpClient and the options of that name. The typed registration
+	// AddHttpClient makes is not keyed, so the last client of a service type would be the only one reachable.
+	private static IHttpClientBuilder AddNamedClient<TRestClientService, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TRestClient>(IHttpClientBuilder builder)
+		where TRestClientService : class, IRestClient
+		where TRestClient : class, TRestClientService
 	{
+		string name = builder.Name;
+		ObjectFactory<TRestClient> factory;
+		bool takesOptions;
+		try
+		{
+			factory = ActivatorUtilities.CreateFactory<TRestClient>([typeof(HttpClient), typeof(Options.IOptions<RestClientOptions>)]);
+			takesOptions = true;
+		}
+		catch (InvalidOperationException)
+		{
+			// No constructor takes the options: the client is given its HttpClient only.
+			factory = ActivatorUtilities.CreateFactory<TRestClient>([typeof(HttpClient)]);
+			takesOptions = false;
+		}
+
+		builder.Services.RemoveAllKeyed<TRestClientService>(name);
+		builder.Services.AddKeyedTransient<TRestClientService>(name, (provider, _) =>
+		{
+			HttpClient httpClient = provider.GetRequiredService<IHttpClientFactory>().CreateClient(name);
+			return takesOptions
+				? factory(provider, [httpClient, Options.Options.Create(provider.GetRequiredService<Options.IOptionsMonitor<RestClientOptions>>().Get(name))])
+				: factory(provider, [httpClient]);
+		});
+		return builder;
+	}
+
+	// Marks the clients that have the resilience handler: a second call would nest a pipeline in the first.
+	private sealed class RestResilienceRegistered;
+
+	private static IHttpClientBuilder ConfigureResilience(IHttpClientBuilder builder, bool named = false)
+	{
+		if (builder.Services.Any(descriptor => descriptor.ServiceType == typeof(RestResilienceRegistered) && Equals(descriptor.ServiceKey, builder.Name)))
+		{
+			return builder;
+		}
+
+		builder.Services.AddKeyedSingleton(builder.Name, new RestResilienceRegistered());
+		string name = builder.Name;
 		builder.AddResilienceHandler("RestClientResilience", (resilienceBuilder, context) =>
 		{
-			RestClientOptions options = RestClientOptions.From(context.ServiceProvider.GetService<Options.IOptions<RestClientOptions>>());
+			// A named client reads the options of its name; the others the options every client shares.
+			RestClientOptions options = named
+				? context.ServiceProvider.GetRequiredService<Options.IOptionsMonitor<RestClientOptions>>().Get(name)
+				: RestClientOptions.From(context.ServiceProvider.GetService<Options.IOptions<RestClientOptions>>());
 
 			// Polly validates the options of each strategy as it is added, with DataAnnotations. RangeAttribute converts
 			// its TimeSpan bounds on first use, and that conversion is not thread-safe: two pipelines built at once can
@@ -201,7 +246,11 @@ public static class IRestsExtensions
 	/// configuration of the service collection.</returns>
 	public static IServiceCollection AddXRestAttributeProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TRestAttributeProvider>(this IServiceCollection services)
 		where TRestAttributeProvider : class, IRestAttributeProvider
-		=> services.AddSingleton<IRestAttributeProvider, TRestAttributeProvider>();
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.RemoveAll<IRestAttributeProvider>();
+		return services.AddSingleton<IRestAttributeProvider, TRestAttributeProvider>();
+	}
 
 	/// <summary>
 	/// Adds a singleton implementation of the IRestAttributeProvider service to the service collection.
@@ -229,7 +278,11 @@ public static class IRestsExtensions
 	/// configuration of the service collection.</returns>
 	public static IServiceCollection AddXRestRequestFactory<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TRestRequestBuilder>(this IServiceCollection services)
 		where TRestRequestBuilder : class, IRestRequestFactory
-		=> services.AddSingleton<IRestRequestFactory, TRestRequestBuilder>();
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.RemoveAll<IRestRequestFactory>();
+		return services.AddSingleton<IRestRequestFactory, TRestRequestBuilder>();
+	}
 
 	/// <summary>
 	/// Adds the default implementation of the IRestRequestFactory service to the dependency injection container.
@@ -257,7 +310,11 @@ public static class IRestsExtensions
 	/// <returns>The IServiceCollection instance with the IRestResponseFactory service registered.</returns>
 	public static IServiceCollection AddXRestResponseFactory<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TRestResponseFactory>(this IServiceCollection services)
 		where TRestResponseFactory : class, IRestResponseFactory
-		=> services.AddSingleton<IRestResponseFactory, TRestResponseFactory>();
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.RemoveAll<IRestResponseFactory>();
+		return services.AddSingleton<IRestResponseFactory, TRestResponseFactory>();
+	}
 
 	/// <summary>
 	/// Adds the default implementation of the IRestResponseFactory service to the dependency injection container.
@@ -289,19 +346,41 @@ public static class IRestsExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(configure);
-		return services.Configure(configure);
+		return services.ConfigureAll(configure);
 	}
 
 	/// <summary>
-	/// Adds a request interceptor to the REST client pipeline, as a transient service resolved for each request from the
+	/// Configures the <see cref="RestClientOptions"/> of the REST client registered under <paramref name="name"/> (a named
+	/// <c>AddXRestClient</c> or <c>AddXRestClientWithResilience</c>), after the options every client shares.
+	/// </summary>
+	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
+	/// <param name="name">The client's name.</param>
+	/// <param name="configure">Configures that client's options.</param>
+	/// <returns>The <see cref="IServiceCollection"/> instance.</returns>
+	public static IServiceCollection ConfigureXRestClientOptions(this IServiceCollection services, string name, Action<RestClientOptions> configure)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		ArgumentException.ThrowIfNullOrWhiteSpace(name);
+		ArgumentNullException.ThrowIfNull(configure);
+		return services.Configure(name, configure);
+	}
+
+	/// <summary>
+	/// Adds a request interceptor to the REST client pipeline (once: a second call, or one after a decoration, adds
+	/// nothing), as a service resolved for each request from the
 	/// caller's services.
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <typeparam name="TInterceptor">The type of the request interceptor to add.</typeparam>
+	/// <param name="lifetime">The interceptor's lifetime (transient by default).</param>
 	/// <returns>The <see cref="IServiceCollection"/> instance with the interceptor registered.</returns>
-	public static IServiceCollection AddXRestRequestInterceptor<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TInterceptor>(this IServiceCollection services)
+	public static IServiceCollection AddXRestRequestInterceptor<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TInterceptor>(this IServiceCollection services,
+		ServiceLifetime lifetime = ServiceLifetime.Transient)
 		where TInterceptor : class, IRestRequestInterceptor
-		=> services.AddTransient<IRestRequestInterceptor, TInterceptor>();
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		return services.XTryAddEnumerable(new ServiceDescriptor(typeof(IRestRequestInterceptor), typeof(TInterceptor), lifetime));
+	}
 
 	/// <summary>
 	/// Sends the caller's UI culture as the <c>Accept-Language</c> header of every request that does not set
@@ -312,20 +391,26 @@ public static class IRestsExtensions
 	public static IServiceCollection AddXRestAcceptLanguage(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestInterceptor, RestAcceptLanguageInterceptor>());
+		services.XTryAddEnumerable(ServiceDescriptor.Transient<IRestRequestInterceptor, RestAcceptLanguageInterceptor>());
 		return services;
 	}
 
 	/// <summary>
-	/// Adds a response interceptor to the REST client pipeline, as a transient service resolved for each response from
+	/// Adds a response interceptor to the REST client pipeline (once: a second call, or one after a decoration, adds
+	/// nothing), as a service resolved for each response from
 	/// the caller's services.
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <typeparam name="TInterceptor">The type of the response interceptor to add.</typeparam>
+	/// <param name="lifetime">The interceptor's lifetime (transient by default).</param>
 	/// <returns>The <see cref="IServiceCollection"/> instance with the interceptor registered.</returns>
-	public static IServiceCollection AddXRestResponseInterceptor<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TInterceptor>(this IServiceCollection services)
+	public static IServiceCollection AddXRestResponseInterceptor<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TInterceptor>(this IServiceCollection services,
+		ServiceLifetime lifetime = ServiceLifetime.Transient)
 		where TInterceptor : class, IRestResponseInterceptor
-		=> services.AddTransient<IRestResponseInterceptor, TInterceptor>();
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		return services.XTryAddEnumerable(new ServiceDescriptor(typeof(IRestResponseInterceptor), typeof(TInterceptor), lifetime));
+	}
 
 	/// <summary>
 	/// Adds a typed REST client of the specified type to the dependency injection container and configures the
@@ -353,7 +438,7 @@ public static class IRestsExtensions
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>This method registers the specified REST client as the implementation for
 	/// <see cref="IRestClient"/> using a named <see cref="HttpClient"/> registration.
-	/// Use this overload when multiple REST clients with different configurations are required. The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.</remarks>
+	/// Use this overload when several REST clients with different configurations are required: each is the keyed service of its name (GetRequiredKeyedService), built with the HttpClient and the RestClientOptions of that name. The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.</remarks>
 	/// <typeparam name="TRestClient">The type of the REST client to register. Must implement the <see cref="IRestClient"/> interface and have a public
 	/// constructor.</typeparam>
 	/// <param name="name">The logical name of the <see cref="HttpClient"/> to configure.</param>
@@ -365,7 +450,7 @@ public static class IRestsExtensions
 		string name,
 		Action<IServiceProvider, HttpClient> configureClient)
 		where TRestClient : class, IRestClient =>
-		services.AddXRestDefaults().AddHttpClient<IRestClient, TRestClient>(name, configureClient);
+		AddNamedClient<IRestClient, TRestClient>(services.AddXRestDefaults().AddHttpClient<IRestClient, TRestClient>(name, configureClient));
 
 	/// <summary>
 	/// Adds a typed REST client with a custom service type to the dependency injection container and configures the
@@ -413,7 +498,7 @@ public static class IRestsExtensions
 		Action<IServiceProvider, HttpClient> configureClient)
 		where TRestClientService : class, IRestClient
 		where TRestClient : class, TRestClientService =>
-		services.AddXRestDefaults().AddHttpClient<TRestClientService, TRestClient>(name, configureClient);
+		AddNamedClient<TRestClientService, TRestClient>(services.AddXRestDefaults().AddHttpClient<TRestClientService, TRestClient>(name, configureClient));
 
 	/// <summary>
 	/// Adds and configures an XRest HTTP client for dependency injection using the specified client configuration
@@ -440,7 +525,7 @@ public static class IRestsExtensions
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>This method registers <see cref="RestClient"/> as <see cref="IRestClient"/>
 	/// using a named <see cref="HttpClient"/> registration.
-	/// Use this overload when multiple REST clients with different configurations are required. The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.
+	/// Use this overload when several REST clients with different configurations are required: each is the keyed service of its name (GetRequiredKeyedService), built with the HttpClient and the RestClientOptions of that name. The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.
 	/// The request and response composers are not registered: call <see cref="AddXRestRequestComposers(IServiceCollection)"/>
 	/// and <see cref="AddXRestResponseComposers(IServiceCollection)"/>.</remarks>
 	/// <param name="name">The logical name of the <see cref="HttpClient"/> to configure.</param>
@@ -492,7 +577,7 @@ public static class IRestsExtensions
 		this IServiceCollection services,
 		string name,
 		Action<IServiceProvider, HttpClient> configureClient) =>
-		ConfigureResilience(services.AddXRestClient(name, configureClient));
+		ConfigureResilience(services.AddXRestClient(name, configureClient), named: true);
 
 	/// <summary>
 	/// Adds and configures a typed XRest HTTP client with a resilience handler (retry, circuit breaker, per-attempt timeout).
@@ -551,7 +636,7 @@ public static class IRestsExtensions
 		where TRestClientService : class, IRestClient
 		where TRestClient : class, TRestClientService =>
 		ConfigureResilience(
-			services.AddXRestClient<TRestClientService, TRestClient>(name, configureClient));
+			services.AddXRestClient<TRestClientService, TRestClient>(name, configureClient), named: true);
 
 	/// <summary>
 	/// Registers the default set of REST request composer implementations with the dependency injection container.
@@ -567,17 +652,17 @@ public static class IRestsExtensions
 		ArgumentNullException.ThrowIfNull(services);
 		// Registered in their Order (path, query, cookie, basic authentication, the bodies, headers): the container's
 		// array needs no sorting.
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestPathStringComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestQueryStringComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestCookieComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestBasicAuthComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestPatchComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestByteArrayComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestFormUrlEncodedComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestMultipartComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestStreamComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestStringComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestHeaderComposer>());
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestPathStringComposer>());
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestQueryStringComposer>());
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestCookieComposer>());
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestBasicAuthComposer>());
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestPatchComposer>());
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestByteArrayComposer>());
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestFormUrlEncodedComposer>());
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestMultipartComposer>());
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestStreamComposer>());
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestStringComposer>());
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestHeaderComposer>());
 		return services;
 	}
 
@@ -595,12 +680,12 @@ public static class IRestsExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseFailureComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseContentComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseNoContentComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseResultComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseStreamComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseStreamPagedComposer>());
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseFailureComposer>());
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseContentComposer>());
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseNoContentComposer>());
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseResultComposer>());
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseStreamComposer>());
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseStreamPagedComposer>());
 		return services;
 	}
 }
