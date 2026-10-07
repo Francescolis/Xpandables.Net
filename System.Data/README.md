@@ -171,9 +171,20 @@ beyond `int.MaxValue` throws `ArgumentOutOfRangeException`.
 | Math | `Abs`, `Ceiling`, `Floor`, `Round` (a `decimal`, with `MidpointRounding.AwayFromZero`), `Sqrt`, `Pow`, `Exp`, `Log` (natural), `Log10`, `Sign` |
 | Set | `collection.Contains(e.Id)`, `SqlFunctions.In` |
 | Markers | `SqlFunctions.Like`, `NotLike`, `Between`, `In`, `InTable`, `InArray`, `Exists` |
+| Subquery | `SqlFunctions.Scalar(subquery, fallback)`: `COALESCE((SELECT ...), fallback)`, the value of a one-column, one-row query built into the statement |
 | Aggregates | `SqlFunctions.Count`, `CountDistinct`, `Sum`, `Avg`, `Min`, `Max` (in `Select` and `Having` of a grouped query) |
 
 An expression is translated exactly or the builder throws `NotSupportedException`: `Math.Round` needs a `decimal` and `MidpointRounding.AwayFromZero` (SQL's `ROUND` on exact numbers; C# rounds half to even by default, and databases round floating-point values differently), `IndexOf` takes no start index, MySQL trims a single character only, `enum.ToString()` over a numeric column is only compared with a constant name, concatenation accepts strings, characters and integers only (SQL formats other values differently from C#), and `SqlFunctions.Exists(text)` accepts a string literal only.
+
+```csharp
+// The events after the latest snapshot, in one statement.
+IDataQuery<Snapshot, long> latest = DataQuery.For<Snapshot>().Where(s => s.OwnerId == id).Select(s => SqlFunctions.Max(s.Version));
+IDataQuery<Event, Event> tail = DataQuery.For<Event>()
+    .Where(e => e.StreamId == id && e.Version > SqlFunctions.Scalar(latest, -1L))
+    .Build();
+```
+
+The subquery of `SqlFunctions.Scalar` returns one column and at most one row (an aggregate, typically): a second row is the database's error. Its values are parameters of the outer statement. Capture it in a variable: it is then read without compiling the expression.
 
 String and date functions are emitted per dialect, with the meaning of the C# expression:
 

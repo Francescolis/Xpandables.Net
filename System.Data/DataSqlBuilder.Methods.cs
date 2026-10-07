@@ -93,6 +93,9 @@ public partial class DataSqlBuilder
 				case "Exists":
 					WriteExistsMarker(w, methodCall);
 					return;
+				case "Scalar":
+					WriteScalarMarker(w, methodCall, bindings);
+					return;
 				default:
 					WriteSqlAggregate(w, methodCall, bindings);
 					return;
@@ -710,6 +713,32 @@ public partial class DataSqlBuilder
 		}
 
 		w.Write("EXISTS (").Write(subquery).Write(')');
+	}
+
+	/// <summary>Writes <see cref="SqlFunctions.Scalar{TData, T}"/>: the subquery, built into this statement, or the fallback.</summary>
+	private void WriteScalarMarker(SqlWriter w, MethodCallExpression methodCall, Bindings bindings)
+	{
+		if (ExtractConstantValue(methodCall.Arguments[0]) is not IDataQuery subquery)
+		{
+			throw new NotSupportedException("SqlFunctions.Scalar requires a query known before the outer query runs.");
+		}
+
+		w.Write("COALESCE((");
+		_ = subquery.Accept(new SubqueryWriter(this, w));
+		w.Write("), ");
+		WriteExpression(w, methodCall.Arguments[1], bindings);
+		w.Write(')');
+	}
+
+	// Writes a subquery of any data and result into the statement being built.
+	private sealed class SubqueryWriter(DataSqlBuilder builder, SqlWriter writer) : IDataQueryVisitor<bool>
+	{
+		public bool Visit<TData, TResult>(IDataQuery<TData, TResult> query)
+			where TData : class
+		{
+			builder.WriteSelectInto(query, writer);
+			return true;
+		}
 	}
 
 	/// <summary>Writes a <see cref="SqlFunctions"/> aggregate marker as the SQL aggregate function.</summary>

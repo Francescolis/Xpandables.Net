@@ -1365,6 +1365,8 @@ namespace System.Data
         public static T Max<T>(T column) { }
         public static T Min<T>(T column) { }
         public static bool NotLike(string column, string pattern) { }
+        public static T Scalar<TData, T>(System.Data.IDataQuery<TData, T> subquery, T fallback)
+            where TData :  class { }
         public static T Sum<T>(T column) { }
     }
     public sealed class SqlInsertReturning

@@ -69,6 +69,17 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 	}
 
 	[Fact]
+	public async Task Scalar_Subquery_InAPredicate()
+	{
+		DataRepository<Measure> measures = await MeasuresAsync();
+		IDataQuery<Measure, int> lowest = DataQuery.For<Measure>().Where(m => m.Value < 500m).Select(m => SqlFunctions.Max(m.Id));
+		IDataQuery<Measure, int> none = DataQuery.For<Measure>().Where(m => m.Value > 5000m).Select(m => SqlFunctions.Max(m.Id));
+
+		Assert.Equal(new[] { 2 }, await IdsAsync(measures, m => m.Id > SqlFunctions.Scalar(lowest, 0)));
+		Assert.Equal(new[] { 1, 2 }, await IdsAsync(measures, m => m.Id > SqlFunctions.Scalar(none, 0)));
+	}
+
+	[Fact]
 	public async Task IndexOfEmpty_IsZero() =>
 		Assert.Equal(new[] { 1, 2 }, await IdsAsync(await MeasuresAsync(), m => m.Name.IndexOf("") == 0));
 
