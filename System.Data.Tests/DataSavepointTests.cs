@@ -37,6 +37,45 @@ public sealed class DataSavepointTests
 	}
 
 	[Fact]
+	public async Task Savepoint_Rollback_UndoesAnInnerRollbackAfterIt_OuterCommits()
+	{
+		await using SqliteDb db = await CreateAsync();
+		DataRepository<Note> notes = db.Repository<Note>();
+
+		await using IDataTransaction outer = await db.Scope.BeginTransactionAsync();
+		await notes.InsertAsync(new Note { Id = 1, Text = "a" });
+		await using (IDataTransaction savepoint = await db.Scope.BeginSavepointAsync())
+		{
+			await using (IDataTransaction inner = await db.Scope.BeginTransactionAsync())
+			{
+				await notes.InsertAsync(new Note { Id = 2, Text = "b" });
+				await inner.RollbackAsync();
+			}
+
+			await savepoint.RollbackAsync();
+		}
+
+		await outer.CommitAsync();
+
+		Assert.Equal(1, await CountAsync(db));
+	}
+
+	[Fact]
+	public async Task Savepoint_Rollback_KeepsAnInnerRollbackFromBeforeIt()
+	{
+		await using SqliteDb db = await CreateAsync();
+
+		await using IDataTransaction outer = await db.Scope.BeginTransactionAsync();
+		await (await db.Scope.BeginTransactionAsync()).RollbackAsync();
+		await using (IDataTransaction savepoint = await db.Scope.BeginSavepointAsync())
+		{
+			await savepoint.RollbackAsync();
+		}
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() => outer.CommitAsync());
+	}
+
+	[Fact]
 	public async Task Savepoint_Commit_KeepsItsWork()
 	{
 		await using SqliteDb db = await CreateAsync();

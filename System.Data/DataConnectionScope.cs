@@ -42,6 +42,10 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	private readonly SemaphoreSlim _openLock = new(1, 1);
 	private readonly SqlDialectDefinition _definition = SqlDialectDefinition.Of(dialect);
 
+	// Savepoint statements waiting for the next command, where the dialect defers them: a savepoint and its release travel
+	// with the command that follows them instead of a round trip each.
+	private readonly List<(string Savepoint, bool Release)> _pending = [];
+
 	/// <summary>
 	/// Initializes a scope over <paramref name="connection"/> written for a custom dialect definition (its savepoint name
 	/// limit, for instance, applies).
@@ -232,6 +236,12 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		}
 
 		string savepoint = SavepointName(name);
+		if (_definition.DefersSavepoints)
+		{
+			_pending.Add((savepoint, false));
+			return new DataSavepoint(outer, savepoint, this);
+		}
+
 		await outer.DbTransaction.SaveAsync(savepoint, cancellationToken).ConfigureAwait(false);
 		return new DataSavepoint(outer, savepoint);
 	}
@@ -253,6 +263,12 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		}
 
 		string savepoint = SavepointName(name);
+		if (_definition.DefersSavepoints)
+		{
+			_pending.Add((savepoint, false));
+			return new DataSavepoint(outer, savepoint, this);
+		}
+
 		outer.DbTransaction.Save(savepoint);
 		return new DataSavepoint(outer, savepoint);
 	}
@@ -282,7 +298,25 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	}
 
 	/// <inheritdoc />
+	/// <remarks>The caller writes the command's text: a savepoint statement still waiting is sent first, so that the
+	/// command runs inside it.</remarks>
+	[Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "Savepoint statements over validated names.")]
 	public DbCommand CreateCommand()
+	{
+		DbCommand command = NewCommand();
+		if (_pending.Count > 0)
+		{
+			using DbCommand pending = NewCommand();
+			pending.CommandText = WithPending(string.Empty);
+			_ = pending.ExecuteNonQuery();
+		}
+
+		return command;
+	}
+
+	/// <summary>A command on the connection, in the current transaction; the savepoint statements waiting are left for
+	/// <see cref="WithPending"/>.</summary>
+	internal DbCommand NewCommand()
 	{
 		ThrowIfDisposed();
 
@@ -296,15 +330,63 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		return command;
 	}
 
+	/// <summary>The text of a command with the savepoint statements waiting before it, which it then carries.</summary>
+	internal string WithPending(string sql)
+	{
+		if (_pending.Count == 0)
+		{
+			return sql;
+		}
+
+		var text = new Text.StringBuilder();
+		foreach ((string savepoint, bool release) in _pending)
+		{
+			_ = text.Append(release ? "RELEASE SAVEPOINT " : "SAVEPOINT ").Append(savepoint).Append("; ");
+		}
+
+		_pending.Clear();
+		return text.Append(sql).ToString();
+	}
+
+	/// <summary>Releases a deferred savepoint: one not set yet ends with nothing sent (with what was opened after it);
+	/// one already set is released by the next command.</summary>
+	internal void DeferRelease(string savepoint)
+	{
+		int index = _pending.IndexOf((savepoint, false));
+		if (index >= 0)
+		{
+			_pending.RemoveRange(index, _pending.Count - index);
+			return;
+		}
+
+		_pending.Add((savepoint, true));
+	}
+
+	/// <summary>Prepares the rollback to a deferred savepoint: <see langword="true"/> when it was never set, so nothing ran
+	/// since and nothing is sent. Otherwise every statement waiting came after it and is undone with it.</summary>
+	internal bool DropForRollback(string savepoint)
+	{
+		int index = _pending.IndexOf((savepoint, false));
+		if (index >= 0)
+		{
+			_pending.RemoveRange(index, _pending.Count - index);
+			return true;
+		}
+
+		_pending.Clear();
+		return false;
+	}
+
 	/// <inheritdoc/>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "The text is built by an IDataSqlBuilder, which binds every value as a parameter.")]
 	public DbCommand CreateCommand(SqlQueryResult queryResult)
 	{
-		DbCommand command = CreateCommand();
+		DbCommand command = NewCommand();
 		try
 		{
 			command.CommandText = queryResult.Sql;
 			queryResult.ApplyParameters(command, Dialect);
+			command.CommandText = WithPending(queryResult.Sql);
 		}
 		catch
 		{
@@ -409,6 +491,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		// at completion even when the caller did not write 'await using'.
 		DataTransaction? completed = _currentTransaction;
 		_currentTransaction = null;
+		_pending.Clear();
 
 		completed?.Dispose();
 	}

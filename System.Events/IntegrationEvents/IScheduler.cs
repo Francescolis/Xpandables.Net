@@ -30,8 +30,8 @@ public interface IScheduler : IDisposable
 	/// Schedules the operation asynchronously.
 	/// </summary>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the scheduling operation.</param>
-	/// <returns>A task that represents the asynchronous scheduling operation.</returns>
-	Task ScheduleAsync(CancellationToken cancellationToken = default);
+	/// <returns><see langword="true"/> when the run claimed a full batch, so more events may be waiting.</returns>
+	Task<bool> ScheduleAsync(CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Gets the number of consecutive failed runs, reset to zero by the first clean one.

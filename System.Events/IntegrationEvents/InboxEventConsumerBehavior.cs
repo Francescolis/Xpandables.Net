@@ -14,6 +14,9 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Data;
+
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace System.Events.IntegrationEvents;
@@ -25,11 +28,16 @@ namespace System.Events.IntegrationEvents;
 /// <typeparam name="TEventConsumer">Consumer type that implements both <see cref="IEventConsumer{TEvent}"/> and <see cref="IInboxConsumer"/>.</typeparam>
 /// <remarks>An event already processed by the consumer returns without running it. An event another receiver is
 /// processing, one that failed and waits for its retry, and one suspended after <see cref="InboxOptions.MaxAttempts"/>
-/// throw <see cref="InboxEventDeferredException"/>: the message must not be acknowledged.</remarks>
+/// throw <see cref="InboxEventDeferredException"/>: the message must not be acknowledged.
+/// <para>With the events unit of work (<see cref="EventStoreServiceKeys.UnitOfWork"/>), the receipt, the consumer and the
+/// completion run in one transaction, committed once: the consumer's writes through that unit of work and the inbox row
+/// are kept or lost together. A failing consumer is rolled back to a savepoint and its failure recorded in the same
+/// transaction; a failing completion or commit throws, and the event is delivered again.</para></remarks>
 public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 	TEventConsumer inner,
 	IInboxStore inbox,
-	ILogger<InboxEventConsumerBehavior<TEvent, TEventConsumer>> logger) : IEventConsumer<TEvent>
+	ILogger<InboxEventConsumerBehavior<TEvent, TEventConsumer>> logger,
+	[FromKeyedServices(EventStoreServiceKeys.UnitOfWork)] IDataUnitOfWork? unitOfWork = null) : IEventConsumer<TEvent>
 	where TEvent : class, IIntegrationEvent
 	where TEventConsumer : class, IEventConsumer<TEvent>, IInboxConsumer
 {
@@ -38,7 +46,6 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 	private readonly ILogger<InboxEventConsumerBehavior<TEvent, TEventConsumer>> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
 	/// <inheritdoc />
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A consumer failure is recorded before it is rethrown; a failing recording or completion is logged, the claim expires.")]
 	public async Task ConsumeAsync(TEvent @event, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(@event);
@@ -50,24 +57,96 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 			consumer = _inner.GetType().FullName ?? _inner.GetType().Name;
 		}
 
-		InboxReceiveResult receiveResult = await _inbox.ReceiveAsync(
-			@event,
-			consumer,
-			visibilityTimeout: null,
-			cancellationToken).ConfigureAwait(false);
-
-		if (receiveResult.Status is EventStatus.DUPLICATE)
+		if (unitOfWork is null)
 		{
-			LogInboxSkipped(_logger, @event.EventId, consumer, receiveResult.Status);
+			await ConsumeOneByOneAsync(@event, consumer, cancellationToken).ConfigureAwait(false);
 			return;
 		}
 
-		// Not processed now: returning would acknowledge the message and lose it. The exception lets the broker (or the
-		// caller) deliver it again later.
+		IDataTransaction transaction = await unitOfWork.BeginTransactionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+		await using (transaction.ConfigureAwait(false))
+		{
+			InboxReceiveResult receiveResult = await ReceiveAsync(@event, consumer, cancellationToken).ConfigureAwait(false);
+
+			if (receiveResult.Status is not EventStatus.ACCEPTED)
+			{
+				// What the receipt wrote (a suspension) is kept.
+				await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+				ThrowIfDeferred(@event, consumer, receiveResult);
+				return;
+			}
+
+			// A savepoint needs a local transaction (not an ambient System.Transactions one): without it, a failing
+			// consumer rolls everything back, its receipt included, and the event is delivered again.
+			if (unitOfWork.CurrentTransaction is not { IsCompleted: false })
+			{
+				await _inner.ConsumeAsync(@event, cancellationToken).ConfigureAwait(false);
+			}
+			else
+			{
+				IDataTransaction savepoint = await unitOfWork.ConnectionScope
+					.BeginSavepointAsync(cancellationToken: cancellationToken)
+					.ConfigureAwait(false);
+				await using (savepoint.ConfigureAwait(false))
+				{
+					try
+					{
+						await _inner.ConsumeAsync(@event, cancellationToken).ConfigureAwait(false);
+					}
+					catch (Exception exception)
+					{
+						await RecordFailureAsync(@event, consumer, receiveResult, exception, savepoint, transaction).ConfigureAwait(false);
+						throw;
+					}
+
+					await savepoint.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+				}
+			}
+
+			// The consumer's side effects commit with the completion: neither a cancellation now nor a failure may keep one
+			// without the other.
+			await _inbox.CompleteAsync(
+				CancellationToken.None,
+				new CompletedInboxEvent(@event.EventId, consumer) { ClaimId = receiveResult.ClaimId }).ConfigureAwait(false);
+			await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+		}
+	}
+
+	// The consumer's writes are rolled back to the savepoint, its failure recorded and committed; a failing recording is
+	// logged, the consumer's failure is the one rethrown.
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Logged: the consumer's failure is the one rethrown.")]
+	private async Task RecordFailureAsync(
+		TEvent @event,
+		string consumer,
+		InboxReceiveResult receiveResult,
+		Exception exception,
+		IDataTransaction savepoint,
+		IDataTransaction transaction)
+	{
+		try
+		{
+			await savepoint.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+			await _inbox.FailAsync(
+				CancellationToken.None,
+				new FailedInboxEvent(@event.EventId, consumer, exception.ToString()) { ClaimId = receiveResult.ClaimId }).ConfigureAwait(false);
+			await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+		}
+		catch (Exception failException)
+		{
+			LogInboxFailError(_logger, failException, @event.EventId, consumer);
+		}
+	}
+
+	// Without the events unit of work: the receipt, the consumer's writes and the completion commit one by one.
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A consumer failure is recorded before it is rethrown; a failing recording or completion is logged, the claim expires.")]
+	private async Task ConsumeOneByOneAsync(TEvent @event, string consumer, CancellationToken cancellationToken)
+	{
+		InboxReceiveResult receiveResult = await ReceiveAsync(@event, consumer, cancellationToken).ConfigureAwait(false);
+
 		if (receiveResult.Status is not EventStatus.ACCEPTED)
 		{
-			LogInboxDeferred(_logger, @event.EventId, consumer, receiveResult.Status);
-			throw new InboxEventDeferredException(@event.EventId, consumer, receiveResult.Status, receiveResult.RetryAfter);
+			ThrowIfDeferred(@event, consumer, receiveResult);
+			return;
 		}
 
 		try
@@ -104,6 +183,23 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 		{
 			LogInboxCompleteError(_logger, exception, @event.EventId, consumer);
 		}
+	}
+
+	private Task<InboxReceiveResult> ReceiveAsync(TEvent @event, string consumer, CancellationToken cancellationToken) =>
+		_inbox.ReceiveAsync(@event, consumer, visibilityTimeout: null, cancellationToken);
+
+	// A duplicate returns; any other status is not processed now: returning would acknowledge the message and lose it.
+	// The exception lets the broker (or the caller) deliver it again later.
+	private void ThrowIfDeferred(TEvent @event, string consumer, InboxReceiveResult receiveResult)
+	{
+		if (receiveResult.Status is EventStatus.DUPLICATE)
+		{
+			LogInboxSkipped(_logger, @event.EventId, consumer, receiveResult.Status);
+			return;
+		}
+
+		LogInboxDeferred(_logger, @event.EventId, consumer, receiveResult.Status);
+		throw new InboxEventDeferredException(@event.EventId, consumer, receiveResult.Status, receiveResult.RetryAfter);
 	}
 
 	[LoggerMessage(Level = LogLevel.Debug, Message = "Inbox skipped handling for event {EventId} (consumer {Consumer}) with status {Status}")]

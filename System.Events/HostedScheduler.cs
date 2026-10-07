@@ -140,7 +140,7 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	#region Public Interface Implementation
 
 	/// <inheritdoc />
-	public Task ScheduleAsync(CancellationToken cancellationToken = default) =>
+	public Task<bool> ScheduleAsync(CancellationToken cancellationToken = default) =>
 		_scheduler.ScheduleAsync(cancellationToken);
 
 	/// <inheritdoc />
@@ -155,7 +155,8 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	{
 		s_logBackgroundServiceStarting(_logger, null);
 
-		// Set when a wake-up signal cut a backoff short: the loop runs at once instead of waiting for the next tick.
+		// Set when the last run claimed a full batch or a wake-up signal cut a backoff short: the loop runs at once
+		// instead of waiting for the next tick.
 		bool runNow = false;
 
 		// Kept across both inner- and outer-loop iterations (including timer recreation on a
@@ -215,11 +216,9 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 
 					try
 					{
-						// A signal that already cut a backoff short is not waited for a second time.
 						if (runNow)
 						{
 							runNow = false;
-							s_logWokenBySignal(_logger, null);
 						}
 						else if (await WaitForTickOrSignalAsync().ConfigureAwait(false) is not { } signaled)
 						{
@@ -234,7 +233,8 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 							s_logWokenByTimer(_logger, null);
 						}
 
-						await _scheduler.ScheduleAsync(stoppingToken).ConfigureAwait(false);
+						// A full batch leaves more waiting: the next run starts at once instead of at the next tick.
+						runNow = await _scheduler.ScheduleAsync(stoppingToken).ConfigureAwait(false);
 
 						// A run can fail without throwing: if most of the batch errored, the
 						// scheduler records it but returns normally. Pacing on exceptions alone would
