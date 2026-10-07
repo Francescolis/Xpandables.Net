@@ -151,7 +151,9 @@ reflection:
 ### Registration
 
 `AddX{Assembly}Validators()` (class `{Assembly}ValidatorRegistrations`, namespace
-`Microsoft.Extensions.DependencyInjection`) registers, through `AddXValidator<T, TValidator>()`:
+`Microsoft.Extensions.DependencyInjection`) registers, through `AddXValidator<T, TValidator>()` (transient, unless an
+earlier `AddXValidator<T, TValidator>(lifetime)` chose another lifetime; a pair is registered once, also after a
+decorator from Xpandables.Net wrapped it):
 
 - every validator class of the assembly: a non-abstract, non-generic class implementing `IValidator<T>` for a closed
   `T` (once per `IValidator<T>` it implements), with a public constructor; `ICompositeValidator<T>` implementations

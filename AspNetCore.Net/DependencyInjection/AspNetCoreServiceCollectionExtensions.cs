@@ -266,7 +266,8 @@ public static class AspNetCoreServiceCollectionExtensions
 	public static IServiceCollection AddXLazyResolved(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddTransient(typeof(Lazy<>), typeof(LazyResolved<>));
+		services.TryAddTransient(typeof(Lazy<>), typeof(LazyResolved<>));
+		return services;
 	}
 
 	/// <summary>
@@ -278,7 +279,7 @@ public static class AspNetCoreServiceCollectionExtensions
 		where TEventContextMiddleware : class, IMiddleware
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddTransient<TEventContextMiddleware>();
+		services.TryAddTransient<TEventContextMiddleware>();
 		return services;
 	}
 
@@ -354,7 +355,7 @@ public static class AspNetCoreServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		services.AddSingleton<ResultMiddleware>();
+		services.TryAddSingleton<ResultMiddleware>();
 		return services;
 	}
 
