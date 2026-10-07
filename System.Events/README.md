@@ -621,6 +621,13 @@ failure (with `CancellationToken.None`, so a cancellation is recorded too) and r
 and throws `InboxEventDeferredException` (`EventId`, `Consumer`, `Status`, `RetryAfter`) for `PROCESSING`, `ONERROR`
 and `SUSPENDED`: the event was not processed, so the message must not be acknowledged.
 
+With the events unit of work (`EventStoreServiceKeys.UnitOfWork`, registered by `AddXEventUnitOfWork`), the receipt,
+the consumer and the completion run in one transaction and commit once: what the consumer writes through that unit of
+work (repositories of the same database, an aggregate store's append, which joins the transaction) and the inbox row are
+kept or lost together. A failing consumer is rolled back to a savepoint, its failure recorded, and the transaction
+committed; a failing completion or commit throws, nothing is kept, and the event is delivered again. A consumer writing
+to another database commits on its own, as without the unit of work.
+
 ```csharp
 try
 {
@@ -710,6 +717,8 @@ once the failed events' retries are due). A run that throws also counts. Retries
 - **Wake-up.** `IEventSchedulerTrigger.Signal()` (called by the aggregate store once an append's outbox rows are
   committed) wakes the loop at once, also during a backoff; signals raised before the loop observes them collapse into
   one. The periodic poll still runs, so a missed signal only delays delivery.
+- **Backlog.** `IScheduler.ScheduleAsync` returns `true` when the run claimed a full batch: more events may be waiting,
+  and the host runs again at once instead of waiting for a signal or the next tick (a backoff still applies first).
 - **Options.** Both the scheduler and the host read the options monitor: a configuration change applies from the next
   run.
 - **Clock.** A registered `TimeProvider` drives leases, retry times, timeouts, the breaker, the polling timer and the
