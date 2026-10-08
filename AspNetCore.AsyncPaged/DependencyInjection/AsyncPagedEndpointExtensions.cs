@@ -40,7 +40,7 @@ public static class AsyncPagedEndpointExtensions
 	/// <returns>The builder instance with the typed asynchronous paged filter applied.</returns>
 	public static TBuilder WithXAsyncPagedSupport<TBuilder, TResult>(this TBuilder builder)
 		where TBuilder : IEndpointConventionBuilder =>
-		builder.AddEndpointFilter<TBuilder, AsyncPagedEndpointFilter<TResult>>();
+		builder.AddEndpointFilterFactory(FilterFactory<TResult>());
 
 	/// <summary>
 	/// Adds the asynchronous paged result filter to the route handler: an <see cref="IAsyncPagedEnumerable{T}"/> the
@@ -50,5 +50,14 @@ public static class AsyncPagedEndpointExtensions
 	/// <param name="builder">The route handler builder to configure.</param>
 	/// <returns>The configured route handler builder for method chaining.</returns>
 	public static RouteHandlerBuilder WithXAsyncPagedSupport<TResult>(this RouteHandlerBuilder builder) =>
-		builder.AddEndpointFilter<AsyncPagedEndpointFilter<TResult>>();
+		builder.AddEndpointFilterFactory(FilterFactory<TResult>());
+
+	// One filter per endpoint: AddEndpointFilter<TFilter> would build one through the request's services on each request.
+	// The filter itself resolves the IJsonSerializerContext from each request, so the registration's lifetime holds.
+	private static Func<EndpointFilterFactoryContext, EndpointFilterDelegate, EndpointFilterDelegate> FilterFactory<TResult>() =>
+		static (_, next) =>
+		{
+			AsyncPagedEndpointFilter<TResult> filter = new();
+			return invocation => filter.InvokeAsync(invocation, next);
+		};
 }

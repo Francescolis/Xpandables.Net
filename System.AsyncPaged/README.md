@@ -114,8 +114,10 @@ The computed members (`Skip`, `TotalPages`, `IsLastPage`, `HasNextPage`) compute
 `Skip` saturates at `int.MaxValue` for a page beyond it, and `TotalPages` of a total clamped to `int.MaxValue` is the
 exact page count.
 
-`PaginationJsonContext` is the source-generated `JsonSerializerContext` of `Pagination`. It writes the property names
-as declared and reads them case-insensitively; the JSON APIs below use it for the `pagination` value.
+`PaginationJsonContext` is the source-generated `JsonSerializerContext` of `Pagination`, for a `Pagination` serialized
+on its own: the four stored members in camelCase (the computed members are never serialized), every member written and
+required on read, names read case-insensitively. The paged JSON APIs below do not use it: they write and read the
+`pagination` value with the items' options.
 
 ---
 
@@ -361,20 +363,22 @@ var lookup = await source.ToLookupAsync(o => o.CustomerId);
 
 ```json
 {
-  "pagination": {
-    "TotalCount": 135, "PageSize": 20, "CurrentPage": 1, "ContinuationToken": null,
-    "IsUnknown": false, "Skip": 0, "Take": 20, "HasContinuation": false, "IsFirstPage": true, "IsLastPage": false,
-    "HasPreviousPage": false, "HasNextPage": true, "IsPaginated": true, "TotalPages": 7
-  },
+  "pagination": { "totalCount": 135, "pageSize": 20, "currentPage": 1, "continuationToken": null },
   "items": [ … ]
 }
 ```
 
-The `pagination` value is written with `PaginationJsonContext`: every public property of `Pagination`, in declaration
-order, with its declared (PascalCase) name, `null` values included. It is read case-insensitively; `TotalCount`,
-`PageSize`, `CurrentPage` and `ContinuationToken` are required members (each must be present, `null` allowed for
-`TotalCount` and `ContinuationToken`), and the computed properties are ignored. The items use the
-`JsonTypeInfo<T>` (or `JsonSerializerContext`) you pass.
+The `pagination` value holds the four stored members of `Pagination`, written and read without metadata with the
+options of the items' `JsonTypeInfo<T>` (or `JsonSerializerContext`):
+
+- the names follow its `PropertyNamingPolicy` (`total_count` with `SnakeCaseLower`), camelCase without one, and are
+  encoded with its `Encoder`;
+- its `DefaultIgnoreCondition` leaves out the `null` members (`WhenWritingNull`), and the zeros too
+  (`WhenWritingDefault`); otherwise every member is written, `null` included;
+- reading matches the names in any casing, skips other members (such as the computed properties of a body written
+  elsewhere), and reads a missing member as its default: a `null` total or token, a zero page size or page; a `null`
+  pagination is `Pagination.Empty`. A member of the wrong type, or a count beyond 32 bits, is a `JsonException`; a
+  negative count, the `ArgumentOutOfRangeException` of `Pagination`.
 
 ### Writing (`System.Text.Json.JsonSerializerExtensions`)
 
@@ -392,10 +396,15 @@ Overloads take a `PipeWriter` or a `Stream`, and a `JsonTypeInfo<T>` or a `JsonS
   from the computed pagination. The first item is read before anything is written: a failure computing the
   pagination or reading the first item leaves the output untouched.
 - The writer uses the `WriteIndented` and `Encoder` of the item metadata's options.
-- The output is flushed in batches — 200 items for a total below 1,000, 100 below 10,000 or when the total is unknown,
-  50 below 100,000, 25 beyond, or whenever more than 32 KB are pending — so a reader sees items as they are produced.
-- When the reader on the other end of the pipe completes or cancels it, the next batch flush detects it and the
-  serialization stops there, successfully: the remaining items and closing tokens are not written.
+- The output is flushed each time 16 KB are pending, and before waiting for an item the source has not produced yet
+  (a database still reading, for example), as System.Text.Json does for an `IAsyncEnumerable<T>`: a reader sees items
+  as they are produced, and a source that answers at once is written in large chunks. A source that waits before
+  most items (a channel, a feed) is flushed item by item, and one that waits after its first item starts the output
+  there.
+- When the reader on the other end of the pipe completes or cancels it, the next flush detects it and the
+  serialization stops there, successfully: the remaining items and closing tokens are not written. A move the source
+  had already started is awaited first (an enumerator is never disposed while it runs), so a source that ignores the
+  cancellation token holds the serialization until it produces its next item.
 - The cancellation token is checked before each item. The enumerator is disposed on every path; the sequence itself is
   not (dispose it yourself).
 - The `Stream` overload leaves the stream open and completes its own `PipeWriter` on every path.
@@ -598,7 +607,7 @@ second sequence. A page below a `Where` is no page: nothing is reported or remov
 ## ⚡ Native AOT
 
 Xpandables.AsyncPaged has no reflection path: every JSON API takes a `JsonTypeInfo<T>` or a `JsonSerializerContext`,
-`Pagination` uses the source-generated `PaginationJsonContext`, cursor tokens are converted without reflection, and the
+the `pagination` value is written and read without metadata (`PaginationJsonContext` is source-generated), cursor tokens are converted without reflection, and the
 paged LINQ operators are generated by Xpandables.Generators when the library itself builds (nothing is generated in,
 or required from, your project). An `IQueryable<T>` source runs through the caller's own query provider: an in-memory
 `AsQueryable()` inherits that provider's trimming and Native AOT behavior, not the library's.

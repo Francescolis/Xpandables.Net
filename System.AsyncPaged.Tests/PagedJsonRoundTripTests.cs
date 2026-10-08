@@ -140,49 +140,74 @@ public sealed class PagedJsonRoundTripTests
         Assert.Equal([7, 8, 9], items);
     }
 
+    private static readonly string s_kilobyte = new('x', 1_000);
+
     /// <summary>
     /// <see cref="Utf8JsonWriter.FlushAsync"/> over a <see cref="PipeWriter"/> only advances the pipe; data becomes
-    /// readable (and reaches the network or the stream) on <see cref="PipeWriter.FlushAsync"/>. A batch flush that
-    /// stops at the JSON writer buffers the whole response until the end.
+    /// readable (and reaches the network or the stream) on <see cref="PipeWriter.FlushAsync"/>. A flush that stops at
+    /// the JSON writer buffers the whole response until the end.
     /// </summary>
     [Fact]
-    public async Task SerializeAsyncPaged_FlushesEachBatchToThePipe()
+    public async Task SerializeAsyncPaged_Flushes16KBToThePipe()
     {
         var pipe = new Pipe();
-        bool firstBatchReadable = false;
+        bool flushedBeforeTheEnd = false;
 
-        IEnumerable<int> Items()
+        IEnumerable<string> Items()
         {
-            for (int i = 0; i < 201; i++)
+            for (int i = 0; i < 40; i++)
             {
-                if (i == 200)
+                if (i == 20)
                 {
-                    // 201 items make batches of 200 (FlushStrategy): the first batch was flushed before
-                    // item 201 is requested.
-                    firstBatchReadable = pipe.Reader.TryRead(out ReadResult read);
-                    if (firstBatchReadable)
+                    // About 20 KB written: 16 KB were flushed before item 21 is requested.
+                    flushedBeforeTheEnd = pipe.Reader.TryRead(out ReadResult read);
+                    if (flushedBeforeTheEnd)
                     {
                         pipe.Reader.AdvanceTo(read.Buffer.Start);
                     }
                 }
 
-                yield return i;
+                yield return s_kilobyte;
             }
         }
 
-        IAsyncPagedEnumerable<int> source = AsyncPagedEnumerable.Create(
-            Items().ToAsyncEnumerable(),
-            _ => ValueTask.FromResult(Pagination.FromTotalCount(201)));
+        await JsonSerializer.SerializeAsyncPaged(pipe.Writer, Items().ToAsyncEnumerable().ToAsyncPagedEnumerable(Pagination.Empty),
+            PagedIntContext.Default.String);
 
-        await JsonSerializer.SerializeAsyncPaged(pipe.Writer, source, PagedIntContext.Default.Int32);
+        Assert.True(flushedBeforeTheEnd);
+    }
 
-        Assert.True(firstBatchReadable);
+    [Fact] // a source that waits: the items written so far are flushed first, whatever their size
+    public async Task SerializeAsyncPaged_FlushesBeforeWaitingForTheSource()
+    {
+        var pipe = new Pipe();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async IAsyncEnumerable<int> Items()
+        {
+            yield return 1;
+            await gate.Task.ConfigureAwait(false);
+            yield return 2;
+        }
+
+        Task serialization = JsonSerializer.SerializeAsyncPaged(pipe.Writer, Items().ToAsyncPagedEnumerable(Pagination.Empty),
+            PagedIntContext.Default.Int32);
+
+        ReadResult read = await pipe.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        string written = Encoding.UTF8.GetString(read.Buffer);
+        pipe.Reader.AdvanceTo(read.Buffer.Start, read.Buffer.End);
+
+        Assert.EndsWith("\"items\":[1", written, StringComparison.Ordinal);
+        Assert.False(serialization.IsCompleted);
+
+        gate.SetResult();
+        await serialization;
     }
 
     /// <summary>
-    /// A batch flush's <see cref="FlushResult"/> tells the writer whether the reader on the other end of the pipe
-    /// is still there. When the reader completes mid-stream (a client that disconnects), serialization must stop
-    /// feeding the dead pipe instead of enumerating the whole source and completing normally rather than throwing.
+    /// A flush's <see cref="FlushResult"/> tells the writer whether the reader on the other end of the pipe is still
+    /// there. When the reader completes mid-stream (a client that disconnects), serialization must stop feeding the
+    /// dead pipe instead of enumerating the whole source and completing normally rather than throwing.
     /// </summary>
     [Fact]
     public async Task SerializeAsyncPaged_WhenReaderCompletesMidStream_StopsEnumeratingWithoutThrowing()
@@ -190,17 +215,16 @@ public sealed class PagedJsonRoundTripTests
         var pipe = new Pipe();
         int moveNextCalls = 0;
 
-        IEnumerable<int> Items()
+        IEnumerable<string> Items()
         {
             for (int i = 0; i < 2_001; i++)
             {
                 moveNextCalls++;
 
-                if (i == 200)
+                if (i == 20)
                 {
-                    // Pagination.TotalCount below (999) makes batches of 200 (FlushStrategy): the first batch was
-                    // flushed before item 201 is requested. Read it, then abandon the pipe exactly like a client
-                    // that disconnects mid-stream.
+                    // About 20 KB written: the first 16 KB were flushed. Read them, then abandon the pipe exactly like
+                    // a client that disconnects mid-stream.
                     if (pipe.Reader.TryRead(out ReadResult read))
                     {
                         pipe.Reader.AdvanceTo(read.Buffer.End);
@@ -209,20 +233,127 @@ public sealed class PagedJsonRoundTripTests
                     pipe.Reader.Complete();
                 }
 
-                yield return i;
+                yield return s_kilobyte;
             }
         }
 
-        IAsyncPagedEnumerable<int> source = AsyncPagedEnumerable.Create(
-            Items().ToAsyncEnumerable(),
-            _ => ValueTask.FromResult(Pagination.FromTotalCount(999)));
+        await JsonSerializer.SerializeAsyncPaged(pipe.Writer, Items().ToAsyncEnumerable().ToAsyncPagedEnumerable(Pagination.Empty),
+            PagedIntContext.Default.String);
 
-        await JsonSerializer.SerializeAsyncPaged(pipe.Writer, source, PagedIntContext.Default.Int32);
+        // The next flush (about 32 KB) sees the completed reader and stops: nowhere near all 2,001 items.
+        Assert.InRange(moveNextCalls, 21, 40);
+    }
 
-        // The next batch boundary (item 400) sees the completed reader and stops: nowhere near all 2,001 items.
-        Assert.True(moveNextCalls < 2_001);
+    [Fact] // the reader leaves while the source waits: the move in progress ends, then the serialization stops quietly
+    public async Task SerializeAsyncPaged_WhenReaderLeavesWhileTheSourceWaits_EndsTheMoveAndStops()
+    {
+        var pipe = new Pipe();
+        var flushed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int produced = 0;
+
+        async IAsyncEnumerable<int> Items()
+        {
+            produced++;
+            yield return 1;
+            await pipe.Reader.CompleteAsync().ConfigureAwait(false);
+
+            // The source waits until the serializer has flushed: the move is in progress during the flush.
+            await flushed.Task.ConfigureAwait(false);
+            produced++;
+            yield return 2;
+            produced++;
+            yield return 3;
+        }
+
+        await JsonSerializer.SerializeAsyncPaged(new SignalingPipeWriter(pipe.Writer, flushed),
+            Items().ToAsyncPagedEnumerable(Pagination.Empty), PagedIntContext.Default.Int32);
+
+        Assert.Equal(2, produced);
+    }
+
+    [Fact] // a source that fails while it waits, after the flush: its failure is the serialization's
+    public async Task SerializeAsyncPaged_ASourceFailingAfterTheFlush_Throws()
+    {
+        var pipe = new Pipe();
+        var flushed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async IAsyncEnumerable<int> Items()
+        {
+            yield return 1;
+            await flushed.Task.ConfigureAwait(false);
+            throw new InvalidOperationException("source");
+        }
+
+        InvalidOperationException failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            JsonSerializer.SerializeAsyncPaged(new SignalingPipeWriter(pipe.Writer, flushed),
+                Items().ToAsyncPagedEnumerable(Pagination.Empty), PagedIntContext.Default.Int32));
+
+        Assert.Equal("source", failure.Message);
+    }
+
+    [Theory] // the flush fails while the source waits: the move ends before the source is disposed, the flush's failure is reported
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SerializeAsyncPaged_AFlushFailingWhileTheSourceWaits_EndsTheMoveThenThrows(bool cancellation)
+    {
+        var pipe = new Pipe();
+        var flushed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Exception thrown = cancellation ? new OperationCanceledException() : new IOException("flush");
+        bool moveEnded = false;
+        bool disposedAfterTheMove = false;
+
+        async IAsyncEnumerable<int> Items()
+        {
+            try
+            {
+                yield return 1;
+                await flushed.Task.ConfigureAwait(false);
+                moveEnded = true;
+                yield return 2;
+            }
+            finally
+            {
+                disposedAfterTheMove = moveEnded;
+            }
+        }
+
+        Exception failure = await Assert.ThrowsAnyAsync<Exception>(() =>
+            JsonSerializer.SerializeAsyncPaged(new SignalingPipeWriter(pipe.Writer, flushed, thrown),
+                Items().ToAsyncPagedEnumerable(Pagination.Empty), PagedIntContext.Default.Int32));
+
+        Assert.Same(thrown, failure);
+        Assert.True(disposedAfterTheMove);
+    }
+
+    /// <summary>A pipe writer that signals each flush once the inner writer has flushed, or fails it with
+    /// <paramref name="failure"/> after the signal.</summary>
+    private sealed class SignalingPipeWriter(PipeWriter inner, TaskCompletionSource flushed, Exception? failure = null) : PipeWriter
+    {
+        public override void Advance(int bytes) => inner.Advance(bytes);
+
+        public override void CancelPendingFlush() => inner.CancelPendingFlush();
+
+        public override void Complete(Exception? exception = null) => inner.Complete(exception);
+
+        public override async ValueTask<FlushResult> FlushAsync(CancellationToken cancellationToken = default)
+        {
+            if (failure is not null)
+            {
+                flushed.TrySetResult();
+                throw failure;
+            }
+
+            FlushResult result = await inner.FlushAsync(cancellationToken).ConfigureAwait(false);
+            flushed.TrySetResult();
+            return result;
+        }
+
+        public override Memory<byte> GetMemory(int sizeHint = 0) => inner.GetMemory(sizeHint);
+
+        public override Span<byte> GetSpan(int sizeHint = 0) => inner.GetSpan(sizeHint);
     }
 }
 
 [JsonSerializable(typeof(int))]
+[JsonSerializable(typeof(string))]
 internal sealed partial class PagedIntContext : JsonSerializerContext;

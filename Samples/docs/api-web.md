@@ -512,17 +512,13 @@ app.MapGet("/users", (int pageSize, string? after, IMediator mediator, Cancellat
 // Group form:              app.MapGroup("/me").WithXAsyncPagedSupport<RouteGroupBuilder, UserDto>();
 ```
 
-Wire (`application/json; charset=utf-8` unless the endpoint declares one; chunked; flushed in batches; sequence
-disposed afterwards). `pagination` is written by `PaginationJsonContext` with **PascalCase** names; items use your
-context (Web defaults → camelCase):
+Wire (`application/json; charset=utf-8` unless the endpoint declares one, which then gets `charset=utf-8`; chunked;
+flushed every 16 KB and whenever the sequence waits; sequence disposed afterwards). `pagination` holds four members
+named by your options' naming policy, camelCase without one (Web defaults → camelCase, like the items):
 
 ```json
 {
-  "pagination": {
-    "TotalCount": 135, "PageSize": 20, "CurrentPage": 1, "ContinuationToken": null,
-    "IsUnknown": false, "Skip": 0, "Take": 20, "HasContinuation": false, "IsFirstPage": true, "IsLastPage": false,
-    "HasPreviousPage": false, "HasNextPage": true, "IsPaginated": true, "TotalPages": 7
-  },
+  "pagination": { "totalCount": 135, "pageSize": 20, "currentPage": 1, "continuationToken": null },
   "items": [ { "id": "…", "name": "Ada" } ]
 }
 ```
@@ -687,7 +683,7 @@ internal sealed partial class AppJsonContext : JsonSerializerContext;
 Insert it first in the HTTP chain: `AddXJsonSerializerOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonContext.Default))`.
 
 Not needed in your context: `ProblemDetails`/`HttpValidationProblemDetails` (ASP.NET source-generates them),
-`ElementCollection`/`ElementEntry` (added by `AddXJsonSerializerOptions`), `Pagination` (`PaginationJsonContext`),
+`ElementCollection`/`ElementEntry` (added by `AddXJsonSerializerOptions`), `Pagination` (written without metadata),
 `string` values (written as text). `DateOnly`/`TimeOnly` are native. `Optional<T>` in payloads: add
 `OptionalJsonConverterFactory` (e.g. `o.SerializerOptions.Converters.Add(new OptionalJsonConverterFactory())`, or
 `[JsonSourceGenerationOptions(Converters = [typeof(OptionalJsonConverterFactory)])]`); converters for each named

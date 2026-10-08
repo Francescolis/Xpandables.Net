@@ -67,8 +67,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	}
 
 	/// <summary>
-	/// Initializes a new instance over a source whose pagination is known: no factory runs, and the pagination is
-	/// published, like a computed one, by the first <see cref="GetPaginationAsync"/>.
+	/// Initializes a new instance over a source whose pagination is known: nothing is computed, every
+	/// <see cref="GetPaginationAsync"/> returns it as one completed task, and every enumerator starts from it.
 	/// </summary>
 	internal AsyncPagedEnumerable(IAsyncEnumerable<T> source, Pagination pagination, PaginationStrategy strategy)
 	{
@@ -126,12 +126,14 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	{
 		ObjectDisposedException.ThrowIf(_core.IsDisposed, this);
 
-		// One read: the items and the pagination handed to the enumerator come from the same moment. If the
-		// computation is still pending (or has not started), this enumerator starts with Pagination.Empty; it
-		// never later reflects the completed Pagination (the value is copied into it here, not observed live) —
-		// only a GetAsyncEnumerator call made after the computation completes sees it.
+		// One read: the items and the pagination handed to the enumerator come from the same moment. A known
+		// pagination is the start; otherwise, if the computation is still pending (or has not started), this
+		// enumerator starts with Pagination.Empty; it never later reflects the completed Pagination (the value is
+		// copied into it here, not observed live) — only a GetAsyncEnumerator call made after the computation
+		// completes sees it.
 		Task<State>? state = _core.PublishedState;
-		Pagination initial = state is { IsCompletedSuccessfully: true } ? state.Result.Pagination : Pagination.Empty;
+		Pagination initial = _core.KnownPagination
+			?? (state is { IsCompletedSuccessfully: true } ? state.Result.Pagination : Pagination.Empty);
 
 		IAsyncEnumerator<T> enumerator = _core switch
 		{
@@ -169,7 +171,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		}
 
 		// The shared computation runs under the instance lifetime; each caller observes only its own token. One that
-		// completes synchronously (a known pagination) is handed out as the shared task.
+		// completes synchronously is handed out as the shared task.
 		Task<State> state = _core.GetStateAsync();
 		return state.IsCompletedSuccessfully && _core.ComputedPagination is { } completed
 			? completed
@@ -295,7 +297,10 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 		public Task<State>? PublishedState => Volatile.Read(ref _state);
 
-		/// <summary>The pagination once computed, as one task shared by every caller; null before.</summary>
+		public Pagination? KnownPagination => knownPagination;
+
+		/// <summary>The pagination once computed (or known from the start), as one task shared by every caller; null
+		/// before.</summary>
 		public Task<Pagination>? ComputedPagination
 		{
 			get
@@ -305,12 +310,21 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 					return cached;
 				}
 
-				if (Volatile.Read(ref _state) is not { IsCompletedSuccessfully: true } state)
+				Task<Pagination> created;
+				if (knownPagination is { } known)
+				{
+					// Known from the start: handed out without a computation.
+					created = Task.FromResult(known);
+				}
+				else if (Volatile.Read(ref _state) is { IsCompletedSuccessfully: true } state)
+				{
+					created = Task.FromResult(state.GetAwaiter().GetResult().Pagination); // completed
+				}
+				else
 				{
 					return null;
 				}
 
-				Task<Pagination> created = Task.FromResult(state.GetAwaiter().GetResult().Pagination); // completed
 				return Interlocked.CompareExchange(ref _computedPagination, created, null) ?? created;
 			}
 		}
@@ -323,14 +337,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 				return current;
 			}
 
-			// A known pagination is published completed: nothing is computed, and the source is not read.
-			if (knownPagination is { } known)
-			{
-				Task<State> completed = Task.FromResult(new State(known, null));
-				Task<State>? previous = Interlocked.CompareExchange(ref _state, completed, current);
-				return ReferenceEquals(previous, current) ? completed : previous!;
-			}
-
+			// A known pagination never comes here: ComputedPagination hands it out.
 			// Publish before computing: only the caller that wins the exchange runs the computation, so a
 			// single-pass source is consumed once. A faulted or cancelled attempt is the comparand, so the
 			// next call replaces it with a new attempt.
@@ -348,12 +355,10 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			// possibly-released source. Otherwise Dispose observes the task just published above and waits for
 			// it.
 			// The lifetime is published before the check below, by a full fence: a Dispose whose exchange lands
-			// after that check sees it and cancels it. A known pagination is not computed: it needs none.
-			CancellationTokenSource? lifetime = knownPagination is not null
-				? null
-				: Volatile.Read(ref _lifetime)
-					?? Interlocked.CompareExchange(ref _lifetime, new CancellationTokenSource(), null)
-					?? _lifetime!;
+			// after that check sees it and cancels it.
+			CancellationTokenSource lifetime = Volatile.Read(ref _lifetime)
+				?? Interlocked.CompareExchange(ref _lifetime, new CancellationTokenSource(), null)
+				?? _lifetime!;
 
 			if (IsDisposed)
 			{
@@ -361,9 +366,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 				return published.Task;
 			}
 
-			// A computation that completes synchronously (a known pagination) is published as is; only one that
-			// waits gets a continuation.
-			ValueTask<State> computation = ComputeAsync(lifetime?.Token ?? default);
+			// A computation that completes synchronously is published as is; only one that waits gets a continuation.
+			ValueTask<State> computation = ComputeAsync(lifetime.Token);
 			if (computation.IsCompleted)
 			{
 				CompleteFrom(published, computation);
@@ -573,11 +577,9 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		}
 
 		// Runs synchronously until the first incomplete await, and turns a synchronous throw into a faulted task.
-		private async ValueTask<State> ComputeAsync(CancellationToken lifetime) => knownPagination is { } known
-			? new State(known, null)
-			: materializes
-				? Materialized(await source!.ToListAsync(lifetime).ConfigureAwait(false))
-				: new State(await paginationFactory!(lifetime).ConfigureAwait(false), null);
+		private async ValueTask<State> ComputeAsync(CancellationToken lifetime) => materializes
+			? Materialized(await source!.ToListAsync(lifetime).ConfigureAwait(false))
+			: new State(await paginationFactory!(lifetime).ConfigureAwait(false), null);
 
 		[Diagnostics.CodeAnalysis.SuppressMessage(
 			"Reliability",

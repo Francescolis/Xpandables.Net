@@ -122,20 +122,30 @@
         public required string? ContinuationToken { get; init; }
         public required int CurrentPage { get; init; }
         [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(true, "ContinuationToken")]
+        [System.Text.Json.Serialization.JsonIgnore]
         [get: System.Diagnostics.CodeAnalysis.MemberNotNullWhen(true, "ContinuationToken")]
         public bool HasContinuation { get; }
+        [System.Text.Json.Serialization.JsonIgnore]
         public bool HasNextPage { get; }
+        [System.Text.Json.Serialization.JsonIgnore]
         public bool HasPreviousPage { get; }
+        [System.Text.Json.Serialization.JsonIgnore]
         public bool IsFirstPage { get; }
+        [System.Text.Json.Serialization.JsonIgnore]
         public bool IsLastPage { get; }
+        [System.Text.Json.Serialization.JsonIgnore]
         public bool IsPaginated { get; }
         [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(false, "TotalCount")]
+        [System.Text.Json.Serialization.JsonIgnore]
         [get: System.Diagnostics.CodeAnalysis.MemberNotNullWhen(false, "TotalCount")]
         public bool IsUnknown { get; }
         public required int PageSize { get; init; }
+        [System.Text.Json.Serialization.JsonIgnore]
         public int Skip { get; }
+        [System.Text.Json.Serialization.JsonIgnore]
         public int Take { get; }
         public required int? TotalCount { get; init; }
+        [System.Text.Json.Serialization.JsonIgnore]
         public int? TotalPages { get; }
         public static System.Collections.Generic.Pagination Empty { get; }
         public System.Collections.Generic.Pagination NextPage(string? continuationToken = null) { }
@@ -146,12 +156,11 @@
         public static System.Collections.Generic.Pagination FromTotalCount(int totalCount) { }
     }
     [System.Text.Json.Serialization.JsonSerializable(typeof(System.Collections.Generic.Pagination))]
-    [System.Text.Json.Serialization.JsonSourceGenerationOptions(PropertyNameCaseInsensitive=true)]
+    [System.Text.Json.Serialization.JsonSourceGenerationOptions(PropertyNameCaseInsensitive=true, PropertyNamingPolicy=System.Text.Json.Serialization.JsonKnownNamingPolicy.CamelCase)]
     public class PaginationJsonContext : System.Text.Json.Serialization.JsonSerializerContext, System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver
     {
         public PaginationJsonContext() { }
         public PaginationJsonContext(System.Text.Json.JsonSerializerOptions options) { }
-        public System.Text.Json.Serialization.Metadata.JsonTypeInfo<bool> Boolean { get; }
         protected override System.Text.Json.JsonSerializerOptions? GeneratedSerializerOptions { get; }
         public System.Text.Json.Serialization.Metadata.JsonTypeInfo<int> Int32 { get; }
         public System.Text.Json.Serialization.Metadata.JsonTypeInfo<int?> NullableInt32 { get; }

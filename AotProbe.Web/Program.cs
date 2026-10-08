@@ -103,6 +103,9 @@ using (HttpResponseMessage paged = await http.GetAsync(new Uri("/paged-orders", 
 	string body = await paged.Content.ReadAsStringAsync().ConfigureAwait(false);
 	Expect(paged, HttpStatusCode.OK, "application/json", "paged orders");
 	Check(body.Contains("\"Ada\"", StringComparison.Ordinal) && body.Contains("\"Grace\"", StringComparison.Ordinal), $"paged body '{body}'");
+	Check(body.StartsWith("""{"pagination":{"totalCount":2,"pageSize":0,"currentPage":0,"continuationToken":null},""", StringComparison.Ordinal),
+		$"paged pagination '{body}'");
+	Check(paged.Content.Headers.ContentType?.CharSet == "utf-8", $"paged charset '{paged.Content.Headers.ContentType}'");
 }
 
 // The response metadata describes the result's value (WithXResultSupport), not Result<T>.

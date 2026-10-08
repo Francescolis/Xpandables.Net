@@ -15,7 +15,6 @@
  *
 ********************************************************************************/
 using System.IO.Pipelines;
-using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
@@ -38,13 +37,14 @@ public static class JsonSerializerExtensions
 		/// the specified PipeWriter.
 		/// </summary>
 		/// <remarks>
-		/// Serialization flushes <paramref name="utf8Json"/> in batches (see the internal <c>FlushStrategy</c>) so a
-		/// streaming reader observes items as they are produced instead of only after the whole sequence is
-		/// serialized. If the reader on the other end completes or cancels the pipe, the next batch flush detects
-		/// it (<see cref="System.IO.Pipelines.FlushResult.IsCompleted"/> or
+		/// Serialization flushes <paramref name="utf8Json"/> each time 16 KB are pending and before waiting for an item
+		/// the source has not produced yet, so a streaming reader observes items as they are produced instead of only
+		/// after the whole sequence is serialized (a source that waits before each item is flushed item by item). If the
+		/// reader on the other end completes or cancels the pipe, the next flush detects it (<see cref="System.IO.Pipelines.FlushResult.IsCompleted"/> or
 		/// <see cref="System.IO.Pipelines.FlushResult.IsCanceled"/>) and enumeration of
 		/// <paramref name="pagedEnumerable"/> stops there: the remaining items and the closing JSON tokens are never
-		/// written, and the returned task completes successfully - an abandoned reader is not an error.
+		/// written, and the returned task completes successfully - an abandoned reader is not an error. A move the source
+		/// had already started is awaited first: the enumerator is never disposed while it runs.
 		/// </remarks>
 		/// <typeparam name="TValue">The type of the elements in the paged enumerable to serialize.</typeparam>
 		/// <param name="utf8Json">The PipeWriter to which the UTF-8 encoded JSON output will be written. Must not be null.</param>
@@ -102,7 +102,7 @@ public static class JsonSerializerExtensions
 		/// </summary>
 		/// <remarks>
 		/// Like the <see cref="PipeWriter"/> overload that takes a <see cref="JsonTypeInfo{T}"/> directly: a pipe
-		/// reader that completes or cancels mid-stream stops enumeration at the next batch flush instead of
+		/// reader that completes or cancels mid-stream stops enumeration at the next flush instead of
 		/// throwing.
 		/// </remarks>
 		/// <typeparam name="TValue">The type of the elements in the paged enumerable.</typeparam>
@@ -192,6 +192,10 @@ public static class JsonSerializerExtensions
 		await pipeWriter.CompleteAsync().ConfigureAwait(false);
 	}
 
+	[Diagnostics.CodeAnalysis.SuppressMessage(
+		"Reliability",
+		"CA2012:Use ValueTasks correctly",
+		Justification = "Each move is consumed once: awaited, after the flush its pending state calls for when it has not completed.")]
 	private static async Task SerializeAsyncPagedCoreGenericAsync<T>(
 		PipeWriter pipeWriter,
 		IAsyncPagedEnumerable<T> paged,
@@ -231,48 +235,63 @@ public static class JsonSerializerExtensions
 
 			writer.WriteStartObject();
 			writer.WritePropertyName("pagination"u8);
-			JsonSerializer.Serialize(writer, pagination, PaginationJsonContext.Default.Pagination);
+			PaginationJson.Write(writer, pagination, serializerOptions);
 
 			writer.WritePropertyName("items"u8);
 			writer.WriteStartArray();
 
-			var flushStrategy = FlushStrategy.Create(pagination.TotalCount);
-			int itemCount = 0;
-			bool readerGone = false;
+			// The bytes written up to the last flush to the pipe.
+			long flushed = 0;
 
-			if (hasItem)
+			while (hasItem)
 			{
-				do
+				cancellationToken.ThrowIfCancellationRequested();
+
+				JsonSerializer.Serialize(writer, enumerator.Current, jsonTypeInfo);
+
+				// Flushed by size, or before waiting for an item the source has not produced yet, so a reader sees the
+				// items written while the source works. The writer hands its full buffers to the pipe by itself:
+				// BytesCommitted counts them.
+				long written = writer.BytesCommitted + writer.BytesPending;
+				bool full = written - flushed >= FlushThreshold;
+				ValueTask<bool> next = full ? default : enumerator.MoveNextAsync();
+				if (full || (!next.IsCompleted && written > flushed))
 				{
-					cancellationToken.ThrowIfCancellationRequested();
-
-					JsonSerializer.Serialize(writer, enumerator.Current, jsonTypeInfo);
-					itemCount++;
-
-					if (flushStrategy.ShouldFlush(itemCount, writer.BytesPending))
+					FlushResult flushResult;
+					try
 					{
-						FlushResult flushResult = await FlushToPipeAsync(writer, pipeWriter, cancellationToken)
-							.ConfigureAwait(false);
-						if (flushResult.IsCompleted || flushResult.IsCanceled)
+						flushResult = await FlushToPipeAsync(writer, pipeWriter, cancellationToken).ConfigureAwait(false);
+					}
+					catch when (!full)
+					{
+						// The move in progress ends before the enumerator is disposed; the flush's failure is the one
+						// reported.
+						await ((Task)next.AsTask()).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+						throw;
+					}
+
+					flushed = written;
+					if (flushResult.IsCompleted || flushResult.IsCanceled)
+					{
+						// The reader on the other end of the pipe is gone (completed or canceled): serializing the rest
+						// of the source would feed a dead pipe. A move in progress ends first (nobody reads its item
+						// or its failure), then the enumeration stops; the closing tokens are skipped and the source is
+						// disposed below: the consumer simply left.
+						if (!full)
 						{
-							// The reader on the other end of the pipe is gone (completed or canceled): keep
-							// enumerating and serializing the rest of the source would just feed a dead pipe.
-							// Stop here, skip the closing tokens (nobody reads them either), and let the source
-							// be disposed normally below - this is not a failure, the consumer simply left.
-							readerGone = true;
-							break;
+							await ((Task)next.AsTask()).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 						}
+
+						return;
 					}
 				}
-				while (await enumerator.MoveNextAsync().ConfigureAwait(false));
+
+				hasItem = await (full ? enumerator.MoveNextAsync() : next).ConfigureAwait(false);
 			}
 
-			if (!readerGone)
-			{
-				writer.WriteEndArray();
-				writer.WriteEndObject();
-				await FlushToPipeAsync(writer, pipeWriter, cancellationToken).ConfigureAwait(false);
-			}
+			writer.WriteEndArray();
+			writer.WriteEndObject();
+			await FlushToPipeAsync(writer, pipeWriter, cancellationToken).ConfigureAwait(false);
 		}
 		finally
 		{
@@ -282,7 +301,7 @@ public static class JsonSerializerExtensions
 
 	// Utf8JsonWriter.FlushAsync over a PipeWriter only advances the pipe (verified on .NET 10): the bytes become
 	// readable - and reach the stream or the network - on PipeWriter.FlushAsync. Every flush point needs both,
-	// or a batch flush buffers the whole response until the end. The FlushResult of the pipe flush is returned
+	// or a flush buffers the whole response until the end. The FlushResult of the pipe flush is returned
 	// so callers can notice an abandoned reader (IsCompleted/IsCanceled) and stop producing instead of
 	// serializing the rest of the source into a dead pipe.
 	private static async ValueTask<FlushResult> FlushToPipeAsync(
@@ -294,43 +313,6 @@ public static class JsonSerializerExtensions
 		return await pipeWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
 	}
 
-	/// <summary>
-	/// Provides adaptive flushing strategy based on dataset size and memory pressure.
-	/// </summary>
-	private readonly struct FlushStrategy
-	{
-		private const int s_defaultBatchSize = 100;
-		private const int s_smallDatasetBatchSize = 200;
-		private const int s_mediumDatasetBatchSize = 100;
-		private const int s_largeDatasetBatchSize = 50;
-		private const int s_veryLargeDatasetBatchSize = 25;
-		private const int s_bytesPendingThreshold = 32_768;
-
-		private readonly long _batchSize;
-
-		private FlushStrategy(long batchSize)
-		{
-			_batchSize = batchSize;
-		}
-
-		public static FlushStrategy Create(long? totalCount)
-		{
-			long batchSize = totalCount switch
-			{
-				null => s_defaultBatchSize,
-				< 1_000 => s_smallDatasetBatchSize,
-				< 10_000 => s_mediumDatasetBatchSize,
-				< 100_000 => s_largeDatasetBatchSize,
-				_ => s_veryLargeDatasetBatchSize
-			};
-
-			return new FlushStrategy(batchSize);
-		}
-
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public readonly bool ShouldFlush(long itemCount, long bytesPending)
-		{
-			return itemCount % _batchSize == 0 || bytesPending > s_bytesPendingThreshold;
-		}
-	}
+	// The pending output past which the items are flushed: System.Text.Json's default buffer size.
+	private const int FlushThreshold = 16_384;
 }
