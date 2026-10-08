@@ -17,7 +17,7 @@ public sealed class QueryTests(ApiFixture api)
 		using HttpResponseMessage response = await _client.Http.SendAsync(request);
 		Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 		using JsonDocument page = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-		string? next = page.RootElement.GetProperty("pagination").GetProperty("ContinuationToken").GetString();
+		string? next = page.RootElement.GetProperty("pagination").GetProperty("continuationToken").GetString();
 		return (page.RootElement.GetProperty("items").Deserialize(info)!, next);
 	}
 

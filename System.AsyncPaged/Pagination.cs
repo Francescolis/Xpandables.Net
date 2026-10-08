@@ -243,6 +243,7 @@ public readonly record struct Pagination
 	/// <summary>
 	/// Gets a value indicating whether the total count is unknown.
 	/// </summary>
+	[JsonIgnore]
 	[MemberNotNullWhen(false, nameof(TotalCount))]
 	public bool IsUnknown => !TotalCount.HasValue || TotalCount.Value < 0;
 
@@ -252,6 +253,7 @@ public readonly record struct Pagination
 	/// <remarks>This property is typically used for pagination scenarios to determine the starting
 	/// point for retrieving a subset of items from a larger collection. It saturates at <see cref="int.MaxValue"/> for
 	/// a page beyond it.</remarks>
+	[JsonIgnore]
 	public int Skip => CurrentPage > 0 && PageSize > 0
 		? (int)Math.Min(((long)CurrentPage - 1) * PageSize, int.MaxValue)
 		: 0;
@@ -259,23 +261,27 @@ public readonly record struct Pagination
 	/// <summary>
 	/// Gets the number of items to retrieve in a single page of results.
 	/// </summary>
+	[JsonIgnore]
 	public int Take => PageSize;
 
 	/// <summary>
 	/// Gets a value indicating whether there is a continuation token available.
 	/// </summary>
+	[JsonIgnore]
 	[MemberNotNullWhen(true, nameof(ContinuationToken))]
 	public bool HasContinuation => !string.IsNullOrEmpty(ContinuationToken);
 
 	/// <summary>
 	/// Gets a value indicating whether the current page is the first page.
 	/// </summary>
+	[JsonIgnore]
 	public bool IsFirstPage => CurrentPage <= 1;
 
 	/// <summary>
 	/// Gets a value indicating whether the current page is the last page in the paginated data set.
 	/// </summary>
 	/// <remarks>Returns false if the total count is unknown.</remarks>
+	[JsonIgnore]
 	public bool IsLastPage => TotalCount.HasValue
 		&& PageSize > 0
 		&& (long)CurrentPage * PageSize >= TotalCount.Value;
@@ -283,12 +289,14 @@ public readonly record struct Pagination
 	/// <summary>
 	/// Gets a value indicating whether there is a previous page available.
 	/// </summary>
+	[JsonIgnore]
 	public bool HasPreviousPage => CurrentPage > 1;
 
 	/// <summary>
 	/// Gets a value indicating whether there is a next page available.
 	/// </summary>
 	/// <remarks>Returns false if the total count is unknown.</remarks>
+	[JsonIgnore]
 	public bool HasNextPage => TotalCount.HasValue
 		&& PageSize > 0
 		&& (long)CurrentPage * PageSize < TotalCount.Value;
@@ -296,12 +304,14 @@ public readonly record struct Pagination
 	/// <summary>
 	/// Gets a value indicating whether pagination is active in the query.
 	/// </summary>
+	[JsonIgnore]
 	public bool IsPaginated => Skip > 0 || Take > 0;
 
 	/// <summary>
 	/// Gets the total number of pages based on the page size and total count.
 	/// </summary>
 	/// <remarks>Returns null if the total count is unknown or page size is zero.</remarks>
+	[JsonIgnore]
 	public int? TotalPages => TotalCount.HasValue && PageSize > 0
 		? (int)(((long)TotalCount.Value + PageSize - 1) / PageSize)
 		: null;
@@ -312,9 +322,10 @@ public readonly record struct Pagination
 /// System.Text.Json.
 /// </summary>
 /// <remarks>This context enables high-performance JSON serialization for the Pagination type by
-/// leveraging source generation. Use this context with System.Text.Json APIs to improve serialization speed and
-/// reduce runtime reflection overhead.</remarks>
-[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
+/// leveraging source generation. It writes the four stored members (<c>totalCount</c>, <c>pageSize</c>,
+/// <c>currentPage</c>, <c>continuationToken</c>) in camelCase, as the pagination of a paged JSON body, and reads any
+/// casing; the computed members are not serialized.</remarks>
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(Pagination))]
 public partial class PaginationJsonContext : JsonSerializerContext
 {

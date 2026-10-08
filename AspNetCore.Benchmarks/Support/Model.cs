@@ -20,6 +20,7 @@ public sealed record CreateUser : IRequiresValidation
 }
 
 [JsonSerializable(typeof(User))]
+[JsonSerializable(typeof(IAsyncEnumerable<User>))]
 [JsonSerializable(typeof(CreateUser))]
 [JsonSerializable(typeof(ProblemDetails))]
 [JsonSerializable(typeof(HttpValidationProblemDetails))]

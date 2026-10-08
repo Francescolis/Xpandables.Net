@@ -55,7 +55,26 @@ public sealed class AsyncPagedResultTests
 
         await sut.ExecuteAsync(httpContext);
 
-        Assert.Equal("application/json", httpContext.Response.ContentType);
+        Assert.Equal("application/json; charset=utf-8", httpContext.Response.ContentType);
+    }
+
+    [Theory] // the body is UTF-8: a declared type without a charset gets one, a declared charset is kept
+    [InlineData("application/vnd.orders+json", "application/vnd.orders+json; charset=utf-8")]
+    [InlineData("application/json; charset=utf-8", "application/json; charset=utf-8")]
+    [InlineData("application/vnd.orders+json; Charset=UTF-8", "application/vnd.orders+json; Charset=UTF-8")]
+    public async Task ExecuteAsync_DeclaredContentType_CarriesTheUtf8Charset(string declared, string expected)
+    {
+        var sut = new AsyncPagedResult<string>(new FakeAsyncPagedEnumerable<string>(["a"]), new FakeJsonSerializerContext());
+        var httpContext = new DefaultHttpContext();
+        httpContext.Response.Body = new MemoryStream();
+        httpContext.SetEndpoint(new Endpoint(
+            _ => Task.CompletedTask,
+            new EndpointMetadataCollection(new ProducesResponseTypeMetadata(200, typeof(string), [declared])),
+            "paged"));
+
+        await sut.ExecuteAsync(httpContext);
+
+        Assert.Equal(expected, httpContext.Response.ContentType);
     }
 
     [Fact]
@@ -162,7 +181,7 @@ public sealed class AsyncPagedResultTests
         Assert.False(httpContext.Response.HasStarted);
     }
 
-    [Fact] // A2: the serializer flushes each batch, so a late failure found the response started and ended it normally — a truncated body that looked complete
+    [Fact] // A2: the serializer flushes as it goes, so a late failure found the response started and ended it normally — a truncated body that looked complete
     public async Task ExecuteAsync_FailureAfterTheResponseStarted_AbortsTheConnection()
     {
         var sut = new AsyncPagedResult<string>(new FaultingAsyncPagedEnumerable<string>(), new FakeJsonSerializerContext());

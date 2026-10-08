@@ -1039,7 +1039,7 @@ internal sealed class ProbeRestHandler : HttpMessageHandler
 				{
 					var path when path.EndsWith("/items", StringComparison.Ordinal) => """[{"Id":1,"Name":"first"},{"Id":2,"Name":"second"}]""",
 					var path when path.EndsWith("/paged", StringComparison.Ordinal) =>
-						"""{"pagination":{"TotalCount":2,"PageSize":2,"CurrentPage":1,"ContinuationToken":null,"IsUnknown":false,"Skip":0,"Take":2,"HasContinuation":false,"IsFirstPage":true,"IsLastPage":true,"HasPreviousPage":false,"HasNextPage":false,"IsPaginated":true,"TotalPages":1},"items":[{"Id":1,"Name":"first"},{"Id":2,"Name":"second"}]}""",
+						"""{"pagination":{"totalCount":2,"pageSize":2,"currentPage":1,"continuationToken":null},"items":[{"Id":1,"Name":"first"},{"Id":2,"Name":"second"}]}""",
 					_ => """{"Id":1,"Name":"first"}"""
 				},
 				System.Text.Encoding.UTF8,

@@ -27,8 +27,10 @@ namespace Microsoft.AspNetCore.Http;
 /// <remarks>This result is intended for use in ASP.NET Core endpoints that return large or paged datasets,
 /// enabling efficient streaming of JSON data to the client. The item metadata comes from the
 /// <see cref="IJsonSerializerContext"/>. The response content type, when not already set, is the one the endpoint
-/// declares for the response status, otherwise "application/json; charset=utf-8". A failure before the first flush is
-/// answered 500, with the content type this result set taken back and the headers set before it (a correlation id)
+/// declares for the response status, with "charset=utf-8" when it has no charset, otherwise
+/// "application/json; charset=utf-8". The serializer flushes every 16 KB and before waiting for an item the sequence has
+/// not produced yet, so a sequence that waits after its first item (a database reader) starts the response there. A
+/// failure before the first flush is answered 500, with the content type this result set taken back and the headers set before it (a correlation id)
 /// kept, and rethrown for the result middleware; after it, the connection is aborted. The sequence is
 /// disposed once its serialization ends, successfully or not. A context without metadata for
 /// <typeparamref name="TResult"/> fails the same way: the <see cref="InvalidOperationException"/> is answered 500 and
@@ -51,13 +53,24 @@ public sealed class AsyncPagedResult<TResult>(
 		return value;
 	}
 
+	private const string JsonContentType = "application/json; charset=utf-8";
+
+	// The body is UTF-8: a declared type without a charset says so, as ASP.NET Core's own JSON responses do. The usual
+	// application/json takes the constant, without a concatenation; any "charset=" parameter counts as declared.
+	private static string Utf8ContentType(string? declared) =>
+		declared is null || declared.Equals("application/json", StringComparison.OrdinalIgnoreCase)
+			? JsonContentType
+			: declared.Contains("charset=", StringComparison.OrdinalIgnoreCase)
+				? declared
+				: declared + "; charset=utf-8";
+
 	/// <inheritdoc/>
 	public async Task ExecuteAsync(HttpContext httpContext)
 	{
 		ArgumentNullException.ThrowIfNull(httpContext);
 
 		string? contentType = httpContext.Response.ContentType;
-		httpContext.Response.ContentType ??= httpContext.GetContentType("application/json; charset=utf-8");
+		httpContext.Response.ContentType ??= Utf8ContentType(httpContext.GetContentType());
 		CancellationToken cancellationToken = httpContext.RequestAborted;
 		PipeWriter pipeWriter = httpContext.Response.BodyWriter;
 
@@ -77,7 +90,7 @@ public sealed class AsyncPagedResult<TResult>(
 			// A cancellation of the request passes through untouched: the client is gone.
 			if (httpContext.Response.HasStarted)
 			{
-				// The serializer flushes each batch, so the status and part of the page are on the wire. Ending the
+				// The serializer has flushed, so the status and part of the page are on the wire. Ending the
 				// response normally would hand the client a truncated body that looks complete: abort the connection.
 				httpContext.Abort();
 			}

@@ -20,7 +20,7 @@ public sealed class JsonPagedChunkedReadTests
             .GetTypeInfo(typeof(JsonExtensionsTests.TestItem))!;
 
     private const string PaginationJson =
-        """{"TotalCount":3,"PageSize":3,"CurrentPage":1,"ContinuationToken":null,"IsUnknown":false,"Skip":0,"Take":3,"HasContinuation":false,"IsFirstPage":true,"IsLastPage":true,"HasPreviousPage":false,"HasNextPage":false,"IsPaginated":true,"TotalPages":1}""";
+        """{"totalCount":3,"pageSize":3,"currentPage":1,"continuationToken":null}""";
 
     private const string ItemsJson = """[{"Id":1,"Name":"Alice"},{"Id":2,"Name":"Bob"},{"Id":3,"Name":"Carol"}]""";
 
@@ -263,11 +263,27 @@ public sealed class JsonPagedChunkedReadTests
     public async Task MalformedPagination_IsReportedByThePaginationAndTheItems()
     {
         IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(
-            new MemoryStream(Encoding.UTF8.GetBytes("""{"pagination":{"PageSize":3},"items":""" + ItemsJson + "}")),
+            new MemoryStream(Encoding.UTF8.GetBytes("""{"pagination":{"pageSize":"three"},"items":""" + ItemsJson + "}")),
             s_typeInfo);
 
         await Assert.ThrowsAsync<JsonException>(() => ReadIdsAsync(sut));
         await Assert.ThrowsAsync<JsonException>(() => sut.GetPaginationAsync());
+    }
+
+    [Theory] // the members in any casing, other members skipped, a missing member read as its default
+    [InlineData("""{"TotalCount":3,"PageSize":3,"CurrentPage":1,"ContinuationToken":"next","IsUnknown":false,"Skip":0,"TotalPages":1}""", 3, 3, 1, "next")]
+    [InlineData("""{"PAGESIZE":3,"meta":{"a":[1,{"b":null}]},"currentpage":2}""", null, 3, 2, null)]
+    [InlineData("""{}""", null, 0, 0, null)]
+    [InlineData("""null""", null, 0, 0, null)]
+    public async Task Pagination_AnyCasing_OtherMembersSkipped_MissingMembersDefault(
+        string pagination, int? totalCount, int pageSize, int currentPage, string? continuationToken)
+    {
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(
+            new MemoryStream(Encoding.UTF8.GetBytes("""{"pagination":""" + pagination + ""","items":""" + ItemsJson + "}")),
+            s_typeInfo);
+
+        Assert.Equal(Pagination.Create(pageSize, currentPage, continuationToken, totalCount), await sut.GetPaginationAsync());
+        Assert.Equal([1, 2, 3], await ReadIdsAsync(sut));
     }
 
     private const string PayloadWithBlanksInStrings =

@@ -16,7 +16,7 @@
 **Xpandables.AspNetCore.AsyncPaged** bridges `IAsyncPagedEnumerable<T>` (Xpandables.AsyncPaged) into ASP.NET Core:
 
 - `AsyncPagedResult<TResult>` — an `IResult` that streams the sequence as
-  `{ "pagination": { … }, "items": [ … ] }` straight to the response `PipeWriter`, flushing in batches, then disposes
+  `{ "pagination": { … }, "items": [ … ] }` straight to the response `PipeWriter`, flushing as it goes, then disposes
   the sequence;
 - `ToResult(jsonSerializerContext)` — the extension that creates it;
 - `AsyncPagedEndpointFilter<TResult>` — an `IEndpointFilter` that turns an `IAsyncPagedEnumerable<TResult>` returned by
@@ -81,19 +81,20 @@ await result.ExecuteAsync(httpContext);
 `ExecuteAsync`:
 
 1. sets `Content-Type`, when the response has none yet, to the content type the endpoint declares (for example with
-   `.Produces<T>()`) for the current status code, otherwise `application/json; charset=utf-8`;
+   `.Produces<T>()`) for the current status code, with `charset=utf-8` when it has no charset, otherwise
+   `application/json; charset=utf-8`;
 2. resolves `JsonTypeInfo<TResult>` from the `IJsonSerializerContext` (`InvalidOperationException` when the context
    has no metadata for `TResult`: answered 500 and rethrown, like a serialization failure, and the sequence is
    disposed);
 3. serializes with `JsonSerializer.SerializeAsyncPaged` to `Response.BodyWriter`, observing
-   `HttpContext.RequestAborted`: the pagination is computed first, then the items are written and flushed in batches
-   (see Xpandables.AsyncPaged, "JSON Serialization"), so the client receives items while the sequence is still being
+   `HttpContext.RequestAborted`: the pagination is computed first, then the items are written and flushed every 16 KB
+   and whenever the sequence waits (see Xpandables.AsyncPaged, "JSON Serialization"), so the client receives items while the sequence is still being
    read; if the client goes away, serialization stops at the next flush;
 4. disposes the sequence once serialization ends, successfully or not — an `IResult` has no other disposal hook, and
    the sequence commonly owns a database reader, an HTTP response or a `PipeReader`.
 
-The item type's own JSON metadata applies to the items; the `pagination` object is written with
-`PaginationJsonContext`.
+The item type's own JSON metadata applies to the items; the `pagination` object is written without metadata, its
+member names following the naming policy of the same options (camelCase without one).
 
 ---
 
@@ -154,17 +155,17 @@ endpoints, and a missing one fails every endpoint of the application.
 internal sealed partial class AppJsonContext : JsonSerializerContext;
 ```
 
-The package itself uses no reflection: item metadata comes from the context, and the pagination from the
-source-generated `PaginationJsonContext`.
+The package itself uses no reflection: item metadata comes from the context, and the pagination is written by hand.
 
 ---
 
 ## 🚨 Failures while streaming
 
-The serializer computes the pagination and reads the first item before writing anything, then flushes the page in
-batches, so the response starts before the sequence is fully read:
+The serializer computes the pagination and reads the first item before writing anything, then flushes the page as it
+goes (every 16 KB, and whenever the sequence waits), so the response starts before the sequence is fully read:
 
-- a failure before the first flush answers 500, taking back the content type the result set and keeping the headers
+- a failure before the first flush answers 500 (a sequence that waits after its first item, such as a database
+  reader, has started the response by then), taking back the content type the result set and keeping the headers
   set before it (a correlation id), and the exception is rethrown, reaching `ResultMiddleware`
   (`UseXResultMiddleware`, Xpandables.AspNetCore.Net), which answers with the status it maps the exception to and the
   problem details;
