@@ -108,9 +108,33 @@ public sealed class RestFailureComposerTests
 			(await pending).Dispose();
 		}
 
-		// The body bytes (about 2 KB), its text as the failure message (about 4 KB), the excerpt (about 4 KB) and the message
-		// holding it (about 4 KB): a second copy of the message would be about 4 KB more.
-		Assert.True(costs.Min() <= 17000, string.Join(", ", costs));
+		// The body as text (about 4 KB) and the message holding it (about 4 KB): a second copy of the message would be
+		// about 4 KB more.
+		Assert.True(costs.Min() <= 9000, string.Join(", ", costs));
+	}
+
+	[Fact]
+	public async Task JsonBody_IsNotDecodedWhole()
+	{
+		string body = "{\"title\":\"Conflit\",\"status\":409,\"detail\":\"" + new string('x', 1950) + "\"}";
+		var costs = new List<long>();
+		for (int send = 0; send < 5; send++)
+		{
+			var message = new HttpResponseMessage(HttpStatusCode.Conflict) { ReasonPhrase = "Conflict", Content = new StringContent(body, Encoding.UTF8, "application/json") };
+			await message.Content.LoadIntoBufferAsync();
+			var composer = new RestResponseFailureComposer(Options.Create(new RestClientOptions()));
+			var context = new RestResponseContext { Message = message, Request = new Plain() };
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			ValueTask<RestResponse> pending = composer.ComposeAsync(context);
+			costs.Add(GC.GetAllocatedBytesForCurrentThread() - before);
+
+			Assert.True(pending.IsCompleted);
+			(await pending).Dispose();
+		}
+
+		// The detail the result keeps (about 4 KB, the one decoded copy of the body) and the message holding the excerpt (about
+		// 4 KB); the body is read into a pooled buffer and parsed as UTF-8, never decoded whole: a second copy would be about 4 KB more.
+		Assert.True(costs.Min() <= 9000, string.Join(", ", costs));
 	}
 
 	private sealed class Plain : IRestRequest;
