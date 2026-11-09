@@ -40,16 +40,22 @@ public sealed class RestClientOptions
     /// Default is 30 seconds.
     /// </summary>
     /// <remarks>Enforced by <see cref="RestClient"/>, which returns a <c>408</c> failure when it elapses. The
-    /// <see cref="HttpClient.Timeout"/> of the underlying client (100 seconds by default) still applies.</remarks>
-    /// <exception cref="ArgumentOutOfRangeException">The value is not positive, or longer than a timer waits
+    /// <see cref="HttpClient.Timeout"/> of the underlying client (100 seconds by default) still applies.
+    /// A <see cref="Timeout"/> of <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> removes the client's own budget; set <see cref="HttpClient.Timeout"/> as well for a long-running client.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The value is neither positive nor <see cref="System.Threading.Timeout.InfiniteTimeSpan"/>, or longer than a timer waits
     /// (<see cref="uint.MaxValue"/> - 1 milliseconds, about 49.7 days).</exception>
     public TimeSpan Timeout
     {
         get;
         set
         {
-            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, TimeSpan.Zero);
-            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxTimeout);
+            // InfiniteTimeSpan: no budget of the client's own (HttpClient.Timeout still applies).
+            if (value != System.Threading.Timeout.InfiniteTimeSpan)
+            {
+                ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, TimeSpan.Zero);
+                ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxTimeout);
+            }
+
             field = value;
         }
     } = TimeSpan.FromSeconds(30);
@@ -60,14 +66,19 @@ public sealed class RestClientOptions
     /// <remarks>
     /// Must be shorter than <see cref="Timeout"/> for retries to be reachable: the total budget is
     /// enforced independently, so an attempt allowed to run for the whole budget leaves no time for a
-    /// second one. When unset, it is derived from <see cref="Timeout"/> and the configured attempt count.
+    /// second one. When set, it applies to every method, a method that is not retried (POST, PATCH) included.
+    /// When unset, a method in <see cref="RestRetryOptions.RetryableMethods"/> gets <see cref="AttemptTimeout"/> when
+    /// <see cref="Retry"/> is set, and any other method gets no attempt timeout (it keeps the whole <see cref="Timeout"/> budget).
     /// </remarks>
     public TimeSpan? PerAttemptTimeout { get; set; }
 
     /// <summary>
     /// Gets the effective per-attempt timeout: <see cref="PerAttemptTimeout"/> when set to a positive value, otherwise
     /// <see cref="Timeout"/> divided across the attempts the retry policy allows, never below one second.
+    /// It is <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> when <see cref="Timeout"/> is infinite and <see cref="PerAttemptTimeout"/> is not set.
     /// </summary>
+    /// <remarks>It is the timeout of an attempt of a method in <see cref="RestRetryOptions.RetryableMethods"/> when
+    /// <see cref="Retry"/> is set; <see cref="PerAttemptTimeout"/>, when set, applies to every method.</remarks>
     public TimeSpan AttemptTimeout
     {
         get
@@ -75,6 +86,12 @@ public sealed class RestClientOptions
             if (PerAttemptTimeout is { } configured && configured > TimeSpan.Zero)
             {
                 return configured;
+            }
+
+            // No overall budget to divide: one attempt is as long as the whole request.
+            if (Timeout == System.Threading.Timeout.InfiniteTimeSpan)
+            {
+                return System.Threading.Timeout.InfiniteTimeSpan;
             }
 
             int attempts = Retry is { MaxRetryAttempts: > 0 } retry ? retry.MaxRetryAttempts + 1 : 1;
@@ -138,6 +155,21 @@ public sealed class RestClientOptions
     /// Default is 4096.
     /// </summary>
     public int MaxLoggedBodyLength { get; set; } = 4096;
+
+    /// <summary>A copy whose own members, and those of its retry and circuit breaker options, can be set without touching this instance.</summary>
+    // Every settable member is copied: a member added to the class is added here.
+    internal RestClientOptions Copy() => new()
+    {
+        Timeout = Timeout,
+        PerAttemptTimeout = PerAttemptTimeout,
+        Retry = Retry?.Copy(),
+        CircuitBreaker = CircuitBreaker?.Copy(),
+        EnableLogging = EnableLogging,
+        LogLevel = LogLevel,
+        LogRequestBody = LogRequestBody,
+        LogResponseBody = LogResponseBody,
+        MaxLoggedBodyLength = MaxLoggedBodyLength,
+    };
 }
 
 /// <summary>
@@ -210,6 +242,18 @@ public sealed class RestRetryOptions
         503, // Service Unavailable
         504  // Gateway Timeout
     ];
+
+    // Every settable member is copied: a member added to the class is added here.
+    internal RestRetryOptions Copy() => new()
+    {
+        MaxRetryAttempts = MaxRetryAttempts,
+        Delay = Delay,
+        MaxDelay = MaxDelay,
+        UseExponentialBackoff = UseExponentialBackoff,
+        JitterFactor = JitterFactor,
+        RetryableMethods = RetryableMethods,
+        RetryableStatusCodes = RetryableStatusCodes,
+    };
 }
 
 /// <summary>
@@ -241,5 +285,14 @@ public sealed class RestCircuitBreakerOptions
     /// Default is 10.
     /// </summary>
     public int MinimumThroughput { get; set; } = 10;
+
+    // Every settable member is copied: a member added to the class is added here.
+    internal RestCircuitBreakerOptions Copy() => new()
+    {
+        FailureRatio = FailureRatio,
+        BreakDuration = BreakDuration,
+        SamplingDuration = SamplingDuration,
+        MinimumThroughput = MinimumThroughput,
+    };
 }
 

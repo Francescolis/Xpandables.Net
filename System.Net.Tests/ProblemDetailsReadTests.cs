@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Net;
 using System.Results;
+using System.Text;
 
 namespace System.Net.Tests;
 
@@ -166,5 +167,72 @@ public sealed class ProblemDetailsReadTests
 
 		Assert.True(errors.IsEmpty);
 		Assert.InRange(cost, 0, 1_000_000);
+	}
+
+	[Fact]
+	public void Utf8ProblemDetails_ReadsLikeTheString()
+	{
+		const string json = """{"type":"https://httpstatuses.io/409","title":"Conflit","status":409,"detail":"Déjà payé","errors":{"Amount":["Montant épuisé"]},"MissingAmount":"12.50"}""";
+
+		Result fromBytes = ((ReadOnlySpan<byte>)Text.Encoding.UTF8.GetBytes(json)).ToResult();
+		Result fromString = json.ToResult();
+
+		Assert.Equal(fromString.StatusCode, fromBytes.StatusCode);
+		Assert.Equal("Conflit", fromBytes.Title);
+		Assert.Equal("Déjà payé", fromBytes.Detail);
+		Assert.Equal(fromString.Errors, fromBytes.Errors);
+		Assert.Equal(fromString.Extensions, fromBytes.Extensions);
+	}
+
+	[Fact]
+	public void Utf8PlainText_IsTheFailureMessage()
+	{
+		Result result = ((ReadOnlySpan<byte>)"Service indisponible"u8).ToResult();
+
+		Assert.Equal("Service indisponible".ToResult(), result);
+	}
+
+	[Theory]
+	[InlineData(" \r\n{\"title\":\"T\",\"status\":409,\"detail\":\"D\"}")]
+	[InlineData("\uFEFF{\"title\":\"T\",\"status\":409,\"detail\":\"D\"}")]
+	[InlineData("{\"title\":\"T\",\"status\":409,\"instance\":\"/orders/7\",\"errors\":{\"a\":[\"b\"]},\"x\":1}")]
+	[InlineData("{oops")]
+	[InlineData("plain text")]
+	public void Utf8Content_ReadsLikeTheStringContent(string text)
+	{
+		// The string path reads the BOM as text (ReadAsStringAsync strips it before it gets there), so it is compared without.
+		string expectedText = text.TrimStart('\uFEFF');
+		Result fromBytes = ((ReadOnlySpan<byte>)Encoding.UTF8.GetBytes(text)).ToResult();
+		Result fromString = expectedText.ToResult();
+
+		Assert.Equal(fromString.StatusCode, fromBytes.StatusCode);
+		Assert.Equal(fromString.Title, fromBytes.Title);
+		Assert.Equal(fromString.Detail, fromBytes.Detail);
+		Assert.Equal(fromString.Location, fromBytes.Location);
+		Assert.Equal(fromString.Errors, fromBytes.Errors);
+		Assert.Equal(fromString.Extensions, fromBytes.Extensions);
+	}
+
+	[Fact]
+	public void Utf8Content_WithAStatusPrefix_IsTheFailureMessage()
+	{
+		// Only the string overload reads a "400: {...}" prefix; bytes that do not start with '{' are text, like the string
+		// of those bytes (the prefix is then read by the string overload).
+		const string text = """409: {"title":"T","status":409}""";
+
+		Result fromBytes = ((ReadOnlySpan<byte>)Encoding.UTF8.GetBytes(text)).ToResult();
+
+		Assert.Equal(text.ToResult().StatusCode, fromBytes.StatusCode);
+		Assert.Equal(text.ToResult().Title, fromBytes.Title);
+	}
+
+	[Fact]
+	public void InvalidUtf8_IsTheDecodedTextFailureMessage()
+	{
+		byte[] bytes = [0x48, 0xFF, 0x49];
+
+		Result fromBytes = ((ReadOnlySpan<byte>)bytes).ToResult();
+
+		Assert.Equal(Encoding.UTF8.GetString(bytes).ToResult(), fromBytes);
 	}
 }

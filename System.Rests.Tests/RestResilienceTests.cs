@@ -78,4 +78,84 @@ public sealed class RestResilienceTests
 		Assert.Equal(HttpStatusCode.OK, response.Result.StatusCode);
 		Assert.Equal(2, calls);
 	}
+
+	[Fact]
+	public async Task NonRetriedMethod_IsNotCutByTheDerivedAttemptTimeout()
+	{
+		// Timeout 4 s with 3 retries: a retried method gets 1 s per attempt. A POST is never retried: it keeps the 4 s.
+		var handler = new RestClientBehaviourTests.StubHandler(async token =>
+		{
+			await Task.Delay(TimeSpan.FromSeconds(2), token);
+			return new HttpResponseMessage(HttpStatusCode.OK);
+		});
+
+		using ServiceProvider provider = ResilientClient(handler, options =>
+		{
+			options.Timeout = TimeSpan.FromSeconds(4);
+			options.Retry = new RestRetryOptions { MaxRetryAttempts = 3, Delay = TimeSpan.Zero, JitterFactor = 0 };
+		});
+
+		RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(new UploadPingRequest());
+
+		Assert.Equal(HttpStatusCode.OK, response.Result.StatusCode);
+	}
+
+	[Fact]
+	public async Task RetriedMethod_IsCutByTheDerivedAttemptTimeout()
+	{
+		int calls = 0;
+		var handler = new RestClientBehaviourTests.StubHandler(async token =>
+		{
+			calls++;
+			await Task.Delay(TimeSpan.FromSeconds(2), token);
+			return new HttpResponseMessage(HttpStatusCode.OK);
+		});
+
+		using ServiceProvider provider = ResilientClient(handler, options =>
+		{
+			options.Timeout = TimeSpan.FromSeconds(4);
+			options.Retry = new RestRetryOptions { MaxRetryAttempts = 3, Delay = TimeSpan.Zero, JitterFactor = 0 };
+		});
+
+		RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(new PingByIdRequest());
+
+		Assert.NotEqual(HttpStatusCode.OK, response.Result.StatusCode);
+		Assert.True(calls > 1);
+	}
+
+	[Fact]
+	public async Task ExplicitPerAttemptTimeout_AppliesToEveryMethod()
+	{
+		var handler = new RestClientBehaviourTests.StubHandler(async token =>
+		{
+			await Task.Delay(TimeSpan.FromSeconds(3), token);
+			return new HttpResponseMessage(HttpStatusCode.OK);
+		});
+
+		using ServiceProvider provider = ResilientClient(handler, options =>
+		{
+			options.Timeout = TimeSpan.FromSeconds(10);
+			options.PerAttemptTimeout = TimeSpan.FromSeconds(1);
+		});
+
+		RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(new UploadPingRequest());
+
+		Assert.Equal(HttpStatusCode.GatewayTimeout, response.Result.StatusCode);
+	}
+
+	private static ServiceProvider ResilientClient(HttpMessageHandler handler, Action<RestClientOptions> configure)
+	{
+		var services = new ServiceCollection();
+		services.AddXRestRequestComposers().AddXRestResponseComposers();
+		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
+			new JsonSerializerOptions { TypeInfoResolver = RestClientTestsJsonContext.Default }));
+		services.Configure(configure);
+		services.AddXRestClientWithResilience((_, http) => http.BaseAddress = new Uri("http://stub/"))
+			.ConfigurePrimaryHttpMessageHandler(() => handler);
+		return services.BuildServiceProvider();
+	}
 }
+
+/// <summary>A POST without body: a method that is never retried.</summary>
+[RestPost("/upload")]
+public sealed partial class UploadPingRequest : IRestRequest;

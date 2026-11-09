@@ -389,6 +389,9 @@ status code that follows the message's first colon, as in `...: 409 {...}`, or e
 except `type` (as an extension). A message without such a payload becomes a 400 whose title is the message. `ToErrors()` returns only the `errors` section, or
 an empty collection.
 
+`ToResult(this ReadOnlySpan<byte> utf8Content)` reads UTF-8 bytes: a problem-details object (after an optional BOM and white space) is parsed from the bytes without decoding them; any other content is decoded and read as `ToResult(string)` reads it (a status prefix or an embedded payload included)
+(System.Rests uses it for a failure body).
+
 ### Merge Results
 
 `Merge` returns a new `Result`; neither operand is modified. The status code, location, value and title/detail come

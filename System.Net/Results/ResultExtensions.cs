@@ -325,8 +325,42 @@ public static partial class ResultExtensions
 			return CreateDefaultFailure(message);
 		}
 
-		// The collections read are the result's own: handed over, not copied (null: none, created when first used).
-		return new Result
+		return FromProblemDetails(statusCode, title, detail, errors, location, extensions);
+	}
+
+	/// <summary>
+	/// Creates a <see cref="Result"/> from UTF-8 content: a problem-details object (after an optional BOM and white space)
+	/// is parsed from the bytes without decoding them; any other content is decoded and read as
+	/// <see cref="ToResult(string)"/> reads it (a status prefix or an embedded payload included).
+	/// </summary>
+	/// <param name="utf8Content">The content, in UTF-8.</param>
+	/// <returns>A <see cref="Result"/> containing the parsed status, title, detail, errors and extensions when available.</returns>
+	public static Result ToResult(this ReadOnlySpan<byte> utf8Content)
+	{
+		ReadOnlySpan<byte> content = utf8Content.StartsWith(Utf8Bom) ? utf8Content[Utf8Bom.Length..] : utf8Content;
+		ReadOnlySpan<byte> json = content.TrimStart(" \t\r\n"u8);
+
+		if (json.Length > 0 && json[0] == (byte)'{'
+			&& TryParseProblemDetailsUtf8(json, message: null, out HttpStatusCode statusCode, out string title, out string detail,
+				out ElementCollection? errors, out Uri? location, out ElementCollection? extensions))
+		{
+			return FromProblemDetails(statusCode, title, detail, errors, location, extensions);
+		}
+
+		return Encoding.UTF8.GetString(content).ToResult();
+	}
+
+	private static ReadOnlySpan<byte> Utf8Bom => [0xEF, 0xBB, 0xBF];
+
+	// The collections read are the result's own: handed over, not copied (null: none, created when first used).
+	private static Result FromProblemDetails(
+		HttpStatusCode statusCode,
+		string title,
+		string detail,
+		ElementCollection? errors,
+		Uri? location,
+		ElementCollection? extensions) =>
+		new()
 		{
 			StatusCode = statusCode,
 			Title = title,
@@ -335,7 +369,6 @@ public static partial class ResultExtensions
 			Errors = errors!,
 			Extensions = extensions!,
 		};
-	}
 
 	private static bool TryParseProblemDetails(
 		string message,
@@ -367,7 +400,44 @@ public static partial class ResultExtensions
 		{
 			buffer = ArrayPool<byte>.Shared.Rent(StrictUtf8.GetByteCount(jsonPayload));
 			written = StrictUtf8.GetBytes(jsonPayload, buffer);
-			ReadOnlySpan<byte> json = buffer.AsSpan(0, written);
+			return TryParseProblemDetailsUtf8(
+				buffer.AsSpan(0, written), message, out statusCode, out title, out detail, out errors, out location, out extensions);
+		}
+		catch (ArgumentException)
+		{
+			// Text that is not valid UTF-16 (EncoderFallbackException).
+			return false;
+		}
+		finally
+		{
+			if (buffer is not null)
+			{
+				buffer.AsSpan(0, written).Clear();
+				ArrayPool<byte>.Shared.Return(buffer);
+			}
+		}
+	}
+
+	// One pass over the UTF-8 JSON object. The status falls back to the prefix of message ("400: {...}") when there is one.
+	private static bool TryParseProblemDetailsUtf8(
+		ReadOnlySpan<byte> json,
+		string? message,
+		out HttpStatusCode statusCode,
+		out string title,
+		out string detail,
+		out ElementCollection? errors,
+		out Uri? location,
+		out ElementCollection? extensions)
+	{
+		statusCode = HttpStatusCode.BadRequest;
+		title = string.Empty;
+		detail = string.Empty;
+		errors = null;
+		location = null;
+		extensions = null;
+
+		try
+		{
 			var reader = new Utf8JsonReader(json);
 			if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
 			{
@@ -402,7 +472,7 @@ public static partial class ResultExtensions
 
 			statusCode = found[StatusField] != 0 && TryGetStatusCode(json[fields[StatusField]], out HttpStatusCode parsedStatusCode)
 				? parsedStatusCode
-				: TryExtractStatusCodeFromPrefix(message, out HttpStatusCode prefixStatusCode)
+				: message is not null && TryExtractStatusCodeFromPrefix(message, out HttpStatusCode prefixStatusCode)
 					? prefixStatusCode
 					: HttpStatusCode.BadRequest;
 			title = found[TitleField] != 0 && NonBlankString(json[fields[TitleField]]) is { } parsedTitle
@@ -427,16 +497,8 @@ public static partial class ResultExtensions
 		}
 		catch (Exception exception) when (exception is JsonException or ArgumentException or InvalidOperationException)
 		{
-			// Invalid JSON, text that is not valid UTF-16 (EncoderFallbackException), or a value of an unexpected kind.
+			// Invalid JSON, or a value of an unexpected kind.
 			return false;
-		}
-		finally
-		{
-			if (buffer is not null)
-			{
-				buffer.AsSpan(0, written).Clear();
-				ArrayPool<byte>.Shared.Return(buffer);
-			}
 		}
 	}
 

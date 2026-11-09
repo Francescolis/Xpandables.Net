@@ -22,6 +22,62 @@ public sealed class RestRegistrationTests
 	}
 
 	[Fact]
+	public void NamedClient_IsNotRegisteredUnkeyed()
+	{
+		var services = new ServiceCollection();
+		services.AddXRestClient("billing", (_, http) => http.BaseAddress = new Uri("http://billing/"));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		Assert.Null(provider.GetService<IRestClient>());
+		Assert.NotNull(provider.GetRequiredKeyedService<IRestClient>("billing"));
+	}
+
+	[Fact]
+	public void NamedClient_StartsFromTheSharedOptions()
+	{
+		var services = new ServiceCollection();
+		services.Configure<RestClientOptions>(options => options.Timeout = TimeSpan.FromSeconds(60));
+		services.AddXRestClient("billing", (_, http) => http.BaseAddress = new Uri("http://billing/"));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		RestClientOptions billing = provider.GetRequiredService<IOptionsMonitor<RestClientOptions>>().Get("billing");
+
+		Assert.Equal(TimeSpan.FromSeconds(60), billing.Timeout);
+	}
+
+	[Fact]
+	public void NamedConfiguration_OverridesTheSharedOne_AndStaysWithItsName()
+	{
+		var services = new ServiceCollection();
+		services.Configure<RestClientOptions>(options => options.Timeout = TimeSpan.FromSeconds(60));
+		services.ConfigureXRestClientOptions("billing", options => options.Timeout = TimeSpan.FromSeconds(5));
+		services.AddXRestClient("billing", (_, http) => http.BaseAddress = new Uri("http://billing/"));
+		services.AddXRestClient("search", (_, http) => http.BaseAddress = new Uri("http://search/"));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		IOptionsMonitor<RestClientOptions> monitor = provider.GetRequiredService<IOptionsMonitor<RestClientOptions>>();
+
+		Assert.Equal(TimeSpan.FromSeconds(5), monitor.Get("billing").Timeout);
+		Assert.Equal(TimeSpan.FromSeconds(60), monitor.Get("search").Timeout);
+		Assert.Equal(TimeSpan.FromSeconds(60), monitor.Get(Options.DefaultName).Timeout);
+	}
+
+	[Fact]
+	public void NamedConfiguration_OfTheRetry_DoesNotChangeTheSharedRetry()
+	{
+		var services = new ServiceCollection();
+		services.Configure<RestClientOptions>(options => options.Retry = new RestRetryOptions());
+		services.ConfigureXRestClientOptions("billing", options => options.Retry!.MaxRetryAttempts = 5);
+		services.AddXRestClient("billing", (_, http) => http.BaseAddress = new Uri("http://billing/"));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		IOptionsMonitor<RestClientOptions> monitor = provider.GetRequiredService<IOptionsMonitor<RestClientOptions>>();
+
+		Assert.Equal(5, monitor.Get("billing").Retry!.MaxRetryAttempts);
+		Assert.Equal(3, monitor.Get(Options.DefaultName).Retry!.MaxRetryAttempts);
+	}
+
+	[Fact]
 	public void ClientOptions_ApplyToEveryClient_AndOneNameOverrides()
 	{
 		var services = new ServiceCollection();

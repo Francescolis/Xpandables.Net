@@ -108,7 +108,6 @@ public sealed class RestBuilderLastCallTests
 
 	[Theory]
 	[InlineData(0)]
-	[InlineData(-1)]
 	[InlineData(-5)]
 	public void Timeout_ThatIsNotPositive_IsRejected(int milliseconds) =>
 		Assert.Throws<ArgumentOutOfRangeException>(() => new RestClientOptions { Timeout = TimeSpan.FromMilliseconds(milliseconds) });
