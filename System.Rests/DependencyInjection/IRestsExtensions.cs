@@ -39,11 +39,7 @@ public static class IRestsExtensions
 {
 	private static readonly Lock s_strategyValidation = new();
 
-	/// <summary>
-	/// Configures resilience policies (retry, circuit breaker, timeout) on the given <see cref="IHttpClientBuilder"/>.
-	/// </summary>
-	// The client of a name, keyed by it, built with the HttpClient and the options of that name. The typed registration
-	// The named HttpClient is registered without a typed client: the REST client is the keyed service of its name only.
+	// The client of a name, keyed by it only, built with the HttpClient and the options of that name: the named HttpClient has no typed client.
 	private static IHttpClientBuilder AddNamedClient<TRestClientService, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TRestClient>(IHttpClientBuilder builder)
 		where TRestClientService : class, IRestClient
 		where TRestClient : class, TRestClientService
@@ -77,6 +73,7 @@ public static class IRestsExtensions
 	// Marks the clients that have the resilience handler: a second call would nest a pipeline in the first.
 	private sealed class RestResilienceRegistered;
 
+	// Configures resilience policies (retry, circuit breaker, timeout) on the given builder.
 	private static IHttpClientBuilder ConfigureResilience(IHttpClientBuilder builder, bool named = false)
 	{
 		if (builder.Services.Any(descriptor => descriptor.ServiceType == typeof(RestResilienceRegistered) && Equals(descriptor.ServiceKey, builder.Name)))
@@ -355,6 +352,7 @@ public static class IRestsExtensions
 
 	/// <summary>
 	/// Configures REST client options including timeout, retry, circuit breaker, and logging settings.
+	/// It is <c>ConfigureAll</c>: it runs for every name in registration order, and again for each named client, so register it before the named configurations and make it assign values.
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <param name="configure">A delegate to configure the <see cref="RestClientOptions"/>.</param>
@@ -581,7 +579,7 @@ public static class IRestsExtensions
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>
-	/// This method registers <see cref="RestClient"/> as <see cref="IRestClient"/> with a named <see cref="HttpClient"/>,
+	/// This method registers <see cref="RestClient"/> as <see cref="IRestClient"/> with a named <see cref="HttpClient"/>, keyed by <paramref name="name"/> only: resolve it with <c>GetRequiredKeyedService&lt;IRestClient&gt;(name)</c> or <c>[FromKeyedServices(name)]</c>,
 	/// and adds the <c>RestClientResilience</c> handler built from the configured <see cref="RestClientOptions"/> when the
 	/// pipeline is first created: a retry when <see cref="RestClientOptions.Retry"/> is set, a circuit breaker when
 	/// <see cref="RestClientOptions.CircuitBreaker"/> is set, and, when a retry or <see cref="RestClientOptions.PerAttemptTimeout"/> is set, a timeout per attempt:
@@ -633,7 +631,7 @@ public static class IRestsExtensions
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>
-	/// This method registers <typeparamref name="TRestClient"/> as <typeparamref name="TRestClientService"/> with a named
+	/// This method registers <typeparamref name="TRestClient"/> as <typeparamref name="TRestClientService"/>, keyed by <paramref name="name"/> only (resolve it with <c>GetRequiredKeyedService&lt;TRestClientService&gt;(name)</c> or <c>[FromKeyedServices(name)]</c>), with a named
 	/// <see cref="HttpClient"/>, and adds the <c>RestClientResilience</c> handler built from the configured
 	/// <see cref="RestClientOptions"/> when the pipeline is first created: a retry when <see cref="RestClientOptions.Retry"/>
 	/// is set, a circuit breaker when <see cref="RestClientOptions.CircuitBreaker"/> is set, and, when a retry or <see cref="RestClientOptions.PerAttemptTimeout"/> is set, a timeout per attempt:

@@ -329,8 +329,9 @@ public static partial class ResultExtensions
 	}
 
 	/// <summary>
-	/// Creates a <see cref="Result"/> from UTF-8 content: a problem-details JSON object, read without decoding it to a
-	/// string first, or any other text, which becomes the failure message.
+	/// Creates a <see cref="Result"/> from UTF-8 content: a problem-details object (after an optional BOM and white space)
+	/// is parsed from the bytes without decoding them; any other content is decoded and read as
+	/// <see cref="ToResult(string)"/> reads it (a status prefix or an embedded payload included).
 	/// </summary>
 	/// <param name="utf8Content">The content, in UTF-8.</param>
 	/// <returns>A <see cref="Result"/> containing the parsed status, title, detail, errors and extensions when available.</returns>

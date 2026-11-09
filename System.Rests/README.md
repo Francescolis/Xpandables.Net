@@ -653,7 +653,7 @@ retry or `PerAttemptTimeout` is set, a per-attempt timeout: `AttemptTimeout` for
 `PerAttemptTimeout` (when set) for the others, none otherwise. It is added once per client: calling the method again for
 the same client adds no second handler.
 A named client's options start from the options every client shares (`services.Configure<RestClientOptions>` or
-`ConfigureXRestClientOptions(configure)`), then take `ConfigureXRestClientOptions(name, configure)`. It is registered
+`ConfigureXRestClientOptions(configure)`), then take `ConfigureXRestClientOptions(name, configure)`. `ConfigureXRestClientOptions(configure)` is `ConfigureAll`: it runs for every name in registration order, and again for each named client, so register it before the named configurations and make it assign values. A named client is registered
 keyed by its name only, so each client has its own retry, breaker and timeouts:
 
 ```csharp
@@ -684,11 +684,13 @@ builder.Services.AddXRestClientWithResilience("reports", (_, http) =>
 
 `Timeout.InfiniteTimeSpan` removes the client's own budget; `HttpClient.Timeout` (100 s by default) still applies.
 
+A retried method (GET) of a named client that inherits a shared `Retry` shares the budget between its attempts (10 min / 4 = 2.5 min per attempt by default): set `PerAttemptTimeout`, or `Retry = null`, for this client when one attempt may use the whole budget.
+
 ### `RestClientOptions`
 
 | Option | Default | Meaning |
 |--------|---------|---------|
-| `Timeout` | 30 s | Total budget of a send, every retry included (enforced by `RestClient`); positive, at most about 49.7 days (`ArgumentOutOfRangeException` otherwise); `Timeout.InfiniteTimeSpan`: no budget of the client's own (set `HttpClient.Timeout` too); the `HttpClient.Timeout` (100 s by default) and a handler's `ConnectTimeout` still apply, with the same `408` |
+| `Timeout` | 30 s | Total budget of a send, every retry included (enforced by `RestClient`); positive and at most about 49.7 days, or `Timeout.InfiniteTimeSpan` (no budget of the client's own: set `HttpClient.Timeout` too); `ArgumentOutOfRangeException` otherwise; the `HttpClient.Timeout` (100 s by default) and a handler's `ConnectTimeout` still apply, with the same `408` |
 | `PerAttemptTimeout` | `null` | Timeout of one attempt, for every method; without it a retried method gets `AttemptTimeout` and the others the whole budget; must be shorter than `Timeout` for retries to be reachable |
 | `AttemptTimeout` | (computed) | `PerAttemptTimeout` when set to a positive value; otherwise `Timeout` divided by the attempts (`MaxRetryAttempts + 1` when `Retry` is set, else 1), never below 1 s; infinite when `Timeout` is infinite and `PerAttemptTimeout` is not set |
 | `Retry` | `null` | Retry policy; `null` disables it |

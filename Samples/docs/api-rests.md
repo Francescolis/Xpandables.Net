@@ -209,7 +209,8 @@ IHttpClientBuilder AddXRestClient<TRestClient>([string name,] Action<IServicePro
 IHttpClientBuilder AddXRestClient<TRestClientService, TRestClient>([string name,] Action<IServiceProvider, HttpClient> configureClient)
     where TRestClientService : class, IRestClient where TRestClient : class, TRestClientService;
 IHttpClientBuilder AddXRestClientWithResilience(...same four shapes...);   // + AddResilienceHandler("RestClientResilience", ...)
-IServiceCollection ConfigureXRestClientOptions(this IServiceCollection services, Action<RestClientOptions> configure);
+IServiceCollection ConfigureXRestClientOptions(this IServiceCollection services, Action<RestClientOptions> configure);   // ConfigureAll: every name, in registration order
+IServiceCollection ConfigureXRestClientOptions(this IServiceCollection services, string name, Action<RestClientOptions> configure);   // one named client; its options start from the shared ones
 IServiceCollection AddXRestRequestComposers(this IServiceCollection services);   // 11 composers, NOT added by AddXRestClient
 IServiceCollection AddXRestResponseComposers(this IServiceCollection services);  // 6 composers, NOT added by AddXRestClient
 IServiceCollection AddXRestRequestInterceptor<TInterceptor>(this IServiceCollection services);   // transient
@@ -222,6 +223,7 @@ IServiceCollection AddXJsonSerializerContext<TJsonSerializerContext>(this IServi
 ```
 
 `AddXRestClient` = `AddHttpClient<IRestClient, RestClient>(configureClient)`: typed client, transient, handlers pooled.
+The named overloads (`AddXRestClient(name, ...)`, `AddXRestClientWithResilience(name, ...)`) register the client keyed by `name` only, with no typed client: resolve it with `GetRequiredKeyedService<IRestClient>(name)` or `[FromKeyedServices(name)]`. `ConfigureXRestClientOptions(name, configure)` configures it; its options start from the shared ones (`ConfigureXRestClientOptions(configure)`, a `ConfigureAll` that runs for every name in registration order: register it first and make it assign values). A retried method of a named client that inherits a shared `Retry` shares `Timeout` between its attempts: set `PerAttemptTimeout`, or `Retry = null`, when one attempt may use the whole budget.
 `RestClient` ctor (for custom clients):
 `RestClient(IRestRequestFactory requestBuilder, IRestResponseFactory responseBuilder, HttpClient httpClient, IRestAttributeProvider attributeProvider, IServiceProvider serviceProvider, IOptions<RestClientOptions>? options = null, ILogger<RestClient>? logger = null)`.
 
@@ -281,9 +283,9 @@ Microsoft.Extensions.Http 10 XML doc.) Without the composers or without `IJsonSe
 ```csharp
 public sealed class RestClientOptions
 {
-    public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(30);   // > 0, <= ~49.7 days
+    public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(30);   // > 0 and <= ~49.7 days, or Timeout.InfiniteTimeSpan (no budget of its own)
     public TimeSpan? PerAttemptTimeout { get; set; }
-    public TimeSpan AttemptTimeout { get; }   // PerAttemptTimeout, else Timeout / (MaxRetryAttempts + 1), min 1 s
+    public TimeSpan AttemptTimeout { get; }   // PerAttemptTimeout, else Timeout / (MaxRetryAttempts + 1), min 1 s; infinite when Timeout is infinite and PerAttemptTimeout is not set
     public RestRetryOptions? Retry { get; set; }                // null = no retry
     public RestCircuitBreakerOptions? CircuitBreaker { get; set; }
     public bool EnableLogging { get; set; } = true;
@@ -313,7 +315,7 @@ public sealed class RestCircuitBreakerOptions
 
 Resilience only applies with `AddXRestClientWithResilience(...)`. Retry handles the status list and exceptions (never a
 cancellation), only for `RetryableMethods` (POST/PATCH excluded by default), and honours the server's `Retry-After`
-(delta or date, clamped to `MaxDelay`). A per-attempt timeout is added only when `Retry` or `PerAttemptTimeout` is set.
+(delta or date, clamped to `MaxDelay`). A per-attempt timeout applies to a retried method (`AttemptTimeout`), `PerAttemptTimeout` to every method; it is added only when `Retry` or `PerAttemptTimeout` is set.
 Rejections: open circuit -> 503, per-attempt timeout -> 504, overall timeout -> 408.
 **409 is not retried** by the pipeline: an application-level "retry on concurrency 409" belongs in the load client (A8).
 For a load test measuring the API, keep resilience off (plain `AddXRestClient`) so every failure is counted.
