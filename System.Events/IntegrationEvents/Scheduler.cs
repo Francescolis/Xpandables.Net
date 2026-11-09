@@ -62,6 +62,9 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 	// sign of recovery; after it, the retries were delivered (by this or another instance) or parked.
 	private long _retriesDueTicks;
 
+	// When the next event waiting for its NotBefore is due (UTC ticks, 0 when unknown), as the last run found it.
+	private long _nextDueTicks;
+
 	// Ticks rather than a captured closure: a 'volatile Func<DateTime>' would allocate a
 	// delegate per failure to carry a single timestamp.
 	private long _circuitBreakerLastFailureTicks = DateTime.MinValue.Ticks;
@@ -120,11 +123,20 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 	public long ParkedEvents => Interlocked.Read(ref _parkedEvents);
 
 	/// <inheritdoc />
+	public DateTimeOffset? NextDueOn => Interlocked.Read(ref _nextDueTicks) is var ticks and > 0
+		? new DateTimeOffset(ticks, TimeSpan.Zero)
+		: null;
+
+	/// <inheritdoc />
 	public async Task<bool> ScheduleAsync(CancellationToken cancellationToken = default)
 	{
 		// Snapshot once. _options is replaced wholesale by the options monitor, so re-reading the
 		// field through a single run could mix values from two different configurations.
 		SchedulerOptions options = _options;
+
+		// Only a run that claimed tells the next due time: a disabled run or an open breaker must not leave an old one
+		// for the host to wake up on.
+		Interlocked.Exchange(ref _nextDueTicks, 0);
 
 		if (!options.IsEventSchedulerEnabled)
 		{
@@ -170,6 +182,9 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 						cancellationToken)
 					.ConfigureAwait(false);
 			}
+
+			claim = await ReleaseNotYetDueAsync(claim).ConfigureAwait(false);
+			Interlocked.Exchange(ref _nextDueTicks, claim.NextDueOn?.UtcTicks ?? 0);
 
 			if (claim.Events.Count == 0)
 			{
@@ -386,6 +401,63 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 				LogEventParked(_logger, @event.EventId, @event.GetType().Name, attempts);
 			}
 		}
+	}
+
+	// An event is never published before its NotBefore, whatever the store: one that claims it early (a store that ignores
+	// the rule) gets it back, and the next due time covers it.
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed release is logged: the events are reclaimed when their lease expires, and still not published early.")]
+	private async Task<OutboxClaim> ReleaseNotYetDueAsync(OutboxClaim claim)
+	{
+		DateTimeOffset now = _clock.GetUtcNow();
+		List<IIntegrationEvent>? due = null;
+		List<Guid>? early = null;
+		DateTimeOffset? nextDueOn = claim.NextDueOn;
+		for (int index = 0; index < claim.Events.Count; index++)
+		{
+			IIntegrationEvent @event = claim.Events[index];
+			if (@event.NotBefore is { } notBefore && notBefore > now)
+			{
+				early ??= [];
+				early.Add(@event.EventId);
+				nextDueOn = nextDueOn is { } known && known <= notBefore ? known : notBefore;
+				if (due is null)
+				{
+					due = new List<IIntegrationEvent>(claim.Events.Count);
+					for (int before = 0; before < index; before++)
+					{
+						due.Add(claim.Events[before]);
+					}
+				}
+			}
+			else
+			{
+				due?.Add(@event);
+			}
+		}
+
+		if (early is null)
+		{
+			return claim;
+		}
+
+		LogEventsClaimedBeforeDue(_logger, early.Count);
+		try
+		{
+			AsyncServiceScope releaseScope = _serviceScopeFactory.CreateAsyncScope();
+			await using (releaseScope.ConfigureAwait(false))
+			{
+				await releaseScope.ServiceProvider
+					.GetRequiredService<IOutboxStore>()
+					.ReleaseAsync(claim.ClaimId, early, CancellationToken.None)
+					.ConfigureAwait(false);
+			}
+		}
+		catch (Exception exception)
+		{
+			LogReleaseFailed(_logger, exception, early.Count);
+		}
+
+		return claim with { Events = due!, NextDueOn = nextDueOn };
 	}
 
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Shutdown must not fail on a release: unreleased events are reclaimed when their lease expires.")]

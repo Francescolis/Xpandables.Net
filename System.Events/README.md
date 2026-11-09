@@ -544,8 +544,8 @@ Integration events are usually enqueued by the aggregate store, in the append's 
 `IIntegrationEventEnricher`), and delivered by the [scheduler](#-background-scheduler). `EnqueueAsync`,
 `CompleteAsync` and `FailAsync` throw `ArgumentOutOfRangeException` for an empty list.
 
-- `ClaimAsync` takes, in insertion order, pending events, failed events whose retry is due, and events whose last
-  claim's lease expired (the worker died or hung). It returns at most 1000 events, with their attempt counts
+- `ClaimAsync` takes, in insertion order, pending events whose `NotBefore` is reached, failed events whose retry is
+  due, and events whose last claim's lease expired (the worker died or hung). It returns at most 1000 events, with their attempt counts
   (`OutboxClaim.AttemptCounts`). An event that cannot be read back (an `InvalidOperationException` or
   `ValidationException` from its converter) is failed at once, so it is retried and eventually parked.
 - `FailAsync` schedules the retry after `SchedulerOptions.EventRetryBaseDelay` (20 s), doubled per attempt up to
@@ -553,6 +553,38 @@ Integration events are usually enqueued by the aggregate store, in the append's 
   is not claimed again: it is *parked* (`CountParkedAsync(maxAttempts)` counts them).
 - `ReleaseAsync(claimId, eventIds)` returns claimed events that were never attempted: they are pending again and the
   attempt is not counted.
+
+### Scheduled events
+
+An integration event with a `NotBefore` waits in the outbox and is delivered once that time is reached. It is written
+in the transaction of the command that causes it, like any integration event, so the schedule exists only if the
+command committed:
+
+```csharp
+public sealed record ShipmentDue(Guid OrderId) : IntegrationEvent;
+
+// With the aggregate's events, in the append's transaction (or from a domain event consumer, through
+// IPendingIntegrationEvents):
+await orders.AppendAsync(order, [new ShipmentDue(order.Id) { NotBefore = order.ShipOn }], ct);
+```
+
+- **Storage.** `EnqueueAsync` stores `NotBefore` in UTC in the row's `NextAttemptOn`, and `ClaimAsync` takes a pending
+  row only once that time is reached; the existing `(Status, NextAttemptOn, Sequence)` index serves both. A waiting
+  event takes no place in a batch, and the events after it are not held up. `null`, `default` or a time already past
+  is delivered on the next run. Once claimed, the event follows the usual lease, retries and parking.
+- **On time.** A claim that does not fill its batch reports the next due time (`OutboxClaim.NextDueOn`); the hosted
+  scheduler runs then instead of at its next tick, so delivery does not wait for `SchedulerFrequency`.
+- **Whatever the store.** The scheduler never publishes an event before its `NotBefore`: a store of your own that
+  claims one early gets it back through `ReleaseAsync`, and a warning is logged.
+- **Cancelling.** Nothing to delete: the consumer reads the current state when the event arrives and does nothing
+  when the work is no longer due (the order was cancelled, the date moved).
+- **Repeating.** The consumer writes the next occurrence itself (`NotBefore = previous + period`), with the aggregate
+  it appends or with `IOutboxStore.EnqueueAsync`, both through the events unit of work. Register it with
+  `AddXInboxEventConsumer` (an `IInboxConsumer`) and the events unit of work: delivery is at least once, and an
+  occurrence delivered again — its completion was lost, its lease expired — would otherwise write a second next
+  occurrence, and the series would then run twice. The inbox records the receipt, the consumer's writes (the next
+  occurrence included) and the completion in one transaction, so the event delivered again is a `DUPLICATE` and
+  writes nothing.
 
 ### Inbox
 
@@ -725,6 +757,9 @@ once the failed events' retries are due). A run that throws also counts. Retries
   one. The periodic poll still runs, so a missed signal only delays delivery.
 - **Backlog.** `IScheduler.ScheduleAsync` returns `true` when the run claimed a full batch: more events may be waiting,
   and the host runs again at once instead of waiting for a signal or the next tick (a backoff still applies first).
+- **Scheduled events.** `IScheduler.NextDueOn` is the time the last run found for the next [scheduled
+  event](#scheduled-events); when it comes before the next tick, the host runs at that time (a signal still wakes it
+  sooner). An event claimed before its `NotBefore` is released, not published.
 - **Options.** Both the scheduler and the host read the options monitor: a configuration change applies from the next
   run.
 - **Clock.** A registered `TimeProvider` drives leases, retry times, timeouts, the breaker, the polling timer and the

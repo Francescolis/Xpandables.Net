@@ -100,6 +100,10 @@ public sealed class OutboxStore<
 			TDataEventOutbox entity = _converter.ConvertEventToData(@event);
 			entity.SetStatus(nameof(EventStatus.PENDING));
 			entity.CreatedOn = now;
+
+			// A pending row is claimable once NextAttemptOn is reached: a time already past is no wait. Always UTC: SQLite
+			// compares the stored text.
+			entity.NextAttemptOn = @event.NotBefore is { } notBefore && notBefore.UtcDateTime > now ? notBefore.UtcDateTime : null;
 			list.Add(entity);
 		}
 
@@ -123,11 +127,12 @@ public sealed class OutboxStore<
 		var claimId = Guid.NewGuid();
 		Expression<Func<TDataEventOutbox, bool>> claimable = Claimable(now, maxAttempts ?? int.MaxValue);
 
+		int take = Math.Min(maxEvents, MaxClaimBatch);
 		DataQuery<TDataEventOutbox, Guid> candidatesQuery = DataQuery
 			.For<TDataEventOutbox>()
 			.Where(claimable)
 			.OrderBy(e => e.Sequence)
-			.Take(Math.Min(maxEvents, MaxClaimBatch))
+			.Take(take)
 			.Select(e => e.KeyId);
 
 		var candidates = new List<Guid>();
@@ -137,9 +142,14 @@ public sealed class OutboxStore<
 			candidates.Add(candidate);
 		}
 
+		// A full batch runs again at once; otherwise the scheduler may wait for the next scheduled event instead of a tick.
+		DateTimeOffset? nextDueOn = candidates.Count < take
+			? await NextDueOnAsync(now, maxAttempts ?? int.MaxValue, cancellationToken).ConfigureAwait(false)
+			: null;
+
 		if (candidates.Count == 0)
 		{
-			return new OutboxClaim(claimId, []);
+			return new OutboxClaim(claimId, []) { NextDueOn = nextDueOn };
 		}
 
 		// The claim tests the eligibility again: a row another worker completed, failed or claimed since the read above
@@ -198,7 +208,29 @@ public sealed class OutboxStore<
 				.ConfigureAwait(false);
 		}
 
-		return new OutboxClaim(claimId, events) { AttemptCounts = attempts };
+		return new OutboxClaim(claimId, events) { AttemptCounts = attempts, NextDueOn = nextDueOn };
+	}
+
+	// The earliest time a pending event waiting for its NotBefore becomes claimable: one seek on (Status, NextAttemptOn).
+	private async Task<DateTimeOffset?> NextDueOnAsync(DateTime now, int attemptCeiling, CancellationToken cancellationToken)
+	{
+		DataQuery<TDataEventOutbox, DateTime?> query = DataQuery
+			.For<TDataEventOutbox>()
+			.Where(e => e.Status == nameof(EventStatus.PENDING)
+				&& e.NextAttemptOn != null
+				&& e.NextAttemptOn > now
+				&& e.ClaimId == null
+				&& e.AttemptCount < attemptCeiling)
+			.OrderBy(e => e.NextAttemptOn)
+			.Take(1)
+			.Select(e => e.NextAttemptOn);
+
+		await foreach (DateTime? due in _outboxRepository.QueryAsync(query, cancellationToken).ConfigureAwait(false))
+		{
+			return due is { } value ? StoredTime.ToOffset(value) : null;
+		}
+
+		return null;
 	}
 
 	/// <inheritdoc />
@@ -337,10 +369,11 @@ public sealed class OutboxStore<
 
 	private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
 
-	// Claimable: pending and unclaimed; failed and due; or claimed by a worker whose lease expired (it died or hung).
+	// Claimable: pending, unclaimed and past its NotBefore; failed and due; or claimed by a worker whose lease expired (it
+	// died or hung).
 	private static Expression<Func<TDataEventOutbox, bool>> Claimable(DateTime now, int attemptCeiling) =>
 		e => e.AttemptCount < attemptCeiling
-			&& ((e.Status == nameof(EventStatus.PENDING) && e.ClaimId == null)
+			&& ((e.Status == nameof(EventStatus.PENDING) && e.ClaimId == null && (e.NextAttemptOn == null || e.NextAttemptOn <= now))
 				|| (e.Status == nameof(EventStatus.ONERROR) && e.ClaimId == null && (e.NextAttemptOn == null || e.NextAttemptOn <= now))
 				|| (e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn <= now));
 

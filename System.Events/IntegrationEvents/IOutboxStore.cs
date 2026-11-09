@@ -56,6 +56,13 @@ public sealed record OutboxClaim(Guid ClaimId, IReadOnlyList<IIntegrationEvent> 
 	/// Gets the attempt count of each claimed event, this claim included.
 	/// </summary>
 	public IReadOnlyDictionary<Guid, int> AttemptCounts { get; init; } = new Dictionary<Guid, int>();
+
+	/// <summary>
+	/// Gets, when the claim did not fill its batch, the earliest time a pending event waiting for its
+	/// <see cref="IIntegrationEvent.NotBefore"/> becomes claimable: the scheduler runs then instead of at its next tick.
+	/// <see langword="null"/> when there is none, or when the store does not tell.
+	/// </summary>
+	public DateTimeOffset? NextDueOn { get; init; }
 }
 
 /// <summary>
@@ -72,6 +79,8 @@ public interface IOutboxStore
 	/// <summary>
 	/// Asynchronously enqueues one or more integration events for processing.
 	/// </summary>
+	/// <remarks>An event whose <see cref="IIntegrationEvent.NotBefore"/> is in the future is not claimed before that time.
+	/// The scheduler does not publish an event a store claims too early either: it releases it.</remarks>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the enqueue operation.</param>
 	/// <param name="events">An array of integration events to enqueue. Cannot be null or contain null elements.</param>
 	/// <returns>A task that represents the asynchronous enqueue operation.</returns>
@@ -95,8 +104,9 @@ public interface IOutboxStore
 	Task<IReadOnlyCollection<Guid>> FailAsync(IEnumerable<FailedOutboxEvent> failures, CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Claims up to <paramref name="maxEvents"/> events for <paramref name="lease"/>: pending events, failed events whose
-	/// retry is due, and events whose previous claim's lease expired. The claim counts as an attempt.
+	/// Claims up to <paramref name="maxEvents"/> events for <paramref name="lease"/>: pending events whose
+	/// <see cref="IIntegrationEvent.NotBefore"/> is reached, failed events whose retry is due, and events whose previous
+	/// claim's lease expired. The claim counts as an attempt.
 	/// </summary>
 	/// <param name="maxEvents">The maximum number of events to claim. Must be greater than zero.</param>
 	/// <param name="lease">How long the claimed events stay owned by the caller before another worker may reclaim them.</param>

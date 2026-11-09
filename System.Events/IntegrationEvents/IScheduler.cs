@@ -42,6 +42,13 @@ public interface IScheduler : IDisposable
 	/// derive this from exceptions alone: this count is what lets partial failures pace the retries.
 	/// </remarks>
 	int ConsecutiveFailures { get; }
+
+	/// <summary>
+	/// Gets the time the last run found for the next event waiting for its <see cref="IIntegrationEvent.NotBefore"/>:
+	/// the host runs again then when it comes before its next tick. <see langword="null"/> when there is none, or when the
+	/// last run claimed nothing to learn it from.
+	/// </summary>
+	DateTimeOffset? NextDueOn => null;
 }
 
 /// <summary>

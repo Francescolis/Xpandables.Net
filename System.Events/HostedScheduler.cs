@@ -249,6 +249,15 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 
 							runNow = await DelayOrSignalAsync(partialFailureDelay, stoppingToken).ConfigureAwait(false);
 						}
+						else if (!runNow
+							&& _scheduler.NextDueOn is { } nextDueOn
+							&& nextDueOn - _clock.GetUtcNow() is var untilDue
+							&& untilDue < period)
+						{
+							// An event waiting for its NotBefore falls due before the next tick: the run is at that time.
+							_ = await DelayOrSignalAsync(untilDue, stoppingToken).ConfigureAwait(false);
+							runNow = true;
+						}
 					}
 					catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
 					{

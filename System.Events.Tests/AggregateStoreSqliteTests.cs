@@ -208,6 +208,23 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 		Assert.Single(await DequeueAsync(provider));
 	}
 
+	[Fact] // written with the aggregate's events, it waits in the outbox until its time
+	public async Task Append_ScheduledIntegrationEvent_IsNotClaimedBeforeItsTime()
+	{
+		await using ServiceProvider provider = Build(new FailureSwitch(0));
+		DateTimeOffset notBefore = new(DateTimeOffset.UtcNow.AddHours(1).UtcTicks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, TimeSpan.Zero);
+
+		await using (Session session = new(provider))
+		{
+			await session.Store.AppendAsync(new SnapshotCounter(), [new InboxProbeEvent { NotBefore = notBefore }]);
+		}
+
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		OutboxClaim claim = await scope.ServiceProvider.GetRequiredService<IOutboxStore>().ClaimAsync(100, TimeSpan.FromMinutes(5));
+		Assert.Empty(claim.Events);
+		Assert.Equal(notBefore, claim.NextDueOn);
+	}
+
 	[Fact]
 	public async Task Append_ConsumerAddsPendingIntegrationEvent_LandsInThisOutbox()
 	{

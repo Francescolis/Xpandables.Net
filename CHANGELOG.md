@@ -89,6 +89,9 @@ None of these libraries falls back to reflection.
   delete, truncate), aggregates and `AggregateStore<TAggregate>`, aggregate state machines.
 - Outbox and inbox stores for integration events with idempotent inbox consumers, a hosted scheduler with retries,
   parking, concurrency limits, a circuit breaker and a health check.
+- Scheduled integration events: an event with a `NotBefore` is written with the command that causes it and delivered
+  once that time is reached; the hosted scheduler runs at the next due time instead of waiting for its tick, and never
+  publishes an event before its time, whatever the outbox store.
 - SQL scripts for the event tables on SQL Server, PostgreSQL and SQLite.
 
 ### Xpandables.EntityFramework
