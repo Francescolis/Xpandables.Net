@@ -40,16 +40,22 @@ public sealed class RestClientOptions
     /// Default is 30 seconds.
     /// </summary>
     /// <remarks>Enforced by <see cref="RestClient"/>, which returns a <c>408</c> failure when it elapses. The
-    /// <see cref="HttpClient.Timeout"/> of the underlying client (100 seconds by default) still applies.</remarks>
-    /// <exception cref="ArgumentOutOfRangeException">The value is not positive, or longer than a timer waits
+    /// <see cref="HttpClient.Timeout"/> of the underlying client (100 seconds by default) still applies.
+    /// A <see cref="Timeout"/> of <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> removes the client's own budget; set <see cref="HttpClient.Timeout"/> as well for a long-running client.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The value is neither positive nor <see cref="System.Threading.Timeout.InfiniteTimeSpan"/>, or longer than a timer waits
     /// (<see cref="uint.MaxValue"/> - 1 milliseconds, about 49.7 days).</exception>
     public TimeSpan Timeout
     {
         get;
         set
         {
-            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, TimeSpan.Zero);
-            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxTimeout);
+            // InfiniteTimeSpan: no budget of the client's own (HttpClient.Timeout still applies).
+            if (value != System.Threading.Timeout.InfiniteTimeSpan)
+            {
+                ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, TimeSpan.Zero);
+                ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxTimeout);
+            }
+
             field = value;
         }
     } = TimeSpan.FromSeconds(30);
@@ -67,6 +73,7 @@ public sealed class RestClientOptions
     /// <summary>
     /// Gets the effective per-attempt timeout: <see cref="PerAttemptTimeout"/> when set to a positive value, otherwise
     /// <see cref="Timeout"/> divided across the attempts the retry policy allows, never below one second.
+    /// It is <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> when <see cref="Timeout"/> is infinite and <see cref="PerAttemptTimeout"/> is not set.
     /// </summary>
     public TimeSpan AttemptTimeout
     {
@@ -75,6 +82,12 @@ public sealed class RestClientOptions
             if (PerAttemptTimeout is { } configured && configured > TimeSpan.Zero)
             {
                 return configured;
+            }
+
+            // No overall budget to divide: one attempt is as long as the whole request.
+            if (Timeout == System.Threading.Timeout.InfiniteTimeSpan)
+            {
+                return System.Threading.Timeout.InfiniteTimeSpan;
             }
 
             int attempts = Retry is { MaxRetryAttempts: > 0 } retry ? retry.MaxRetryAttempts + 1 : 1;

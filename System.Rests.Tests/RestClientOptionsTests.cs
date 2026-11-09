@@ -90,6 +90,34 @@ public sealed class RestClientOptionsTests
     }
 
     [Fact]
+    public void Timeout_Infinite_IsAccepted()
+    {
+        var options = new RestClientOptions { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+
+        Assert.Equal(System.Threading.Timeout.InfiniteTimeSpan, options.Timeout);
+        Assert.Equal(System.Threading.Timeout.InfiniteTimeSpan, options.AttemptTimeout);
+    }
+
+    [Fact]
+    public void Timeout_Infinite_WithAnExplicitAttemptTimeout_KeepsIt()
+    {
+        var options = new RestClientOptions
+        {
+            Timeout = System.Threading.Timeout.InfiniteTimeSpan,
+            PerAttemptTimeout = TimeSpan.FromMinutes(2),
+            Retry = new RestRetryOptions()
+        };
+
+        Assert.Equal(TimeSpan.FromMinutes(2), options.AttemptTimeout);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public void Timeout_ZeroOrNegative_Throws(int seconds) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RestClientOptions { Timeout = TimeSpan.FromSeconds(seconds) });
+
+    [Fact]
     public void RestClientOptions_ShouldBeSettable()
     {
         var retry = new RestRetryOptions();
