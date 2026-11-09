@@ -1042,4 +1042,17 @@ public sealed class ResultTests
 			typeof(Result<string>).GetProperties().Where(property => property.Name == nameof(Result.IsSuccess)),
 			property => property.IsDefined(typeof(System.Diagnostics.CodeAnalysis.MemberNotNullWhenAttribute), inherit: true));
 	}
+
+	[Fact]
+	public void Serialized_WithoutTheDerivedFlags()
+	{
+		string json = System.Text.Json.JsonSerializer.Serialize(new Result(), new System.Text.Json.JsonSerializerOptions
+		{
+			TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver()
+		});
+
+		Assert.DoesNotContain("IsSuccess", json, StringComparison.Ordinal);
+		Assert.DoesNotContain("IsInformational", json, StringComparison.Ordinal);
+		Assert.DoesNotContain("IsFailure", json, StringComparison.Ordinal);
+	}
 }

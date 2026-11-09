@@ -64,16 +64,22 @@ public partial class Result : IEquatable<Result>
 	/// <summary>
 	/// Indicates whether the operation was successful based on the HTTP status code.
 	/// </summary>
+	/// <remarks>Derived from <see cref="StatusCode"/>: not serialized.</remarks>
+	[JsonIgnore]
 	public bool IsSuccess => StatusCode.IsSuccess;
 
 	/// <summary>
 	/// Indicates whether the operation represents an informational response based on the HTTP status code.
 	/// </summary>
+	/// <remarks>Derived from <see cref="StatusCode"/>: not serialized.</remarks>
+	[JsonIgnore]
 	public bool IsInformational => StatusCode.IsInformational;
 
 	/// <summary>
 	/// Indicates whether the operation failed based on the HTTP status code.
 	/// </summary>
+	/// <remarks>Derived from <see cref="StatusCode"/>: not serialized.</remarks>
+	[JsonIgnore]
 	public bool IsFailure => StatusCode.IsFailure;
 
 	/// <summary>
