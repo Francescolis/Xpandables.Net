@@ -59,8 +59,8 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 			{
 				await response.Content.LoadIntoBufferAsync(cancellationToken).ConfigureAwait(false);
 				stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-				start = stream.CanSeek ? stream.Position : 0;
-				// Buffered, so seekable and of a known size: the buffer is rented whole, with no growth.
+				start = stream.Position;
+				// Once buffered, the stream is the buffer itself: seekable, of a known size, rented whole.
 				buffer = ArrayPool<byte>.Shared.Rent((int)Math.Max(1, stream.Length - start));
 				int read;
 				while (length < buffer.Length
@@ -74,10 +74,7 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 		}
 		finally
 		{
-			if (stream is { CanSeek: true })
-			{
-				stream.Position = start;
-			}
+			stream?.Position = start;
 
 			if (buffer is not null)
 			{
@@ -111,9 +108,10 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 	// that text is both the failure message and the source of the excerpt. A body in another charset is decoded with it.
 	private RestResponse Compose(HttpResponseMessage response, ReadOnlySpan<byte> body, Encoding? charset)
 	{
-		if (charset is null && body.StartsWith(Utf8Bom))
+		ReadOnlySpan<byte> preamble = (charset ?? Encoding.UTF8).Preamble;
+		if (body.StartsWith(preamble))
 		{
-			body = body[Utf8Bom.Length..];
+			body = body[preamble.Length..];
 		}
 
 		if (body.Length == 0)
@@ -153,13 +151,11 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 	}
 
 	private static HttpRequestException Failure(HttpResponseMessage response, ReadOnlySpan<char> excerpt, bool truncated) =>
-		new(excerpt.IsEmpty
+		new(excerpt.IsEmpty && !truncated
 				? $"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase})."
 				: $"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase}). {excerpt}{(truncated ? "…[truncated]" : "")}",
 			inner: null,
 			statusCode: response.StatusCode);
-
-	private static ReadOnlySpan<byte> Utf8Bom => [0xEF, 0xBB, 0xBF];
 
 	// Whether the first byte after white space is '{'.
 	private static bool IsJsonObject(ReadOnlySpan<byte> body)

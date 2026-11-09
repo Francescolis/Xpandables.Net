@@ -194,14 +194,14 @@ public sealed class ProblemDetailsReadTests
 
 	[Theory]
 	[InlineData(" \r\n{\"title\":\"T\",\"status\":409,\"detail\":\"D\"}")]
-	[InlineData("﻿{\"title\":\"T\",\"status\":409,\"detail\":\"D\"}")]
+	[InlineData("\uFEFF{\"title\":\"T\",\"status\":409,\"detail\":\"D\"}")]
 	[InlineData("{\"title\":\"T\",\"status\":409,\"instance\":\"/orders/7\",\"errors\":{\"a\":[\"b\"]},\"x\":1}")]
 	[InlineData("{oops")]
 	[InlineData("plain text")]
 	public void Utf8Content_ReadsLikeTheStringContent(string text)
 	{
 		// The string path reads the BOM as text (ReadAsStringAsync strips it before it gets there), so it is compared without.
-		string expectedText = text.TrimStart('﻿');
+		string expectedText = text.TrimStart('\uFEFF');
 		Result fromBytes = ((ReadOnlySpan<byte>)Encoding.UTF8.GetBytes(text)).ToResult();
 		Result fromString = expectedText.ToResult();
 

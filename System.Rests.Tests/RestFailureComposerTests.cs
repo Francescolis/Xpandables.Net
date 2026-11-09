@@ -141,13 +141,40 @@ public sealed class RestFailureComposerTests
 	public async Task Body_StaysReadableAfterTheComposer()
 	{
 		const string body = """{"title":"Conflit","status":409}""";
-		var message = new HttpResponseMessage(HttpStatusCode.Conflict) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+		var message = new HttpResponseMessage(HttpStatusCode.Conflict)
+		{
+			Content = new StreamContent(new ForwardOnlyStream(Encoding.UTF8.GetBytes(body))),
+		};
 		var composer = new RestResponseFailureComposer();
 
 		(await composer.ComposeAsync(new RestResponseContext { Message = message, Request = new Plain() })).Dispose();
 
+		Assert.Equal(0, (await message.Content.ReadAsStreamAsync()).Position);
 		Assert.Equal(body, await message.Content.ReadAsStringAsync());
-		Assert.Equal(body, await message.Content.ReadAsStringAsync());
+	}
+
+	[Fact]
+	public async Task Body_InUtf16_LosesItsByteOrderMark()
+	{
+		var content = new ByteArrayContent([.. Encoding.Unicode.Preamble.ToArray(), .. Encoding.Unicode.GetBytes("café fermé")]);
+		content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/plain") { CharSet = "utf-16" };
+		var message = new HttpResponseMessage(HttpStatusCode.Conflict) { ReasonPhrase = "Conflict", Content = content };
+		var composer = new RestResponseFailureComposer();
+
+		using RestResponse response = await composer.ComposeAsync(new RestResponseContext { Message = message, Request = new Plain() });
+
+		Assert.Equal("café fermé", response.Result.Title);
+		Assert.Equal($"{Prefix}409 (Conflict). café fermé", response.Result.Exception!.Message);
+	}
+
+	[Theory]
+	[InlineData("plain text")]
+	[InlineData("""{"a":"é"}""")]
+	public async Task Body_WithNoRoomForAnExcerpt_StillMarksTheTruncation(string body)
+	{
+		using RestResponse response = await ComposeAsync(body, maxBodyLength: 0);
+
+		Assert.Equal($"{Prefix}409 (Conflict). …[truncated]", response.Result.Exception!.Message);
 	}
 
 	[Fact]
@@ -171,7 +198,7 @@ public sealed class RestFailureComposerTests
 	}
 
 	[Fact]
-	public async Task UnbufferedBody_OfUnknownLength_LargerThanTheFirstBuffer_IsReadWhole()
+	public async Task UnbufferedBody_OfUnknownLength_IsBufferedAndReadWhole()
 	{
 		string body = new('x', 20_000);
 		var message = new HttpResponseMessage(HttpStatusCode.Conflict)
