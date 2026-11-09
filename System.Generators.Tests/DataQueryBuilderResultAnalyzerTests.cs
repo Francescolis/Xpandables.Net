@@ -362,35 +362,336 @@ public sealed class DataQueryBuilderResultAnalyzerTests
 		Assert.Empty(await FixActionsAsync(source));
 	}
 
-	private static async Task<string> FixAsync(string source)
+	[Fact]
+	public async Task Fix_AssignsAnExpressionBodiedMember_AndAPublicSetterProperty()
 	{
-		(Document document, List<CodeAction> actions) = await ActionsAsync(source);
-		CodeAction action = Assert.Single(actions);
-		Assert.Equal("Assign the result", action.Title);
-		ApplyChangesOperation operation = Assert.IsType<ApplyChangesOperation>(Assert.Single(await action.GetOperationsAsync(CancellationToken.None)));
-		return (await operation.ChangedSolution.GetDocument(document.Id)!.GetTextAsync()).ToString();
+		const string source = """
+			using System.Data;
+
+			public sealed class App
+			{
+				private DataQueryBuilder<string> _query = null!;
+
+				public void Run() => _query.Where(s => s.Length > 0);
+			}
+			""";
+
+		Assert.Contains("=> _query = _query.Where(s => s.Length > 0);", await FixAsync(source), StringComparison.Ordinal);
+
+		const string property = """
+			using System.Data;
+
+			public sealed class App
+			{
+				public DataQueryBuilder<string> Query { get; set; } = null!;
+
+				public void Run()
+				{
+					Query.Where(s => s.Length > 0);
+				}
+			}
+			""";
+
+		Assert.Contains("Query = Query.Where(s => s.Length > 0);", await FixAsync(property), StringComparison.Ordinal);
 	}
 
-	private static async Task<List<CodeAction>> FixActionsAsync(string source) => (await ActionsAsync(source)).Actions;
-
-	private static async Task<(Document Document, List<CodeAction> Actions)> ActionsAsync(string source)
+	[Fact]
+	public async Task Fix_AssignsARefParameter_AndThisMember()
 	{
-		var workspace = new AdhocWorkspace();
+		const string refParameter = """
+			using System.Data;
+
+			public static class App
+			{
+				public static void Run(ref DataQueryBuilder<string> query)
+				{
+					query.Take(2);
+				}
+			}
+			""";
+
+		Assert.Contains("query = query.Take(2);", await FixAsync(refParameter), StringComparison.Ordinal);
+
+		const string thisMember = """
+			using System.Data;
+
+			public sealed class App
+			{
+				private DataQueryBuilder<string> _query = null!;
+
+				public void Run()
+				{
+					this._query.Take(2);
+				}
+			}
+			""";
+
+		Assert.Contains("this._query = this._query.Take(2);", await FixAsync(thisMember), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task Fix_AssignsANestedConditionalAccess_OnANullableLocal()
+	{
+		const string source = """
+			using System.Data;
+
+			public static class App
+			{
+				public static object? Run(DataQueryBuilder<string>? start)
+				{
+					DataQueryBuilder<string>? query = start;
+					query?.Where(s => s.Length > 0)?.Take(3);
+					return query?.Build();
+				}
+			}
+			""";
+
+		Assert.Contains("query = query?.Where(s => s.Length > 0)?.Take(3);", await FixAsync(source), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task Fix_KeepsTheLeadingCommentAndIndentation()
+	{
+		const string source = """
+			using System.Data;
+
+			public static class App
+			{
+				public static object Run(DataQueryBuilder<string> start)
+				{
+					DataQueryBuilder<string> query = start;
+					// note
+					query.Take(3);
+					return query.Build();
+				}
+			}
+			""";
+
+		string fixedSource = await FixAsync(source);
+
+		Assert.Contains("\t\t// note\n\t\tquery = query.Take(3);", fixedSource.Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task FixAll_AssignsEveryDroppedStatement()
+	{
+		const string source = """
+			using System.Data;
+
+			public static class App
+			{
+				public static object Run(DataQueryBuilder<string> start)
+				{
+					DataQueryBuilder<string> query = start;
+					query.Take(3);
+					query.Where(s => s.Length > 0);
+					return query.Build();
+				}
+			}
+			""";
+
+		using var workspace = new AdhocWorkspace();
+		Document document = CreateDocument(workspace, source);
+		ImmutableArray<Diagnostic> located = await LocatedAsync(document, source);
+		Assert.Equal(2, located.Length);
+
+		var fix = new DataQueryBuilderResultCodeFix();
+		var context = new FixAllContext(
+			document,
+			fix,
+			FixAllScope.Document,
+			"Assign the result",
+			["XDQ004"],
+			new FixedDiagnostics(located),
+			CancellationToken.None);
+		CodeAction? action = await fix.GetFixAllProvider()!.GetFixAsync(context);
+		Assert.NotNull(action);
+		ApplyChangesOperation operation = Assert.IsType<ApplyChangesOperation>(Assert.Single(await action.GetOperationsAsync(CancellationToken.None)));
+		string fixedSource = (await operation.ChangedSolution.GetDocument(document.Id)!.GetTextAsync()).ToString();
+
+		Assert.Contains("query = query.Take(3);", fixedSource, StringComparison.Ordinal);
+		Assert.Contains("query = query.Where(s => s.Length > 0);", fixedSource, StringComparison.Ordinal);
+		AssertCompiles(fixedSource);
+	}
+
+	[Fact]
+	public async Task Fix_IsNotOffered_ForReadOnlyFieldsForeachLocalsAndInitOnlyProperties()
+	{
+		const string readOnlyField = """
+			using System.Data;
+
+			public sealed class App
+			{
+				private readonly DataQueryBuilder<string> _query = null!;
+
+				public void Run()
+				{
+					_query.Take(1);
+				}
+			}
+			""";
+
+		const string foreachLocal = """
+			using System.Data;
+
+			public static class App
+			{
+				public static void Run(DataQueryBuilder<string>[] queries)
+				{
+					foreach (DataQueryBuilder<string> query in queries)
+					{
+						query.Take(1);
+					}
+				}
+			}
+			""";
+
+		const string initOnly = """
+			using System.Data;
+
+			public sealed class App
+			{
+				public DataQueryBuilder<string> Query { get; init; } = null!;
+
+				public void Run()
+				{
+					Query.Take(1);
+				}
+			}
+			""";
+
+		Assert.Empty(await FixActionsAsync(readOnlyField));
+		Assert.Empty(await FixActionsAsync(foreachLocal));
+		Assert.Empty(await FixActionsAsync(initOnly));
+	}
+
+	[Fact]
+	public async Task Fix_IsNotOffered_ForAPrivateSetterOfAnotherType()
+	{
+		const string source = """
+			using System.Data;
+
+			public sealed class Holder
+			{
+				public DataQueryBuilder<string> Query { get; private set; } = null!;
+			}
+
+			public static class App
+			{
+				public static void Run(Holder holder)
+				{
+					holder.Query.Take(1);
+				}
+			}
+			""";
+
+		Assert.Empty(await FixActionsAsync(source));
+	}
+
+	[Fact]
+	public async Task Fix_IsNotOffered_ForAMemberOfAByValueStruct()
+	{
+		const string source = """
+			using System.Data;
+
+			public struct Box
+			{
+				public DataQueryBuilder<string> Query;
+			}
+
+			public static class App
+			{
+				public static void Run(Box box)
+				{
+					box.Query.Take(1);
+				}
+			}
+			""";
+
+		Assert.Empty(await FixActionsAsync(source));
+	}
+
+	[Fact]
+	public async Task Fix_IsNotOffered_WhenAConditionalAccessWouldAssignToANonNullableTarget()
+	{
+		const string source = """
+			using System.Data;
+
+			public static class App
+			{
+				public static object Run(DataQueryBuilder<string> start)
+				{
+					DataQueryBuilder<string> query = start;
+					query?.Take(1);
+					return query.Build();
+				}
+			}
+			""";
+
+		Assert.Empty(await FixActionsAsync(source));
+	}
+
+	private sealed class FixedDiagnostics(ImmutableArray<Diagnostic> diagnostics) : FixAllContext.DiagnosticProvider
+	{
+		public override Task<IEnumerable<Diagnostic>> GetAllDiagnosticsAsync(Project project, CancellationToken cancellationToken) => Task.FromResult<IEnumerable<Diagnostic>>(diagnostics);
+
+		public override Task<IEnumerable<Diagnostic>> GetDocumentDiagnosticsAsync(Document document, CancellationToken cancellationToken) => Task.FromResult<IEnumerable<Diagnostic>>(diagnostics);
+
+		public override Task<IEnumerable<Diagnostic>> GetProjectDiagnosticsAsync(Project project, CancellationToken cancellationToken) => Task.FromResult<IEnumerable<Diagnostic>>([]);
+	}
+
+	private static async Task<string> FixAsync(string source)
+	{
+		using var workspace = new AdhocWorkspace();
+		Document document = CreateDocument(workspace, source);
+		CodeAction action = Assert.Single(await RegisterAsync(document, source));
+		Assert.Equal("Assign the result", action.Title);
+		ApplyChangesOperation operation = Assert.IsType<ApplyChangesOperation>(Assert.Single(await action.GetOperationsAsync(CancellationToken.None)));
+		string fixedSource = (await operation.ChangedSolution.GetDocument(document.Id)!.GetTextAsync()).ToString();
+		AssertCompiles(fixedSource);
+		return fixedSource;
+	}
+
+	private static async Task<List<CodeAction>> FixActionsAsync(string source)
+	{
+		using var workspace = new AdhocWorkspace();
+		return await RegisterAsync(CreateDocument(workspace, source), source);
+	}
+
+	private static async Task<List<CodeAction>> RegisterAsync(Document document, string source)
+	{
+		ImmutableArray<Diagnostic> located = await LocatedAsync(document, source);
+		var fix = new DataQueryBuilderResultCodeFix();
+		Assert.Contains("XDQ004", fix.FixableDiagnosticIds);
+		var actions = new List<CodeAction>();
+		await fix.RegisterCodeFixesAsync(new CodeFixContext(document, Assert.Single(located), (action, _) => actions.Add(action), CancellationToken.None));
+		return actions;
+	}
+
+	private static Document CreateDocument(AdhocWorkspace workspace, string source)
+	{
 		Project project = workspace.AddProject("App", LanguageNames.CSharp)
 			.WithCompilationOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable))
 			.AddMetadataReferences(References());
 		project = project.AddDocument("Stubs.cs", SourceText.From(Stubs)).Project;
-		Document document = project.AddDocument("App.cs", SourceText.From(source));
+		return project.AddDocument("App.cs", SourceText.From(source));
+	}
 
-		Diagnostic diagnostic = Assert.Single(await DiagnosticsAsync(source));
+	private static async Task<ImmutableArray<Diagnostic>> LocatedAsync(Document document, string source)
+	{
 		SyntaxTree tree = (await document.GetSyntaxTreeAsync())!;
-		Diagnostic located = Diagnostic.Create(diagnostic.Descriptor, Location.Create(tree, diagnostic.Location.SourceSpan), diagnostic.GetMessage());
+		return [.. (await DiagnosticsAsync(source)).Select(d => Diagnostic.Create(d.Descriptor, Location.Create(tree, d.Location.SourceSpan), d.GetMessage()))];
+	}
 
-		var fix = new DataQueryBuilderResultCodeFix();
-		Assert.Contains("XDQ004", fix.FixableDiagnosticIds);
-		var actions = new List<CodeAction>();
-		await fix.RegisterCodeFixesAsync(new CodeFixContext(document, located, (action, _) => actions.Add(action), CancellationToken.None));
-		return (document, actions);
+	private static void AssertCompiles(string source)
+	{
+		CSharpCompilation compilation = CSharpCompilation.Create(
+			"fixed",
+			[CSharpSyntaxTree.ParseText(source), CSharpSyntaxTree.ParseText(Stubs)],
+			References(),
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+
+		Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error || d.Id.StartsWith("CS86", StringComparison.Ordinal)));
 	}
 
 	private static async Task<ImmutableArray<Diagnostic>> DiagnosticsAsync(string source, bool withStubs = true)

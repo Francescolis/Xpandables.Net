@@ -98,18 +98,31 @@ public sealed class DataQueryBuilderResultCodeFix : CodeFixProvider
 
 	private static bool IsAssignable(SemanticModel model, ExpressionSyntax target, ExpressionSyntax dropped, CancellationToken cancellationToken)
 	{
-		ITypeSymbol? targetType = model.GetSymbolInfo(target, cancellationToken).Symbol switch
+		ISymbol? symbol = model.GetSymbolInfo(target, cancellationToken).Symbol;
+		ITypeSymbol? targetType = symbol switch
 		{
-			ILocalSymbol { IsConst: false, IsUsing: false, IsForEach: false, RefKind: RefKind.None or RefKind.Ref } local => local.Type,
+			ILocalSymbol { IsConst: false, IsUsing: false, IsForEach: false, IsFixed: false, RefKind: RefKind.None or RefKind.Ref } local => local.Type,
 			IParameterSymbol { RefKind: RefKind.Ref or RefKind.Out } parameter => parameter.Type,
 			IFieldSymbol { IsReadOnly: false, IsConst: false } field => field.Type,
-			IPropertySymbol { SetMethod: { IsInitOnly: false } } property => property.Type,
+			IPropertySymbol { SetMethod: { IsInitOnly: false } setter } property when model.IsAccessible(dropped.SpanStart, setter) => property.Type,
 			_ => null,
 		};
 
+		// A member of a value-type receiver (s.Query, this.Query in a struct) is assigned on a copy or in a readonly context.
+		if (targetType is null
+			|| (target is MemberAccessExpressionSyntax access && !symbol!.IsStatic && model.GetTypeInfo(access.Expression, cancellationToken).Type?.IsValueType == true))
+		{
+			return false;
+		}
+
+		// query?.Where(...) is null when query is: assigning it to a non-nullable target warns (CS8600/CS8601).
+		if (dropped is ConditionalAccessExpressionSyntax && targetType.NullableAnnotation == NullableAnnotation.NotAnnotated)
+		{
+			return false;
+		}
+
 		ITypeSymbol? resultType = model.GetTypeInfo(dropped, cancellationToken).Type;
-		return targetType is not null
-			&& resultType is not null
+		return resultType is not null
 			&& SymbolEqualityComparer.Default.Equals(targetType.WithNullableAnnotation(NullableAnnotation.None), resultType.WithNullableAnnotation(NullableAnnotation.None));
 	}
 
