@@ -111,17 +111,21 @@ public sealed class DataQueryBuilderResultCodeFix : CodeFixProvider
 		INamedTypeSymbol? within = model.GetEnclosingSymbol(dropped.SpanStart, cancellationToken)?.ContainingType;
 		ITypeSymbol? throughType = target is MemberAccessExpressionSyntax receiver ? model.GetTypeInfo(receiver.Expression, cancellationToken).Type : null;
 
+		if (within is null)
+		{
+			return false;
+		}
+
 		// A setter is reached through its receiver: a protected one is not accessible through a base-typed receiver (CS1540).
 		if (targetType is not null
 			&& symbol is IPropertySymbol { SetMethod: { } setter }
-			&& within is not null
 			&& !model.Compilation.IsSymbolAccessibleWithin(setter, within, setter.IsStatic ? null : throughType))
 		{
 			return false;
 		}
 
 		// A bare field or property of a struct is assigned on the copy `this` refers to, and fails in a readonly context (CS1648).
-		if (targetType is not null && target is IdentifierNameSyntax && symbol is (IFieldSymbol or IPropertySymbol) and { IsStatic: false } && within?.IsValueType == true)
+		if (targetType is not null && target is IdentifierNameSyntax && symbol is (IFieldSymbol or IPropertySymbol) and { IsStatic: false } && within.IsValueType)
 		{
 			return false;
 		}

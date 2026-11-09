@@ -674,6 +674,28 @@ public sealed class DataQueryBuilderResultAnalyzerTests
 		Assert.Empty(await FixActionsAsync(source));
 	}
 
+	[Theory]
+	[InlineData("this.Query.Take(1);", "this.Query = this.Query.Take(1);")]
+	[InlineData("Query.Take(1);", "Query = Query.Take(1);")]
+	public async Task Fix_AssignsAProtectedSetterProperty_ThroughThisAndImplicitThis(string dropped, string expected)
+	{
+		string source = $$"""
+			using System.Data;
+
+			public class App
+			{
+				public DataQueryBuilder<string> Query { get; protected set; } = null!;
+
+				public void Run()
+				{
+					{{dropped}}
+				}
+			}
+			""";
+
+		Assert.Contains(expected, await FixAsync(source), StringComparison.Ordinal);
+	}
+
 	private sealed class FixedDiagnostics(ImmutableArray<Diagnostic> diagnostics) : FixAllContext.DiagnosticProvider
 	{
 		public override Task<IEnumerable<Diagnostic>> GetAllDiagnosticsAsync(Project project, CancellationToken cancellationToken) => Task.FromResult<IEnumerable<Diagnostic>>(diagnostics);
