@@ -84,13 +84,43 @@ public sealed class DataQueryBuilderResultAnalyzer : DiagnosticAnalyzer
 			operation = conditional.WhenNotNull;
 		}
 
+		if (operation is IAwaitOperation await)
+		{
+			// await Helper(query); / await Helper(query).ConfigureAwait(false);: the awaited result is the builder.
+			if (IsBuilder(await.Type, builder))
+			{
+				context.ReportDiagnostic(Diagnostic.Create(_droppedResult, await.Syntax.GetLocation(), AwaitedName(await.Operation)));
+			}
+
+			return;
+		}
+
+		// Helper(query); returning Task<DataQueryBuilder<T>> or ValueTask<DataQueryBuilder<T>>: the builder is lost with the task.
 		if (operation is not IInvocationOperation invocation
 			|| invocation.Type is not INamedTypeSymbol returned
-			|| !SymbolEqualityComparer.Default.Equals(returned.OriginalDefinition, builder))
+			|| !(IsBuilder(returned, builder) || IsTaskOfBuilder(returned, builder)))
 		{
 			return;
 		}
 
 		context.ReportDiagnostic(Diagnostic.Create(_droppedResult, invocation.Syntax.GetLocation(), invocation.TargetMethod.Name));
+	}
+
+	private static bool IsBuilder(ITypeSymbol? type, INamedTypeSymbol builder)
+		=> type is INamedTypeSymbol named && SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, builder);
+
+	private static bool IsTaskOfBuilder(INamedTypeSymbol type, INamedTypeSymbol builder)
+		=> type is { Arity: 1, Name: "Task" or "ValueTask", ContainingNamespace: { Name: "Tasks", ContainingNamespace: { Name: "Threading", ContainingNamespace.Name: "System" } } }
+			&& IsBuilder(type.TypeArguments[0], builder);
+
+	// The method awaited, skipping a trailing ConfigureAwait.
+	private static string AwaitedName(IOperation awaited)
+	{
+		if (awaited is IInvocationOperation { TargetMethod.Name: "ConfigureAwait", Instance: { } inner })
+		{
+			awaited = inner;
+		}
+
+		return awaited is IInvocationOperation invocation ? invocation.TargetMethod.Name : "the awaited call";
 	}
 }
