@@ -37,11 +37,11 @@ public sealed class DataQueryBuilderResultAnalyzer : DiagnosticAnalyzer
 	private static readonly DiagnosticDescriptor _droppedResult = new(
 		"XDQ004",
 		"DataQueryBuilder result is discarded",
-		"The DataQueryBuilder returned by {0} is discarded: the builder is immutable, so this call changes nothing. Assign it (query = query.{0}(...)).",
+		"The DataQueryBuilder returned by {0} is discarded: the builder is immutable, so this call changes nothing. Assign the builder it returns (query = query.Where(...); query = Helper(query)).",
 		"Usage",
 		DiagnosticSeverity.Error,
 		isEnabledByDefault: true,
-		description: "DataQueryBuilder<TData> returns a new builder from every method and leaves the one it was called on unchanged: a call whose builder is dropped — a builder method, an extension or a helper returning the builder — has no effect.");
+		description: "DataQueryBuilder<TData> returns a new builder from every method and leaves the one it was called on unchanged: a call whose builder is dropped — a builder method, an extension or a helper returning the builder — has no effect: assign the builder it returns.");
 
 	/// <inheritdoc/>
 	public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = [_droppedResult];
@@ -77,8 +77,13 @@ public sealed class DataQueryBuilderResultAnalyzer : DiagnosticAnalyzer
 			return;
 		}
 
-		// query?.Where(...): the statement is the conditional access, the call is what it does when the receiver is not null.
-		IOperation operation = statement.Operation is IConditionalAccessOperation conditional ? conditional.WhenNotNull : statement.Operation;
+		// query?.Where(...), holder?.Query?.Where(...): the statement is the conditional access, the call is what it does when the receiver is not null.
+		IOperation operation = statement.Operation;
+		while (operation is IConditionalAccessOperation conditional)
+		{
+			operation = conditional.WhenNotNull;
+		}
+
 		if (operation is not IInvocationOperation invocation
 			|| invocation.Type is not INamedTypeSymbol returned
 			|| !SymbolEqualityComparer.Default.Equals(returned.OriginalDefinition, builder))

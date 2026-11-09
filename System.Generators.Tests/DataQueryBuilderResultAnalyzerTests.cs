@@ -131,6 +131,75 @@ public sealed class DataQueryBuilderResultAnalyzerTests
 	}
 
 	[Fact]
+	public async Task DroppedNestedConditionalAccessResult_IsReported()
+	{
+		const string source = """
+			using System.Data;
+
+			public sealed class Holder
+			{
+				public DataQueryBuilder<string>? Query { get; set; }
+			}
+
+			public static class App
+			{
+				public static void Run(Holder? holder)
+				{
+					holder?.Query?.Where(s => s.Length > 0);
+				}
+			}
+			""";
+
+		Diagnostic diagnostic = Assert.Single(await DiagnosticsAsync(source));
+
+		Assert.Contains("Where", diagnostic.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task UnrelatedVoidWhere_IsNotReported()
+	{
+		const string source = """
+			using System.Data;
+
+			public sealed class Other
+			{
+				public void Where(int x) { }
+			}
+
+			public static class App
+			{
+				public static void Run(Other other, DataQueryBuilder<string> query)
+				{
+					other.Where(1);
+					_ = query.Build();
+				}
+			}
+			""";
+
+		Assert.Empty(await DiagnosticsAsync(source));
+	}
+
+	[Fact]
+	public async Task UsedConditionalAccessResults_AreNotReported()
+	{
+		const string source = """
+			using System.Data;
+
+			public static class App
+			{
+				public static object? Run(DataQueryBuilder<string>? query)
+				{
+					var x = query?.Where(s => s.Length > 0);
+					query = query?.Where(s => s.Length > 1)!;
+					return x;
+				}
+			}
+			""";
+
+		Assert.Empty(await DiagnosticsAsync(source));
+	}
+
+	[Fact]
 	public async Task DroppedChain_IsReportedOnce()
 	{
 		const string source = """
