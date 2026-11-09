@@ -66,7 +66,9 @@ public sealed class RestClientOptions
     /// <remarks>
     /// Must be shorter than <see cref="Timeout"/> for retries to be reachable: the total budget is
     /// enforced independently, so an attempt allowed to run for the whole budget leaves no time for a
-    /// second one. When unset, it is derived from <see cref="Timeout"/> and the configured attempt count.
+    /// second one. When set, it applies to every method, a method that is not retried (POST, PATCH) included.
+    /// When unset, a method in <see cref="RestRetryOptions.RetryableMethods"/> gets <see cref="AttemptTimeout"/> when
+    /// <see cref="Retry"/> is set, and any other method gets no attempt timeout (it keeps the whole <see cref="Timeout"/> budget).
     /// </remarks>
     public TimeSpan? PerAttemptTimeout { get; set; }
 
@@ -75,6 +77,8 @@ public sealed class RestClientOptions
     /// <see cref="Timeout"/> divided across the attempts the retry policy allows, never below one second.
     /// It is <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> when <see cref="Timeout"/> is infinite and <see cref="PerAttemptTimeout"/> is not set.
     /// </summary>
+    /// <remarks>It is the timeout of an attempt of a method in <see cref="RestRetryOptions.RetryableMethods"/> when
+    /// <see cref="Retry"/> is set; <see cref="PerAttemptTimeout"/>, when set, applies to every method.</remarks>
     public TimeSpan AttemptTimeout
     {
         get

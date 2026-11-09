@@ -25,7 +25,7 @@ interfaces that provide its values (path, query string, headers, cookies, body).
 - JSON Patch (RFC 6902), byte array, stream, form URL-encoded and multipart bodies.
 - Streamed (`IAsyncEnumerable<T>`) and paged (`IAsyncPagedEnumerable<T>`) responses.
 - Request and response interceptors, a `RestAuthorizationHandler` for secured requests.
-- Retry (idempotent methods only, `Retry-After` honoured), circuit breaker and per-attempt timeout.
+- Retry (idempotent methods only, `Retry-After` honoured), circuit breaker, and a per-attempt timeout for retried methods.
 - Failures as results with meaningful statuses; configuration errors as `RestConfigurationException`.
 
 ---
@@ -303,6 +303,10 @@ else
     Console.WriteLine($"{(int)response.Result.StatusCode}: {response.Result.Exception?.Message}");
 }
 ```
+
+A failure body is buffered and read once, as bytes, and stays readable for later response interceptors; problem details
+are parsed from UTF-8 without decoding the body whole, other text is decoded once, a non-UTF-8 `Content-Type` charset is
+honoured, and the exception message carries an excerpt of at most `MaxLoggedBodyLength` characters, then `…[truncated]`.
 
 `SendAsync` never throws for an HTTP outcome. Always dispose the response (`using`): it may own the HTTP response and
 its connection. `IRestClient.HttpClient` exposes the underlying client, owned by `IHttpClientFactory`: do not dispose it.
@@ -644,9 +648,13 @@ builder.Services.AddXRestClientWithResilience<IMyApiClient, MyApiClient>(
 ```
 
 `AddXRestClientWithResilience` adds a resilience handler (`RestClientResilience`) built from `RestClientOptions` when
-the pipeline is first created: a retry when `Retry` is set, a circuit breaker when `CircuitBreaker` is set, and always a
-per-attempt timeout. It is added once per client: calling the method again for the same client adds no second handler.
-A named client reads the options of its name, so each client has its own retry, breaker and timeouts:
+the pipeline is first created: a retry when `Retry` is set, a circuit breaker when `CircuitBreaker` is set, and, when a
+retry or `PerAttemptTimeout` is set, a per-attempt timeout: `AttemptTimeout` for a method that is retried,
+`PerAttemptTimeout` (when set) for the others, none otherwise. It is added once per client: calling the method again for
+the same client adds no second handler.
+A named client's options start from the options every client shares (`services.Configure<RestClientOptions>` or
+`ConfigureXRestClientOptions(configure)`), then take `ConfigureXRestClientOptions(name, configure)`. It is registered
+keyed by its name only, so each client has its own retry, breaker and timeouts:
 
 ```csharp
 builder.Services.ConfigureXRestClientOptions(options => options.Timeout = TimeSpan.FromSeconds(30)); // every client
@@ -657,13 +665,32 @@ builder.Services.AddXRestClientWithResilience("search", (_, http) => http.BaseAd
 IRestClient payments = provider.GetRequiredKeyedService<IRestClient>("payments");
 ```
 
+A named client follows a run-time reload of its options only through a reloadable source of its own name
+(`Configure<RestClientOptions>(name, section)`). An application's own `IOptionsFactory<RestClientOptions>` replaces the
+factory that applies the shared options first.
+
+### Long-running requests
+
+An upload or a slow report needs a budget longer than the 30 s default. Give the client a name and its own options:
+
+```csharp
+builder.Services.ConfigureXRestClientOptions("reports", options => options.Timeout = TimeSpan.FromMinutes(10));
+builder.Services.AddXRestClientWithResilience("reports", (_, http) =>
+{
+    http.BaseAddress = new Uri("https://reports.example.com");
+    http.Timeout = TimeSpan.FromMinutes(10);
+});
+```
+
+`Timeout.InfiniteTimeSpan` removes the client's own budget; `HttpClient.Timeout` (100 s by default) still applies.
+
 ### `RestClientOptions`
 
 | Option | Default | Meaning |
 |--------|---------|---------|
-| `Timeout` | 30 s | Total budget of a send, every retry included (enforced by `RestClient`); positive, at most about 49.7 days (`ArgumentOutOfRangeException` otherwise); the `HttpClient.Timeout` (100 s by default) and a handler's `ConnectTimeout` still apply, with the same `408` |
-| `PerAttemptTimeout` | `null` | Timeout of one attempt; must be shorter than `Timeout` for retries to be reachable |
-| `AttemptTimeout` | (computed) | `PerAttemptTimeout` when set to a positive value; otherwise `Timeout` divided by the attempts (`MaxRetryAttempts + 1` when `Retry` is set, else 1), never below 1 s |
+| `Timeout` | 30 s | Total budget of a send, every retry included (enforced by `RestClient`); positive, at most about 49.7 days (`ArgumentOutOfRangeException` otherwise); `Timeout.InfiniteTimeSpan`: no budget of the client's own (set `HttpClient.Timeout` too); the `HttpClient.Timeout` (100 s by default) and a handler's `ConnectTimeout` still apply, with the same `408` |
+| `PerAttemptTimeout` | `null` | Timeout of one attempt, for every method; without it a retried method gets `AttemptTimeout` and the others the whole budget; must be shorter than `Timeout` for retries to be reachable |
+| `AttemptTimeout` | (computed) | `PerAttemptTimeout` when set to a positive value; otherwise `Timeout` divided by the attempts (`MaxRetryAttempts + 1` when `Retry` is set, else 1), never below 1 s; infinite when `Timeout` is infinite and `PerAttemptTimeout` is not set |
 | `Retry` | `null` | Retry policy; `null` disables it |
 | `CircuitBreaker` | `null` | Circuit breaker policy; `null` disables it |
 | `EnableLogging` | `true` | Per-request log entries |
@@ -729,7 +756,7 @@ All registration methods live in `Microsoft.Extensions.DependencyInjection` (`IR
 
 | Method | Registers |
 |--------|-----------|
-| `AddXRestClient(configureClient)` / `AddXRestClient(name, configureClient)` | `IRestClient` → `RestClient`, as a typed `HttpClient`; a named one is also the keyed `IRestClient` of its name, built with that name's `HttpClient` and options |
+| `AddXRestClient(configureClient)` / `AddXRestClient(name, configureClient)` | `IRestClient` → `RestClient`, as a typed `HttpClient`; a named one is the keyed `IRestClient` of its name only, built with that name's `HttpClient` and options |
 | `AddXRestClient<TRestClient>([name,] configureClient)` | `IRestClient` → your client |
 | `AddXRestClient<TRestClientService, TRestClient>([name,] configureClient)` | Your service interface → your client |
 | `AddXRestClientWithResilience([name,] configureClient)` / `AddXRestClientWithResilience<TRestClientService, TRestClient>([name,] configureClient)` | The same, plus the [resilience handler](#%EF%B8%8F-resilience) |

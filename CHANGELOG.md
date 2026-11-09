@@ -119,7 +119,12 @@ None of these libraries falls back to reflection.
   response composers producing `RestResponse` / `RestResponse<TResult>` with a `Result`.
 - JSON Patch (RFC 6902), streamed and paged streamed responses, interceptors, `Accept-Language` propagation, and
   resilience (retry with exponential back-off for idempotent methods, `Retry-After`, circuit breaker, per-attempt
-  timeout) through `AddXRestClientWithResilience`.
+  timeout for retried methods) through `AddXRestClientWithResilience`.
+- `RestClientOptions.Timeout` accepts `Timeout.InfiniteTimeSpan`; a named client's options start from the options every
+  client shares, then take its own configuration; named clients are registered keyed by their name only.
+- A failure body is read once, as bytes, and stays readable for response interceptors; problem details are parsed from
+  UTF-8 (`ToResult(ReadOnlySpan<byte>)` in Xpandables.Net), a non-UTF-8 charset is honoured and the exception message
+  carries a bounded excerpt.
 
 ### Xpandables.AspNetCore.Net
 
