@@ -28,6 +28,13 @@ namespace System.Events.IntegrationEvents;
 public interface IIntegrationEvent : IEvent
 {
 	/// <summary>
+	/// Gets the time before which the event is not delivered: written with the command that causes it, it waits in the
+	/// outbox and is published once the time is reached. <see langword="null"/>, or a time already past, delivers it on
+	/// the next run.
+	/// </summary>
+	DateTimeOffset? NotBefore => null;
+
+	/// <summary>
 	/// Sets the causation identifier of the event.
 	/// </summary>
 	/// <param name="causationId">The causation identifier to set.</param>
@@ -81,6 +88,9 @@ public interface IIntegrationEvent<TDomainEvent> : IIntegrationEvent
 /// or microservices. Derive from this type to define events that should be handled by external subscribers.</remarks>
 public abstract record IntegrationEvent : EventBase, IIntegrationEvent
 {
+	/// <inheritdoc />
+	public DateTimeOffset? NotBefore { get; init; }
+
 	/// <inheritdoc />
 	public virtual IIntegrationEvent WithCausation(string causationId) =>
 		this with { CausationId = causationId };

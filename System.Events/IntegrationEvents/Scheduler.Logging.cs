@@ -133,4 +133,10 @@ public sealed partial class Scheduler
         Level = LogLevel.Error,
         Message = "Failed to complete {Count} published events in the outbox; they are published again when their lease expires")]
     private static partial void LogCompletionsNotRecorded(ILogger logger, Exception exception, int count);
+
+    [LoggerMessage(
+        EventId = 1027,
+        Level = LogLevel.Warning,
+        Message = "Failed to read the next due time of the scheduled events; they are claimed at the next tick")]
+    private static partial void LogNextDueOnNotRead(ILogger logger, Exception exception);
 }

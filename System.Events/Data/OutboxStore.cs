@@ -100,6 +100,10 @@ public sealed class OutboxStore<
 			TDataEventOutbox entity = _converter.ConvertEventToData(@event);
 			entity.SetStatus(nameof(EventStatus.PENDING));
 			entity.CreatedOn = now;
+
+			// A pending row is claimable once NextAttemptOn is reached: a time already past is no wait. Always UTC: SQLite
+			// compares the stored text.
+			entity.NextAttemptOn = @event.NotBefore is { } notBefore && notBefore.UtcDateTime > now ? notBefore.UtcDateTime : null;
 			list.Add(entity);
 		}
 
@@ -199,6 +203,31 @@ public sealed class OutboxStore<
 		}
 
 		return new OutboxClaim(claimId, events) { AttemptCounts = attempts };
+	}
+
+	/// <inheritdoc />
+	/// <remarks>One seek on the <c>(Status, NextAttemptOn)</c> index.</remarks>
+	public async Task<DateTimeOffset?> GetNextDueOnAsync(int? maxAttempts = null, CancellationToken cancellationToken = default)
+	{
+		DateTime now = UtcNow;
+		int attemptCeiling = maxAttempts ?? int.MaxValue;
+		DataQuery<TDataEventOutbox, DateTime?> query = DataQuery
+			.For<TDataEventOutbox>()
+			.Where(e => e.Status == nameof(EventStatus.PENDING)
+				&& e.NextAttemptOn != null
+				&& e.NextAttemptOn > now
+				&& e.ClaimId == null
+				&& e.AttemptCount < attemptCeiling)
+			.OrderBy(e => e.NextAttemptOn)
+			.Take(1)
+			.Select(e => e.NextAttemptOn);
+
+		await foreach (DateTime? due in _outboxRepository.QueryAsync(query, cancellationToken).ConfigureAwait(false))
+		{
+			return due is { } value ? StoredTime.ToOffset(value) : null;
+		}
+
+		return null;
 	}
 
 	/// <inheritdoc />
@@ -337,10 +366,11 @@ public sealed class OutboxStore<
 
 	private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
 
-	// Claimable: pending and unclaimed; failed and due; or claimed by a worker whose lease expired (it died or hung).
+	// Claimable: pending, unclaimed and past its NotBefore; failed and due; or claimed by a worker whose lease expired (it
+	// died or hung).
 	private static Expression<Func<TDataEventOutbox, bool>> Claimable(DateTime now, int attemptCeiling) =>
 		e => e.AttemptCount < attemptCeiling
-			&& ((e.Status == nameof(EventStatus.PENDING) && e.ClaimId == null)
+			&& ((e.Status == nameof(EventStatus.PENDING) && e.ClaimId == null && (e.NextAttemptOn == null || e.NextAttemptOn <= now))
 				|| (e.Status == nameof(EventStatus.ONERROR) && e.ClaimId == null && (e.NextAttemptOn == null || e.NextAttemptOn <= now))
 				|| (e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn <= now));
 

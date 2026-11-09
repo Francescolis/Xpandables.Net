@@ -596,6 +596,22 @@ aggregate store's `IEventSchedulerTrigger.Signal()` wakes the loop right after a
 `SchedulerFrequency`. Ranges are only enforced if you call `AddOptions<SchedulerOptions>().ValidateDataAnnotations()`.
 `Scheduler` ctor: `(IServiceScopeFactory, IOptionsMonitor<SchedulerOptions>, ILogger<Scheduler>, TimeProvider? = null)`.
 
+Scheduled integration events: `IIntegrationEvent.NotBefore` (`DateTimeOffset?`, `init` on `IntegrationEvent`). The
+outbox stores it in UTC in `NextAttemptOn`; `ClaimAsync` takes a PENDING row only once `NextAttemptOn` is null or
+reached (index `(Status, NextAttemptOn, Sequence)`), so a waiting row never takes a batch slot. After a run that did not
+fill its batch, `Scheduler` reads `IOutboxStore.GetNextDueOnAsync` (earliest waiting row, read after the consumers ran,
+so a next occurrence written by the run is seen; default interface member returns null) into `Scheduler.NextDueOn`, and
+`HostedScheduler` runs at that time when it comes before the next tick. A failing read logs event 1027 and leaves the
+events to the next tick. Null, `default` or a past time = deliver on the next run. Cancel = the
+consumer re-reads state and does nothing. Repeat = the consumer enqueues the next occurrence; register it with
+`AddXInboxEventConsumer` + the events unit of work so a redelivered occurrence is a `DUPLICATE` and writes no second
+next occurrence (tests: `ScheduledIntegrationEventTests`, `Append_ScheduledIntegrationEvent_IsNotClaimedBeforeItsTime`).
+
+```csharp
+public sealed record ShipmentDue(Guid OrderId) : IntegrationEvent;
+await orders.AppendAsync(order, [new ShipmentDue(order.Id) { NotBefore = order.ShipOn }], ct);
+```
+
 ### Bus / publishers
 
 `IEventBus { Task PublishAsync(IIntegrationEvent @event, CancellationToken cancellationToken = default); }`. In-repo

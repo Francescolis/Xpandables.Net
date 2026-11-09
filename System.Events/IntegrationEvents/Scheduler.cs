@@ -62,6 +62,9 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 	// sign of recovery; after it, the retries were delivered (by this or another instance) or parked.
 	private long _retriesDueTicks;
 
+	// When the next event waiting for its NotBefore is due (UTC ticks, 0 when unknown), as the last run found it.
+	private long _nextDueTicks;
+
 	// Ticks rather than a captured closure: a 'volatile Func<DateTime>' would allocate a
 	// delegate per failure to carry a single timestamp.
 	private long _circuitBreakerLastFailureTicks = DateTime.MinValue.Ticks;
@@ -120,11 +123,20 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 	public long ParkedEvents => Interlocked.Read(ref _parkedEvents);
 
 	/// <inheritdoc />
+	public DateTimeOffset? NextDueOn => Interlocked.Read(ref _nextDueTicks) is var ticks and > 0
+		? new DateTimeOffset(ticks, TimeSpan.Zero)
+		: null;
+
+	/// <inheritdoc />
 	public async Task<bool> ScheduleAsync(CancellationToken cancellationToken = default)
 	{
 		// Snapshot once. _options is replaced wholesale by the options monitor, so re-reading the
 		// field through a single run could mix values from two different configurations.
 		SchedulerOptions options = _options;
+
+		// Only a run that read it tells the next due time: a disabled run, an open breaker or a failed run must not leave
+		// an old one for the host to wake up on.
+		Interlocked.Exchange(ref _nextDueTicks, 0);
 
 		if (!options.IsEventSchedulerEnabled)
 		{
@@ -182,6 +194,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 					HandleCircuitBreakerSuccess();
 				}
 
+				await ReadNextDueOnAsync(options, cancellationToken).ConfigureAwait(false);
 				return false;
 			}
 
@@ -222,7 +235,16 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			await CompletePublishedAsync(claim, outcomes).ConfigureAwait(false);
 			await RecordFailuresAsync(claim, outcomes, errors, options).ConfigureAwait(false);
 			RecordRun(claim, outcomes, options, stopwatch);
-			return claim.Events.Count >= batchSize;
+
+			// A full batch runs again at once. Otherwise the next due time is read now, after the consumers ran: it covers
+			// the next occurrence a consumer of this run has just written.
+			if (claim.Events.Count >= batchSize)
+			{
+				return true;
+			}
+
+			await ReadNextDueOnAsync(options, cancellationToken).ConfigureAwait(false);
+			return false;
 		}
 		catch (Exception exception) when (exception is not OperationCanceledException)
 		{
@@ -385,6 +407,29 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 				_ = Interlocked.Increment(ref _parkedEvents);
 				LogEventParked(_logger, @event.EventId, @event.GetType().Name, attempts);
 			}
+		}
+	}
+
+	// The next event waiting for its NotBefore, in a scope of its own. A failing read is logged: the run itself succeeded, and
+	// the events are claimed at the next tick.
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Logged: the scheduled events are claimed at the next tick.")]
+	private async Task ReadNextDueOnAsync(SchedulerOptions options, CancellationToken cancellationToken)
+	{
+		try
+		{
+			AsyncServiceScope scope = _serviceScopeFactory.CreateAsyncScope();
+			await using (scope.ConfigureAwait(false))
+			{
+				DateTimeOffset? nextDueOn = await scope.ServiceProvider
+					.GetRequiredService<IOutboxStore>()
+					.GetNextDueOnAsync((int)options.MaxSchedulerRetries, cancellationToken)
+					.ConfigureAwait(false);
+				Interlocked.Exchange(ref _nextDueTicks, nextDueOn?.UtcTicks ?? 0);
+			}
+		}
+		catch (Exception exception) when (exception is not OperationCanceledException)
+		{
+			LogNextDueOnNotRead(_logger, exception);
 		}
 	}
 
