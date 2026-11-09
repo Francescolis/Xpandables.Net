@@ -298,6 +298,58 @@ public sealed class DataQueryBuilderResultAnalyzerTests
 	}
 
 	[Fact]
+	public async Task DroppedAwaitedStoredTask_IsReported_OnTheAwaitExpression()
+	{
+		const string source = """
+			using System.Data;
+			using System.Threading.Tasks;
+
+			public static class App
+			{
+				public static async Task Run(Task<DataQueryBuilder<string>> pending)
+				{
+					await pending;
+				}
+			}
+			""";
+
+		Diagnostic diagnostic = Assert.Single(await DiagnosticsAsync(source));
+
+		Assert.Contains("the awaited call", diagnostic.GetMessage(), StringComparison.Ordinal);
+		int start = source.IndexOf("await pending", StringComparison.Ordinal);
+		Assert.Equal(new TextSpan(start, "await pending".Length), diagnostic.Location.SourceSpan);
+	}
+
+	[Fact]
+	public async Task DroppedConfiguredAwaitable_IsReported()
+	{
+		const string source = """
+			using System.Data;
+			using System.Threading.Tasks;
+
+			public static class Filters
+			{
+				public static Task<DataQueryBuilder<string>> Helper(DataQueryBuilder<string> builder) => Task.FromResult(builder);
+				public static ValueTask<DataQueryBuilder<string>> HelperValue(DataQueryBuilder<string> builder) => new(builder);
+			}
+
+			public static class App
+			{
+				public static void Run(DataQueryBuilder<string> query)
+				{
+					Filters.Helper(query).ConfigureAwait(false);
+					Filters.HelperValue(query).ConfigureAwait(false);
+				}
+			}
+			""";
+
+		ImmutableArray<Diagnostic> diagnostics = await DiagnosticsAsync(source);
+
+		Assert.Equal(2, diagnostics.Length);
+		Assert.All(diagnostics, d => Assert.DoesNotContain("ConfigureAwait", d.GetMessage(), StringComparison.Ordinal));
+	}
+
+	[Fact]
 	public async Task UsedAwaitedResults_AreNotReported()
 	{
 		const string source = """

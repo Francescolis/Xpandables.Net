@@ -26,7 +26,7 @@ namespace System.Data;
 /// Reports a dropped <c>System.Data.DataQueryBuilder&lt;TData&gt;</c> (XDQ004): a call whose result is a builder and is not
 /// used. The builder is immutable, so <c>query.Where(...);</c> — or an extension or helper returning the builder,
 /// <c>query.Paged(2);</c> — changes nothing, and a filter meant to apply (a tenant, an authorization rule, a page) silently
-/// does not. Assigning the result (<c>query = query.Where(...)</c>) or discarding it explicitly (<c>_ = …</c>) is not
+/// does not. A task of the builder dropped (<c>Helper(query);</c>, <c>await Helper(query);</c>, <c>await pending;</c>) loses it the same way. Assigning the result (<c>query = query.Where(...)</c>, <c>query = await Helper(query)</c>) or discarding it explicitly (<c>_ = …</c>) is not
 /// reported. Nothing is analyzed in a compilation that does not reference Xpandables.Data.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -37,11 +37,11 @@ public sealed class DataQueryBuilderResultAnalyzer : DiagnosticAnalyzer
 	private static readonly DiagnosticDescriptor _droppedResult = new(
 		"XDQ004",
 		"DataQueryBuilder result is discarded",
-		"The DataQueryBuilder returned by {0} is discarded: the builder is immutable, so this call changes nothing. Assign the builder it returns (query = query.Where(...); query = Helper(query)).",
+		"The DataQueryBuilder returned by {0} is discarded: the builder is immutable, so this call changes nothing. Assign the builder it returns (query = query.Where(...); query = Helper(query); query = await HelperAsync(query)).",
 		"Usage",
 		DiagnosticSeverity.Error,
 		isEnabledByDefault: true,
-		description: "DataQueryBuilder<TData> returns a new builder from every method and leaves the one it was called on unchanged: a call whose builder is dropped — a builder method, an extension or a helper returning the builder — has no effect: assign the builder it returns.");
+		description: "DataQueryBuilder<TData> returns a new builder from every method and leaves the one it was called on unchanged: a call whose builder is dropped — a builder method, an extension or a helper returning the builder, awaited or not — has no effect: assign the builder it returns (query = await HelperAsync(query) for a task).");
 
 	/// <inheritdoc/>
 	public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = [_droppedResult];
@@ -84,18 +84,18 @@ public sealed class DataQueryBuilderResultAnalyzer : DiagnosticAnalyzer
 			operation = conditional.WhenNotNull;
 		}
 
-		if (operation is IAwaitOperation await)
+		if (operation is IAwaitOperation awaited)
 		{
 			// await Helper(query); / await Helper(query).ConfigureAwait(false);: the awaited result is the builder.
-			if (IsBuilder(await.Type, builder))
+			if (IsBuilder(awaited.Type, builder))
 			{
-				context.ReportDiagnostic(Diagnostic.Create(_droppedResult, await.Syntax.GetLocation(), AwaitedName(await.Operation)));
+				context.ReportDiagnostic(Diagnostic.Create(_droppedResult, awaited.Syntax.GetLocation(), AwaitedName(awaited.Operation)));
 			}
 
 			return;
 		}
 
-		// Helper(query); returning Task<DataQueryBuilder<T>> or ValueTask<DataQueryBuilder<T>>: the builder is lost with the task.
+		// Helper(query); returning Task<DataQueryBuilder<T>> or ValueTask<DataQueryBuilder<T>>, or Helper(query).ConfigureAwait(false);: the builder is lost with the task.
 		if (operation is not IInvocationOperation invocation
 			|| invocation.Type is not INamedTypeSymbol returned
 			|| !(IsBuilder(returned, builder) || IsTaskOfBuilder(returned, builder)))
@@ -103,14 +103,15 @@ public sealed class DataQueryBuilderResultAnalyzer : DiagnosticAnalyzer
 			return;
 		}
 
-		context.ReportDiagnostic(Diagnostic.Create(_droppedResult, invocation.Syntax.GetLocation(), invocation.TargetMethod.Name));
+		context.ReportDiagnostic(Diagnostic.Create(_droppedResult, invocation.Syntax.GetLocation(), AwaitedName(invocation)));
 	}
 
 	private static bool IsBuilder(ITypeSymbol? type, INamedTypeSymbol builder)
 		=> type is INamedTypeSymbol named && SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, builder);
 
 	private static bool IsTaskOfBuilder(INamedTypeSymbol type, INamedTypeSymbol builder)
-		=> type is { Arity: 1, Name: "Task" or "ValueTask", ContainingNamespace: { Name: "Tasks", ContainingNamespace: { Name: "Threading", ContainingNamespace.Name: "System" } } }
+		=> (type is { Arity: 1, Name: "Task" or "ValueTask", ContainingNamespace: { Name: "Tasks", ContainingNamespace: { Name: "Threading", ContainingNamespace.Name: "System" } } }
+			|| type is { Arity: 1, Name: "ConfiguredTaskAwaitable" or "ConfiguredValueTaskAwaitable", ContainingNamespace: { Name: "CompilerServices", ContainingNamespace: { Name: "Runtime", ContainingNamespace.Name: "System" } } })
 			&& IsBuilder(type.TypeArguments[0], builder);
 
 	// The method awaited, skipping a trailing ConfigureAwait.
