@@ -63,6 +63,21 @@ public sealed class RestRegistrationTests
 	}
 
 	[Fact]
+	public void NamedConfiguration_OfTheRetry_DoesNotChangeTheSharedRetry()
+	{
+		var services = new ServiceCollection();
+		services.Configure<RestClientOptions>(options => options.Retry = new RestRetryOptions());
+		services.ConfigureXRestClientOptions("billing", options => options.Retry!.MaxRetryAttempts = 5);
+		services.AddXRestClient("billing", (_, http) => http.BaseAddress = new Uri("http://billing/"));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		IOptionsMonitor<RestClientOptions> monitor = provider.GetRequiredService<IOptionsMonitor<RestClientOptions>>();
+
+		Assert.Equal(5, monitor.Get("billing").Retry!.MaxRetryAttempts);
+		Assert.Equal(3, monitor.Get(Options.DefaultName).Retry!.MaxRetryAttempts);
+	}
+
+	[Fact]
 	public void ClientOptions_ApplyToEveryClient_AndOneNameOverrides()
 	{
 		var services = new ServiceCollection();

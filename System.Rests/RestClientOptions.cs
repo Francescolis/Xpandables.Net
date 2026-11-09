@@ -153,6 +153,7 @@ public sealed class RestClientOptions
     public int MaxLoggedBodyLength { get; set; } = 4096;
 
     /// <summary>A copy whose own members, and those of its retry and circuit breaker options, can be set without touching this instance.</summary>
+    // Every settable member is copied: a member added to the class is added here.
     internal RestClientOptions Copy() => new()
     {
         Timeout = Timeout,
@@ -238,6 +239,7 @@ public sealed class RestRetryOptions
         504  // Gateway Timeout
     ];
 
+    // Every settable member is copied: a member added to the class is added here.
     internal RestRetryOptions Copy() => new()
     {
         MaxRetryAttempts = MaxRetryAttempts,
@@ -280,6 +282,7 @@ public sealed class RestCircuitBreakerOptions
     /// </summary>
     public int MinimumThroughput { get; set; } = 10;
 
+    // Every settable member is copied: a member added to the class is added here.
     internal RestCircuitBreakerOptions Copy() => new()
     {
         FailureRatio = FailureRatio,

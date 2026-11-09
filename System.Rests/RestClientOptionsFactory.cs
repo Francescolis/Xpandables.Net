@@ -24,6 +24,12 @@ namespace System.Rests;
 /// reaches every client, and <c>ConfigureXRestClientOptions(name, ...)</c> overrides it for one. A
 /// <c>ConfigureAll</c> action runs for the shared options and again for the named ones: it is expected to assign values.
 /// </summary>
+/// <remarks>A named client's options take the shared ones when they are built. <see cref="IOptionsMonitor{TOptions}"/> rebuilds
+/// a name only when that name's own sources change, so a run-time reload of the shared options reaches a named client after
+/// its own options are rebuilt: configure through <c>ConfigureAll</c> (<c>ConfigureXRestClientOptions(configure)</c>) or per
+/// name to follow reloads. Resilience pipelines are built once per client.
+/// A closed <see cref="IOptionsFactory{TOptions}"/> of <see cref="RestClientOptions"/> registered by the application wins,
+/// whether registered before or after <c>AddXRest...</c> (<c>TryAdd</c>, then last registration).</remarks>
 internal sealed class RestClientOptionsFactory(
 	IEnumerable<IConfigureOptions<RestClientOptions>> setups,
 	IEnumerable<IPostConfigureOptions<RestClientOptions>> postConfigures,
