@@ -315,7 +315,7 @@ public static class JsonDeserializerExtensions
 				int bodyEnd;
 				try
 				{
-					parsed = TryParseHeader(_buffer.AsSpan(0, _length), isFinalBlock: read == 0, topLevelValues, jsonTypeInfo.Options,
+					parsed = TryParseHeader(_buffer.AsSpan(0, _length), isFinalBlock: read == 0, topLevelValues,
 						out pagination, out itemsStart, out itemsCloseTheRoot, out bodyEnd);
 				}
 				catch (JsonException exception) when (exception.GetType() != typeof(JsonException))
@@ -759,12 +759,11 @@ public static class JsonDeserializerExtensions
 	/// <param name="body">The bytes read so far, from the start of the body.</param>
 	/// <param name="isFinalBlock">Whether the body ends with <paramref name="body"/>.</param>
 	/// <param name="topLevelValues">Whether a root array is read as the items.</param>
-	/// <param name="options">The items' options, which name the pagination's members.</param>
 	/// <param name="pagination">The pagination of the body; <see cref="Pagination.Empty"/> when it has none.</param>
 	/// <param name="itemsStart">The offset of the items array's opening bracket; -1 when the body has no items.</param>
 	/// <param name="itemsCloseTheRoot">Whether the root object's closing brace follows the items array.</param>
 	/// <param name="bodyEnd">When the body has no items, the offset that follows it.</param>
-	private static bool TryParseHeader(ReadOnlySpan<byte> body, bool isFinalBlock, bool topLevelValues, JsonSerializerOptions options,
+	private static bool TryParseHeader(ReadOnlySpan<byte> body, bool isFinalBlock, bool topLevelValues,
 		out Pagination pagination, out int itemsStart, out bool itemsCloseTheRoot, out int bodyEnd)
 	{
 		pagination = Pagination.Empty;
@@ -837,7 +836,7 @@ public static class JsonDeserializerExtensions
 			}
 
 			int start = (int)reader.TokenStartIndex;
-			pagination = PaginationJson.Read(json[start..(int)end.BytesConsumed], options);
+			pagination = PaginationJson.Read(json[start..(int)end.BytesConsumed]);
 			reader = end;
 
 			if (!reader.Read())

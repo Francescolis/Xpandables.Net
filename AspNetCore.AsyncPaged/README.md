@@ -93,8 +93,8 @@ await result.ExecuteAsync(httpContext);
 4. disposes the sequence once serialization ends, successfully or not — an `IResult` has no other disposal hook, and
    the sequence commonly owns a database reader, an HTTP response or a `PipeReader`.
 
-The item type's own JSON metadata applies to the items; the `pagination` object is written without metadata, its
-member names following the naming policy of the same options (camelCase without one).
+The item type's own JSON metadata applies to the items; the `pagination` object is written without metadata, its four
+members always present in camelCase whatever the options (`totalCount`, `pageSize`, `currentPage`, `continuationToken`).
 
 ---
 

@@ -22,8 +22,8 @@ using System.Text.Json.Serialization.Metadata;
 namespace System.AsyncPaged.Tests;
 
 /// <summary>
-/// The pagination of a paged JSON body: its four members, named by the items' naming policy (camelCase without one) and
-/// left out as their ignore condition says, read back with the same options.
+/// The pagination of a paged JSON body: a fixed contract — <c>totalCount</c>, <c>pageSize</c>, <c>currentPage</c>,
+/// <c>continuationToken</c>, always written, whatever the items' options — read back with any casing.
 /// </summary>
 public sealed class PaginationJsonTests
 {
@@ -38,36 +38,60 @@ public sealed class PaginationJsonTests
 	}
 
 	[Fact]
-	public async Task TheNamingPolicyOfTheOptions_NamesTheMembers_AndReadsThemBack()
+	public async Task TheMembers_AreCamelCase_WhateverTheNamingPolicy()
 	{
 		JsonTypeInfo<int> typeInfo = TypeInfo(new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower });
 
 		string json = await SerializeAsync(typeInfo, s_pagination);
 
-		Assert.Equal("""{"pagination":{"total_count":3,"page_size":2,"current_page":1,"continuation_token":"next"},"items":[1,2]}""", json);
+		Assert.Equal("""{"pagination":{"totalCount":3,"pageSize":2,"currentPage":1,"continuationToken":"next"},"items":[1,2]}""", json);
 		Assert.Equal(s_pagination, await ReadPaginationAsync(json, typeInfo));
 	}
 
 	[Fact]
-	public async Task WhenWritingNull_LeavesOutTheNulls()
+	public async Task TheNulls_AreWritten_WhateverTheIgnoreCondition()
 	{
 		JsonTypeInfo<int> typeInfo = TypeInfo(new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull });
 
 		string json = await SerializeAsync(typeInfo, Pagination.Create(2, 1));
 
-		Assert.Equal("""{"pagination":{"pageSize":2,"currentPage":1},"items":[1,2]}""", json);
+		Assert.Equal("""{"pagination":{"totalCount":null,"pageSize":2,"currentPage":1,"continuationToken":null},"items":[1,2]}""", json);
 		Assert.Equal(Pagination.Create(2, 1), await ReadPaginationAsync(json, typeInfo));
 	}
 
 	[Fact]
-	public async Task WhenWritingDefault_LeavesOutTheNullsAndTheZeros()
+	public async Task TheZeros_AreWritten_WhateverTheIgnoreCondition()
 	{
 		JsonTypeInfo<int> typeInfo = TypeInfo(new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault });
 
 		string json = await SerializeAsync(typeInfo, Pagination.FromTotalCount(0));
 
-		Assert.Equal("""{"pagination":{"totalCount":0},"items":[1,2]}""", json);
+		Assert.Equal("""{"pagination":{"totalCount":0,"pageSize":0,"currentPage":0,"continuationToken":null},"items":[1,2]}""", json);
 		Assert.Equal(Pagination.FromTotalCount(0), await ReadPaginationAsync(json, typeInfo));
+	}
+
+	[Fact] // a reader whose four members are required and case-insensitive (PaginationJsonContext) reads any server's body
+	public async Task AStrictReader_ReadsTheBody_WhateverTheServersOptions()
+	{
+		JsonTypeInfo<int> typeInfo = TypeInfo(new JsonSerializerOptions
+		{
+			PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+			DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault
+		});
+
+		string json = await SerializeAsync(typeInfo, Pagination.FromTotalCount(0));
+		using JsonDocument document = JsonDocument.Parse(json);
+		string raw = document.RootElement.GetProperty("pagination").GetRawText();
+
+		Assert.Equal(Pagination.FromTotalCount(0), JsonSerializer.Deserialize(raw, PaginationJsonContext.Default.Pagination));
+	}
+
+	[Fact]
+	public async Task OtherCasings_AreRead()
+	{
+		const string json = """{"pagination":{"TotalCount":3,"PAGESIZE":2,"currentpage":1,"ContinuationToken":"next"},"items":[1,2]}""";
+
+		Assert.Equal(s_pagination, await ReadPaginationAsync(json, PagedIntContext.Default.Int32));
 	}
 
 	[Fact]
