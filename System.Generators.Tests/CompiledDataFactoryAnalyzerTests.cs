@@ -13,10 +13,10 @@ using Microsoft.CodeAnalysis.Diagnostics;
 using Xunit;
 
 /// <summary>
-/// XDQ005: inside <c>DataUpdater.Compile</c>, the constant overload of <c>SetProperty</c> reads the argument placeholder
-/// once, when the factory runs, so the compiled update would write that placeholder on every execution.
+/// The factory of <c>DataQuery.Compile</c> and <c>DataUpdater.Compile</c> runs once: XDQ005 reports an argument it
+/// evaluates, which would hold the placeholder for ever; XDQ006 a value that changes between calls, which would be fixed.
 /// </summary>
-public sealed class DataUpdaterCompileAnalyzerTests
+public sealed class CompiledDataFactoryAnalyzerTests
 {
 	private const string Stubs = """
 		namespace System.Data
@@ -43,12 +43,32 @@ public sealed class DataUpdaterCompileAnalyzerTests
 					where TArgs : IDataQueryArgs => factory;
 			}
 
+			public sealed class DataQueryBuilder<TData>
+			{
+				public DataQueryBuilder<TData> Where(Expression<Func<TData, bool>> predicate) => this;
+				public DataQueryBuilder<TData> Skip(int count) => this;
+				public DataQueryBuilder<TData> Take(int count) => this;
+			}
+
+			public static class DataQuery
+			{
+				public static DataQueryBuilder<TData> For<TData>() => new();
+				public static object Compile<TData, TArg>(Func<DataQueryArgs<TArg>, DataQueryBuilder<TData>> factory) => factory;
+				public static object Compile<TData>(Func<DataQueryBuilder<TData>> factory) => factory;
+			}
+
 			public interface IDataQueryArgs { }
 		}
 
 		public sealed record RenameArgs(string Name) : System.Data.IDataQueryArgs;
 
-		public sealed class Product { public string Name { get; set; } = ""; public decimal Price { get; set; } }
+		public sealed class Product
+		{
+			public string Name { get; set; } = "";
+			public decimal Price { get; set; }
+			public System.DateTime UpdatedOn { get; set; }
+			public System.Guid Token { get; set; }
+		}
 		""";
 
 	[Fact]
@@ -172,6 +192,108 @@ public sealed class DataUpdaterCompileAnalyzerTests
 		Assert.Equal("XDQ005", Assert.Single(await DiagnosticsAsync(source)).Id);
 	}
 
+	[Fact] // the value reaches the method already evaluated: whatever the method does with it, the slot is lost
+	public async Task SlotPassedToAMethodTheFactoryCalls_IsReported()
+	{
+		const string source = """
+			using System.Data;
+
+			public static class App
+			{
+				public static object Rename = DataUpdater.Compile<Product, string>(args => (new Filter<Product>(), Updater(args.Value)));
+
+				private static DataUpdater<Product> Updater(string name) => DataUpdater.For<Product>().SetProperty(p => p.Name, p => name);
+			}
+			""";
+
+		Diagnostic diagnostic = Assert.Single(await DiagnosticsAsync(source));
+		Assert.Equal("XDQ005", diagnostic.Id);
+		Assert.Equal("args.Value", diagnostic.Location.SourceTree!.ToString()[diagnostic.Location.SourceSpan.Start..diagnostic.Location.SourceSpan.End]);
+	}
+
+	[Fact] // the argument object itself keeps its slots: a property read inside the method's expression is a parameter
+	public async Task ArgumentObjectPassedToAMethod_IsNotReported()
+	{
+		const string source = """
+			using System.Data;
+
+			public static class App
+			{
+				public static object Rename = DataUpdater.Compile<Product, string>(args => (new Filter<Product>(), Updater(args)));
+
+				private static DataUpdater<Product> Updater(DataQueryArgs<string> args) =>
+					DataUpdater.For<Product>().SetProperty(p => p.Name, p => args.Value);
+			}
+			""";
+
+		Assert.Empty(await DiagnosticsAsync(source));
+	}
+
+	[Fact] // an expression capturing a local captures the placeholder the local holds
+	public async Task QueryCapturingALocalHoldingTheSlot_IsReported()
+	{
+		const string source = """
+			using System.Data;
+
+			public static class App
+			{
+				public static object Expensive = DataQuery.Compile<Product, decimal>(args =>
+				{
+					decimal min = args.Value;
+					return DataQuery.For<Product>().Where(p => p.Price > min);
+				});
+			}
+			""";
+
+		Diagnostic diagnostic = Assert.Single(await DiagnosticsAsync(source));
+		Assert.Equal("XDQ005", diagnostic.Id);
+		Assert.Contains("'min'", diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("'args.Value'", diagnostic.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact] // the factory decides once, on the placeholder
+	public async Task QueryBranchingOnTheSlot_IsReported()
+	{
+		const string source = """
+			using System.Data;
+
+			public static class App
+			{
+				public static object Priced = DataQuery.Compile<Product, decimal>(args =>
+				{
+					if (args.Value > 0)
+					{
+						return DataQuery.For<Product>().Where(p => p.Price > args.Value);
+					}
+
+					return DataQuery.For<Product>();
+				});
+			}
+			""";
+
+		Diagnostic diagnostic = Assert.Single(await DiagnosticsAsync(source));
+		Assert.Contains("'args.Value > 0'", diagnostic.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact] // an int slot pages through its marker, directly or through a local; inside the tree it is a parameter
+	public async Task QueryPagingOrFilteringOnTheSlot_IsNotReported()
+	{
+		const string source = """
+			using System.Data;
+
+			public static class App
+			{
+				public static object Paged = DataQuery.Compile<Product, int>(args =>
+				{
+					int size = args.Value;
+					return DataQuery.For<Product>().Where(p => p.Price > args.Value).Skip(args.Value).Take(size);
+				});
+			}
+			""";
+
+		Assert.Empty(await DiagnosticsAsync(source));
+	}
+
 	[Fact]
 	public async Task ComputedValueReadingTheSlot_IsNotReported()
 	{
@@ -210,29 +332,76 @@ public sealed class DataUpdaterCompileAnalyzerTests
 		Assert.Empty(await DiagnosticsAsync(source));
 	}
 
-	[Fact] // outside a Compile factory the constant overload is the ordinary one
-	public async Task ConstantOutsideACompileFactory_IsNotReported()
+	[Fact] // outside a Compile factory the values are evaluated on every call
+	public async Task OutsideACompileFactory_NothingIsReported()
 	{
 		const string source = """
+			using System;
 			using System.Data;
 
 			public static class App
 			{
 				public static DataUpdater<Product> Rename(DataQueryArgs<string> args) =>
-					DataUpdater.For<Product>().SetProperty(p => p.Name, args.Value);
+					DataUpdater.For<Product>().SetProperty(p => p.Name, args.Value).SetProperty(p => p.UpdatedOn, p => DateTime.UtcNow);
 			}
 			""";
 
 		Assert.Empty(await DiagnosticsAsync(source));
 	}
 
-	[Fact] // against Xpandables.Data itself, not stubs
-	public async Task AgainstXpandablesData_TheConstantIsReported_TheComputedValueIsNot()
+	[Fact] // even inside a computed value: the statement is produced once
+	public async Task ChangingValueInAComputedValue_IsReported()
 	{
 		const string source = """
+			using System;
 			using System.Data;
 
-			public sealed class Item { public string Name { get; set; } = ""; }
+			public static class App
+			{
+				public static object Touch = DataUpdater.Compile<Product, string>(args => (
+					new Filter<Product>(),
+					DataUpdater.For<Product>().SetProperty(p => p.Name, p => args.Value).SetProperty(p => p.UpdatedOn, p => DateTime.UtcNow)));
+			}
+			""";
+
+		Diagnostic diagnostic = Assert.Single(await DiagnosticsAsync(source));
+		Assert.Equal("XDQ006", diagnostic.Id);
+		Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
+		Assert.Contains("'DateTime.UtcNow'", diagnostic.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact] // in a query, through a local, from a TimeProvider, with no argument at all
+	public async Task ChangingValuesInAQuery_AreReported()
+	{
+		const string source = """
+			using System;
+			using System.Data;
+
+			public static class App
+			{
+				public static object Recent = DataQuery.Compile<Product>(() =>
+				{
+					DateTimeOffset now = DateTimeOffset.UtcNow;
+					return DataQuery.For<Product>()
+						.Where(p => p.UpdatedOn > now.UtcDateTime && p.Token != Guid.NewGuid())
+						.Where(p => p.UpdatedOn < TimeProvider.System.GetUtcNow().UtcDateTime);
+				});
+			}
+			""";
+
+		string[] reported = [.. (await DiagnosticsAsync(source)).Select(d => $"{d.Id} {d.Location.SourceTree!.ToString()[d.Location.SourceSpan.Start..d.Location.SourceSpan.End]}")];
+
+		Assert.Equal(["XDQ006 DateTimeOffset.UtcNow", "XDQ006 Guid.NewGuid()", "XDQ006 TimeProvider.System.GetUtcNow()"], reported.OrderBy(r => r, StringComparer.Ordinal));
+	}
+
+	[Fact] // against Xpandables.Data itself, not stubs
+	public async Task AgainstXpandablesData_ArgumentsReadNowAndChangingValuesAreReported()
+	{
+		const string source = """
+			using System;
+			using System.Data;
+
+			public sealed class Item { public string Name { get; set; } = ""; public DateTime On { get; set; } }
 
 			public static class App
 			{
@@ -243,6 +412,15 @@ public sealed class DataUpdaterCompileAnalyzerTests
 				public static CompiledDataUpdate<Item, string> RenameComputed = DataUpdater.Compile<Item, string>(args => (
 					DataQuery.For<Item>().Build(),
 					DataUpdater.For<Item>().SetProperty(i => i.Name, i => args.Value)));
+
+				public static CompiledDataQuery<Item, string, Item> Named = DataQuery.Compile<Item, string, Item>(args =>
+				{
+					string name = args.Value;
+					return DataQuery.For<Item>().Where(i => i.Name == name && i.On < DateTime.UtcNow).Build();
+				});
+
+				public static CompiledDataQuery<Item, int, Item> Paged = DataQuery.Compile<Item, int, Item>(args =>
+					DataQuery.For<Item>().Where(i => i.Name.Length > args.Value).OrderBy(i => i.Name).Skip(args.Value).Take(args.Value).Build());
 			}
 			""";
 
@@ -265,12 +443,11 @@ public sealed class DataUpdaterCompileAnalyzerTests
 		Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
 
 		ImmutableArray<Diagnostic> diagnostics = await compilation
-			.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new DataUpdaterCompileAnalyzer()))
+			.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new CompiledDataFactoryAnalyzer()))
 			.GetAnalyzerDiagnosticsAsync();
 
-		Diagnostic diagnostic = Assert.Single(diagnostics);
-		Assert.Equal("XDQ005", diagnostic.Id);
-		Assert.Equal("args.Value", diagnostic.Location.SourceTree!.ToString()[diagnostic.Location.SourceSpan.Start..diagnostic.Location.SourceSpan.End]);
+		string[] reported = [.. diagnostics.Select(d => $"{d.Id} {d.Location.SourceTree!.ToString()[d.Location.SourceSpan.Start..d.Location.SourceSpan.End]}")];
+		Assert.Equal(["XDQ005 args.Value", "XDQ005 name", "XDQ006 DateTime.UtcNow"], reported.OrderBy(r => r, StringComparer.Ordinal));
 	}
 
 	[Fact]
@@ -303,7 +480,7 @@ public sealed class DataUpdaterCompileAnalyzerTests
 		Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
 
 		return await compilation
-			.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new DataUpdaterCompileAnalyzer()))
+			.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new CompiledDataFactoryAnalyzer()))
 			.GetAnalyzerDiagnosticsAsync();
 	}
 

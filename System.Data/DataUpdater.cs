@@ -124,11 +124,13 @@ public abstract class DataUpdater
 	/// <para>
 	/// A slot read in a property value must be written as a computed value, <c>SetProperty(e =&gt; e.Status, e =&gt;
 	/// args.Value)</c>: the constant overload, <c>SetProperty(e =&gt; e.Status, args.Value)</c>, reads the slot now and
-	/// binds its placeholder value for ever (reported by the XDQ005 analyzer).
+	/// binds its placeholder value for ever (reported by the XDQ005 analyzer, as is a slot passed to a method the factory
+	/// calls or kept in a local).
 	/// </para>
 	/// <para>
 	/// Every other value — constants, captured locals, <c>DateTime.UtcNow</c> — is evaluated once, when the statement is
-	/// first produced. A slot cannot supply a collection for an <c>IN</c> clause.
+	/// first produced (a value that changes between calls, such as <c>DateTime.UtcNow</c>, is reported by XDQ006: pass
+	/// it as an argument). A slot cannot supply a collection for an <c>IN</c> clause.
 	/// </para>
 	/// <example>
 	/// <code>

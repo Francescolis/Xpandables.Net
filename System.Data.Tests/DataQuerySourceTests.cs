@@ -154,9 +154,12 @@ public sealed class DataQuerySourceTests
 	public void Raw_With_A_Compiled_Query_Slot_Should_Throw()
 	{
 		var builder = new MsDataSqlBuilder();
+		// XDQ005 reports this at build time; the test checks the run-time guard behind it.
+#pragma warning disable XDQ005
 		CompiledDataQuery<SourceProduct, int, SourceProduct> compiled =
 			DataQuery.Compile<SourceProduct, int, SourceProduct>(args =>
 				DataQuery.For<SourceProduct>(DataQuerySource.Raw($"dbo.GetOrders({args.Value})")).Build());
+#pragma warning restore XDQ005
 
 		Assert.Throws<NotSupportedException>(() => compiled.Prepare(builder));
 	}
