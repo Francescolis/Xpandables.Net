@@ -901,6 +901,8 @@ services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(n
 ```
 
 Otherwise the event store shares the HTTP options, and the converters would make HTTP input lenient too.
+The generic `AddXJsonSerializerContext<T>()` replaces any registered context (`RemoveAll`): register the dedicated
+context after it, or do not use the generic one alongside it.
 
 ---
 

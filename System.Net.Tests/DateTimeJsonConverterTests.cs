@@ -65,7 +65,7 @@ public sealed class DateTimeJsonConverterTests
 
 	[Fact]
 	public void Time_Unreadable_Throws() =>
-		Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<TimeOnly>("\"not a time\"", s_french));
+		Assert.DoesNotContain("not a time", Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<TimeOnly>("\"not a time\"", s_french)).Message, StringComparison.Ordinal);
 
 	[Fact]
 	public void TooLong_Throws() =>
