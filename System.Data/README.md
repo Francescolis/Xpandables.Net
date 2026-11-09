@@ -136,7 +136,7 @@ query can be kept in a field and branched per request. Write `query = query.Wher
 dropped changes nothing, and the build fails on it (`XDQ004`, an error), since a dropped tenant or authorization filter
 would otherwise go unnoticed. XDQ004 reports the builder returned by any call — a builder method, an extension, a helper —
 including through `?.` and an awaited helper. The "Assign the result" code fix rewrites `query.Where(...)` into `query = query.Where(...)` (Fix
-All available); it is offered when the receiver at the root of the chain is an assignable local, field, settable property or `ref`/`out` parameter of the builder's type; not offered otherwise — a by-value parameter (return the builder instead), a helper call, an await, a value-type receiver.
+All available); it is offered when the receiver at the root of the chain is an assignable local, field, settable property or `ref`/`out` parameter of the builder's type; not offered otherwise — a by-value parameter (return the builder instead), a helper call, an await, a value-type receiver. A stored task of the builder dropped by `await pending;` is reported too: assign it (`query = await pending;`).
 
 Multiple `Where` calls combine with `AND`. `OrWhere` combines with `OR` and applies to the whole accumulated predicate, so `.Where(a).Where(b).OrWhere(c)` yields `(a AND b) OR c`. `WhereNot` negates its argument and combines with `AND`. Each has an overload taking a joined entity, so a join can be filtered on:
 
