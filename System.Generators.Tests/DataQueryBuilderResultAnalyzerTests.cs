@@ -631,6 +631,49 @@ public sealed class DataQueryBuilderResultAnalyzerTests
 		Assert.Empty(await FixActionsAsync(source));
 	}
 
+	[Fact]
+	public async Task Fix_IsNotOffered_ForAProtectedSetterThroughABaseTypedReceiver()
+	{
+		const string source = """
+			using System.Data;
+
+			public class Base
+			{
+				public DataQueryBuilder<string> Query { get; protected set; } = null!;
+			}
+
+			public sealed class Derived : Base
+			{
+				public void Run(Base other)
+				{
+					other.Query.Take(1);
+				}
+			}
+			""";
+
+		Assert.Empty(await FixActionsAsync(source));
+	}
+
+	[Fact]
+	public async Task Fix_IsNotOffered_ForAnImplicitThisMemberOfAStruct()
+	{
+		const string source = """
+			using System.Data;
+
+			public struct Box
+			{
+				public DataQueryBuilder<string> Query { get; set; }
+
+				public readonly void Run()
+				{
+					Query.Take(1);
+				}
+			}
+			""";
+
+		Assert.Empty(await FixActionsAsync(source));
+	}
+
 	private sealed class FixedDiagnostics(ImmutableArray<Diagnostic> diagnostics) : FixAllContext.DiagnosticProvider
 	{
 		public override Task<IEnumerable<Diagnostic>> GetAllDiagnosticsAsync(Project project, CancellationToken cancellationToken) => Task.FromResult<IEnumerable<Diagnostic>>(diagnostics);

@@ -104,9 +104,27 @@ public sealed class DataQueryBuilderResultCodeFix : CodeFixProvider
 			ILocalSymbol { IsConst: false, IsUsing: false, IsForEach: false, IsFixed: false, RefKind: RefKind.None or RefKind.Ref } local => local.Type,
 			IParameterSymbol { RefKind: RefKind.Ref or RefKind.Out } parameter => parameter.Type,
 			IFieldSymbol { IsReadOnly: false, IsConst: false } field => field.Type,
-			IPropertySymbol { SetMethod: { IsInitOnly: false } setter } property when model.IsAccessible(dropped.SpanStart, setter) => property.Type,
+			IPropertySymbol { SetMethod: { IsInitOnly: false } } property => property.Type,
 			_ => null,
 		};
+
+		INamedTypeSymbol? within = model.GetEnclosingSymbol(dropped.SpanStart, cancellationToken)?.ContainingType;
+		ITypeSymbol? throughType = target is MemberAccessExpressionSyntax receiver ? model.GetTypeInfo(receiver.Expression, cancellationToken).Type : null;
+
+		// A setter is reached through its receiver: a protected one is not accessible through a base-typed receiver (CS1540).
+		if (targetType is not null
+			&& symbol is IPropertySymbol { SetMethod: { } setter }
+			&& within is not null
+			&& !model.Compilation.IsSymbolAccessibleWithin(setter, within, setter.IsStatic ? null : throughType))
+		{
+			return false;
+		}
+
+		// A bare field or property of a struct is assigned on the copy `this` refers to, and fails in a readonly context (CS1648).
+		if (targetType is not null && target is IdentifierNameSyntax && symbol is (IFieldSymbol or IPropertySymbol) and { IsStatic: false } && within?.IsValueType == true)
+		{
+			return false;
+		}
 
 		// A member of a value-type receiver (s.Query, this.Query in a struct) is assigned on a copy or in a readonly context.
 		if (targetType is null
