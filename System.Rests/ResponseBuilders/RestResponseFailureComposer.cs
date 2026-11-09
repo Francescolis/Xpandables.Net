@@ -84,7 +84,8 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 		}
 	}
 
-	// The charset of the content when it is not UTF-8 (built-in encodings only; an unknown one is read as UTF-8), or null.
+	// The charset of the content when it is not UTF-8 (the built-in encodings and those the application registered with
+	// Encoding.RegisterProvider; an unknown or unsupported one is read as UTF-8), or null.
 	private static Encoding? CharsetOf(HttpContent? content)
 	{
 		string? charset = content?.Headers.ContentType?.CharSet?.Trim('"');
@@ -98,7 +99,7 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 			Encoding encoding = Encoding.GetEncoding(charset);
 			return encoding.CodePage == Encoding.UTF8.CodePage ? null : encoding;
 		}
-		catch (ArgumentException)
+		catch (Exception e) when (e is ArgumentException or NotSupportedException)
 		{
 			return null;
 		}
@@ -108,6 +109,11 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 	// that text is both the failure message and the source of the excerpt. A body in another charset is decoded with it.
 	private RestResponse Compose(HttpResponseMessage response, ReadOnlySpan<byte> body, Encoding? charset)
 	{
+		// Without a charset, a UTF-16 or UTF-32 byte order mark names the encoding (UTF-32 LE starts like UTF-16 LE).
+		charset ??= body.StartsWith(Encoding.UTF32.Preamble) ? Encoding.UTF32
+			: body.StartsWith(Encoding.Unicode.Preamble) ? Encoding.Unicode
+			: body.StartsWith(Encoding.BigEndianUnicode.Preamble) ? Encoding.BigEndianUnicode
+			: null;
 		ReadOnlySpan<byte> preamble = (charset ?? Encoding.UTF8).Preamble;
 		if (body.StartsWith(preamble))
 		{

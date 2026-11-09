@@ -167,6 +167,46 @@ public sealed class RestFailureComposerTests
 		Assert.Equal($"{Prefix}409 (Conflict). café fermé", response.Result.Exception!.Message);
 	}
 
+	[Fact]
+	public async Task Body_InUtf16WithoutCharset_IsDetectedFromItsByteOrderMark()
+	{
+		var content = new ByteArrayContent([.. Encoding.Unicode.Preamble.ToArray(), .. Encoding.Unicode.GetBytes("café fermé")]);
+		content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/plain");
+		var message = new HttpResponseMessage(HttpStatusCode.Conflict) { ReasonPhrase = "Conflict", Content = content };
+		var composer = new RestResponseFailureComposer();
+
+		using RestResponse response = await composer.ComposeAsync(new RestResponseContext { Message = message, Request = new Plain() });
+
+		Assert.Equal("café fermé", response.Result.Title);
+		Assert.Equal($"{Prefix}409 (Conflict). café fermé", response.Result.Exception!.Message);
+	}
+
+	[Fact]
+	public async Task Body_InUtf32WithoutCharset_IsDetectedFromItsByteOrderMark()
+	{
+		var content = new ByteArrayContent([.. Encoding.UTF32.Preamble.ToArray(), .. Encoding.UTF32.GetBytes("café fermé")]);
+		content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/plain");
+		var message = new HttpResponseMessage(HttpStatusCode.Conflict) { ReasonPhrase = "Conflict", Content = content };
+		var composer = new RestResponseFailureComposer();
+
+		using RestResponse response = await composer.ComposeAsync(new RestResponseContext { Message = message, Request = new Plain() });
+
+		Assert.Equal("café fermé", response.Result.Title);
+	}
+
+	[Fact]
+	public async Task Body_WithAnUnsupportedCharset_IsReadAsUtf8()
+	{
+		var content = new ByteArrayContent(Encoding.UTF8.GetBytes("café fermé"));
+		content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/plain") { CharSet = "utf-7" };
+		var message = new HttpResponseMessage(HttpStatusCode.Conflict) { ReasonPhrase = "Conflict", Content = content };
+		var composer = new RestResponseFailureComposer();
+
+		using RestResponse response = await composer.ComposeAsync(new RestResponseContext { Message = message, Request = new Plain() });
+
+		Assert.Equal("café fermé", response.Result.Title);
+	}
+
 	[Theory]
 	[InlineData("plain text")]
 	[InlineData("""{"a":"é"}""")]
