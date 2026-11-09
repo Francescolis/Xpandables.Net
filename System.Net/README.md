@@ -879,32 +879,28 @@ public sealed class MyAsyncResource : DisposableAsync
 }
 ```
 
----
-
 ### Dates and times persisted with a culture
 
-`DateOnlyJsonConverter` and `TimeOnlyJsonConverter` write ISO 8601 (`yyyy-MM-dd`; `HH:mm:ss`, with up to seven fraction
-digits when there is a fraction) and read ISO 8601 first, then the date or time format of the culture given to the
-constructor: the culture an application used when it persisted its data. Dictionary keys are read and written the same
-way, and `DateOnly?` / `TimeOnly?` are covered through the converter of the underlying type. A value that matches neither
-format throws a `JsonException` that does not repeat it.
+`DateOnlyJsonConverter` and `TimeOnlyJsonConverter` write what System.Text.Json writes (`yyyy-MM-dd`; `HH:mm:ss`, with
+seven fraction digits when there is a fraction) and read ISO 8601 first, then the date or time format of the culture
+given to the constructor: the culture an application used when it persisted its data. Dictionary keys are read and
+written the same way, and `DateOnly?` / `TimeOnly?` are covered through the converter of the underlying type. A value
+that matches neither format throws a `JsonException` that does not repeat it.
+
+Register them on a dedicated serializer context for the persisted data, before `AddXJsonSerializerOptions` /
+`AddXJsonSerializerContext`, which register theirs only when none exists, so the HTTP options keep reading dates and
+times strictly:
 
 ```csharp
-JsonSerializerOptions options = new()
+CultureInfo persisted = CultureInfo.GetCultureInfo("fr-FR");
+services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(new JsonSerializerOptions
 {
-    Converters =
-    {
-        new DateOnlyJsonConverter(CultureInfo.GetCultureInfo("fr-FR")),
-        new TimeOnlyJsonConverter(CultureInfo.GetCultureInfo("fr-FR"))
-    }
-};
-
-DateOnly date = JsonSerializer.Deserialize<DateOnly>("\"15/05/1990\"", options);   // 1990-05-15
-string json = JsonSerializer.Serialize(date, options);                             // "1990-05-15"
+    TypeInfoResolver = AppJsonContext.Default,
+    Converters = { new DateOnlyJsonConverter(persisted), new TimeOnlyJsonConverter(persisted) }
+}));
 ```
 
-Register them on the options of the persisted data (for example the `IJsonSerializerContext` of an event store) and keep
-HTTP input strict: System.Text.Json's own ISO 8601 reading stays in place unless clients send that format too.
+Otherwise the event store shares the HTTP options, and the converters would make HTTP input lenient too.
 
 ---
 
