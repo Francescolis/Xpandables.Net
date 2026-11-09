@@ -52,7 +52,81 @@ public sealed class DataQueryBuilderResultAnalyzerTests
 		Diagnostic diagnostic = Assert.Single(await DiagnosticsAsync(source));
 
 		Assert.Equal("XDQ004", diagnostic.Id);
-		Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
+		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Contains("Where", diagnostic.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task DroppedExtensionResult_IsReported()
+	{
+		const string source = """
+			using System.Data;
+
+			public static class Paging
+			{
+				public static DataQueryBuilder<T> Paged<T>(this DataQueryBuilder<T> builder, int page) => builder.Take(page);
+			}
+
+			public static class App
+			{
+				public static object Run(DataQueryBuilder<string> query)
+				{
+					query.Paged(2);
+					return query.Build();
+				}
+			}
+			""";
+
+		Diagnostic diagnostic = Assert.Single(await DiagnosticsAsync(source));
+
+		Assert.Equal("XDQ004", diagnostic.Id);
+		Assert.Contains("Paged", diagnostic.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task DroppedStaticHelperResult_IsReported()
+	{
+		const string source = """
+			using System.Data;
+
+			public static class Filters
+			{
+				public static DataQueryBuilder<string> OwnedBy(DataQueryBuilder<string> builder, string owner) => builder.Where(s => s == owner);
+			}
+
+			public static class App
+			{
+				public static object Run(DataQueryBuilder<string> query)
+				{
+					Filters.OwnedBy(query, "me");
+					return query.Build();
+				}
+			}
+			""";
+
+		Diagnostic diagnostic = Assert.Single(await DiagnosticsAsync(source));
+
+		Assert.Contains("OwnedBy", diagnostic.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task DroppedConditionalAccessResult_IsReported()
+	{
+		const string source = """
+			using System.Data;
+
+			public static class App
+			{
+				public static object? Run(DataQueryBuilder<string>? query)
+				{
+					query?.Where(s => s.Length > 0);
+					return query?.Build();
+				}
+			}
+			""";
+
+		Diagnostic diagnostic = Assert.Single(await DiagnosticsAsync(source));
+
 		Assert.Contains("Where", diagnostic.GetMessage(), StringComparison.Ordinal);
 	}
 

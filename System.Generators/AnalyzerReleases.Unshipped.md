@@ -8,7 +8,7 @@ Rule ID | Category | Severity | Notes
 XDQ001 | Usage | Error | Argument type must be partial
 XDQ002 | Usage | Error | Argument type shape not supported
 XDQ003 | Usage | Error | Int property cannot carry a paging marker
-XDQ004 | Usage | Warning | DataQueryBuilder result is discarded
+XDQ004 | Usage | Error | DataQueryBuilder result is discarded
 XDQ005 | Usage | Error | A compiled statement holds a placeholder
 XDQ006 | Usage | Warning | A compiled statement fixes a changing value
 XSR001 | Usage | Warning | Service type cannot be registered

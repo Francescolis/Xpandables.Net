@@ -23,10 +23,11 @@ using Microsoft.CodeAnalysis.Operations;
 namespace System.Data;
 
 /// <summary>
-/// Reports a call to a <c>System.Data.DataQueryBuilder&lt;TData&gt;</c> method whose result is dropped (XDQ004). The builder
-/// is immutable: <c>query.Where(...);</c> changes nothing, so a filter meant to apply — a tenant, an authorization rule —
-/// silently does not. Assigning the result (<c>query = query.Where(...)</c>) or discarding it explicitly (<c>_ = …</c>)
-/// is not reported. Nothing is analyzed in a compilation that does not reference Xpandables.Data.
+/// Reports a dropped <c>System.Data.DataQueryBuilder&lt;TData&gt;</c> (XDQ004): a call whose result is a builder and is not
+/// used. The builder is immutable, so <c>query.Where(...);</c> — or an extension or helper returning the builder,
+/// <c>query.Paged(2);</c> — changes nothing, and a filter meant to apply (a tenant, an authorization rule, a page) silently
+/// does not. Assigning the result (<c>query = query.Where(...)</c>) or discarding it explicitly (<c>_ = …</c>) is not
+/// reported. Nothing is analyzed in a compilation that does not reference Xpandables.Data.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DataQueryBuilderResultAnalyzer : DiagnosticAnalyzer
@@ -36,11 +37,11 @@ public sealed class DataQueryBuilderResultAnalyzer : DiagnosticAnalyzer
 	private static readonly DiagnosticDescriptor _droppedResult = new(
 		"XDQ004",
 		"DataQueryBuilder result is discarded",
-		"The result of DataQueryBuilder.{0} is discarded: the builder is immutable, so this call changes nothing. Assign it (query = query.{0}(...)).",
+		"The DataQueryBuilder returned by {0} is discarded: the builder is immutable, so this call changes nothing. Assign it (query = query.{0}(...)).",
 		"Usage",
-		DiagnosticSeverity.Warning,
+		DiagnosticSeverity.Error,
 		isEnabledByDefault: true,
-		description: "DataQueryBuilder<TData> returns a new builder from every method and leaves the one it was called on unchanged.");
+		description: "DataQueryBuilder<TData> returns a new builder from every method and leaves the one it was called on unchanged: a call whose builder is dropped — a builder method, an extension or a helper returning the builder — has no effect.");
 
 	/// <inheritdoc/>
 	public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = [_droppedResult];
@@ -71,8 +72,14 @@ public sealed class DataQueryBuilderResultAnalyzer : DiagnosticAnalyzer
 
 	private static void Analyze(OperationAnalysisContext context, INamedTypeSymbol builder)
 	{
-		if (context.Operation is not IExpressionStatementOperation { Operation: IInvocationOperation invocation }
-			|| !SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType?.OriginalDefinition, builder)
+		if (context.Operation is not IExpressionStatementOperation statement)
+		{
+			return;
+		}
+
+		// query?.Where(...): the statement is the conditional access, the call is what it does when the receiver is not null.
+		IOperation operation = statement.Operation is IConditionalAccessOperation conditional ? conditional.WhenNotNull : statement.Operation;
+		if (operation is not IInvocationOperation invocation
 			|| invocation.Type is not INamedTypeSymbol returned
 			|| !SymbolEqualityComparer.Default.Equals(returned.OriginalDefinition, builder))
 		{
