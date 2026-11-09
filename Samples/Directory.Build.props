@@ -11,7 +11,7 @@
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
     <InvariantGlobalization>true</InvariantGlobalization>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <!-- Own package folder: a re-packed 10.1.0 is never shadowed by an earlier copy of the same version. -->
+    <!-- Own package folder: a re-packed version is never shadowed by an earlier copy of the same version. -->
     <RestorePackagesPath>$(MSBuildThisFileDirectory).packages</RestorePackagesPath>
   </PropertyGroup>
 
