@@ -50,4 +50,26 @@ public sealed class GeneratedValidationMessageTests
 
 		Assert.Equal("The Name field is required.", Assert.Single(errors!).ErrorMessage);
 	}
+
+	[Fact]
+	public void ProviderReturningNull_KeepsTheFrameworkMessage()
+	{
+		using ServiceProvider services = new ServiceCollection().AddSingleton<IValidationMessageProvider, French>().BuildServiceProvider();
+		ICollection<ValidationResult>? errors = null;
+
+		GeneratedValidation.Validate("abc", GeneratedValidation.CreateContext(new object(), "Name", "Name", services), [new MaxLengthAttribute(2)], ref errors);
+
+		Assert.Equal("The field Name must be a string or array type with a maximum length of '2'.", Assert.Single(errors!).ErrorMessage);
+	}
+
+	[Fact]
+	public void RequiredFailure_IsLocalizedByTheProvider()
+	{
+		using ServiceProvider services = new ServiceCollection().AddSingleton<IValidationMessageProvider, French>().BuildServiceProvider();
+		ICollection<ValidationResult>? errors = null;
+
+		GeneratedValidation.Validate(null, GeneratedValidation.CreateContext(new object(), "Name", "Name", services), [new RequiredAttribute()], ref errors);
+
+		Assert.Equal("Le champ Name est requis.", Assert.Single(errors!).ErrorMessage);
+	}
 }
