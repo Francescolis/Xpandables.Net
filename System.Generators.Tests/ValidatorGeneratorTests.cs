@@ -94,6 +94,28 @@ public sealed class ValidatorGeneratorTests
 	}
 
 	[Fact]
+	public void ReplacingValidator_TheAttributeValidatorIsNotRegistered()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Range(1, 9)] public int Rank { get; set; }
+			}
+
+			[ReplacesAttributeValidation]
+			public sealed class OrderRules : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		Assert.Contains("AddXValidator<global::App.Order, global::App.OrderRules>", run.Output, StringComparison.Ordinal);
+		Assert.DoesNotContain("AddXValidator<global::App.Order, global::System.ComponentModel.DataAnnotations.Generated.", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void IValidatableObjectOnly_GetsAValidator()
 	{
 		GeneratorRun run = Run(Usings + """

@@ -47,10 +47,15 @@ public sealed partial class ValidatorGenerator
 				return;
 			}
 
+			// A type whose validator replaces the attribute rules keeps that validator only.
+			HashSet<string> replaced = [.. types.SelectMany(static type => type.Validators.Items)
+				.Where(static validator => validator.ReplacesAttributes)
+				.Select(static validator => validator.Argument)];
+
 			string[] registrations = [.. types
 				.SelectMany(type => type.Validators.Items
-					.Concat(type.Validated is { } validated
-						? [new ValidatorClassModel(validated.FullName, $"global::System.ComponentModel.DataAnnotations.Generated.{validated.ClassName}", validated.SuppressedIds)]
+					.Concat(type.Validated is { } validated && !replaced.Contains(validated.FullName)
+						? [new ValidatorClassModel(validated.FullName, $"global::System.ComponentModel.DataAnnotations.Generated.{validated.ClassName}", validated.SuppressedIds, false)]
 						: []))
 				.Select(validator => $"{Extensions}.AddXValidator<{validator.Argument}, {validator.Implementation}>(services);")
 				.Distinct()

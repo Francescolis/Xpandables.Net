@@ -65,6 +65,11 @@ namespace System.ComponentModel.DataAnnotations
         System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult> Validate(TArgument instance);
         System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult>> ValidateAsync(TArgument instance, System.Threading.CancellationToken cancellationToken = default);
     }
+    [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple=false, Inherited=false)]
+    public sealed class ReplacesAttributeValidationAttribute : System.Attribute
+    {
+        public ReplacesAttributeValidationAttribute() { }
+    }
     public abstract class Specification : System.IEquatable<System.ComponentModel.DataAnnotations.Specification>
     {
         protected Specification() { }

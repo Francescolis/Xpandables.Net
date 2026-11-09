@@ -33,6 +33,7 @@ public sealed partial class ValidatorGenerator
 		private const string ValidationAttributeName = "System.ComponentModel.DataAnnotations.ValidationAttribute";
 		private const string ValidatableObjectName = "System.ComponentModel.DataAnnotations.IValidatableObject";
 		private const string DisplayAttributeName = "System.ComponentModel.DataAnnotations.DisplayAttribute";
+		private const string ReplacesAttributeValidationName = "System.ComponentModel.DataAnnotations.ReplacesAttributeValidationAttribute";
 
 		private static readonly SymbolDisplayFormat NameFormat = SymbolDisplayFormat.FullyQualifiedFormat;
 
@@ -132,12 +133,15 @@ public sealed partial class ValidatorGenerator
 					else
 					{
 						string implementation = type.ToDisplayString(NameFormat);
+						bool replaces = type.GetAttributes().Any(static attribute =>
+							attribute.AttributeClass?.ToDisplayString() == ReplacesAttributeValidationName);
 						foreach (INamedTypeSymbol contract in contracts)
 						{
 							validators.Add(new ValidatorClassModel(
 								contract.TypeArguments[0].ToDisplayString(NameFormat),
 								implementation,
-								Usage.SuppressedIds(type).Items.Concat(Usage.SuppressedIds(contract.TypeArguments[0]).Items).ToEquatableArray()));
+								Usage.SuppressedIds(type).Items.Concat(Usage.SuppressedIds(contract.TypeArguments[0]).Items).ToEquatableArray(),
+								replaces));
 						}
 					}
 				}

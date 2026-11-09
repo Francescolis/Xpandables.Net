@@ -53,7 +53,8 @@ public sealed partial class ValidatorGenerator
 	/// <param name="Argument">The validated type (<c>global::…</c>).</param>
 	/// <param name="Implementation">The validator class (<c>global::…</c>).</param>
 	/// <param name="SuppressedIds">The ids references to both raise (see <c>Usage.SuppressedIds</c>).</param>
-	private sealed record ValidatorClassModel(string Argument, string Implementation, EquatableArray<string> SuppressedIds);
+	/// <param name="ReplacesAttributes">Whether the validator is marked <c>[ReplacesAttributeValidation]</c>.</param>
+	private sealed record ValidatorClassModel(string Argument, string Implementation, EquatableArray<string> SuppressedIds, bool ReplacesAttributes);
 
 	/// <summary>One declaration: the validated type it is (when it has rules), the validator classes it is, its diagnostics.</summary>
 	private sealed record TypeModel(
