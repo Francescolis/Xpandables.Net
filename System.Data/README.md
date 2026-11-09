@@ -334,6 +334,33 @@ The second pair also applies to a plain `DataQuery` kept in a `static readonly` 
 
 Reading the arguments of a 12-property record at `Bind` (`ArgsReadBenchmarks`) costs about 40 ns whether `ReadSlots()` is generated or hand-written; the 400 B allocated are the array and the boxed values, which `DbParameter.Value` needs anyway. No argument is read by reflection.
 
+### Compiled Updates
+
+A compiled query keeps its `SELECT`, `COUNT`, `EXISTS` and `DELETE` statements, but not its `UPDATE`: the updater carries its own values, so the statement is translated again on every call. A compiled update fixes the filter and the property updates together, with argument slots in both, and keeps the `UPDATE` statement:
+
+```csharp
+private static readonly CompiledDataUpdate<Product, int, decimal, DateTime> Reprice =
+    DataUpdater.Compile<Product, int, decimal, DateTime>(args => (
+        DataQuery.For<Product>().Where(p => p.IsActive && p.CategoryId == args.Value1).Build(),
+        DataUpdater.For<Product>()
+            .SetProperty(p => p.Price, p => p.Price * args.Value2)
+            .SetProperty(p => p.UpdatedAt, p => args.Value3)));
+
+int changed = await repository.UpdateAsync(Reprice, categoryId, 1.1m, DateTime.UtcNow, cancellationToken);
+```
+
+`DataUpdater.Compile` takes the same argument forms as `DataQuery.Compile`: none, the `DataQueryArgs<T1, …, T8>` holders, or a `[DataQueryArgs]` type of your own. The factory runs once, and the update is checked then: a filter with a join, an ordering, a grouping, `Having`, `Distinct` or paging throws `NotSupportedException`; a custom `DataQuerySource` or an updater without `SetProperty` throws `InvalidOperationException`. The statement is produced the first time the update meets an `IDataSqlBuilder` and reused for that builder's lifetime; `Prepare(builder)` produces it now, which also checks the argument slots against the arity.
+
+An argument written to a column goes through the computed overload, `SetProperty(p => p.Status, p => args.Value)`, which emits a parameter typed like the column (an enum stored as text binds as its name, a data value as its primitive). The constant overload evaluates its value once, so `SetProperty(p => p.Status, args.Value)` would write the placeholder on every execution: the build reports it as an error (`XDQ005`), also through a local the factory assigned from the argument — not through a method the factory calls. Every other value — constants, captured locals, `DateTime.UtcNow`, even inside a computed value — is fixed when the statement is first produced, so a value that changes between executions, such as a timestamp, is an argument. The updater of a compiled update is a frozen copy (`IsFrozen`): `SetProperty` on it throws, and changing the updater given to the factory afterwards does not reach the statement.
+
+`Bind(...)` returns a `BoundDataUpdate<TData>`, which `IDataRepository<TData>.UpdateAsync(update)` executes; the generated `UpdateAsync` extensions take the compiled update and its arguments directly. Only a compiled update creates one, so its statement runs without being checked again. `DataRepository<TData>` runs the cached statement through the command interceptors like any update, but not through `UpdateAsync(query, updater)`: a subclass that overrides that method (a tenant filter, an audit) overrides `UpdateAsync(BoundDataUpdate<TData>)` too, for example with `UpdateAsync(update.Query, update.Updater, cancellationToken)`. Another implementation of `IDataRepository<TData>` gets that same default, which translates the bound filter and the updater again into the same statement.
+
+| Operation (`QueryBenchmarks`, SQL Server dialect) | Per call | Allocated |
+|---|---:|---:|
+| `BuildUpdate`, query and updater built per call | 4.5 µs | 7.4 KB |
+| `BuildUpdate`, compiled query and an updater built per call | 4.5 µs | 6.3 KB |
+| `Bind(2 args)` + `BuildUpdate` on a compiled update | 66 ns | 296 B |
+
 ## Data Records
 
 Every type the library reads from or writes to a table — an entity, or a type read from raw SQL — is a data record,

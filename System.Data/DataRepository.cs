@@ -933,6 +933,27 @@ public class DataRepository<TData>(
 		SqlQueryResult queryResult = query is IBoundDataQuery<TData, TData> boundUpdate
 			? boundUpdate.BuildUpdate(_sqlBuilder, updater)
 			: _sqlBuilder.BuildUpdate(query, updater);
+
+		return await ExecuteUpdateAsync(queryResult, cancellationToken).ConfigureAwait(false);
+	}
+
+	/// <inheritdoc />
+	/// <remarks>The cached statement runs through the command interceptors like any update, but not through
+	/// <see cref="UpdateAsync(IDataQuery{TData, TData}, DataUpdater{TData}, CancellationToken)"/>: a subclass that overrides
+	/// that method to change the rows an update reaches overrides this one too, for example with
+	/// <c>UpdateAsync(update.Query, update.Updater, cancellationToken)</c>.</remarks>
+	public virtual async Task<int> UpdateAsync(BoundDataUpdate<TData> update, CancellationToken cancellationToken = default)
+	{
+		ThrowIfDisposed();
+		ArgumentNullException.ThrowIfNull(update);
+
+		// Only a compiled update creates a BoundDataUpdate, and it checked the filter and the updater when it was compiled.
+		SqlQueryResult queryResult = update.BuildUpdate(_sqlBuilder);
+		return await ExecuteUpdateAsync(queryResult, cancellationToken).ConfigureAwait(false);
+	}
+
+	private async Task<int> ExecuteUpdateAsync(SqlQueryResult queryResult, CancellationToken cancellationToken)
+	{
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
 
 		DbCommand command = ConnectionScope.CreateCommand(queryResult);

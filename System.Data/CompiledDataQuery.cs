@@ -84,7 +84,8 @@ public interface IBoundDataQuery<TData, TResult> : IDataQuery<TData, TResult>
 public abstract class CompiledDataQueryBase<TData, TResult>
 	where TData : class
 {
-	private readonly ConditionalWeakTable<IDataSqlBuilder, Plan> _plans = [];
+	// Created by the first statement: the filter of a compiled update binds like a compiled query but never needs one.
+	private ConditionalWeakTable<IDataSqlBuilder, Plan>? _plans;
 	private readonly int _arity;
 
 	private protected CompiledDataQueryBase(IDataQuery<TData, TResult> template, int arity)
@@ -116,8 +117,12 @@ public abstract class CompiledDataQueryBase<TData, TResult>
 	private protected BoundDataQuery<TData, TResult> BindCore(object?[] arguments) => new(this, arguments);
 
 	// The plan of a builder already met is read without allocating; a new builder gets one.
-	private Plan GetPlan(IDataSqlBuilder builder) =>
-		_plans.TryGetValue(builder, out Plan? plan) ? plan : _plans.GetValue(builder, b => new Plan(b, Template, _arity));
+	private Plan GetPlan(IDataSqlBuilder builder)
+	{
+		ConditionalWeakTable<IDataSqlBuilder, Plan> plans =
+			Volatile.Read(ref _plans) ?? Interlocked.CompareExchange(ref _plans, [], null) ?? _plans!;
+		return plans.TryGetValue(builder, out Plan? plan) ? plan : plans.GetValue(builder, b => new Plan(b, Template, _arity));
+	}
 
 	internal SqlQueryResult BindSelect(IDataSqlBuilder builder, object?[] arguments) =>
 		Bind(GetPlan(builder).Select, arguments);
@@ -142,7 +147,24 @@ public abstract class CompiledDataQueryBase<TData, TResult>
 			throw new InvalidOperationException("Only a query projecting the entity itself can drive an UPDATE.");
 		}
 
-		return Bind(Plan.CheckArity(builder.BuildUpdate(identity, updater), _arity), arguments);
+		return Bind(CheckArity(builder.BuildUpdate(identity, updater), _arity), arguments);
+	}
+
+	/// <summary>
+	/// Returns <paramref name="result"/> after checking that it reads no argument slot beyond <paramref name="arity"/>.
+	/// </summary>
+	internal static SqlQueryResult CheckArity(SqlQueryResult result, int arity)
+	{
+		foreach (SqlParameter parameter in result.Parameters)
+		{
+			if (parameter.ArgumentIndex >= arity)
+			{
+				throw new InvalidOperationException(
+					$"The query reads argument slot {parameter.ArgumentIndex} but was compiled with {arity} argument(s).");
+			}
+		}
+
+		return result;
 	}
 
 	/// <summary>
@@ -212,20 +234,6 @@ public abstract class CompiledDataQueryBase<TData, TResult>
 		{
 			var box = new StrongBox<SqlQueryResult>(built);
 			return Interlocked.CompareExchange(ref slot, box, null) ?? box;
-		}
-
-		public static SqlQueryResult CheckArity(SqlQueryResult result, int arity)
-		{
-			foreach (SqlParameter parameter in result.Parameters)
-			{
-				if (parameter.ArgumentIndex >= arity)
-				{
-					throw new InvalidOperationException(
-						$"The query reads argument slot {parameter.ArgumentIndex} but was compiled with {arity} argument(s).");
-				}
-			}
-
-			return result;
 		}
 	}
 }

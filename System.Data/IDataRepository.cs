@@ -251,6 +251,24 @@ public interface IDataRepository<TData> : IDataRepository
 	Task<int> UpdateAsync(IDataQuery<TData, TData> query, DataUpdater<TData> updater, CancellationToken cancellationToken = default);
 
 	/// <summary>
+	/// Executes a compiled update: the statement produced when the update first met this repository's SQL builder is
+	/// reused with the bound argument values.
+	/// </summary>
+	/// <param name="update">The bound update, from <c>Bind</c> on a <see cref="CompiledDataUpdateBase{TData}"/>.</param>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>The number of rows affected.</returns>
+	/// <remarks>The default implementation hands the bound filter and the updater to
+	/// <see cref="UpdateAsync(IDataQuery{TData, TData}, DataUpdater{TData}, CancellationToken)"/>, which translates them
+	/// again into the same statement. <see cref="DataRepository{TData}"/> executes the cached statement instead, without
+	/// calling that method: a subclass that changes what it does (a tenant filter, an audit) overrides this method too.</remarks>
+	/// <exception cref="ArgumentNullException"><paramref name="update"/> is <see langword="null"/>.</exception>
+	Task<int> UpdateAsync(BoundDataUpdate<TData> update, CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(update);
+		return UpdateAsync(update.Query, update.Updater, cancellationToken);
+	}
+
+	/// <summary>
 	/// Deletes data matching the query.
 	/// </summary>
 	/// <param name="query">The query defining which data to delete.</param>
