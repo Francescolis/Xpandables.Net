@@ -163,15 +163,29 @@ public static class IRestsExtensions
 					});
 				}
 
-				// Per-attempt timeout, deliberately shorter than the client's overall budget, which the
-				// RestClient enforces with its own linked CancellationTokenSource (options.Timeout).
-				// AttemptTimeout divides that budget across the attempts that may be made, so a single
-				// attempt cannot consume it and leave no time for the configured retries. Without a retry and without
-				// a PerAttemptTimeout, the one attempt has the client's own budget: a second timer for the same limit
-				// would limit nothing.
-				if (options.Retry is not null || options.PerAttemptTimeout is { } perAttempt && perAttempt > TimeSpan.Zero)
+				// Per-attempt timeout, shorter than the client's overall budget, which the RestClient enforces with its own
+				// linked CancellationTokenSource (options.Timeout). The derived value (AttemptTimeout) shares that budget
+				// between the attempts a retry may make, so it applies only to a method that is retried; a method that is
+				// never retried (a POST, a PATCH) has one attempt, which keeps the whole budget unless PerAttemptTimeout sets
+				// one. Without a retry and without a PerAttemptTimeout no timeout strategy is added: a second timer for the
+				// client's own limit would limit nothing.
+				TimeSpan? explicitAttempt = options.PerAttemptTimeout is { } perAttempt && perAttempt > TimeSpan.Zero ? perAttempt : null;
+				if (options.Retry is not null || explicitAttempt is not null)
 				{
-					resilienceBuilder.AddTimeout(options.AttemptTimeout);
+					RestRetryOptions? retryOptions = options.Retry;
+					TimeSpan attemptTimeout = options.AttemptTimeout;
+					resilienceBuilder.AddTimeout(new HttpTimeoutStrategyOptions
+					{
+						TimeoutGenerator = args =>
+						{
+							bool retried = retryOptions is not null
+								&& args.Context.GetRequestMessage() is { } message
+								&& retryOptions.RetryableMethods.Contains(message.Method.Method, StringComparer.OrdinalIgnoreCase);
+
+							// InfiniteTimeSpan: Polly applies no timeout to this execution.
+							return ValueTask.FromResult(retried ? attemptTimeout : explicitAttempt ?? System.Threading.Timeout.InfiniteTimeSpan);
+						}
+					});
 				}
 			}
 		});
