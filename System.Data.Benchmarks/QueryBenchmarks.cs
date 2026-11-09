@@ -111,6 +111,32 @@ public class QueryBenchmarks
 	[Benchmark(Description = "BuildCount: pre-built query")]
 	public SqlQueryResult BuildCount_PreBuilt() => _builder.BuildCount(_serverQuery);
 
+	// ---- UPDATE ----------------------------------------------------------------------------
+
+	private static readonly CompiledDataQuery<Product, int, Product> CompiledCategory =
+		DataQuery.Compile<Product, int, Product>(args =>
+			DataQuery.For<Product>().Where(p => p.IsActive && p.CategoryId == args.Value).Build());
+
+	private static readonly CompiledDataUpdate<Product, int, decimal> CompiledReprice =
+		DataUpdater.Compile<Product, int, decimal>(args => (
+			DataQuery.For<Product>().Where(p => p.IsActive && p.CategoryId == args.Value1).Build(),
+			DataUpdater.For<Product>()
+				.SetProperty(p => p.Price, p => p.Price * args.Value2)
+				.SetProperty(p => p.CreatedAt, p => p.CreatedAt)));
+
+	[Benchmark(Description = "BuildUpdate: query and updater built per call")]
+	public SqlQueryResult BuildUpdate_PerCall() => _builder.BuildUpdate(
+		DataQuery.For<Product>().Where(p => p.IsActive && p.CategoryId == CategoryId).Build(),
+		DataUpdater.For<Product>().SetProperty(p => p.Price, p => p.Price * 1.1m).SetProperty(p => p.CreatedAt, p => p.CreatedAt));
+
+	[Benchmark(Description = "BuildUpdate: compiled query + updater built per call")]
+	public SqlQueryResult BuildUpdate_CompiledQuery() =>
+		((IBoundDataQuery<Product, Product>)CompiledCategory.Bind(CategoryId)).BuildUpdate(
+			_builder, DataUpdater.For<Product>().SetProperty(p => p.Price, p => p.Price * 1.1m).SetProperty(p => p.CreatedAt, p => p.CreatedAt));
+
+	[Benchmark(Description = "Compiled update: Bind(2 args) + BuildUpdate")]
+	public SqlQueryResult BuildUpdate_CompiledUpdate() => CompiledReprice.Bind(CategoryId, 1.1m).BuildUpdate(_builder);
+
 	[Benchmark(Description = "Compiled: Bind(4 args incl. paging) + BuildSelect")]
 	public SqlQueryResult BuildSelect_Compiled() => CompiledServer.Bind(MinPrice, CategoryId, 2, 20).BuildSelect(_builder);
 

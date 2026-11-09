@@ -106,6 +106,13 @@
 }
 namespace System.Data
 {
+    public sealed class BoundDataUpdate<TData>
+        where TData :  class
+    {
+        public System.Data.IDataQuery<TData, TData> Query { get; }
+        public System.Data.DataUpdater<TData> Updater { get; }
+        public System.Data.SqlQueryResult BuildUpdate(System.Data.IDataSqlBuilder builder) { }
+    }
     public abstract class CompiledDataQueryBase<TData, TResult>
         where TData :  class
     {
@@ -231,6 +238,79 @@ namespace System.Data
         where TData :  class
     {
         public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7) { }
+    }
+    public abstract class CompiledDataUpdateBase<TData>
+        where TData :  class
+    {
+        public System.Data.IDataQuery<TData, TData> Template { get; }
+        public System.Data.DataUpdater<TData> Updater { get; }
+        public void Prepare(System.Data.IDataSqlBuilder builder) { }
+    }
+    public static class CompiledDataUpdateExtensions
+    {
+        public static System.Threading.Tasks.Task<int> UpdateAsync<TData>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataUpdate<TData> update, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<int> UpdateAsync<TData, TArg>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataUpdate<TData, TArg> update, TArg arg, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<int> UpdateAsync<TData, TArg1, TArg2>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataUpdate<TData, TArg1, TArg2> update, TArg1 arg1, TArg2 arg2, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<int> UpdateAsync<TData, TArg1, TArg2, TArg3>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataUpdate<TData, TArg1, TArg2, TArg3> update, TArg1 arg1, TArg2 arg2, TArg3 arg3, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<int> UpdateAsync<TData, TArg1, TArg2, TArg3, TArg4>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataUpdate<TData, TArg1, TArg2, TArg3, TArg4> update, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<int> UpdateAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataUpdate<TData, TArg1, TArg2, TArg3, TArg4, TArg5> update, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<int> UpdateAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataUpdate<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6> update, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<int> UpdateAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataUpdate<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7> update, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<int> UpdateAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataUpdate<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8> update, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, TArg8 arg8, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+    }
+    public sealed class CompiledDataUpdate<TData> : System.Data.CompiledDataUpdateBase<TData>
+        where TData :  class
+    {
+        public System.Data.BoundDataUpdate<TData> Bind() { }
+    }
+    public sealed class CompiledDataUpdate<TData, TArg> : System.Data.CompiledDataUpdateBase<TData>
+        where TData :  class
+    {
+        public System.Data.BoundDataUpdate<TData> Bind(TArg arg) { }
+    }
+    public sealed class CompiledDataUpdate<TData, TArg1, TArg2> : System.Data.CompiledDataUpdateBase<TData>
+        where TData :  class
+    {
+        public System.Data.BoundDataUpdate<TData> Bind(TArg1 arg1, TArg2 arg2) { }
+    }
+    public sealed class CompiledDataUpdate<TData, TArg1, TArg2, TArg3> : System.Data.CompiledDataUpdateBase<TData>
+        where TData :  class
+    {
+        public System.Data.BoundDataUpdate<TData> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3) { }
+    }
+    public sealed class CompiledDataUpdate<TData, TArg1, TArg2, TArg3, TArg4> : System.Data.CompiledDataUpdateBase<TData>
+        where TData :  class
+    {
+        public System.Data.BoundDataUpdate<TData> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4) { }
+    }
+    public sealed class CompiledDataUpdate<TData, TArg1, TArg2, TArg3, TArg4, TArg5> : System.Data.CompiledDataUpdateBase<TData>
+        where TData :  class
+    {
+        public System.Data.BoundDataUpdate<TData> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5) { }
+    }
+    public sealed class CompiledDataUpdate<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6> : System.Data.CompiledDataUpdateBase<TData>
+        where TData :  class
+    {
+        public System.Data.BoundDataUpdate<TData> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6) { }
+    }
+    public sealed class CompiledDataUpdate<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7> : System.Data.CompiledDataUpdateBase<TData>
+        where TData :  class
+    {
+        public System.Data.BoundDataUpdate<TData> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7) { }
+    }
+    public sealed class CompiledDataUpdate<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8> : System.Data.CompiledDataUpdateBase<TData>
+        where TData :  class
+    {
+        public System.Data.BoundDataUpdate<TData> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, TArg8 arg8) { }
     }
     public enum DataColumnGeneration
     {
@@ -707,6 +787,7 @@ namespace System.Data
         public virtual System.Threading.Tasks.Task<TResult> QuerySingleAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         protected void ThrowIfDisposed() { }
+        public virtual System.Threading.Tasks.Task<int> UpdateAsync(System.Data.BoundDataUpdate<TData> update, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task UpdateAsync(TData entity, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<int> UpdateAsync(System.Data.IDataQuery<TData, TData> query, System.Data.DataUpdater<TData> updater, System.Threading.CancellationToken cancellationToken = default) { }
     }
@@ -845,6 +926,47 @@ namespace System.Data
     public abstract class DataUpdater
     {
         protected DataUpdater() { }
+        public static System.Data.CompiledDataUpdate<TData> Compile<TData>([System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Query",
+                "Updater"})] System.Func<System.ValueTuple<System.Data.DataQuery<TData, TData>, System.Data.DataUpdater<TData>>> factory)
+            where TData :  class { }
+        public static System.Data.CompiledDataUpdate<TData, TArg> Compile<TData, TArg>([System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Query",
+                "Updater"})] System.Func<System.Data.DataQueryArgs<TArg>, System.ValueTuple<System.Data.DataQuery<TData, TData>, System.Data.DataUpdater<TData>>> factory)
+            where TData :  class { }
+        public static System.Data.CompiledDataUpdate<TData, TArgs> Compile<TData, TArgs>([System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Query",
+                "Updater"})] System.Func<TArgs, System.ValueTuple<System.Data.DataQuery<TData, TData>, System.Data.DataUpdater<TData>>> factory)
+            where TData :  class
+            where TArgs : System.Data.IDataQueryArgs { }
+        public static System.Data.CompiledDataUpdate<TData, TArg1, TArg2> Compile<TData, TArg1, TArg2>([System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Query",
+                "Updater"})] System.Func<System.Data.DataQueryArgs<TArg1, TArg2>, System.ValueTuple<System.Data.DataQuery<TData, TData>, System.Data.DataUpdater<TData>>> factory)
+            where TData :  class { }
+        public static System.Data.CompiledDataUpdate<TData, TArg1, TArg2, TArg3> Compile<TData, TArg1, TArg2, TArg3>([System.Runtime.CompilerServices.TupleElementNames(new string?[]?[] {
+                "Query",
+                "Updater"})] System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3>, System.ValueTuple<System.Data.DataQuery<TData, TData>, System.Data.DataUpdater<TData>>> factory)
+            where TData :  class { }
+        public static System.Data.CompiledDataUpdate<TData, TArg1, TArg2, TArg3, TArg4> Compile<TData, TArg1, TArg2, TArg3, TArg4>([System.Runtime.CompilerServices.TupleElementNames(new string?[]?[] {
+                "Query",
+                "Updater"})] System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4>, System.ValueTuple<System.Data.DataQuery<TData, TData>, System.Data.DataUpdater<TData>>> factory)
+            where TData :  class { }
+        public static System.Data.CompiledDataUpdate<TData, TArg1, TArg2, TArg3, TArg4, TArg5> Compile<TData, TArg1, TArg2, TArg3, TArg4, TArg5>([System.Runtime.CompilerServices.TupleElementNames(new string?[]?[] {
+                "Query",
+                "Updater"})] System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5>, System.ValueTuple<System.Data.DataQuery<TData, TData>, System.Data.DataUpdater<TData>>> factory)
+            where TData :  class { }
+        public static System.Data.CompiledDataUpdate<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6> Compile<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6>([System.Runtime.CompilerServices.TupleElementNames(new string?[]?[] {
+                "Query",
+                "Updater"})] System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6>, System.ValueTuple<System.Data.DataQuery<TData, TData>, System.Data.DataUpdater<TData>>> factory)
+            where TData :  class { }
+        public static System.Data.CompiledDataUpdate<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7> Compile<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7>([System.Runtime.CompilerServices.TupleElementNames(new string?[]?[] {
+                "Query",
+                "Updater"})] System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7>, System.ValueTuple<System.Data.DataQuery<TData, TData>, System.Data.DataUpdater<TData>>> factory)
+            where TData :  class { }
+        public static System.Data.CompiledDataUpdate<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8> Compile<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8>([System.Runtime.CompilerServices.TupleElementNames(new string?[]?[] {
+                "Query",
+                "Updater"})] System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8>, System.ValueTuple<System.Data.DataQuery<TData, TData>, System.Data.DataUpdater<TData>>> factory)
+            where TData :  class { }
         public static System.Data.DataUpdater<TData> For<TData>()
             where TData :  class { }
         public static System.Data.DataUpdater<TData> SetProperty<TData, TProperty>(System.Linq.Expressions.Expression<System.Func<TData, TProperty>> propertyExpression, System.Linq.Expressions.Expression<System.Func<TData, TProperty>> valueExpression)
@@ -857,6 +979,7 @@ namespace System.Data
     {
         public DataUpdater() { }
         public DataUpdater(System.Data.IDataPropertyUpdate<TData> update) { }
+        public bool IsFrozen { get; }
         public System.Collections.Generic.IReadOnlyList<System.Data.IDataPropertyUpdate<TData>> Updates { get; }
         public System.Data.DataUpdater<TData> SetProperty<TProperty>(System.Linq.Expressions.Expression<System.Func<TData, TProperty>> propertyExpression, System.Linq.Expressions.Expression<System.Func<TData, TProperty>> valueExpression) { }
         public System.Data.DataUpdater<TData> SetProperty<TProperty>(System.Linq.Expressions.Expression<System.Func<TData, TProperty>> propertyExpression, TProperty value) { }
@@ -1022,6 +1145,7 @@ namespace System.Data
         System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Linq.Expressions.Expression<System.Func<TData, TResult>> selector, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<TResult> QuerySingleAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<int> UpdateAsync(System.Data.BoundDataUpdate<TData> update, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task UpdateAsync(TData entity, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<int> UpdateAsync(System.Data.IDataQuery<TData, TData> query, System.Data.DataUpdater<TData> updater, System.Threading.CancellationToken cancellationToken = default);
     }

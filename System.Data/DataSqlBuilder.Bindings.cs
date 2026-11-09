@@ -560,9 +560,11 @@ public partial class DataSqlBuilder
 			return;
 		}
 
+		// The target column types the value as it types a constant: an enum stored as text, a data value, and a
+		// compiled-update argument slot all bind like the column they are written to.
 		if (update.ValueExpression is LambdaExpression lambda)
 		{
-			WriteExpression(w, lambda.Body, BuildParameterBindings(lambda, bindings));
+			WriteExpression(w, lambda.Body, BuildParameterBindings(lambda, bindings), targetColumn);
 			return;
 		}
 

@@ -107,7 +107,9 @@ public static class DataQuery
 	/// </para>
 	/// <para>
 	/// Every other value in the query — captured locals, <c>DateTime.UtcNow</c>, literal paging — is
-	/// evaluated once, when the SQL is first produced.
+	/// evaluated once, when the SQL is first produced. A slot the factory itself evaluates — kept in a
+	/// local an expression captures, passed to a method, tested in a condition — holds its placeholder
+	/// for ever (reported by XDQ005); a value that changes between calls is reported by XDQ006.
 	/// </para>
 	/// </remarks>
 	/// <typeparam name="TData">The type of data to query.</typeparam>

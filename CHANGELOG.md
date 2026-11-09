@@ -34,11 +34,14 @@ None of these libraries falls back to reflection.
 
 - One analyzer package holding every Roslyn incremental generator of the libraries: handler registration and mediator
   dispatch, event-consumer registration, `[DataRecord]` metadata, `[DataValue]` value objects, `[DataQueryArgs]`
-  argument types, compiled-query overloads, repository registration, service and cache-type registration, minimal
-  endpoint routes, REST request completion, DataAnnotations validators, `Optional<T>` JSON converters and the paged LINQ
-  operators of Xpandables.AsyncPaged.
+  argument types, compiled-query and compiled-update overloads, repository registration, service and cache-type
+  registration, minimal endpoint routes, REST request completion, DataAnnotations validators, `Optional<T>` JSON
+  converters and the paged LINQ operators of Xpandables.AsyncPaged.
 - Build-time diagnostics for every shape the generated code cannot handle (`XCT`, `XDQ`, `XDR`, `XDV`, `XEC`, `XGN`,
   `XHG`, `XOJ`, `XPG`, `XRR`, `XSR` and `XVA` families), and a "Make partial" code fix for REST requests (`XRR005`).
+- Analyzers for the data queries: a discarded `DataQueryBuilder<T>` result (`XDQ004`), and in the factory of a
+  compiled query or update an argument it evaluates, which would hold its placeholder for ever (`XDQ005`), and a value
+  that changes between calls, such as `DateTime.UtcNow`, which would be fixed (`XDQ006`).
 
 ### Xpandables.Handlers
 
@@ -73,7 +76,7 @@ None of these libraries falls back to reflection.
   (`DataSqlBuilder`) and an extensible `SqlDialectDefinition` per database.
 - `DataQuery`: filtering, projection, joins, grouping, HAVING, ordering, paging, distinct queries and custom sources
   (tables, views, functions, derived tables, subqueries), every value bound as a parameter; compiled queries with
-  `[DataQueryArgs]` argument types.
+  `[DataQueryArgs]` argument types, and compiled updates (`DataUpdater.Compile`) that keep their `UPDATE` statement.
 - `[DataRecord]` entities and `[DataValue]` value objects read and written by generated code.
 - `IDataRepository<TData>` (query, paged query, raw SQL, insert with identity retrieval, batch insert, update and
   delete by query or entity, optimistic concurrency), `IDataUnitOfWork`, transactions with nesting, savepoints,

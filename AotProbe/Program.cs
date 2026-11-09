@@ -839,6 +839,19 @@ internal static class Program
 		Require(bound is [{ Id: 2 }], $"compiled query ({string.Join(", ", bound.Select(product => product.Id))})");
 		Require(await products.CountAsync(pricedOver.Bind(5m, 10)).ConfigureAwait(false) == 2, "compiled count");
 
+		// A compiled update, executed twice through its generated extension: the cached statement, a slot in the filter
+		// and one in the computed value (product 2: 20 → 40 → 80), then with a generated [DataQueryArgs] type (→ 40).
+		CompiledDataUpdate<ProbeProduct, int, decimal> reprice = DataUpdater.Compile<ProbeProduct, int, decimal>(args => (
+			DataQuery.For<ProbeProduct>().Where(product => product.Id == args.Value1).Build(),
+			DataUpdater.For<ProbeProduct>().SetProperty(product => product.Price, product => product.Price * args.Value2)));
+		Require(await products.UpdateAsync(reprice, 2, 2m).ConfigureAwait(false) == 1, "compiled update");
+		Require(await products.UpdateAsync(reprice, 2, 2m).ConfigureAwait(false) == 1, "compiled update, cached statement");
+		CompiledDataUpdate<ProbeProduct, ProbeReprice> repriceTyped = DataUpdater.Compile<ProbeProduct, ProbeReprice>(args => (
+			DataQuery.For<ProbeProduct>().Where(product => product.Id == args.Id).Build(),
+			DataUpdater.For<ProbeProduct>().SetProperty(product => product.Price, product => product.Price * args.Factor)));
+		Require(await products.UpdateAsync(repriceTyped.Bind(new ProbeReprice(2, 0.5m))).ConfigureAwait(false) == 1, "compiled update, typed arguments");
+		Require(await products.CountAsync(DataQuery.For<ProbeProduct>().Where(product => product.Price == 40m).Build()).ConfigureAwait(false) == 1, "compiled update result");
+
 		// A join filtered on the joined entity (merged onto the widest lambda's parameters) and on the root.
 		await docs.InsertAsync(new ProbeDoc { Id = 2, Title = "two" }).ConfigureAwait(false);
 		List<ProbeDoc> joinedDocs = await docs
@@ -940,6 +953,10 @@ internal sealed class ProbeRow
 /// </summary>
 [DataQueryArgs]
 internal sealed partial record ProbeFilter(int MinId, string Name, int PageIndex, int PageSize);
+
+/// <summary>Compiled-update arguments whose <see cref="IDataQueryArgs"/> plumbing the source generator emits.</summary>
+[DataQueryArgs]
+internal sealed partial record ProbeReprice(int Id, decimal Factor);
 
 /// <summary>
 /// Compiled-query arguments registered by hand rather than generated, so the gate covers that

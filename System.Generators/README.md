@@ -31,8 +31,9 @@ libraries a project does not use. No generator references the libraries it serve
 | `DataValueGenerator` | Xpandables.Data | `[DataValue]` on a type or `[assembly: DataValue(typeof(T))]` | a module initializer registering the value objects |
 | `DataQueryArgsGenerator` | Xpandables.Data | `[DataQueryArgs]` on a `partial` type | `IDataQueryArgs.ReadSlots()` and the slot registration |
 | `DataRepositoryRegistrationGenerator` | Xpandables.Data | sealed classes implementing a repository interface | `AddXDataRepositoriesGenerated(lifetime)` |
-| `CompiledQueryOverloadGenerator` | Xpandables.Data (internal) | the internal `[GenerateCompiledQueryOverloads]` marker | the compiled-query execution overloads |
+| `CompiledQueryOverloadGenerator` | Xpandables.Data (internal) | the internal `[GenerateCompiledQueryOverloads]` and `[GenerateCompiledUpdateOverloads]` markers | the compiled-query and compiled-update execution overloads |
 | `DataQueryBuilderResultAnalyzer` | Xpandables.Data | a `DataQueryBuilder<T>` call whose result is dropped | `XDQ004` |
+| `CompiledDataFactoryAnalyzer` | Xpandables.Data | the factory of a `DataQuery.Compile` or `DataUpdater.Compile` call | `XDQ005`, `XDQ006` |
 | `PagedOperatorGenerator` | Xpandables.AsyncPaged (internal) | the internal `[OwnsPagedOperators]` attribute | the paged LINQ overloads |
 
 ---
@@ -453,6 +454,8 @@ public sealed partial record ProductFilter(decimal MinPrice, int CategoryId, int
 | `XDQ002` | Error | Unsupported shape: generic, abstract or static, a containing type that is not `partial`, or no accessible constructor. |
 | `XDQ003` | Error | An `int` property is neither a constructor parameter nor settable: passed to `Skip`/`Take`/`Top`/`Page` it would read 0. |
 | `XDQ004` | Warning | A `DataQueryBuilder<T>` call's result is discarded (`DataQueryBuilderResultAnalyzer`): the builder is immutable, so `query.Where(...);` changes nothing. Assign it (`query = query.Where(...)`); an explicit discard `_ = …` is not reported, nor are extension methods or generated code. |
+| `XDQ005` | Error | The factory of a `DataQuery.Compile` or `DataUpdater.Compile` call evaluates one of its arguments (`CompiledDataFactoryAnalyzer`): a constant `SetProperty(e => e.Name, args.Value)`, an argument passed to a method the factory calls (`Updater(args.Value)`), a condition (`if (args.Value > 0)`), or a local assigned from the argument and captured by an expression (`var min = args.Value; Where(e => e.Price > min)`). The factory runs once, so every execution would use the placeholder (`default`, or a paging marker for an `int`). Read the argument directly inside the expression — `Where(e => e.Price > args.Value)`, `SetProperty(e => e.Name, e => args.Value)` — or pass the argument object itself to the method. An `int` argument passed to `Skip`/`Take`/`Top`/`Page`, directly or through a local, is how it pages and is not reported. |
+| `XDQ006` | Warning | The factory of a `DataQuery.Compile` or `DataUpdater.Compile` call reads a value that changes between calls — `DateTime.Now`/`UtcNow`/`Today`, `DateTimeOffset.Now`/`UtcNow`, `Guid.NewGuid()`/`CreateVersion7()`, `TimeProvider.GetUtcNow()`/`GetLocalNow()`/`GetTimestamp()` (overrides included), `Environment.TickCount`, `Stopwatch.GetTimestamp()`, `Random.Next…` — even inside an expression (`CompiledDataFactoryAnalyzer`): the compiled statement keeps the first value. Pass it as an argument. A member of your own (`_clock.Now`) is not known and not reported. |
 
 ### Repositories — `DataRepositoryRegistrationGenerator`
 
@@ -471,8 +474,9 @@ builder.Services.AddXDataRepositoriesGenerated(ServiceLifetime.Scoped);
 
 Writes, into the class carrying the internal `[GenerateCompiledQueryOverloads]` marker, the `QueryAsync`,
 `QueryFirstOrDefaultAsync`, `QuerySingleOrDefaultAsync` and `CountAsync` extension methods on `IDataRepository<TData>`
-for every `CompiledDataQuery` arity from 0 to 8. Only Xpandables.Data carries the marker, so its consumers never get
-the overloads twice.
+for every `CompiledDataQuery` arity from 0 to 8, and, into the class carrying `[GenerateCompiledUpdateOverloads]`, the
+`UpdateAsync` extension methods for every `CompiledDataUpdate` arity from 0 to 8. Only Xpandables.Data carries the
+markers, so its consumers never get the overloads twice.
 
 ---
 
@@ -537,6 +541,8 @@ All diagnostics are in the `Usage` category and enabled by default.
 | `XDQ002` | Error | Argument type shape not supported | `DataQueryArgsGenerator` |
 | `XDQ003` | Error | Int property cannot carry a paging marker | `DataQueryArgsGenerator` |
 | `XDQ004` | Warning | DataQueryBuilder result is discarded | `DataQueryBuilderResultAnalyzer` |
+| `XDQ005` | Error | A compiled statement holds a placeholder | `CompiledDataFactoryAnalyzer` |
+| `XDQ006` | Warning | A compiled statement fixes a changing value | `CompiledDataFactoryAnalyzer` |
 | `XPG001` | Error | Paged counterpart missing | `PagedOperatorGenerator` |
 | `XPG002` | Error | Owning class must be partial | `PagedOperatorGenerator` |
 | `XPG003` | Error | Required type not found | `PagedOperatorGenerator` |
@@ -554,7 +560,7 @@ All diagnostics are in the `Usage` category and enabled by default.
 | `System.Composition` | `ServiceRegistrationGenerator` |
 | `System.Optionals` | `OptionalJsonConverterGenerator` |
 | `System.Rests` | `RestRequestGenerator`, `RestRequestPartialAnalyzer` (analyzer), `RestRequestPartialCodeFix` (code fix, Xpandables.Generators.CodeFixes) |
-| `System.Data` | `DataRecordGenerator`, `DataValueGenerator`, `DataQueryArgsGenerator`, `DataRepositoryRegistrationGenerator`, `CompiledQueryOverloadGenerator`, `DataQueryBuilderResultAnalyzer` (analyzer) |
+| `System.Data` | `DataRecordGenerator`, `DataValueGenerator`, `DataQueryArgsGenerator`, `DataRepositoryRegistrationGenerator`, `CompiledQueryOverloadGenerator`, `DataQueryBuilderResultAnalyzer` and `CompiledDataFactoryAnalyzer` (analyzers) |
 | `System.Linq` | `PagedOperatorGenerator` (gated: runs only when System.AsyncPaged builds) |
 
 The generators target `netstandard2.0` and ship under `analyzers/dotnet/cs`; they are never part of an application's

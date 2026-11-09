@@ -25,33 +25,46 @@ namespace System.Data;
 /// <summary>
 /// Emits the compiled-query execution overloads of Xpandables.Data — <c>QueryAsync</c>, <c>QueryFirstOrDefaultAsync</c>,
 /// <c>QuerySingleOrDefaultAsync</c> and <c>CountAsync</c> for every <c>CompiledDataQuery</c> arity — into the partial
-/// class marked with the internal <c>[GenerateCompiledQueryOverloads]</c>. Only Xpandables.Data carries the marker, so a
-/// consumer of the package never gets the overloads twice.
+/// class marked with the internal <c>[GenerateCompiledQueryOverloads]</c>, and the compiled-update overloads —
+/// <c>UpdateAsync</c> for every <c>CompiledDataUpdate</c> arity — into the partial class marked with the internal
+/// <c>[GenerateCompiledUpdateOverloads]</c>. Only Xpandables.Data carries the markers, so a consumer of the package never
+/// gets the overloads twice.
 /// </summary>
 [Generator]
 public sealed partial class CompiledQueryOverloadGenerator : IIncrementalGenerator
 {
 	private const string MarkerMetadataName = "System.Data.GenerateCompiledQueryOverloadsAttribute";
+	private const string UpdateMarkerMetadataName = "System.Data.GenerateCompiledUpdateOverloadsAttribute";
 
-	/// <summary>The tracking name of the step that turns the marked class into its model.</summary>
+	/// <summary>The tracking name of the step that turns the class marked for query overloads into its model.</summary>
 	internal const string TargetsStep = "CompiledQueryTargets";
+
+	/// <summary>The tracking name of the step that turns the class marked for update overloads into its model.</summary>
+	internal const string UpdateTargetsStep = "CompiledUpdateTargets";
 
 	/// <inheritdoc/>
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
-		IncrementalValuesProvider<TargetModel> targets = context.SyntaxProvider.ForAttributeWithMetadataName(
-			MarkerMetadataName,
+		IncrementalValuesProvider<TargetModel> targets = Targets(context, MarkerMetadataName, TargetsStep);
+		context.RegisterSourceOutput(targets, static (sourceContext, target) =>
+			sourceContext.AddSource($"{target.Name}.CompiledQueryOverloads.g.cs", GeneratedText.Crlf(Emitter.Emit(target))));
+
+		IncrementalValuesProvider<TargetModel> updateTargets = Targets(context, UpdateMarkerMetadataName, UpdateTargetsStep);
+		context.RegisterSourceOutput(updateTargets, static (sourceContext, target) =>
+			sourceContext.AddSource($"{target.Name}.CompiledUpdateOverloads.g.cs", GeneratedText.Crlf(Emitter.EmitUpdates(target))));
+	}
+
+	private static IncrementalValuesProvider<TargetModel> Targets(
+		IncrementalGeneratorInitializationContext context, string markerMetadataName, string trackingName) =>
+		context.SyntaxProvider.ForAttributeWithMetadataName(
+			markerMetadataName,
 			static (node, _) => node is ClassDeclarationSyntax,
 			static (syntaxContext, _) => new TargetModel(
 				Identifiers.Namespace(syntaxContext.TargetSymbol.ContainingNamespace),
 				syntaxContext.TargetSymbol.Name,
 				Identifiers.Member(syntaxContext.TargetSymbol.Name),
 				SyntaxFacts.GetText(syntaxContext.TargetSymbol.DeclaredAccessibility)))
-			.WithTrackingName(TargetsStep);
-
-		context.RegisterSourceOutput(targets, static (sourceContext, target) =>
-			sourceContext.AddSource($"{target.Name}.CompiledQueryOverloads.g.cs", GeneratedText.Crlf(Emitter.Emit(target))));
-	}
+			.WithTrackingName(trackingName);
 
 	/// <summary>The partial class the overloads go into.</summary>
 	/// <param name="Namespace">Its namespace, keywords escaped.</param>
