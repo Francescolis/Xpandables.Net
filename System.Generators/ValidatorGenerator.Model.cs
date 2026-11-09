@@ -57,10 +57,16 @@ public sealed partial class ValidatorGenerator
 	private sealed record ValidatorClassModel(string Argument, string Implementation, EquatableArray<string> SuppressedIds, bool ReplacesAttributes);
 
 	/// <summary>One declaration: the validated type it is (when it has rules), the validator classes it is, its diagnostics.</summary>
+	/// <summary>A validated type with no rule at all: reported (XVA004) unless a validator of the assembly validates it.</summary>
+	/// <param name="FullName">The fully qualified type name (<c>global::…</c>).</param>
+	/// <param name="Diagnostic">The XVA004 diagnostic.</param>
+	private sealed record UnvalidatedModel(string FullName, DiagnosticInfo Diagnostic);
+
 	private sealed record TypeModel(
 		ValidatedTypeModel? Validated,
 		EquatableArray<ValidatorClassModel> Validators,
-		EquatableArray<DiagnosticInfo> Diagnostics);
+		EquatableArray<DiagnosticInfo> Diagnostics,
+		UnvalidatedModel? Unvalidated);
 
 	/// <summary>What the registration needs from the compilation.</summary>
 	/// <param name="AssemblyName">The assembly name.</param>

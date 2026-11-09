@@ -47,6 +47,15 @@ public sealed partial class ValidatorGenerator
 				return;
 			}
 
+			HashSet<string> validatedByAValidator = [.. types.SelectMany(static type => type.Validators.Items).Select(static validator => validator.Argument)];
+			foreach (TypeModel type in types)
+			{
+				if (type.Unvalidated is { } unvalidated && !validatedByAValidator.Contains(unvalidated.FullName))
+				{
+					context.ReportDiagnostic(unvalidated.Diagnostic.ToDiagnostic());
+				}
+			}
+
 			// A type whose validator replaces the attribute rules keeps that validator only.
 			HashSet<string> replaced = [.. types.SelectMany(static type => type.Validators.Items)
 				.Where(static validator => validator.ReplacesAttributes)

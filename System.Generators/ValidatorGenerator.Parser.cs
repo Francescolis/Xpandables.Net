@@ -82,6 +82,7 @@ public sealed partial class ValidatorGenerator
 				: null;
 
 			ValidatedTypeModel? validated = null;
+			UnvalidatedModel? unvalidated = null;
 			if (type.AllInterfaces.Contains(requiresValidation, SymbolEqualityComparer.Default))
 			{
 				if (generic || notRegistered is not null)
@@ -97,6 +98,13 @@ public sealed partial class ValidatorGenerator
 				else
 				{
 					validated = Validated(type, compilation, known, diagnostics, cancellationToken);
+
+					// No rule at all (an unbuildable one is XVA003): the registration step reports it unless a validator of
+					// the assembly validates it.
+					if (validated is null && !HasRules(type, known))
+					{
+						unvalidated = new UnvalidatedModel(type.ToDisplayString(NameFormat), DiagnosticInfo.Create(NoValidator, location, name));
+					}
 				}
 			}
 
@@ -147,9 +155,9 @@ public sealed partial class ValidatorGenerator
 				}
 			}
 
-			return validated is null && validators.Count == 0 && diagnostics.Count == 0
+			return validated is null && unvalidated is null && validators.Count == 0 && diagnostics.Count == 0
 				? null
-				: new TypeModel(validated, validators.ToEquatableArray(), diagnostics.ToEquatableArray());
+				: new TypeModel(validated, validators.ToEquatableArray(), diagnostics.ToEquatableArray(), unvalidated);
 		}
 
 		private const string InaccessibleReason = "it is not accessible from generated code; make it internal or public";

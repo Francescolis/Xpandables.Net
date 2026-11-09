@@ -12,7 +12,9 @@ public sealed class PragmaSuppressionTests
 	public void PrivateValidator_UnderAPragma_BuildsWithoutXVA001() =>
 		Assert.Empty(new Hidden().Validate(new Entity()));
 
+#pragma warning disable XVA004 // its validator is private, hence not registered by the generated method, and used by hand below
 	public sealed record Entity : IRequiresValidation;
+#pragma warning restore XVA004
 
 #pragma warning disable XVA001 // registered by hand on purpose: the generated registration cannot name a private validator
 	private sealed class Hidden : Validator<Entity>

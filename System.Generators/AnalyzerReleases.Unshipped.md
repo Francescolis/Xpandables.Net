@@ -26,6 +26,7 @@ XSR002 | Usage | Warning | Endpoint route cannot be registered
 XVA001 | Usage | Warning | Validator or validated type not accessible from generated code
 XVA002 | Usage | Warning | Generic validator or validated type
 XVA003 | Usage | Error | Validation attribute cannot be rebuilt by generated code
+XVA004 | Usage | Error | Validated type without validator
 XDR001 | Usage | Error | Data record has no usable constructor
 XDR002 | Usage | Error | Data record column type not supported
 XDR003 | Usage | Error | Data record type not supported

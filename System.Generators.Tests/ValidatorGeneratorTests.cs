@@ -89,8 +89,41 @@ public sealed class ValidatorGeneratorTests
 			}
 			""", "App");
 
-		Assert.Empty(run.Errors);
+		Diagnostic diagnostic = Assert.Single(run.Result.Diagnostics);
+		Assert.Equal("XVA004", diagnostic.Id);
 		Assert.DoesNotContain("AttributeValidator", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ValidatedTypeWithoutRulesOrValidator_ReportsXVA004()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation;
+			""", "App");
+
+		Diagnostic diagnostic = Assert.Single(run.Result.Diagnostics, d => d.Id == "XVA004");
+		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Contains("Order", diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains(diagnostic.Location.SourceTree, run.Compilation.SyntaxTrees);
+	}
+
+	[Fact]
+	public void ValidatedTypeWithAValidator_DoesNotReportXVA004()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation;
+
+			public sealed class OrderRules : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		Assert.DoesNotContain(run.Result.Diagnostics, d => d.Id == "XVA004");
 	}
 
 	[Fact]
