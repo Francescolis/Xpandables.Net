@@ -24,7 +24,8 @@ None of these libraries falls back to reflection.
   mapping between status codes and exceptions in both directions.
 - Utilities: `Disposable`/`DisposableAsync`, `MimeTypes`, `MemoryAwareCache<TKey, TValue>`, `TextCryptography`
   (AES-256-GCM encryption with a passphrase, PBKDF2-HMAC-SHA256 password hashing), random text generation, string
-  formatting helpers.
+  formatting helpers, `DateOnlyJsonConverter` and `TimeOnlyJsonConverter` (ISO 8601 out; ISO 8601 or a given culture in,
+  for data persisted with that culture).
 - Source-generated JSON contexts (`ElementCollectionContext`, `ElementEntryContext`) and
   `AddXJsonSerializerContext`.
 - Compile-time service discovery: `AddXServicesGenerated` for `IAddService` implementations and
