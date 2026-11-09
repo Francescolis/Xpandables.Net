@@ -151,6 +151,20 @@ public sealed class RestClientOptions
     /// Default is 4096.
     /// </summary>
     public int MaxLoggedBodyLength { get; set; } = 4096;
+
+    /// <summary>A copy whose own members, and those of its retry and circuit breaker options, can be set without touching this instance.</summary>
+    internal RestClientOptions Copy() => new()
+    {
+        Timeout = Timeout,
+        PerAttemptTimeout = PerAttemptTimeout,
+        Retry = Retry?.Copy(),
+        CircuitBreaker = CircuitBreaker?.Copy(),
+        EnableLogging = EnableLogging,
+        LogLevel = LogLevel,
+        LogRequestBody = LogRequestBody,
+        LogResponseBody = LogResponseBody,
+        MaxLoggedBodyLength = MaxLoggedBodyLength,
+    };
 }
 
 /// <summary>
@@ -223,6 +237,17 @@ public sealed class RestRetryOptions
         503, // Service Unavailable
         504  // Gateway Timeout
     ];
+
+    internal RestRetryOptions Copy() => new()
+    {
+        MaxRetryAttempts = MaxRetryAttempts,
+        Delay = Delay,
+        MaxDelay = MaxDelay,
+        UseExponentialBackoff = UseExponentialBackoff,
+        JitterFactor = JitterFactor,
+        RetryableMethods = RetryableMethods,
+        RetryableStatusCodes = RetryableStatusCodes,
+    };
 }
 
 /// <summary>
@@ -254,5 +279,13 @@ public sealed class RestCircuitBreakerOptions
     /// Default is 10.
     /// </summary>
     public int MinimumThroughput { get; set; } = 10;
+
+    internal RestCircuitBreakerOptions Copy() => new()
+    {
+        FailureRatio = FailureRatio,
+        BreakDuration = BreakDuration,
+        SamplingDuration = SamplingDuration,
+        MinimumThroughput = MinimumThroughput,
+    };
 }
 

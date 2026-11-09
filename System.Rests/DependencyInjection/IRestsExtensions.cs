@@ -347,8 +347,11 @@ public static class IRestsExtensions
 
 	/// <summary>The defaults every client registration needs, added only when absent: a custom provider or factory
 	/// registered before or after is never shadowed.</summary>
-	private static IServiceCollection AddXRestDefaults(this IServiceCollection services) =>
-		services.AddXRestAttributeProvider().AddXRestRequestFactory().AddXRestResponseFactory();
+	private static IServiceCollection AddXRestDefaults(this IServiceCollection services)
+	{
+		services.TryAddTransient<Options.IOptionsFactory<RestClientOptions>, RestClientOptionsFactory>();
+		return services.AddXRestAttributeProvider().AddXRestRequestFactory().AddXRestResponseFactory();
+	}
 
 	/// <summary>
 	/// Configures REST client options including timeout, retry, circuit breaker, and logging settings.
