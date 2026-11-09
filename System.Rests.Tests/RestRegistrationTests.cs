@@ -22,6 +22,17 @@ public sealed class RestRegistrationTests
 	}
 
 	[Fact]
+	public void NamedClient_IsNotRegisteredUnkeyed()
+	{
+		var services = new ServiceCollection();
+		services.AddXRestClient("billing", (_, http) => http.BaseAddress = new Uri("http://billing/"));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		Assert.Null(provider.GetService<IRestClient>());
+		Assert.NotNull(provider.GetRequiredKeyedService<IRestClient>("billing"));
+	}
+
+	[Fact]
 	public void NamedClient_StartsFromTheSharedOptions()
 	{
 		var services = new ServiceCollection();

@@ -43,7 +43,7 @@ public static class IRestsExtensions
 	/// Configures resilience policies (retry, circuit breaker, timeout) on the given <see cref="IHttpClientBuilder"/>.
 	/// </summary>
 	// The client of a name, keyed by it, built with the HttpClient and the options of that name. The typed registration
-	// AddHttpClient makes is not keyed, so the last client of a service type would be the only one reachable.
+	// The named HttpClient is registered without a typed client: the REST client is the keyed service of its name only.
 	private static IHttpClientBuilder AddNamedClient<TRestClientService, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TRestClient>(IHttpClientBuilder builder)
 		where TRestClientService : class, IRestClient
 		where TRestClient : class, TRestClientService
@@ -454,7 +454,7 @@ public static class IRestsExtensions
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>This method registers the specified REST client as the implementation for
-	/// <see cref="IRestClient"/> using a named <see cref="HttpClient"/> registration.
+	/// <see cref="IRestClient"/> using a named <see cref="HttpClient"/> registration, keyed by <paramref name="name"/> only: resolve it with <c>GetRequiredKeyedService&lt;IRestClient&gt;(name)</c> or <c>[FromKeyedServices(name)]</c>.
 	/// Use this overload when several REST clients with different configurations are required: each is the keyed service of its name (GetRequiredKeyedService), built with the HttpClient and the RestClientOptions of that name. The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.</remarks>
 	/// <typeparam name="TRestClient">The type of the REST client to register. Must implement the <see cref="IRestClient"/> interface and have a public
 	/// constructor.</typeparam>
@@ -467,7 +467,7 @@ public static class IRestsExtensions
 		string name,
 		Action<IServiceProvider, HttpClient> configureClient)
 		where TRestClient : class, IRestClient =>
-		AddNamedClient<IRestClient, TRestClient>(services.AddXRestDefaults().AddHttpClient<IRestClient, TRestClient>(name, configureClient));
+		AddNamedClient<IRestClient, TRestClient>(services.AddXRestDefaults().AddHttpClient(name, configureClient));
 
 	/// <summary>
 	/// Adds a typed REST client with a custom service type to the dependency injection container and configures the
@@ -499,7 +499,7 @@ public static class IRestsExtensions
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>This method combines named and typed <see cref="HttpClient"/> registration, allowing the consumer to
 	/// resolve a custom service interface while associating the client with a logical name for configuration
-	/// purposes. The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.</remarks>
+	/// purposes. The client is registered keyed by <paramref name="name"/> only: resolve it with <c>GetRequiredKeyedService&lt;TRestClientService&gt;(name)</c> or <c>[FromKeyedServices(name)]</c>. The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.</remarks>
 	/// <typeparam name="TRestClientService">The service type to register the REST client as. Must implement <see cref="IRestClient"/>.</typeparam>
 	/// <typeparam name="TRestClient">The implementation type of the REST client. Must implement <typeparamref name="TRestClientService"/> and have a
 	/// public constructor.</typeparam>
@@ -515,7 +515,7 @@ public static class IRestsExtensions
 		Action<IServiceProvider, HttpClient> configureClient)
 		where TRestClientService : class, IRestClient
 		where TRestClient : class, TRestClientService =>
-		AddNamedClient<TRestClientService, TRestClient>(services.AddXRestDefaults().AddHttpClient<TRestClientService, TRestClient>(name, configureClient));
+		AddNamedClient<TRestClientService, TRestClient>(services.AddXRestDefaults().AddHttpClient(name, configureClient));
 
 	/// <summary>
 	/// Adds and configures an XRest HTTP client for dependency injection using the specified client configuration
