@@ -336,8 +336,8 @@ public static partial class ResultExtensions
 	/// <returns>A <see cref="Result"/> containing the parsed status, title, detail, errors and extensions when available.</returns>
 	public static Result ToResult(this ReadOnlySpan<byte> utf8Content)
 	{
-		ReadOnlySpan<byte> json = utf8Content.StartsWith("﻿"u8) ? utf8Content[3..] : utf8Content;
-		json = json.TrimStart(" \t\r\n"u8);
+		ReadOnlySpan<byte> content = utf8Content.StartsWith(Utf8Bom) ? utf8Content[Utf8Bom.Length..] : utf8Content;
+		ReadOnlySpan<byte> json = content.TrimStart(" \t\r\n"u8);
 
 		if (json.Length > 0 && json[0] == (byte)'{'
 			&& TryParseProblemDetailsUtf8(json, message: null, out HttpStatusCode statusCode, out string title, out string detail,
@@ -346,8 +346,10 @@ public static partial class ResultExtensions
 			return FromProblemDetails(statusCode, title, detail, errors, location, extensions);
 		}
 
-		return Encoding.UTF8.GetString(utf8Content).ToResult();
+		return Encoding.UTF8.GetString(content).ToResult();
 	}
+
+	private static ReadOnlySpan<byte> Utf8Bom => [0xEF, 0xBB, 0xBF];
 
 	// The collections read are the result's own: handed over, not copied (null: none, created when first used).
 	private static Result FromProblemDetails(

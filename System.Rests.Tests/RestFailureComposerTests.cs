@@ -137,5 +137,86 @@ public sealed class RestFailureComposerTests
 		Assert.True(costs.Min() <= 9000, string.Join(", ", costs));
 	}
 
+	[Fact]
+	public async Task Body_StaysReadableAfterTheComposer()
+	{
+		const string body = """{"title":"Conflit","status":409}""";
+		var message = new HttpResponseMessage(HttpStatusCode.Conflict) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+		var composer = new RestResponseFailureComposer();
+
+		(await composer.ComposeAsync(new RestResponseContext { Message = message, Request = new Plain() })).Dispose();
+
+		Assert.Equal(body, await message.Content.ReadAsStringAsync());
+		Assert.Equal(body, await message.Content.ReadAsStringAsync());
+	}
+
+	[Fact]
+	public async Task JsonBody_WithMultiByteCharacters_IsCutAtTheLimitInCharacters()
+	{
+		const string body = """{"a":"éééééééééé"}""";
+
+		using RestResponse response = await ComposeAsync(body, maxBodyLength: 10);
+
+		Assert.Equal($"{Prefix}409 (Conflict). {body[..10]}…[truncated]", response.Result.Exception!.Message);
+	}
+
+	[Fact]
+	public async Task JsonBody_AsLongAsTheLimit_IsNotTruncated()
+	{
+		const string body = """{"a":"é"}""";
+
+		using RestResponse response = await ComposeAsync(body, maxBodyLength: body.Length);
+
+		Assert.Equal($"{Prefix}409 (Conflict). {body}", response.Result.Exception!.Message);
+	}
+
+	[Fact]
+	public async Task UnbufferedBody_OfUnknownLength_LargerThanTheFirstBuffer_IsReadWhole()
+	{
+		string body = new('x', 20_000);
+		var message = new HttpResponseMessage(HttpStatusCode.Conflict)
+		{
+			ReasonPhrase = "Conflict",
+			Content = new StreamContent(new ForwardOnlyStream(Encoding.UTF8.GetBytes(body))),
+		};
+		var composer = new RestResponseFailureComposer();
+
+		using RestResponse response = await composer.ComposeAsync(new RestResponseContext { Message = message, Request = new Plain() });
+
+		Assert.Equal(body, response.Result.Title);
+	}
+
+	[Fact]
+	public async Task Body_InAnotherCharset_IsDecodedWithIt()
+	{
+		var message = new HttpResponseMessage(HttpStatusCode.Conflict)
+		{
+			ReasonPhrase = "Conflict",
+			Content = new StringContent("café fermé", Encoding.Latin1, "text/plain"),
+		};
+		var composer = new RestResponseFailureComposer();
+
+		using RestResponse response = await composer.ComposeAsync(new RestResponseContext { Message = message, Request = new Plain() });
+
+		Assert.Equal("café fermé", response.Result.Title);
+		Assert.Equal($"{Prefix}409 (Conflict). café fermé", response.Result.Exception!.Message);
+	}
+
+	private sealed class ForwardOnlyStream(byte[] data) : Stream
+	{
+		private readonly MemoryStream _inner = new(data);
+
+		public override bool CanRead => true;
+		public override bool CanSeek => false;
+		public override bool CanWrite => false;
+		public override long Length => throw new NotSupportedException();
+		public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+		public override void Flush() { }
+		public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, Math.Min(count, 1000));
+		public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+		public override void SetLength(long value) => throw new NotSupportedException();
+		public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+	}
+
 	private sealed class Plain : IRestRequest;
 }
