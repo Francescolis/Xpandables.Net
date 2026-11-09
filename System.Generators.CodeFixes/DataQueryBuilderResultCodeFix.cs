@@ -55,6 +55,7 @@ public sealed class DataQueryBuilderResultCodeFix : CodeFixProvider
 
 		// The dropped expression: a statement's, or an expression-bodied member's.
 		ExpressionSyntax? dropped = root.FindNode(context.Span, getInnermostNodeForTie: true).AncestorsAndSelf()
+			.TakeWhile(static node => node is not AnonymousFunctionExpressionSyntax)
 			.Select(static node => node switch
 			{
 				ExpressionStatementSyntax statement => statement.Expression,
@@ -63,7 +64,8 @@ public sealed class DataQueryBuilderResultCodeFix : CodeFixProvider
 			})
 			.FirstOrDefault(static expression => expression is not null);
 
-		if (dropped is null || Target(dropped) is not { } target || !IsAssignable(model, target, dropped, context.CancellationToken))
+		// The diagnostic ends where the dropped expression ends: anything else (a call inside a lambda) is not this statement.
+		if (dropped is null || dropped.Span.End != context.Span.End || Target(dropped) is not { } target || !IsAssignable(model, target, dropped, context.CancellationToken))
 		{
 			return;
 		}
@@ -130,20 +132,22 @@ public sealed class DataQueryBuilderResultCodeFix : CodeFixProvider
 			return false;
 		}
 
-		// A member of a value-type receiver (s.Query, this.Query in a struct) is assigned on a copy or in a readonly context.
+		// A member of a receiver that is not known to be a class (s.Query, this.Query in a struct, a type parameter that may be a struct) is assigned on a copy or in a readonly context.
 		if (targetType is null
-			|| (target is MemberAccessExpressionSyntax access && !symbol!.IsStatic && model.GetTypeInfo(access.Expression, cancellationToken).Type?.IsValueType == true))
+			|| (target is MemberAccessExpressionSyntax access && !symbol!.IsStatic && model.GetTypeInfo(access.Expression, cancellationToken).Type?.IsReferenceType != true))
 		{
 			return false;
 		}
 
-		// query?.Where(...) is null when query is: assigning it to a non-nullable target warns (CS8600/CS8601).
-		if (dropped is ConditionalAccessExpressionSyntax && targetType.NullableAnnotation == NullableAnnotation.NotAnnotated)
+		// A result that may be null (query?.Where(...), an extension returning DataQueryBuilder<T>?) onto a non-nullable target warns (CS8600/CS8601).
+		TypeInfo info = model.GetTypeInfo(dropped, cancellationToken);
+		if (targetType.NullableAnnotation == NullableAnnotation.NotAnnotated
+			&& (info.Nullability.FlowState == NullableFlowState.MaybeNull || info.ConvertedNullability.Annotation == NullableAnnotation.Annotated))
 		{
 			return false;
 		}
 
-		ITypeSymbol? resultType = model.GetTypeInfo(dropped, cancellationToken).Type;
+		ITypeSymbol? resultType = info.Type;
 		return resultType is not null
 			&& SymbolEqualityComparer.Default.Equals(targetType.WithNullableAnnotation(NullableAnnotation.None), resultType.WithNullableAnnotation(NullableAnnotation.None));
 	}

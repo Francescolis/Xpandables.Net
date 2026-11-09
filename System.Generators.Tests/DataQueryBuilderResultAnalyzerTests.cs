@@ -243,6 +243,88 @@ public sealed class DataQueryBuilderResultAnalyzerTests
 	}
 
 	[Fact]
+	public async Task DroppedAwaitedHelper_IsReported()
+	{
+		const string source = """
+			using System.Data;
+			using System.Threading.Tasks;
+
+			public static class Filters
+			{
+				public static Task<DataQueryBuilder<string>> Helper(DataQueryBuilder<string> builder) => Task.FromResult(builder);
+			}
+
+			public static class App
+			{
+				public static async Task Run(DataQueryBuilder<string> query)
+				{
+					await Filters.Helper(query);
+					await Filters.Helper(query).ConfigureAwait(false);
+				}
+			}
+			""";
+
+		ImmutableArray<Diagnostic> diagnostics = await DiagnosticsAsync(source);
+
+		Assert.Equal(2, diagnostics.Length);
+		Assert.All(diagnostics, d => Assert.Contains("Helper", d.GetMessage(), StringComparison.Ordinal));
+		Assert.All(diagnostics, d => Assert.DoesNotContain("ConfigureAwait", d.GetMessage(), StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public async Task DroppedNonAwaitedTask_IsReported()
+	{
+		const string source = """
+			using System.Data;
+			using System.Threading.Tasks;
+
+			public static class Filters
+			{
+				public static Task<DataQueryBuilder<string>> Helper(DataQueryBuilder<string> builder) => Task.FromResult(builder);
+				public static ValueTask<DataQueryBuilder<string>> HelperValue(DataQueryBuilder<string> builder) => new(builder);
+			}
+
+			public static class App
+			{
+				public static void Run(DataQueryBuilder<string> query)
+				{
+					Filters.Helper(query);
+					Filters.HelperValue(query);
+				}
+			}
+			""";
+
+		Assert.Equal(2, (await DiagnosticsAsync(source)).Length);
+	}
+
+	[Fact]
+	public async Task UsedAwaitedResults_AreNotReported()
+	{
+		const string source = """
+			using System.Data;
+			using System.Threading.Tasks;
+
+			public static class Filters
+			{
+				public static Task<DataQueryBuilder<string>> Helper(DataQueryBuilder<string> builder) => Task.FromResult(builder);
+			}
+
+			public static class App
+			{
+				public static async Task Run(DataQueryBuilder<string> query)
+				{
+					query = await Filters.Helper(query);
+					_ = await Filters.Helper(query);
+					Task<DataQueryBuilder<string>> pending = Filters.Helper(query);
+					query = await pending;
+				}
+			}
+			""";
+
+		Assert.Empty(await DiagnosticsAsync(source));
+	}
+
+	[Fact]
 	public async Task WithoutXpandablesData_NothingIsReported()
 	{
 		const string source = """
@@ -694,6 +776,103 @@ public sealed class DataQueryBuilderResultAnalyzerTests
 			""";
 
 		Assert.Contains(expected, await FixAsync(source), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task Fix_IsNotOffered_ForAnAwaitedHelper()
+	{
+		const string source = """
+			using System.Data;
+			using System.Threading.Tasks;
+
+			public static class Filters
+			{
+				public static Task<DataQueryBuilder<string>> Helper(DataQueryBuilder<string> builder) => Task.FromResult(builder);
+			}
+
+			public static class App
+			{
+				public static async Task Run()
+				{
+					DataQueryBuilder<string> query = null!;
+					await Filters.Helper(query);
+				}
+			}
+			""";
+
+		Assert.Empty(await FixActionsAsync(source));
+	}
+
+	[Fact]
+	public async Task Fix_IsNotOffered_ForADroppedCallInsideALambda()
+	{
+		// The property would become `_query = _query.With(...)`: the dropped call belongs to the lambda, not to the member body.
+		const string source = """
+			using System;
+			using System.Data;
+
+			public static class Ext
+			{
+				public static DataQueryBuilder<T> With<T>(this DataQueryBuilder<T> builder, Action<DataQueryBuilder<T>> configure) => builder;
+			}
+
+			public sealed class App
+			{
+				private DataQueryBuilder<string> _query = null!;
+
+				public DataQueryBuilder<string> Filtered => _query.With(q => q.Where(x => x.Length > 0));
+			}
+			""";
+
+		Assert.Empty(await FixActionsAsync(source));
+	}
+
+	[Fact]
+	public async Task Fix_IsNotOffered_ForANullableReturningExtensionOnANonNullableTarget()
+	{
+		const string source = """
+			using System.Data;
+
+			public static class Ext
+			{
+				public static DataQueryBuilder<T>? MaybeFilter<T>(this DataQueryBuilder<T> builder) => builder;
+			}
+
+			public static class App
+			{
+				public static object Run(DataQueryBuilder<string> start)
+				{
+					DataQueryBuilder<string> query = start;
+					query.MaybeFilter();
+					return query.Build();
+				}
+			}
+			""";
+
+		Assert.Empty(await FixActionsAsync(source));
+	}
+
+	[Fact]
+	public async Task Fix_IsNotOffered_ForATypeParameterReceiverThatMayBeAStruct()
+	{
+		const string source = """
+			using System.Data;
+
+			public interface IHolder
+			{
+				DataQueryBuilder<string> Query { get; set; }
+			}
+
+			public static class App
+			{
+				public static void M<T>(T h) where T : IHolder
+				{
+					h.Query.Take(1);
+				}
+			}
+			""";
+
+		Assert.Empty(await FixActionsAsync(source));
 	}
 
 	private sealed class FixedDiagnostics(ImmutableArray<Diagnostic> diagnostics) : FixAllContext.DiagnosticProvider
