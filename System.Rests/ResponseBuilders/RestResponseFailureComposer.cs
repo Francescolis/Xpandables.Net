@@ -60,19 +60,13 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 				await response.Content.LoadIntoBufferAsync(cancellationToken).ConfigureAwait(false);
 				stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
 				start = stream.CanSeek ? stream.Position : 0;
-				buffer = ArrayPool<byte>.Shared.Rent((int)Math.Clamp(response.Content.Headers.ContentLength ?? 4096, 1, 1 << 20));
+				// Buffered, so seekable and of a known size: the buffer is rented whole, with no growth.
+				buffer = ArrayPool<byte>.Shared.Rent((int)Math.Max(1, stream.Length - start));
 				int read;
-				while ((read = await stream.ReadAsync(buffer.AsMemory(length), cancellationToken).ConfigureAwait(false)) > 0)
+				while (length < buffer.Length
+					&& (read = await stream.ReadAsync(buffer.AsMemory(length), cancellationToken).ConfigureAwait(false)) > 0)
 				{
 					length += read;
-					if (length == buffer.Length)
-					{
-						byte[] larger = ArrayPool<byte>.Shared.Rent(buffer.Length * 2);
-						buffer.AsSpan(0, length).CopyTo(larger);
-						buffer.AsSpan(0, length).Clear();
-						ArrayPool<byte>.Shared.Return(buffer);
-						buffer = larger;
-					}
 				}
 			}
 
