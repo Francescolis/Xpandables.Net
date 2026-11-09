@@ -68,7 +68,7 @@ None of these libraries falls back to reflection.
 ### Xpandables.AsyncPaged
 
 - `IAsyncPagedEnumerable<T>` and `IAsyncPagedEnumerator<T>`: async sequences carrying pagination metadata, with offset
-  (`Pagination`) and cursor (`CursorOptions<T>`) strategies.
+  (`Pagination`) and cursor (`CursorOptions<T>`) strategies. The `pagination` of a paged JSON body is a fixed contract: `totalCount`, `pageSize`, `currentPage` and `continuationToken` are always written in camelCase whatever the serializer options (the items follow them), and read back in any casing.
 - Paged LINQ operators aligned with `System.Linq.AsyncEnumerable`: filtering, projection, partitioning, ordering, joins,
   grouping, set operations, aggregation and windowing.
 - JSON streaming to a `PipeWriter` or `Stream` and from a `PipeReader`, `Stream` or `HttpContent`, and `IQueryable<T>`

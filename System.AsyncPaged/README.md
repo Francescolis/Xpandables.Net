@@ -368,13 +368,12 @@ var lookup = await source.ToLookupAsync(o => o.CustomerId);
 }
 ```
 
-The `pagination` value holds the four stored members of `Pagination`, written and read without metadata with the
-options of the items' `JsonTypeInfo<T>` (or `JsonSerializerContext`):
+The `pagination` value is a fixed contract, `{"pagination":{"totalCount":…,"pageSize":…,"currentPage":…,"continuationToken":…},"items":[…]}`,
+written and read without metadata:
 
-- the names follow its `PropertyNamingPolicy` (`total_count` with `SnakeCaseLower`), camelCase without one, and are
-  encoded with its `Encoder`;
-- its `DefaultIgnoreCondition` leaves out the `null` members (`WhenWritingNull`), and the zeros too
-  (`WhenWritingDefault`); otherwise every member is written, `null` included;
+- the four members are always written, in camelCase, whatever the `PropertyNamingPolicy` and `DefaultIgnoreCondition`
+  of the items' options (`totalCount` and `continuationToken` are `null` when absent, the zeros are written); the items
+  follow those options. The token's string value is encoded with the options' `Encoder`;
 - reading matches the names in any casing, skips other members (such as the computed properties of a body written
   elsewhere), and reads a missing member as its default: a `null` total or token, a zero page size or page; a `null`
   pagination is `Pagination.Empty`. A member of the wrong type, or a count beyond 32 bits, is a `JsonException`; a

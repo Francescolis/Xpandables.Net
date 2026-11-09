@@ -235,7 +235,7 @@ public static class JsonSerializerExtensions
 
 			writer.WriteStartObject();
 			writer.WritePropertyName("pagination"u8);
-			PaginationJson.Write(writer, pagination, serializerOptions);
+			PaginationJson.Write(writer, pagination);
 
 			writer.WritePropertyName("items"u8);
 			writer.WriteStartArray();
