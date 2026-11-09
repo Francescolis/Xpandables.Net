@@ -451,7 +451,7 @@ DataQuery<Order, Order> query = DataQuery.For<Order>()
 
 Table and column names come from the generated record metadata (`[Table]`, `[Column]`, else the type and property
 names) and are quoted by the dialect; they never come from a value. Every `DataQueryBuilder<TData>` method returns a new
-builder: a call whose result is dropped changes nothing and is reported as warning `XDQ004`.
+builder: a call whose result is dropped changes nothing and is reported as error `XDQ004`.
 
 **Column names cannot be parameterized in raw SQL:**
 

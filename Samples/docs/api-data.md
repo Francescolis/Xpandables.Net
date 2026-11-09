@@ -565,7 +565,7 @@ Test project references: `Npgsql`, `Testcontainers.PostgreSql`, `Microsoft.Exten
    (`email.ToLowerInvariant()`), plain unique index, plain `==`. Violations -> `PostgresException` 23505 (section 6).
 7. **`!=` and NULL.** Default `NullSemantics.Relational`: `p.Nick != "x"` drops NULL rows. For C# semantics:
    `.ConfigureSqlBuilder(o => o.NullSemantics = NullSemantics.CSharp)`.
-8. **Immutable builder.** `q.Where(...)` without reassigning is lost (XDQ004 warning). `UpdateAsync/DeleteAsync` by query
+8. **Immutable builder.** `q.Where(...)` without reassigning is lost (XDQ004 error). `UpdateAsync/DeleteAsync` by query
    without `Where` affect all rows; with paging/order -> `NotSupportedException` (select keys first, then `ids.Contains(x.Id)`).
 9. **AOT.** Only `[DataRecord]` types are materialized; projections into constructors (records), not anonymous types or
    object initializers. `DataQuery.For` keeps decimal operators. `UseDataSource`/`UsePostgreSql` + `AddRepository<T>()`
