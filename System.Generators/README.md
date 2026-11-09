@@ -5,7 +5,7 @@
 [![NuGet Version](https://img.shields.io/nuget/v/Xpandables.Generators.svg)](https://www.nuget.org/packages/Xpandables.Generators)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/Xpandables.Generators.svg)](https://www.nuget.org/packages/Xpandables.Generators)
 
-**Roslyn incremental source generators, analyzers and a code fix for the Xpandables libraries — handler, event consumer, validator, service and repository registrations, data record metadata, JSON converters and REST request completion, all written at compile time so that nothing is discovered by reflection and every library runs under trimming and Native AOT.**
+**Roslyn incremental source generators, analyzers and code fixes for the Xpandables libraries — handler, event consumer, validator, service and repository registrations, data record metadata, JSON converters and REST request completion, all written at compile time so that nothing is discovered by reflection and every library runs under trimming and Native AOT.**
 
 [Overview](#-overview) • [Getting Started](#-getting-started) • [Diagnostics](#-diagnostics-reference)
 
@@ -32,7 +32,7 @@ libraries a project does not use. No generator references the libraries it serve
 | `DataQueryArgsGenerator` | Xpandables.Data | `[DataQueryArgs]` on a `partial` type | `IDataQueryArgs.ReadSlots()` and the slot registration |
 | `DataRepositoryRegistrationGenerator` | Xpandables.Data | sealed classes implementing a repository interface | `AddXDataRepositoriesGenerated(lifetime)` |
 | `CompiledQueryOverloadGenerator` | Xpandables.Data (internal) | the internal `[GenerateCompiledQueryOverloads]` and `[GenerateCompiledUpdateOverloads]` markers | the compiled-query and compiled-update execution overloads |
-| `DataQueryBuilderResultAnalyzer` | Xpandables.Data | a `DataQueryBuilder<T>` call whose result is dropped | `XDQ004` |
+| `DataQueryBuilderResultAnalyzer` + "Assign the result" code fix | Xpandables.Data | a `DataQueryBuilder<T>` returned by any call and dropped | `XDQ004`, fixed by assigning the result |
 | `CompiledDataFactoryAnalyzer` | Xpandables.Data | the factory of a `DataQuery.Compile` or `DataUpdater.Compile` call | `XDQ005`, `XDQ006` |
 | `PagedOperatorGenerator` | Xpandables.AsyncPaged (internal) | the internal `[OwnsPagedOperators]` attribute | the paged LINQ overloads |
 
@@ -453,7 +453,7 @@ public sealed partial record ProductFilter(decimal MinPrice, int CategoryId, int
 | `XDQ001` | Error | The `[DataQueryArgs]` type is not `partial`. |
 | `XDQ002` | Error | Unsupported shape: generic, abstract or static, a containing type that is not `partial`, or no accessible constructor. |
 | `XDQ003` | Error | An `int` property is neither a constructor parameter nor settable: passed to `Skip`/`Take`/`Top`/`Page` it would read 0. |
-| `XDQ004` | Warning | A `DataQueryBuilder<T>` call's result is discarded (`DataQueryBuilderResultAnalyzer`): the builder is immutable, so `query.Where(...);` changes nothing. Assign it (`query = query.Where(...)`); an explicit discard `_ = …` is not reported, nor are extension methods or generated code. |
+| `XDQ004` | Error | The `DataQueryBuilder<T>` returned by a call is discarded (`DataQueryBuilderResultAnalyzer`): the builder is immutable, so `query.Where(...);` changes nothing. Any call returning the builder is reported — a builder method, an extension (`query.Paged(2)`), a helper (`Filters.OwnedBy(query, "me")`) — including through `?.` and an awaited or `Task`/`ValueTask`-returning helper. Assign the result (`query = query.Where(...)`); an explicit discard `_ = …` and generated code are not reported. The "Assign the result" code fix (Xpandables.Generators.CodeFixes, Fix All in document, project or solution) rewrites the statement into `query = query.Where(...)`; it is offered when the receiver at the root of the chain is an assignable local, field, settable property or `ref`/`out` parameter of the builder's type; not offered for a by-value parameter (return the builder instead), a helper call, an await, a value-type receiver. A stored task of the builder dropped by `await pending;` is reported too: assign it (`query = await pending;`). |
 | `XDQ005` | Error | The factory of a `DataQuery.Compile` or `DataUpdater.Compile` call evaluates one of its arguments (`CompiledDataFactoryAnalyzer`): a constant `SetProperty(e => e.Name, args.Value)`, an argument passed to a method the factory calls (`Updater(args.Value)`), a condition (`if (args.Value > 0)`), or a local assigned from the argument and captured by an expression (`var min = args.Value; Where(e => e.Price > min)`). The factory runs once, so every execution would use the placeholder (`default`, or a paging marker for an `int`). Read the argument directly inside the expression — `Where(e => e.Price > args.Value)`, `SetProperty(e => e.Name, e => args.Value)` — or pass the argument object itself to the method. An `int` argument passed to `Skip`/`Take`/`Top`/`Page`, directly or through a local, is how it pages and is not reported. |
 | `XDQ006` | Warning | The factory of a `DataQuery.Compile` or `DataUpdater.Compile` call reads a value that changes between calls — `DateTime.Now`/`UtcNow`/`Today`, `DateTimeOffset.Now`/`UtcNow`, `Guid.NewGuid()`/`CreateVersion7()`, `TimeProvider.GetUtcNow()`/`GetLocalNow()`/`GetTimestamp()` (overrides included), `Environment.TickCount`, `Stopwatch.GetTimestamp()`, `Random.Next…` — even inside an expression (`CompiledDataFactoryAnalyzer`): the compiled statement keeps the first value. Pass it as an argument. A member of your own (`_clock.Now`) is not known and not reported. |
 
@@ -540,7 +540,7 @@ All diagnostics are in the `Usage` category and enabled by default.
 | `XDQ001` | Error | Argument type must be partial | `DataQueryArgsGenerator` |
 | `XDQ002` | Error | Argument type shape not supported | `DataQueryArgsGenerator` |
 | `XDQ003` | Error | Int property cannot carry a paging marker | `DataQueryArgsGenerator` |
-| `XDQ004` | Warning | DataQueryBuilder result is discarded | `DataQueryBuilderResultAnalyzer` |
+| `XDQ004` | Error | DataQueryBuilder result is discarded | `DataQueryBuilderResultAnalyzer` |
 | `XDQ005` | Error | A compiled statement holds a placeholder | `CompiledDataFactoryAnalyzer` |
 | `XDQ006` | Warning | A compiled statement fixes a changing value | `CompiledDataFactoryAnalyzer` |
 | `XPG001` | Error | Paged counterpart missing | `PagedOperatorGenerator` |
@@ -560,7 +560,7 @@ All diagnostics are in the `Usage` category and enabled by default.
 | `System.Composition` | `ServiceRegistrationGenerator` |
 | `System.Optionals` | `OptionalJsonConverterGenerator` |
 | `System.Rests` | `RestRequestGenerator`, `RestRequestPartialAnalyzer` (analyzer), `RestRequestPartialCodeFix` (code fix, Xpandables.Generators.CodeFixes) |
-| `System.Data` | `DataRecordGenerator`, `DataValueGenerator`, `DataQueryArgsGenerator`, `DataRepositoryRegistrationGenerator`, `CompiledQueryOverloadGenerator`, `DataQueryBuilderResultAnalyzer` and `CompiledDataFactoryAnalyzer` (analyzers) |
+| `System.Data` | `DataRecordGenerator`, `DataValueGenerator`, `DataQueryArgsGenerator`, `DataRepositoryRegistrationGenerator`, `CompiledQueryOverloadGenerator`, `DataQueryBuilderResultAnalyzer` and `CompiledDataFactoryAnalyzer` (analyzers), `DataQueryBuilderResultCodeFix` (code fix, Xpandables.Generators.CodeFixes) |
 | `System.Linq` | `PagedOperatorGenerator` (gated: runs only when System.AsyncPaged builds) |
 
 The generators target `netstandard2.0` and ship under `analyzers/dotnet/cs`; they are never part of an application's

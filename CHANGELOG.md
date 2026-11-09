@@ -39,9 +39,13 @@ None of these libraries falls back to reflection.
   converters and the paged LINQ operators of Xpandables.AsyncPaged.
 - Build-time diagnostics for every shape the generated code cannot handle (`XCT`, `XDQ`, `XDR`, `XDV`, `XEC`, `XGN`,
   `XHG`, `XOJ`, `XPG`, `XRR`, `XSR` and `XVA` families), and a "Make partial" code fix for REST requests (`XRR005`).
-- Analyzers for the data queries: a discarded `DataQueryBuilder<T>` result (`XDQ004`), and in the factory of a
-  compiled query or update an argument it evaluates, which would hold its placeholder for ever (`XDQ005`), and a value
-  that changes between calls, such as `DateTime.UtcNow`, which would be fixed (`XDQ006`).
+- Analyzers for the data queries: a discarded `DataQueryBuilder<T>` result (`XDQ004`, an error: any call returning
+  the builder, including an extension, a helper, an awaited helper or `?.`), with an "Assign the result" code fix and
+  Fix All, offered when the receiver at the root of the chain is an assignable local, field, settable property or
+  `ref`/`out` parameter of the builder's type (not for a by-value parameter, a helper call, an await or a value-type
+  receiver); and in the factory of a compiled query or update an argument it evaluates, which would hold its
+  placeholder for ever (`XDQ005`), and a value that changes between calls, such as `DateTime.UtcNow`, which would be
+  fixed (`XDQ006`).
 
 ### Xpandables.Handlers
 
