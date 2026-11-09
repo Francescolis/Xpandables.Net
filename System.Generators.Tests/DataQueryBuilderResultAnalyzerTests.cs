@@ -5,10 +5,14 @@ using System.Collections.Immutable;
 using System.Data;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CodeActions;
+using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
 using Xunit;
 
 /// <summary>
@@ -254,6 +258,139 @@ public sealed class DataQueryBuilderResultAnalyzerTests
 			""";
 
 		Assert.Empty(await DiagnosticsAsync(source, withStubs: false));
+	}
+
+	[Fact]
+	public async Task Fix_AssignsTheLocal()
+	{
+		const string source = """
+			using System.Data;
+
+			public static class App
+			{
+				public static object Run(DataQueryBuilder<string> start, string tenant)
+				{
+					DataQueryBuilder<string> query = start;
+					query.Where(s => s == tenant).Take(3);
+					return query.Build();
+				}
+			}
+			""";
+
+		string fixedSource = await FixAsync(source);
+
+		Assert.Contains("query = query.Where(s => s == tenant).Take(3);", fixedSource, StringComparison.Ordinal);
+		Assert.Empty(await DiagnosticsAsync(fixedSource));
+	}
+
+	[Fact]
+	public async Task Fix_AssignsTheField_ThroughAConditionalAccess()
+	{
+		const string source = """
+			using System.Data;
+
+			public sealed class App
+			{
+				private DataQueryBuilder<string>? _query;
+
+				public object? Run()
+				{
+					_query?.Where(s => s.Length > 0);
+					return _query?.Build();
+				}
+			}
+			""";
+
+		string fixedSource = await FixAsync(source);
+
+		Assert.Contains("_query = _query?.Where(s => s.Length > 0);", fixedSource, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task Fix_IsNotOffered_ForAByValueParameter()
+	{
+		// Assigning the parameter would compile and still lose the filter: the caller keeps its own builder.
+		const string source = """
+			using System.Data;
+
+			public static class Paging
+			{
+				public static void Paged(this DataQueryBuilder<string> builder, int page)
+				{
+					builder.Take(page);
+				}
+			}
+			""";
+
+		Assert.Empty(await FixActionsAsync(source));
+	}
+
+	[Fact]
+	public async Task Fix_IsNotOffered_WithoutAnAssignableReceiver()
+	{
+		const string source = """
+			using System.Data;
+
+			public static class App
+			{
+				public static DataQueryBuilder<string> Start() => throw new System.NotSupportedException();
+
+				public static void Run() => Start().Where(s => s.Length > 0);
+			}
+			""";
+
+		Assert.Empty(await FixActionsAsync(source));
+	}
+
+	[Fact]
+	public async Task Fix_IsNotOffered_ForANestedConditionalAccess()
+	{
+		const string source = """
+			using System.Data;
+
+			public sealed class Holder
+			{
+				public DataQueryBuilder<string>? Query { get; set; }
+			}
+
+			public static class App
+			{
+				public static void Run(Holder? holder) => holder?.Query?.Where(s => s.Length > 0);
+			}
+			""";
+
+		Assert.Empty(await FixActionsAsync(source));
+	}
+
+	private static async Task<string> FixAsync(string source)
+	{
+		(Document document, List<CodeAction> actions) = await ActionsAsync(source);
+		CodeAction action = Assert.Single(actions);
+		Assert.Equal("Assign the result", action.Title);
+		ApplyChangesOperation operation = Assert.IsType<ApplyChangesOperation>(Assert.Single(await action.GetOperationsAsync(CancellationToken.None)));
+		return (await operation.ChangedSolution.GetDocument(document.Id)!.GetTextAsync()).ToString();
+	}
+
+	private static async Task<List<CodeAction>> FixActionsAsync(string source) => (await ActionsAsync(source)).Actions;
+
+	private static async Task<(Document Document, List<CodeAction> Actions)> ActionsAsync(string source)
+	{
+		var workspace = new AdhocWorkspace();
+		Project project = workspace.AddProject("App", LanguageNames.CSharp)
+			.WithCompilationOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable))
+			.AddMetadataReferences(References());
+		project = project.AddDocument("Stubs.cs", SourceText.From(Stubs)).Project;
+		Document document = project.AddDocument("App.cs", SourceText.From(source));
+
+		Diagnostic diagnostic = Assert.Single(await DiagnosticsAsync(source));
+		SyntaxTree tree = (await document.GetSyntaxTreeAsync())!;
+		Diagnostic located = Diagnostic.Create(diagnostic.Descriptor, Location.Create(tree, diagnostic.Location.SourceSpan), diagnostic.GetMessage());
+
+		var fix = new DataQueryBuilderResultCodeFix();
+		Assert.Contains("XDQ004", fix.FixableDiagnosticIds);
+		var actions = new List<CodeAction>();
+		await fix.RegisterCodeFixesAsync(new CodeFixContext(document, located, (action, _) => actions.Add(action), CancellationToken.None));
+		return (document, actions);
 	}
 
 	private static async Task<ImmutableArray<Diagnostic>> DiagnosticsAsync(string source, bool withStubs = true)
