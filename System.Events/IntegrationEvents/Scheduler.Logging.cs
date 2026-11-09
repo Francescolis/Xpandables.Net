@@ -119,7 +119,7 @@ public sealed partial class Scheduler
     [LoggerMessage(
         EventId = 1024,
         Level = LogLevel.Error,
-        Message = "Failed to release {Count} unattempted events; they are reclaimed when their lease expires")]
+        Message = "Failed to release {Count} unattempted events at shutdown; they are reclaimed when their lease expires")]
     private static partial void LogReleaseFailed(ILogger logger, Exception exception, int count);
 
     [LoggerMessage(
@@ -137,6 +137,6 @@ public sealed partial class Scheduler
     [LoggerMessage(
         EventId = 1027,
         Level = LogLevel.Warning,
-        Message = "The outbox store claimed {Count} events before their NotBefore: they are released, not published. The store does not apply the NotBefore rule of IOutboxStore.ClaimAsync")]
-    private static partial void LogEventsClaimedBeforeDue(ILogger logger, int count);
+        Message = "Failed to read the next due time of the scheduled events; they are claimed at the next tick")]
+    private static partial void LogNextDueOnNotRead(ILogger logger, Exception exception);
 }

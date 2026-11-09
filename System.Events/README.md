@@ -572,10 +572,11 @@ await orders.AppendAsync(order, [new ShipmentDue(order.Id) { NotBefore = order.S
   row only once that time is reached; the existing `(Status, NextAttemptOn, Sequence)` index serves both. A waiting
   event takes no place in a batch, and the events after it are not held up. `null`, `default` or a time already past
   is delivered on the next run. Once claimed, the event follows the usual lease, retries and parking.
-- **On time.** A claim that does not fill its batch reports the next due time (`OutboxClaim.NextDueOn`); the hosted
-  scheduler runs then instead of at its next tick, so delivery does not wait for `SchedulerFrequency`.
-- **Whatever the store.** The scheduler never publishes an event before its `NotBefore`: a store of your own that
-  claims one early gets it back through `ReleaseAsync`, and a warning is logged.
+- **On time.** After a run that did not fill its batch, the scheduler reads the next due time
+  (`IOutboxStore.GetNextDueOnAsync`, one index seek), once the run's consumers wrote what they write: a next occurrence
+  written by this run is in it. The hosted scheduler runs then instead of at its next tick, so delivery does not wait
+  for `SchedulerFrequency`. A store of your own that does not implement `GetNextDueOnAsync` gets its scheduled events
+  claimed at the ticks; one that implements `ClaimAsync` must apply the `NotBefore` rule.
 - **Cancelling.** Nothing to delete: the consumer reads the current state when the event arrives and does nothing
   when the work is no longer due (the order was cancelled, the date moved).
 - **Repeating.** The consumer writes the next occurrence itself (`NotBefore = previous + period`), with the aggregate
@@ -757,9 +758,9 @@ once the failed events' retries are due). A run that throws also counts. Retries
   one. The periodic poll still runs, so a missed signal only delays delivery.
 - **Backlog.** `IScheduler.ScheduleAsync` returns `true` when the run claimed a full batch: more events may be waiting,
   and the host runs again at once instead of waiting for a signal or the next tick (a backoff still applies first).
-- **Scheduled events.** `IScheduler.NextDueOn` is the time the last run found for the next [scheduled
-  event](#scheduled-events); when it comes before the next tick, the host runs at that time (a signal still wakes it
-  sooner). An event claimed before its `NotBefore` is released, not published.
+- **Scheduled events.** `IScheduler.NextDueOn` is the time the last run read, after publishing, for the next
+  [scheduled event](#scheduled-events); when it comes before the next tick, the host runs at that time (a signal still
+  wakes it sooner). A failing read is logged and leaves the events to the next tick.
 - **Options.** Both the scheduler and the host read the options monitor: a configuration change applies from the next
   run.
 - **Clock.** A registered `TimeProvider` drives leases, retry times, timeouts, the breaker, the polling timer and the

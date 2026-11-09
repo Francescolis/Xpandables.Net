@@ -134,8 +134,8 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		// field through a single run could mix values from two different configurations.
 		SchedulerOptions options = _options;
 
-		// Only a run that claimed tells the next due time: a disabled run or an open breaker must not leave an old one
-		// for the host to wake up on.
+		// Only a run that read it tells the next due time: a disabled run, an open breaker or a failed run must not leave
+		// an old one for the host to wake up on.
 		Interlocked.Exchange(ref _nextDueTicks, 0);
 
 		if (!options.IsEventSchedulerEnabled)
@@ -183,9 +183,6 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 					.ConfigureAwait(false);
 			}
 
-			claim = await ReleaseNotYetDueAsync(claim).ConfigureAwait(false);
-			Interlocked.Exchange(ref _nextDueTicks, claim.NextDueOn?.UtcTicks ?? 0);
-
 			if (claim.Events.Count == 0)
 			{
 				LogNoEventsToSchedule(_logger);
@@ -197,6 +194,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 					HandleCircuitBreakerSuccess();
 				}
 
+				await ReadNextDueOnAsync(options, cancellationToken).ConfigureAwait(false);
 				return false;
 			}
 
@@ -237,7 +235,16 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			await CompletePublishedAsync(claim, outcomes).ConfigureAwait(false);
 			await RecordFailuresAsync(claim, outcomes, errors, options).ConfigureAwait(false);
 			RecordRun(claim, outcomes, options, stopwatch);
-			return claim.Events.Count >= batchSize;
+
+			// A full batch runs again at once. Otherwise the next due time is read now, after the consumers ran: it covers
+			// the next occurrence a consumer of this run has just written.
+			if (claim.Events.Count >= batchSize)
+			{
+				return true;
+			}
+
+			await ReadNextDueOnAsync(options, cancellationToken).ConfigureAwait(false);
+			return false;
 		}
 		catch (Exception exception) when (exception is not OperationCanceledException)
 		{
@@ -403,61 +410,27 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		}
 	}
 
-	// An event is never published before its NotBefore, whatever the store: one that claims it early (a store that ignores
-	// the rule) gets it back, and the next due time covers it.
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed release is logged: the events are reclaimed when their lease expires, and still not published early.")]
-	private async Task<OutboxClaim> ReleaseNotYetDueAsync(OutboxClaim claim)
+	// The next event waiting for its NotBefore, in a scope of its own. A failing read is logged: the run itself succeeded, and
+	// the events are claimed at the next tick.
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Logged: the scheduled events are claimed at the next tick.")]
+	private async Task ReadNextDueOnAsync(SchedulerOptions options, CancellationToken cancellationToken)
 	{
-		DateTimeOffset now = _clock.GetUtcNow();
-		List<IIntegrationEvent>? due = null;
-		List<Guid>? early = null;
-		DateTimeOffset? nextDueOn = claim.NextDueOn;
-		for (int index = 0; index < claim.Events.Count; index++)
-		{
-			IIntegrationEvent @event = claim.Events[index];
-			if (@event.NotBefore is { } notBefore && notBefore > now)
-			{
-				early ??= [];
-				early.Add(@event.EventId);
-				nextDueOn = nextDueOn is { } known && known <= notBefore ? known : notBefore;
-				if (due is null)
-				{
-					due = new List<IIntegrationEvent>(claim.Events.Count);
-					for (int before = 0; before < index; before++)
-					{
-						due.Add(claim.Events[before]);
-					}
-				}
-			}
-			else
-			{
-				due?.Add(@event);
-			}
-		}
-
-		if (early is null)
-		{
-			return claim;
-		}
-
-		LogEventsClaimedBeforeDue(_logger, early.Count);
 		try
 		{
-			AsyncServiceScope releaseScope = _serviceScopeFactory.CreateAsyncScope();
-			await using (releaseScope.ConfigureAwait(false))
+			AsyncServiceScope scope = _serviceScopeFactory.CreateAsyncScope();
+			await using (scope.ConfigureAwait(false))
 			{
-				await releaseScope.ServiceProvider
+				DateTimeOffset? nextDueOn = await scope.ServiceProvider
 					.GetRequiredService<IOutboxStore>()
-					.ReleaseAsync(claim.ClaimId, early, CancellationToken.None)
+					.GetNextDueOnAsync((int)options.MaxSchedulerRetries, cancellationToken)
 					.ConfigureAwait(false);
+				Interlocked.Exchange(ref _nextDueTicks, nextDueOn?.UtcTicks ?? 0);
 			}
 		}
-		catch (Exception exception)
+		catch (Exception exception) when (exception is not OperationCanceledException)
 		{
-			LogReleaseFailed(_logger, exception, early.Count);
+			LogNextDueOnNotRead(_logger, exception);
 		}
-
-		return claim with { Events = due!, NextDueOn = nextDueOn };
 	}
 
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Shutdown must not fail on a release: unreleased events are reclaimed when their lease expires.")]

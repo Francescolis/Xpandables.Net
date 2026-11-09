@@ -12,8 +12,8 @@ namespace System.Events.Tests;
 
 /// <summary>
 /// An integration event with a <see cref="IIntegrationEvent.NotBefore"/> waits in the outbox and is published once that
-/// time is reached: the store does not claim it before, the scheduler never publishes it before, and the host runs at that
-/// time rather than at its next tick.
+/// time is reached: the store does not claim it before, the scheduler reads the next due time once its consumers ran, and
+/// the host runs at that time rather than at its next tick.
 /// </summary>
 public sealed class ScheduledIntegrationEventTests : IDisposable
 {
@@ -41,11 +41,13 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 		SqliteShipped shipped = await EnqueueAsync(notBefore);
 
 		OutboxClaim early = await ClaimAsync();
+		DateTimeOffset? nextDueOn = await NextDueOnAsync();
 		_clock.Advance(TimeSpan.FromMinutes(10));
 		OutboxClaim due = await ClaimAsync();
 
 		Assert.Empty(early.Events);
-		Assert.Equal(notBefore, early.NextDueOn);
+		Assert.Equal(notBefore, nextDueOn);
+		Assert.Null(await NextDueOnAsync());
 		IIntegrationEvent claimed = Assert.Single(due.Events);
 		Assert.Equal(shipped.EventId, claimed.EventId);
 		Assert.Equal(notBefore, claimed.NotBefore);
@@ -63,7 +65,7 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 		OutboxClaim claim = await ClaimAsync();
 
 		Assert.Equal(4, claim.Events.Count);
-		Assert.Null(claim.NextDueOn);
+		Assert.Null(await NextDueOnAsync());
 	}
 
 	[Fact]
@@ -87,16 +89,16 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 		OutboxClaim claim = await ClaimAsync(maxEvents: 1);
 
 		Assert.Equal(now.EventId, Assert.Single(claim.Events).EventId);
-		Assert.Null(claim.NextDueOn);   // a full batch runs again at once
 	}
 
 	[Fact]
-	public async Task NextDueOn_IsTheEarliestWaitingEvent()
+	public async Task NextDueOn_IsTheEarliestWaitingEvent_UnderTheAttemptLimit()
 	{
 		await EnqueueAsync(Start.AddMinutes(20));
 		await EnqueueAsync(Start.AddMinutes(5));
 
-		Assert.Equal(Start.AddMinutes(5), (await ClaimAsync()).NextDueOn);
+		Assert.Equal(Start.AddMinutes(5), await NextDueOnAsync());
+		Assert.Null(await WithOutboxAsync(outbox => outbox.GetNextDueOnAsync(maxAttempts: 0)));
 	}
 
 	[Fact]
@@ -121,28 +123,50 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 		Assert.Equal(Start.AddDays(1), shipped.WithCausation("c").WithCorrelation("k").NotBefore);
 	}
 
-	[Fact]
-	public async Task Scheduler_NeverPublishesBeforeTheNotBefore_WhateverTheStore()
+	[Fact] // a consumer of the run writes the next occurrence: the next due time read after the run sees it
+	public async Task Scheduler_ReadsTheNextDueOn_AfterItsConsumersRan()
 	{
-		var store = new IgnoringStore(new SchedulerEvent { NotBefore = Start.AddMinutes(3) }, new SchedulerEvent());
-		var publisher = new RecordingPublisher();
+		var store = new FakeStore(new SchedulerEvent());
+		var publisher = new RecordingPublisher(onPublish: () => store.NextDue = Start.AddSeconds(5));
 		using Scheduler scheduler = CreateScheduler(store, publisher);
 
-		await scheduler.ScheduleAsync();
+		bool fullBatch = await scheduler.ScheduleAsync();
 
-		Assert.Equal([store.Events[1].EventId], publisher.Published);
-		Assert.Equal([store.Events[0].EventId], store.Released);
-		Assert.Equal(Start.AddMinutes(3), scheduler.NextDueOn);
+		Assert.False(fullBatch);
+		Assert.Single(publisher.Published);
+		Assert.Equal(Start.AddSeconds(5), scheduler.NextDueOn);
+	}
+
+	[Fact] // a full batch runs again at once: no read
+	public async Task Scheduler_AFullBatch_DoesNotReadTheNextDueOn()
+	{
+		var store = new FakeStore(new SchedulerEvent()) { NextDue = Start.AddSeconds(5) };
+		using Scheduler scheduler = CreateScheduler(store, new RecordingPublisher(), new SchedulerOptions { BatchSize = 1, MaxConcurrentProcessors = 1 });
+
+		Assert.True(await scheduler.ScheduleAsync());
+		Assert.Null(scheduler.NextDueOn);
+		Assert.Equal(0, store.NextDueReads);
+	}
+
+	[Fact] // the run succeeded: a failing read only leaves the scheduled events to the next tick
+	public async Task Scheduler_AFailingRead_DoesNotFailTheRun()
+	{
+		var store = new FakeStore() { NextDue = Start.AddSeconds(5), FailNextDue = true };
+		using Scheduler scheduler = CreateScheduler(store, new RecordingPublisher());
+
+		Assert.False(await scheduler.ScheduleAsync());
+		Assert.Null(scheduler.NextDueOn);
+		Assert.Equal(0, scheduler.ConsecutiveFailures);
 	}
 
 	[Fact]
 	public async Task Scheduler_ADisabledRun_ForgetsTheLastNextDueOn()
 	{
-		var store = new IgnoringStore(new SchedulerEvent { NotBefore = Start.AddMinutes(3) });
+		var store = new FakeStore() { NextDue = Start.AddMinutes(3) };
 		var options = new SchedulerOptions { BatchSize = 16, MaxConcurrentProcessors = 1 };
 		using Scheduler scheduler = CreateScheduler(store, new RecordingPublisher(), options);
 		await scheduler.ScheduleAsync();
-		Assert.NotNull(scheduler.NextDueOn);
+		Assert.Equal(Start.AddMinutes(3), scheduler.NextDueOn);
 
 		options.IsEventSchedulerEnabled = false;
 		await scheduler.ScheduleAsync();
@@ -198,6 +222,8 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 
 	private Task<OutboxClaim> ClaimAsync(int maxEvents = 10) => WithOutboxAsync(outbox => outbox.ClaimAsync(maxEvents, Lease));
 
+	private Task<DateTimeOffset?> NextDueOnAsync() => WithOutboxAsync(outbox => outbox.GetNextDueOnAsync());
+
 	private async Task<T> WithOutboxAsync<T>(Func<IOutboxStore, Task<T>> action)
 	{
 		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
@@ -213,22 +239,32 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 
 	private sealed record SchedulerEvent : IntegrationEvent;
 
-	// A store of your own that claims every event, NotBefore or not.
-	private sealed class IgnoringStore(params IIntegrationEvent[] events) : IOutboxStore
+	// Claims its events once; tells the next due time it is given, or fails to.
+	private sealed class FakeStore(params IIntegrationEvent[] events) : IOutboxStore
 	{
-		public IIntegrationEvent[] Events { get; } = events;
-		public List<Guid> Released { get; } = [];
+		private IIntegrationEvent[] _events = events;
+		private int _nextDueReads;
+
+		public DateTimeOffset? NextDue { get; set; }
+		public bool FailNextDue { get; init; }
+		public int NextDueReads => Volatile.Read(ref _nextDueReads);
 
 		public Task EnqueueAsync(IEnumerable<IIntegrationEvent> events, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-		public Task<OutboxClaim> ClaimAsync(int maxEvents, TimeSpan lease, int? maxAttempts = null, CancellationToken cancellationToken = default) =>
-			Task.FromResult(new OutboxClaim(Guid.NewGuid(), Events));
-
-		public Task ReleaseAsync(Guid claimId, IReadOnlyCollection<Guid> eventIds, CancellationToken cancellationToken = default)
+		public Task<OutboxClaim> ClaimAsync(int maxEvents, TimeSpan lease, int? maxAttempts = null, CancellationToken cancellationToken = default)
 		{
-			Released.AddRange(eventIds);
-			return Task.CompletedTask;
+			IIntegrationEvent[] claimed = _events;
+			_events = [];
+			return Task.FromResult(new OutboxClaim(Guid.NewGuid(), claimed));
 		}
+
+		public Task<DateTimeOffset?> GetNextDueOnAsync(int? maxAttempts = null, CancellationToken cancellationToken = default)
+		{
+			Interlocked.Increment(ref _nextDueReads);
+			return FailNextDue ? throw new InvalidOperationException("database down") : Task.FromResult(NextDue);
+		}
+
+		public Task ReleaseAsync(Guid claimId, IReadOnlyCollection<Guid> eventIds, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
 		public Task CompleteAsync(IEnumerable<CompletedOutboxEvent> successes, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
@@ -238,7 +274,7 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 		public Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default) => Task.FromResult(0L);
 	}
 
-	private sealed class RecordingPublisher : IEventPublisher
+	private sealed class RecordingPublisher(Action? onPublish = null) : IEventPublisher
 	{
 		private readonly List<Guid> _published = [];
 
@@ -261,6 +297,7 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 				_published.Add(@event.EventId);
 			}
 
+			onPublish?.Invoke();
 			return Task.CompletedTask;
 		}
 	}

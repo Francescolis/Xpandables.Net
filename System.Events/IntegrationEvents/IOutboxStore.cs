@@ -56,13 +56,6 @@ public sealed record OutboxClaim(Guid ClaimId, IReadOnlyList<IIntegrationEvent> 
 	/// Gets the attempt count of each claimed event, this claim included.
 	/// </summary>
 	public IReadOnlyDictionary<Guid, int> AttemptCounts { get; init; } = new Dictionary<Guid, int>();
-
-	/// <summary>
-	/// Gets, when the claim did not fill its batch, the earliest time a pending event waiting for its
-	/// <see cref="IIntegrationEvent.NotBefore"/> becomes claimable: the scheduler runs then instead of at its next tick.
-	/// <see langword="null"/> when there is none, or when the store does not tell.
-	/// </summary>
-	public DateTimeOffset? NextDueOn { get; init; }
 }
 
 /// <summary>
@@ -79,8 +72,8 @@ public interface IOutboxStore
 	/// <summary>
 	/// Asynchronously enqueues one or more integration events for processing.
 	/// </summary>
-	/// <remarks>An event whose <see cref="IIntegrationEvent.NotBefore"/> is in the future is not claimed before that time.
-	/// The scheduler does not publish an event a store claims too early either: it releases it.</remarks>
+	/// <remarks>An event whose <see cref="IIntegrationEvent.NotBefore"/> is in the future is not claimed before that time
+	/// (see <see cref="ClaimAsync"/>).</remarks>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the enqueue operation.</param>
 	/// <param name="events">An array of integration events to enqueue. Cannot be null or contain null elements.</param>
 	/// <returns>A task that represents the asynchronous enqueue operation.</returns>
@@ -137,5 +130,16 @@ public interface IOutboxStore
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
 	/// <returns>The number of parked events.</returns>
 	Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Gets the earliest time a pending event waiting for its <see cref="IIntegrationEvent.NotBefore"/> becomes claimable:
+	/// the scheduler runs then instead of at its next tick.
+	/// </summary>
+	/// <param name="maxAttempts">The attempt limit of the claims; <see langword="null"/> for no limit.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns>The time, or <see langword="null"/> when no event waits; a store that does not tell returns
+	/// <see langword="null"/>, and its scheduled events are claimed at the scheduler's ticks.</returns>
+	Task<DateTimeOffset?> GetNextDueOnAsync(int? maxAttempts = null, CancellationToken cancellationToken = default) =>
+		Task.FromResult<DateTimeOffset?>(null);
 
 }

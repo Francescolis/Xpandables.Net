@@ -127,12 +127,11 @@ public sealed class OutboxStore<
 		var claimId = Guid.NewGuid();
 		Expression<Func<TDataEventOutbox, bool>> claimable = Claimable(now, maxAttempts ?? int.MaxValue);
 
-		int take = Math.Min(maxEvents, MaxClaimBatch);
 		DataQuery<TDataEventOutbox, Guid> candidatesQuery = DataQuery
 			.For<TDataEventOutbox>()
 			.Where(claimable)
 			.OrderBy(e => e.Sequence)
-			.Take(take)
+			.Take(Math.Min(maxEvents, MaxClaimBatch))
 			.Select(e => e.KeyId);
 
 		var candidates = new List<Guid>();
@@ -142,14 +141,9 @@ public sealed class OutboxStore<
 			candidates.Add(candidate);
 		}
 
-		// A full batch runs again at once; otherwise the scheduler may wait for the next scheduled event instead of a tick.
-		DateTimeOffset? nextDueOn = candidates.Count < take
-			? await NextDueOnAsync(now, maxAttempts ?? int.MaxValue, cancellationToken).ConfigureAwait(false)
-			: null;
-
 		if (candidates.Count == 0)
 		{
-			return new OutboxClaim(claimId, []) { NextDueOn = nextDueOn };
+			return new OutboxClaim(claimId, []);
 		}
 
 		// The claim tests the eligibility again: a row another worker completed, failed or claimed since the read above
@@ -208,12 +202,15 @@ public sealed class OutboxStore<
 				.ConfigureAwait(false);
 		}
 
-		return new OutboxClaim(claimId, events) { AttemptCounts = attempts, NextDueOn = nextDueOn };
+		return new OutboxClaim(claimId, events) { AttemptCounts = attempts };
 	}
 
-	// The earliest time a pending event waiting for its NotBefore becomes claimable: one seek on (Status, NextAttemptOn).
-	private async Task<DateTimeOffset?> NextDueOnAsync(DateTime now, int attemptCeiling, CancellationToken cancellationToken)
+	/// <inheritdoc />
+	/// <remarks>One seek on the <c>(Status, NextAttemptOn)</c> index.</remarks>
+	public async Task<DateTimeOffset?> GetNextDueOnAsync(int? maxAttempts = null, CancellationToken cancellationToken = default)
 	{
+		DateTime now = UtcNow;
+		int attemptCeiling = maxAttempts ?? int.MaxValue;
 		DataQuery<TDataEventOutbox, DateTime?> query = DataQuery
 			.For<TDataEventOutbox>()
 			.Where(e => e.Status == nameof(EventStatus.PENDING)

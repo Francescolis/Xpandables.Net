@@ -220,9 +220,9 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 		}
 
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
-		OutboxClaim claim = await scope.ServiceProvider.GetRequiredService<IOutboxStore>().ClaimAsync(100, TimeSpan.FromMinutes(5));
-		Assert.Empty(claim.Events);
-		Assert.Equal(notBefore, claim.NextDueOn);
+		IOutboxStore outbox = scope.ServiceProvider.GetRequiredService<IOutboxStore>();
+		Assert.Empty((await outbox.ClaimAsync(100, TimeSpan.FromMinutes(5))).Events);
+		Assert.Equal(notBefore, await outbox.GetNextDueOnAsync());
 	}
 
 	[Fact]
