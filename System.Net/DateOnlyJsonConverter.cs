@@ -33,38 +33,54 @@ namespace System;
 public sealed class DateOnlyJsonConverter(CultureInfo culture) : JsonConverter<DateOnly>
 {
 	private const string Iso = "yyyy-MM-dd";
+	internal const int MaxLength = 64;
 	private readonly CultureInfo _culture = culture ?? throw new ArgumentNullException(nameof(culture));
 
 	/// <inheritdoc/>
 	public override DateOnly Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
 		reader.TokenType == JsonTokenType.String
-			? Parse(reader.GetString()!)
+			? Parse(ref reader)
 			: throw new JsonException($"A date is a JSON string; found a {reader.TokenType} value.");
 
 	/// <inheritdoc/>
 	public override void Write(Utf8JsonWriter writer, DateOnly value, JsonSerializerOptions options)
 	{
 		ArgumentNullException.ThrowIfNull(writer);
-		writer.WriteStringValue(value.ToString(Iso, CultureInfo.InvariantCulture));
+		Span<char> buffer = stackalloc char[10];
+		_ = value.TryFormat(buffer, out int written, Iso, CultureInfo.InvariantCulture);
+		writer.WriteStringValue(buffer[..written]);
 	}
 
 	/// <inheritdoc/>
 	public override DateOnly ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-		Parse(reader.GetString()!);
+		Parse(ref reader);
 
 	/// <inheritdoc/>
 	public override void WriteAsPropertyName(Utf8JsonWriter writer, DateOnly value, JsonSerializerOptions options)
 	{
 		ArgumentNullException.ThrowIfNull(writer);
-		writer.WritePropertyName(value.ToString(Iso, CultureInfo.InvariantCulture));
+		Span<char> buffer = stackalloc char[10];
+		_ = value.TryFormat(buffer, out int written, Iso, CultureInfo.InvariantCulture);
+		writer.WritePropertyName(buffer[..written]);
 	}
 
-	private DateOnly Parse(string value) =>
-		DateOnly.TryParseExact(value, Iso, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly date)
-		|| DateOnly.TryParse(value, _culture, DateTimeStyles.None, out date)
-			? date
-			// The value is not repeated: it may be personal data.
-			: throw new JsonException($"The value is neither an ISO 8601 date (yyyy-MM-dd) nor a date of the {CultureName(_culture)} format.");
+	private DateOnly Parse(ref Utf8JsonReader reader)
+	{
+		int length = reader.HasValueSequence ? checked((int)reader.ValueSequence.Length) : reader.ValueSpan.Length;
+		if (length <= MaxLength)
+		{
+			Span<char> buffer = stackalloc char[MaxLength];
+			ReadOnlySpan<char> value = buffer[..reader.CopyString(buffer)];
+			if (DateOnly.TryParseExact(value, Iso, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly date)
+				|| DateOnly.TryParse(value, _culture, DateTimeStyles.None, out date))
+			{
+				return date;
+			}
+		}
+
+		// The value is not repeated: it may be personal data.
+		throw new JsonException($"The value is neither an ISO 8601 date (yyyy-MM-dd) nor a date of the {CultureName(_culture)} format.");
+	}
 
 	internal static string CultureName(CultureInfo culture) => culture.Name.Length == 0 ? "invariant" : culture.Name;
 }
