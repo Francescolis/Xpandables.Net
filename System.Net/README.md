@@ -879,6 +879,31 @@ public sealed class MyAsyncResource : DisposableAsync
 }
 ```
 
+### Dates and times persisted with a culture
+
+`DateOnlyJsonConverter` and `TimeOnlyJsonConverter` write what System.Text.Json writes (`yyyy-MM-dd`; `HH:mm:ss`, with
+seven fraction digits when there is a fraction) and read ISO 8601 first, then the date or time format of the culture
+given to the constructor: the culture an application used when it persisted its data. Dictionary keys are read and
+written the same way, and `DateOnly?` / `TimeOnly?` are covered through the converter of the underlying type. A value
+that matches neither format throws a `JsonException` that does not repeat it.
+
+Register them on a dedicated serializer context for the persisted data, before `AddXJsonSerializerOptions` /
+`AddXJsonSerializerContext`, which register theirs only when none exists, so the HTTP options keep reading dates and
+times strictly:
+
+```csharp
+CultureInfo persisted = CultureInfo.GetCultureInfo("fr-FR");
+services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(new JsonSerializerOptions
+{
+    TypeInfoResolver = AppJsonContext.Default,
+    Converters = { new DateOnlyJsonConverter(persisted), new TimeOnlyJsonConverter(persisted) }
+}));
+```
+
+Otherwise the event store shares the HTTP options, and the converters would make HTTP input lenient too.
+The generic `AddXJsonSerializerContext<T>()` replaces any registered context (`RemoveAll`): register the dedicated
+context after it, or do not use the generic one alongside it.
+
 ---
 
 ## 🚀 AOT Compatibility
@@ -940,7 +965,7 @@ type) are small helpers over `JsonTypeInfo` resolution.
 | `System.States` | `IState`, `IState<T>`, `State`, `State<T>`, `IStateContext`, `IStateContext<T>`, `StateContext<T>`, `StateTransitionEventArgs`, `IOriginator`, `IMemento` |
 | `System.Composition` | `IAddService`, `AddService` |
 | `System.ComponentModel.DataAnnotations` | `MultipleValidationException`, `ValidationExtensions` |
-| `System` | `Disposable`, `DisposableAsync`, `HttpStatusCodeExtensions`, `IHttpStatusCodeExtension`, `HttpStatusCodeExtension`, `ExceptionExtensions`, `ThrowExceptionExtensions`, `ObjectExtensions`, `StringExtensions`, `IJsonSerializerContext`, `IJsonSerializerContextExtensions`, `DefaultJsonSerializerContext`, `JsonTypeInfoExtensions`, `JsonSerializerOptionsExtensions`, `JsonSerializerContextExtensions`, `CacheTypeAttribute`, `ICacheTypeResolver`, `CacheTypeResolver`, `CorrelationContext`, `ICorrelationContextAccessor`, `AsyncLocalCorrelationContextAccessor`, `CorrelationContextScopeExtensions`, `RequestScopeAccessor`, `LazyResolved<T>`, `MimeTypes`, `MemoryAwareCache<TKey, TValue>`, `WeakCacheEntry<T>`, `TextCryptography`, `EncryptedValue`, `TextGenerator` |
+| `System` | `Disposable`, `DisposableAsync`, `HttpStatusCodeExtensions`, `IHttpStatusCodeExtension`, `HttpStatusCodeExtension`, `ExceptionExtensions`, `ThrowExceptionExtensions`, `ObjectExtensions`, `StringExtensions`, `IJsonSerializerContext`, `IJsonSerializerContextExtensions`, `DefaultJsonSerializerContext`, `JsonTypeInfoExtensions`, `JsonSerializerOptionsExtensions`, `JsonSerializerContextExtensions`, `CacheTypeAttribute`, `ICacheTypeResolver`, `CacheTypeResolver`, `CorrelationContext`, `ICorrelationContextAccessor`, `AsyncLocalCorrelationContextAccessor`, `CorrelationContextScopeExtensions`, `RequestScopeAccessor`, `LazyResolved<T>`, `MimeTypes`, `MemoryAwareCache<TKey, TValue>`, `WeakCacheEntry<T>`, `TextCryptography`, `EncryptedValue`, `TextGenerator`, `DateOnlyJsonConverter`, `TimeOnlyJsonConverter` |
 | `Microsoft.Extensions.DependencyInjection` | `NetServiceCollectionExtensions`, `IServiceDecoratorExtensions` |
 
 ---
