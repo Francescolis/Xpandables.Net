@@ -45,29 +45,31 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 		RestResponses.EnsureCanCompose(this, context);
 		HttpResponseMessage response = context.Message;
 
-		string? errorContent = default;
-		if (response.Content is not null)
-		{
-			errorContent = await response.Content
-				.ReadAsStringAsync(cancellationToken)
-				.ConfigureAwait(false);
-		}
+		// Read once, as bytes: parsed as UTF-8, and only the part the message shows is decoded.
+		byte[] body = response.Content is null
+			? []
+			: await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
 
-		Result result = errorContent switch
-		{
-			null or "" => Result.Failure(response.StatusCode),
-			_ => errorContent.ToResult().WithStatusCode(response.StatusCode)
-		};
+		Result result = body.Length == 0
+			? Result.Failure(response.StatusCode)
+			: ((ReadOnlySpan<byte>)body).ToResult().WithStatusCode(response.StatusCode);
 
-		// One string: the body capped, so an unbounded error body is never copied whole into the message.
-		string exceptionMessage = string.IsNullOrEmpty(errorContent)
-			? $"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase})."
-			: errorContent.Length <= _maxBodyLength
-				? $"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase}). {errorContent}"
-				: $"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase}). {errorContent.AsSpan(0, _maxBodyLength)}…[truncated]";
+		string prefix = $"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase}).";
+		string exceptionMessage = body.Length == 0 ? prefix : $"{prefix} {Excerpt(body)}";
 
 		var exception = new HttpRequestException(exceptionMessage, inner: null, statusCode: response.StatusCode);
 
 		return RestResponses.Create(response, result.WithException(exception));
+	}
+
+	// The body as text, at most _maxBodyLength characters: at most 3 bytes per character (4 for a surrogate pair, which is
+	// two characters) are decoded, so an unbounded body is never decoded whole.
+	private string Excerpt(ReadOnlySpan<byte> body)
+	{
+		int decoded = (int)Math.Min(body.Length, ((long)_maxBodyLength + 1) * 3);
+		string text = Text.Encoding.UTF8.GetString(body[..decoded]);
+		return decoded == body.Length && text.Length <= _maxBodyLength
+			? text
+			: $"{text.AsSpan(0, Math.Min(text.Length, _maxBodyLength))}…[truncated]";
 	}
 }

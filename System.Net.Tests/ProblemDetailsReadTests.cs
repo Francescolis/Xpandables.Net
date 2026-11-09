@@ -167,4 +167,27 @@ public sealed class ProblemDetailsReadTests
 		Assert.True(errors.IsEmpty);
 		Assert.InRange(cost, 0, 1_000_000);
 	}
+
+	[Fact]
+	public void Utf8ProblemDetails_ReadsLikeTheString()
+	{
+		const string json = """{"type":"https://httpstatuses.io/409","title":"Conflit","status":409,"detail":"Déjà payé","errors":{"Amount":["Montant épuisé"]},"MissingAmount":"12.50"}""";
+
+		Result fromBytes = ((ReadOnlySpan<byte>)Text.Encoding.UTF8.GetBytes(json)).ToResult();
+		Result fromString = json.ToResult();
+
+		Assert.Equal(fromString.StatusCode, fromBytes.StatusCode);
+		Assert.Equal("Conflit", fromBytes.Title);
+		Assert.Equal("Déjà payé", fromBytes.Detail);
+		Assert.Equal(fromString.Errors, fromBytes.Errors);
+		Assert.Equal(fromString.Extensions, fromBytes.Extensions);
+	}
+
+	[Fact]
+	public void Utf8PlainText_IsTheFailureMessage()
+	{
+		Result result = ((ReadOnlySpan<byte>)"Service indisponible"u8).ToResult();
+
+		Assert.Equal("Service indisponible".ToResult(), result);
+	}
 }

@@ -20,6 +20,21 @@ namespace System.Rests.Tests;
 public sealed partial class RestClientCorrectnessTests
 {
 	[Fact]
+	public async Task FailureBody_LongerThanTheLimit_IsTruncatedInTheMessage()
+	{
+		string body = new('x', 10_000);
+		IRestClient client = RestClientBehaviourTests.Client(new RestClientBehaviourTests.StubHandler(_ =>
+			new HttpResponseMessage(HttpStatusCode.BadGateway) { Content = new StringContent(body) }));
+
+		RestResponse response = await client.SendAsync(new PingByIdRequest());
+
+		Assert.Equal(HttpStatusCode.BadGateway, response.Result.StatusCode);
+		string message = response.Result.Exception!.Message;
+		Assert.EndsWith("…[truncated]", message, StringComparison.Ordinal);
+		Assert.True(message.Length < 4096 + 200);
+	}
+
+	[Fact]
 	public async Task MissingJsonMetadataForTheBody_ThrowsAConfigurationException()
 	{
 		await using ServiceProvider provider = BuildProvider(

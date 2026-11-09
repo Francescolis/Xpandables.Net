@@ -108,9 +108,9 @@ public sealed class RestFailureComposerTests
 			(await pending).Dispose();
 		}
 
-		// The body as text (about 4 KB) and the message holding it (about 4 KB): a second copy of the message would be
-		// about 4 KB more.
-		Assert.True(costs.Min() <= 9000, string.Join(", ", costs));
+		// The body bytes (about 2 KB), its text as the failure message (about 4 KB), the excerpt (about 4 KB) and the message
+		// holding it (about 4 KB): a second copy of the message would be about 4 KB more.
+		Assert.True(costs.Min() <= 17000, string.Join(", ", costs));
 	}
 
 	private sealed class Plain : IRestRequest;
