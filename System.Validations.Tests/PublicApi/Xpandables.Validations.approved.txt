@@ -36,6 +36,10 @@ namespace System.ComponentModel.DataAnnotations
         System.Linq.Expressions.Expression<System.Func<TSource, bool>> Expression { get; }
         bool IsSatisfiedBy(TSource source);
     }
+    public interface IValidationMessageProvider
+    {
+        string? GetMessage(System.ComponentModel.DataAnnotations.ValidationAttribute attribute, System.ComponentModel.DataAnnotations.ValidationContext context);
+    }
     public interface IValidator
     {
         int Order { get; }
