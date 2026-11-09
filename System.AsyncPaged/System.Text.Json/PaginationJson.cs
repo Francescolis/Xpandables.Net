@@ -14,8 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Text.Json.Serialization;
-
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 namespace System.Text.Json;
 #pragma warning restore IDE0130 // Namespace does not match folder structure
@@ -24,7 +22,7 @@ namespace System.Text.Json;
 /// The <c>pagination</c> of a paged JSON body, a contract fixed for every client and server whatever their serializer
 /// options: <c>totalCount</c> (a number or null), <c>pageSize</c>, <c>currentPage</c> (numbers) and
 /// <c>continuationToken</c> (a string or null), all four always written. Reading matches the names in any casing, skips
-/// other members, and reads a missing member as its default (a null total, a zero page size or page).
+/// other members, and reads a missing member as its default (a null total or token, a zero page size or page).
 /// </summary>
 internal static class PaginationJson
 {

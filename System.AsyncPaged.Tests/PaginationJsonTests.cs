@@ -70,6 +70,22 @@ public sealed class PaginationJsonTests
 		Assert.Equal(Pagination.FromTotalCount(0), await ReadPaginationAsync(json, typeInfo));
 	}
 
+	[Fact] // a reader whose four members are required and case-insensitive (PaginationJsonContext) reads any server's body
+	public async Task AStrictReader_ReadsTheBody_WhateverTheServersOptions()
+	{
+		JsonTypeInfo<int> typeInfo = TypeInfo(new JsonSerializerOptions
+		{
+			PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+			DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault
+		});
+
+		string json = await SerializeAsync(typeInfo, Pagination.FromTotalCount(0));
+		using JsonDocument document = JsonDocument.Parse(json);
+		string raw = document.RootElement.GetProperty("pagination").GetRawText();
+
+		Assert.Equal(Pagination.FromTotalCount(0), JsonSerializer.Deserialize(raw, PaginationJsonContext.Default.Pagination));
+	}
+
 	[Fact]
 	public async Task OtherCasings_AreRead()
 	{

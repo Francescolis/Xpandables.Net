@@ -368,7 +368,7 @@ var lookup = await source.ToLookupAsync(o => o.CustomerId);
 }
 ```
 
-The `pagination` value is a fixed contract, `{"pagination":{"totalCount":…,"pageSize":…,"currentPage":…,"continuationToken":…},"items":[…]}`,
+The `pagination` value is a fixed contract, `{"totalCount":…,"pageSize":…,"currentPage":…,"continuationToken":…}`,
 written and read without metadata:
 
 - the four members are always written, in camelCase, whatever the `PropertyNamingPolicy` and `DefaultIgnoreCondition`
