@@ -1,4 +1,6 @@
-﻿using System.IO.Pipelines;
+﻿using System.Globalization;
+using System.IO.Pipelines;
+using System.Linq.Expressions;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text;
@@ -28,32 +30,70 @@ public sealed class PagedEdgeCaseTests
 		Assert.Equal(int.MaxValue, pagination.Skip);
 	}
 
-	[Fact] // keyset paging over a timestamp needs the fractional seconds and the offset
-	public void Cursor_DateTimeOffset_KeepsFractionalSecondsAndOffset()
+	[Fact] // keyset paging over timestamps a tick apart: the token keeps every fraction and the offset
+	public async Task Cursor_DateTimeOffset_PagesRowsATickApart()
 	{
-		DateTimeOffset value = new DateTimeOffset(2026, 8, 9, 13, 45, 30, TimeSpan.FromHours(2)).AddTicks(1234567);
-		CursorOptions<Row> options = CursorOptions.Create<Row, DateTimeOffset>(row => row.At);
+		DateTimeOffset start = new DateTimeOffset(2026, 8, 9, 13, 45, 30, TimeSpan.FromHours(2)).AddTicks(1234567);
+		Row[] rows = [.. Enumerable.Range(0, 5).Select(i => new Row(start.AddTicks(4 - i), default, default))];
 
-		Assert.Equal(value, options.ParseToken(options.FormatToken(value)));
+		(List<DateTimeOffset> read, List<(DateTimeOffset Last, string Key)> tokens) = await PageOneByOneAsync(rows, r => r.At, r => r.At);
+
+		Assert.Equal(rows.Select(r => r.At).Order(), read);
+		Assert.Equal(4, tokens.Count);
+		Assert.All(tokens, token => Assert.Equal(token.Last.ToString("O", CultureInfo.InvariantCulture), token.Key));
 	}
 
-	[Fact]
-	public void Cursor_DateTime_KeepsTicksAndKind()
+	[Fact] // ticks and kind
+	public async Task Cursor_DateTime_PagesRowsATickApart()
 	{
-		DateTime value = new DateTime(2026, 8, 9, 13, 45, 30, DateTimeKind.Utc).AddTicks(1234567);
-		CursorOptions<Row> options = CursorOptions.Create<Row, DateTime>(row => row.When);
+		DateTime start = new DateTime(2026, 8, 9, 13, 45, 30, DateTimeKind.Utc).AddTicks(1234567);
+		Row[] rows = [.. Enumerable.Range(0, 5).Select(i => new Row(default, start.AddTicks(4 - i), default))];
 
-		DateTime read = Assert.IsType<DateTime>(options.ParseToken(options.FormatToken(value)));
-		Assert.Equal((value.Ticks, DateTimeKind.Utc), (read.Ticks, read.Kind));
+		(List<DateTime> read, List<(DateTime Last, string Key)> tokens) = await PageOneByOneAsync(rows, r => r.When, r => r.When);
+
+		Assert.Equal(rows.Select(r => r.When).Order(), read);
+		Assert.All(read, value => Assert.Equal(DateTimeKind.Utc, value.Kind));
+		Assert.Equal(4, tokens.Count);
+		Assert.All(tokens, token => Assert.Equal(token.Last.ToString("O", CultureInfo.InvariantCulture), token.Key));
 	}
 
-	[Fact]
-	public void Cursor_TimeOnly_KeepsSecondsAndFractions()
+	[Fact] // seconds and fractions
+	public async Task Cursor_TimeOnly_PagesRowsATickApart()
 	{
-		TimeOnly value = new(13, 45, 30, 123);
-		CursorOptions<Row> options = CursorOptions.Create<Row, TimeOnly>(row => row.Time);
+		TimeOnly start = new(13, 45, 30, 123);
+		Row[] rows = [.. Enumerable.Range(0, 5).Select(i => new Row(default, default, start.Add(TimeSpan.FromTicks(4 - i))))];
 
-		Assert.Equal(value, options.ParseToken(options.FormatToken(value)));
+		(List<TimeOnly> read, _) = await PageOneByOneAsync(rows, r => r.Time, r => r.Time);
+
+		Assert.Equal(rows.Select(r => r.Time).Order(), read);
+	}
+
+	// One row per page; each token is read back with its page's last key.
+	private static async Task<(List<TKey> Read, List<(TKey Last, string Key)> Tokens)> PageOneByOneAsync<TKey>(
+		Row[] rows,
+		Expression<Func<Row, TKey>> selector,
+		Func<Row, TKey> keyOf)
+	{
+		CursorOptions<Row> cursor = CursorOptions.Create(selector, keyOf);
+		List<TKey> read = [];
+		List<(TKey Last, string Key)> tokens = [];
+		ContinuationToken? applied = null;
+		do
+		{
+			IAsyncPagedEnumerable<Row> page = rows.AsQueryable().Take(1).ToAsyncPagedEnumerable(cursorOptions: cursor.WithAppliedToken(applied));
+			List<TKey> keys = [.. (await page.ToListAsync()).Select(keyOf)];
+			read.AddRange(keys);
+			string? token = (await page.GetPaginationAsync()).ContinuationToken;
+			if (token is not null)
+			{
+				tokens.Add((keys[^1], ContinuationToken.Parse(token).Key!));
+			}
+
+			applied = cursor.ParseToken(token);
+		}
+		while (applied is not null);
+
+		return (read, tokens);
 	}
 
 	[Fact] // a failure that is not a JsonException is recorded too: the next consumer sees it, not a pipe error

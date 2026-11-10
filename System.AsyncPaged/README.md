@@ -510,52 +510,67 @@ ContinuationToken read = ContinuationToken.Parse(token, protector); // read.Offs
 
 ## 🎯 Cursor Pagination
 
-`CursorOptions<TSource>` describes a keyset cursor: the key (`KeySelector`, `CursorType`), its `Direction`
-(`CursorDirection.Forward` for greater-than, `Backward` for less-than), whether the comparison `IsInclusive`, the
-cursor currently applied (`AppliedToken`), and how a cursor value becomes a transport token and back
-(`TokenFormatter`/`TokenParser`, through `FormatToken`, `FormatAppliedToken` and `ParseToken`).
+A keyset cursor pages a query by the value of a key instead of an offset: each page starts after the last row of the
+previous one, so rows inserted or deleted elsewhere never shift a page, and the database seeks with an index instead of
+skipping rows. `CursorOptions<TSource>` describes it: the key (`KeySelector`, `CursorType`), the tie-breaker that
+orders rows sharing a key (`TieBreakerSelector`, required unless the key is declared unique), the `Direction`
+(`Forward`: ascending, greater-than; `Backward`: descending, less-than), whether the row at the applied position starts
+the page (`IsInclusive`), and that position (`AppliedToken`).
 
 ```csharp
-// Fluent builder
-CursorOptions<Order> cursor = CursorOptions.For<Order>()
-    .WithKey(o => o.Id)            // TCursor = int
-    .Forward()                     // or Backward(), WithDirection(direction)
-    .WithAppliedToken(lastSeenId)  // the cursor this query applies
-    .Build();                      // or ToCursorOptions(), or an implicit conversion
+static readonly CursorOptions<Order> ByDate = CursorOptions.For<Order>()
+    .WithKey(o => o.CreatedOn, o => o.CreatedOn)   // an expression for the provider, the same selector as a delegate
+    .ThenBy(o => o.Id, o => o.Id)                  // rows with the same CreatedOn: ordered by the unique Id
+    .Backward()                                    // newest first
+    .Build();
 
-// Direct factory
-CursorOptions<Order> byDate = CursorOptions.Create<Order, DateTimeOffset>(
-    o => o.CreatedOn, CursorDirection.Backward, isInclusive: false);
+// A unique key needs no tie-breaker:
+static readonly CursorOptions<Order> ById = CursorOptions.Create<Order, int>(o => o.Id, o => o.Id);
+// or CursorOptions.For<Order>().WithKey(o => o.Id, o => o.Id).Unique().Build()
 ```
 
-`Inclusive()` marks the comparison inclusive; `WithFormatter(Func<TCursor?, string?>)` and
-`WithParser(Func<string?, TCursor?>)` replace the default conversion (both throw `ArgumentNullException` for `null`).
+Each selector is given twice: as an expression, which a query provider translates, and as a delegate, with which the
+library reads the key of the last row and pages an in-memory query. Nothing is compiled. `Build()` throws
+`InvalidOperationException` for a key without tie-breaker that is not declared `Unique()`, and `NotSupportedException`
+for a nullable key or a type outside the supported set (`bool` and `char`, for instance, have no order a query can
+compare). `WithFormatter`/`WithParser` change how a supported key is written in the token.
 
-**Default conversion** is reflection-free and culture-invariant, so a token issued by one server parses on any other:
-strings, `bool`, `char`, `sbyte`, `byte`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`, `float`, `double`,
-`decimal`, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`, enums (parsed
-case-insensitively), and their nullable forms. `DateTime`, `DateTimeOffset` and `TimeOnly` use the round-trip format
-`"O"` (every fraction of a second, a `DateTime`'s kind, an offset; a `DateTimeOffset` token without an offset is read
-as UTC); other values use
-`IFormattable.ToString(null, InvariantCulture)`, or `ToString()`. Parsing another type (`nint`, `Int128`, `Half`, …) throws `NotSupportedException` pointing at
-`WithFormatter`/`WithParser`; a token the type's `Parse` rejects throws that method's exception (`FormatException`,
-`OverflowException`, `ArgumentException` for an enum). A `null` token parses to `null`.
-
-**What the library does with it.** The options do not rewrite your query: apply the keyset filter yourself, then
-pass the options to an `IQueryable<T>` entry point, which uses them for the continuation token:
+**Paging.** Pass the options to an `IQueryable<T>` entry point, with a query that ends with `Take(pageSize)` and has no
+`Skip` (else `InvalidOperationException` when the sequence is created):
 
 ```csharp
-int? after = (int?)cursor.ParseToken(request.Cursor);
+PageRequest request = Pagination.FromRequest(pageSize, continuationToken, limits, protector);
+CursorOptions<Order> cursor = ByDate.WithAppliedToken(request.Token);   // CursorTokenException for a foreign token
 
-IQueryable<Order> query = dbContext.Orders.OrderBy(o => o.Id);
-if (after is int id)
-{
-    query = query.Where(o => o.Id > id);
-}
-
-IAsyncPagedEnumerable<Order> page = query.Take(20).ToAsyncPagedEnumerable(cursorOptions: cursor);
-// Pagination.ContinuationToken == "cursor:" + cursor.FormatAppliedToken()
+IAsyncPagedEnumerable<Order> page = dbContext.Orders
+    .Where(o => o.Status == "Active")
+    .Take(request.PageSize)
+    .ToAsyncPagedEnumerable(cursor, new PaginationOptions { Protector = protector });
 ```
+
+The page is the rows after the applied position — `key > a`, or `(key > a) OR (key = a AND tieBreaker > b)` with a
+tie-breaker; `<` backward; the last comparison `>=`/`<=` when inclusive — ordered by the key then the tie-breaker,
+`pageSize + 1` of them read in one query. The extra row proves a next page and is not yielded. The pagination:
+
+| Pagination | Keyset page |
+| --- | --- |
+| `PageSize` | The `Take` count. |
+| `CurrentPage` | 0: a keyset page has no number. |
+| `TotalCount` | The count of the query without its `Take` and without the cursor ([Counting](#counting)), or `null` with `SkipTotal`. |
+| `ContinuationToken` | `cursor.FormatToken(lastRow, protector)` when a next page exists, otherwise `null`. |
+
+The rows are read once, with the pagination, and yielded from that read (a page holds at most `pageSize` rows). For a
+query provider the filter and the order are expressions built from the selectors' bodies; the applied values are members
+of a constant, which a provider sends as parameters. A string key is compared with `string.Compare` (the database's
+collation), an enum key as its underlying type. An in-memory query is filtered and ordered with the delegates (strings
+ordinally).
+
+**Tokens.** `cursor.FormatToken(row, protector)` writes `ContinuationToken.ForCursor(key, tieBreaker)`; `cursor.ParseToken(text,
+protector)` reads one back and checks it belongs to this cursor (a cursor token, the same tie-breaker presence, a key
+that parses); `cursor.WithAppliedToken(token)` positions a copy of the options. The default conversion is
+reflection-free and culture-invariant: strings, the numeric types, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`,
+`TimeOnly`, `TimeSpan` and enums (by name). `DateTime`, `DateTimeOffset` and `TimeOnly` use the round-trip format `"O"`
+(every fraction of a second, a `DateTime`'s kind, an offset).
 
 ---
 
@@ -570,7 +585,7 @@ enumerated as written; with cursor options it is a keyset page ([Cursor](#-curso
 | `PageSize` | The `Take` count, or 0. |
 | `CurrentPage` | `skip / take + 1` (at most `int.MaxValue`) with a `Take`; 0 without one. |
 | `TotalCount` | The count of the query without its `Skip`/`Take` (clamped to `int.MaxValue`; a negative count is unknown), or `null` with `PaginationOptions.SkipTotal`. |
-| `ContinuationToken` | `cursor:{FormatAppliedToken()}` when cursor options with an applied token are given; otherwise `ContinuationToken.ForOffset(skip + take)` (a missing or negative `Skip` counts as 0), formatted with `PaginationOptions.Protector`, when `Take` is positive and a next page exists (the total is unknown or larger than that offset); otherwise `null`. |
+| `ContinuationToken` | `ContinuationToken.ForOffset(skip + take)` (a missing or negative `Skip` counts as 0), formatted with `PaginationOptions.Protector`, when `Take` is positive and a next page exists (the total is unknown or larger than that offset); otherwise `null`. |
 
 ### Counting
 
@@ -650,7 +665,7 @@ second sequence. A page below a `Where` is no page: nothing is reported or remov
 ## ⚡ Native AOT
 
 Xpandables.AsyncPaged has no reflection path: every JSON API takes a `JsonTypeInfo<T>` or a `JsonSerializerContext`,
-the `pagination` value is written and read without metadata (`PaginationJsonContext` is source-generated), cursor tokens are converted without reflection, and the
+the `pagination` value is written and read without metadata (`PaginationJsonContext` is source-generated), continuation tokens are binary and cursor keys are converted without reflection; a keyset cursor builds expressions for a query provider and pages an in-memory query with its delegates, compiling nothing, and the
 paged LINQ operators are generated by Xpandables.Generators when the library itself builds (nothing is generated in,
 or required from, your project). An `IQueryable<T>` source runs through the caller's own query provider: an in-memory
 `AsQueryable()` inherits that provider's trimming and Native AOT behavior, not the library's.

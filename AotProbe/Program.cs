@@ -252,37 +252,29 @@ internal static class Program
 
 	private static void ExerciseCursor()
 	{
-		// The cursor path is the deepest AOT hazard in the solution: token formatting and parsing used
-		// to run through a reflection conversion engine (MakeGenericType, Activator.CreateInstance,
-		// TypeDescriptor, reflection-based JsonSerializer) behind unconditional IL2026/IL3050
-		// suppressions.
-		CursorOptions<ProbeItem> byId = CursorOptions.For<ProbeItem>()
-			.WithKey<int>(item => item.Id)
-			.Forward()
+		// A cursor reads a row's key with the delegate it carries (never compiling an expression), formats it invariantly
+		// through the CursorTokenConverter<T> chosen for the key type (no reflection), and checks the key of a token it reads.
+		ProbeItem row = new() { Id = 42, Name = "abc" };
+
+		CursorOptions<ProbeItem> byId = CursorOptions.For<ProbeItem>().WithKey(item => item.Id, item => item.Id).Unique().Build();
+		Require(byId.ParseToken(byId.FormatToken(row))?.Key == "42", "int cursor round trip");
+
+		CursorOptions<ProbeItem> byNameThenId = CursorOptions.For<ProbeItem>()
+			.WithKey(item => item.Name!, item => item.Name!)
+			.ThenBy(item => item.Id, item => item.Id)
 			.Build();
+		Require(byNameThenId.ParseToken(byNameThenId.FormatToken(row)) is { Key: "abc", TieBreaker: "42" }, "composite cursor round trip");
 
-		Require(byId.ParseToken(byId.FormatToken(42)) is int and 42, "int cursor round trip");
-
-		CursorOptions<ProbeItem> byName = CursorOptions.Create<ProbeItem, string>(item => item.Name!);
-		Require((string?)byName.ParseToken(byName.FormatToken("abc")) == "abc", "string cursor round trip");
-
-		// Each closed CursorTokenConverter<T> builds its parser from a switch over the statically known
-		// type argument. A published binary is where a reflective fallback would have surfaced, so the
-		// non-trivial scalars are exercised here rather than only in the unit tests.
 		Guid guid = Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e");
-		CursorOptions<ProbeItem> byGuid = CursorOptions.Create<ProbeItem, Guid>(_ => Guid.Empty);
-		Require(byGuid.ParseToken(byGuid.FormatToken(guid)) is Guid parsedGuid && parsedGuid == guid, "guid cursor");
+		CursorOptions<ProbeItem> byGuid = CursorOptions.Create<ProbeItem, Guid>(_ => Guid.Empty, _ => guid);
+		Require(byGuid.ParseToken(byGuid.FormatToken(row))?.Key == "0f8fad5b-d9cb-469f-a165-70867728950e", "guid cursor");
 
-		CursorOptions<ProbeItem> byRank = CursorOptions.Create<ProbeItem, ProbeRank>(_ => ProbeRank.Bronze);
-		Require(byRank.ParseToken(byRank.FormatToken(ProbeRank.Gold)) is ProbeRank.Gold, "enum cursor");
+		CursorOptions<ProbeItem> byRank = CursorOptions.Create<ProbeItem, ProbeRank>(_ => ProbeRank.Bronze, _ => ProbeRank.Gold);
+		Require(byRank.ParseToken(byRank.FormatToken(row))?.Key == "Gold", "enum cursor");
 
 		DateTimeOffset stamp = new(2026, 8, 9, 13, 45, 30, TimeSpan.Zero);
-		CursorOptions<ProbeItem> byStamp = CursorOptions.Create<ProbeItem, DateTimeOffset>(_ => DateTimeOffset.MinValue);
-		Require(byStamp.ParseToken(byStamp.FormatToken(stamp)) is DateTimeOffset back && back == stamp, "date cursor");
-
-		CursorOptions<ProbeItem> byOptionalId = CursorOptions.Create<ProbeItem, int?>(item => item.Id);
-		Require(byOptionalId.ParseToken(null) is null, "nullable cursor null token");
-		Require(byOptionalId.ParseToken("7") is int and 7, "nullable cursor value token");
+		CursorOptions<ProbeItem> byStamp = CursorOptions.Create<ProbeItem, DateTimeOffset>(_ => DateTimeOffset.MinValue, _ => stamp);
+		Require(byStamp.ParseToken(byStamp.FormatToken(row))?.Key == "2026-08-09T13:45:30.0000000+00:00", "date cursor");
 	}
 
 	private static void ExerciseData()

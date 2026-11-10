@@ -65,7 +65,8 @@ public static class AsyncPagedEnumerable
 	/// <returns>An asynchronous paged enumerable over the page.</returns>
 	/// <exception cref="ArgumentNullException"><paramref name="query"/> is null.</exception>
 	/// <exception cref="InvalidOperationException">The query's provider is not in memory and
-	/// <see cref="PaginationOptions.SkipTotal"/> is not set.</exception>
+	/// <see cref="PaginationOptions.SkipTotal"/> is not set, or <paramref name="cursorOptions"/> is set and the query has a
+	/// <c>Skip</c> or does not end with <c>Take(pageSize)</c>.</exception>
 	public static IAsyncPagedEnumerable<T> Create<T>(
 		IQueryable<T> query,
 		CursorOptions<T>? cursorOptions = null,
@@ -89,6 +90,8 @@ public static class AsyncPagedEnumerable
 	/// <param name="strategy">The pagination strategy to apply.</param>
 	/// <returns>An asynchronous paged enumerable over the page.</returns>
 	/// <exception cref="ArgumentNullException"><paramref name="query"/> or <paramref name="totalCountAsync"/> is null.</exception>
+	/// <exception cref="InvalidOperationException"><paramref name="cursorOptions"/> is set and the query has a <c>Skip</c> or
+	/// does not end with <c>Take(pageSize)</c>.</exception>
 	public static IAsyncPagedEnumerable<T> Create<T>(
 		IQueryable<T> query,
 		Func<IQueryable<T>, CancellationToken, ValueTask<long>> totalCountAsync,

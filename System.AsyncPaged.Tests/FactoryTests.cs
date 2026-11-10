@@ -64,9 +64,9 @@ public sealed class FactoryTests
 	public void AsyncPagedEnumerable_Create_FromQueryable_WithCursorOptions()
 	{
 		IQueryable<int> query = new[] { 1, 2, 3 }.AsQueryable();
-		var cursor = CursorOptions.Create<int, int>(x => x);
+		var cursor = CursorOptions.Create<int, int>(x => x, x => x);
 
-		IAsyncPagedEnumerable<int> result = AsyncPagedEnumerable.Create(query, cursor);
+		IAsyncPagedEnumerable<int> result = AsyncPagedEnumerable.Create(query.Take(2), cursor);
 
 		Assert.NotNull(result);
 	}
@@ -290,9 +290,9 @@ public sealed class FactoryTests
 	public void ToAsyncPagedEnumerable_IQueryable_WithCursorOptions()
 	{
 		IQueryable<int> query = new[] { 1, 2 }.AsQueryable();
-		var cursor = CursorOptions.Create<int, int>(x => x);
+		var cursor = CursorOptions.Create<int, int>(x => x, x => x);
 
-		IAsyncPagedEnumerable<int> paged = query.ToAsyncPagedEnumerable(
+		IAsyncPagedEnumerable<int> paged = query.Take(1).ToAsyncPagedEnumerable(
 			cursorOptions: cursor);
 
 		Assert.NotNull(paged);

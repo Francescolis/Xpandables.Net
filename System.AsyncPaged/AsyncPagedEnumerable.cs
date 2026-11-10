@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 
 namespace System.Collections.Generic;
@@ -57,7 +58,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	{
 		ArgumentNullException.ThrowIfNull(source);
 
-		_core = new Core(source, null, paginationFactory, paginationFactory is null ? Pagination.Empty : null, owner);
+		_core = new Core(source, null, paginationFactory, paginationFactory is null ? Pagination.Empty : null, null, owner);
 		_strategy = strategy;
 	}
 
@@ -69,7 +70,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	{
 		ArgumentNullException.ThrowIfNull(source);
 
-		_core = new Core(source, null, null, pagination, null);
+		_core = new Core(source, null, null, pagination, null, null);
 		_strategy = strategy;
 	}
 
@@ -86,7 +87,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// <c>LongCount()</c>.</param>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="query"/> is null.</exception>
 	/// <exception cref="InvalidOperationException">The query's provider is not in memory, no asynchronous count is given and
-	/// <see cref="PaginationOptions.SkipTotal"/> is not set.</exception>
+	/// <see cref="PaginationOptions.SkipTotal"/> is not set, or <paramref name="cursorOptions"/> is set and the query has a
+	/// <c>Skip</c> or does not end with <c>Take(pageSize)</c>.</exception>
 	internal AsyncPagedEnumerable(
 		IQueryable<T> query,
 		CursorOptions<T>? cursorOptions,
@@ -97,7 +99,10 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		ArgumentNullException.ThrowIfNull(query);
 
 		options ??= PaginationOptions.Default;
-		_core = new Core(null, query, QueryablePaginationFactory(query, cursorOptions, options, Counter(query, totalCountAsync, options)), null, null);
+		Func<IQueryable<T>, CancellationToken, ValueTask<long?>> count = Counter(query, totalCountAsync, options);
+		_core = cursorOptions is null
+			? new Core(null, query, QueryablePaginationFactory(query, options, count), null, null, null)
+			: new Core(null, null, null, null, KeysetPageReader(query, cursorOptions, options, count), null);
 		_strategy = strategy;
 	}
 
@@ -113,7 +118,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		ArgumentNullException.ThrowIfNull(query);
 		ArgumentNullException.ThrowIfNull(paginationFactory);
 
-		_core = new Core(null, query, paginationFactory, null, null);
+		_core = new Core(null, query, paginationFactory, null, null, null);
 		_strategy = strategy;
 	}
 
@@ -146,6 +151,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 		IAsyncEnumerator<T> enumerator = _core switch
 		{
+			// A keyset page is read with its pagination, once, and its rows yielded from that read.
+			{ ReadsPage: true } => EnumeratePageAsync(_core, cancellationToken).GetAsyncEnumerator(cancellationToken),
 			// A query that is asynchronous itself (EF Core) is read asynchronously, with the token.
 			{ Queryable: { } query } => (query as IAsyncEnumerable<T> ?? query.ToAsyncEnumerable()).GetAsyncEnumerator(cancellationToken),
 			_ => _core.Source!.GetAsyncEnumerator(cancellationToken)
@@ -255,7 +262,6 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 	private static Func<CancellationToken, ValueTask<Pagination>> QueryablePaginationFactory(
 		IQueryable<T> queryable,
-		CursorOptions<T>? cursorOptions,
 		PaginationOptions options,
 		Func<IQueryable<T>, CancellationToken, ValueTask<long?>> count)
 	{
@@ -267,16 +273,13 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			int? totalCount = Total(await count(normalizedQuery, cancellationToken).ConfigureAwait(false));
 
 			int pageSize = take ?? 0;
-			string? cursorToken = cursorOptions?.FormatAppliedToken();
 			// The offset token says a next page exists: it is the offset of that page, emitted while the total is unknown
 			// or larger than it.
 			// Queryable.Skip reads a negative count as 0.
 			long nextOffset = take is > 0 ? (long)Math.Max(skip ?? 0, 0) + take.Value : 0;
-			string? continuationToken = !string.IsNullOrWhiteSpace(cursorToken)
-				? $"cursor:{cursorToken}"
-				: nextOffset > 0 && (totalCount is null || nextOffset < totalCount.Value)
-					? ContinuationToken.ForOffset(nextOffset).Format(options.Protector)
-					: null;
+			string? continuationToken = nextOffset > 0 && (totalCount is null || nextOffset < totalCount.Value)
+				? ContinuationToken.ForOffset(nextOffset).Format(options.Protector)
+				: null;
 
 			int currentPage = (take, skip) switch
 			{
@@ -288,8 +291,82 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		};
 	}
 
-	// The computed pagination, published as one task shared by every caller.
-	private sealed record State(Pagination Pagination);
+	// A keyset page: pageSize + 1 rows after the applied cursor, read once with the pagination they prove. The extra row
+	// says a next page exists and is not yielded; the token is the cursor of the last row yielded. Validated here, when the
+	// sequence is created: the page size is the query's Take, a keyset page has no Skip.
+	private static Func<CancellationToken, ValueTask<State>> KeysetPageReader(
+		IQueryable<T> query,
+		CursorOptions<T> cursor,
+		PaginationOptions options,
+		Func<IQueryable<T>, CancellationToken, ValueTask<long?>> count)
+	{
+		(IQueryable<T> normalized, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
+		if (skip is not null)
+		{
+			throw new InvalidOperationException("A keyset page starts after its cursor, not at an offset: remove Skip from the query.");
+		}
+
+		if (take is not > 0)
+		{
+			throw new InvalidOperationException("A keyset page needs its size: end the query with Take(pageSize).");
+		}
+
+		int pageSize = take.Value;
+		int probe = pageSize == int.MaxValue ? pageSize : pageSize + 1;
+		bool inMemory = query.Provider is EnumerableQuery;
+
+		return async cancellationToken =>
+		{
+			List<T> rows = inMemory
+				? cursor.ReadInMemory(normalized, probe)
+				: await ReadPageAsync(cursor.ApplyTo(normalized, probe), cancellationToken).ConfigureAwait(false);
+
+			string? next = null;
+			if (rows.Count > pageSize)
+			{
+				rows.RemoveRange(pageSize, rows.Count - pageSize);
+				next = cursor.FormatToken(rows[^1], options.Protector);
+			}
+
+			int? totalCount = Total(await count(normalized, cancellationToken).ConfigureAwait(false));
+			return new State(Pagination.Create(pageSize, 0, next, totalCount), rows);
+		};
+	}
+
+	private static async ValueTask<List<T>> ReadPageAsync(IQueryable<T> page, CancellationToken cancellationToken)
+	{
+		List<T> rows = [];
+		if (page is IAsyncEnumerable<T> asynchronous)
+		{
+			await foreach (T row in asynchronous.WithCancellation(cancellationToken).ConfigureAwait(false))
+			{
+				rows.Add(row);
+			}
+
+			return rows;
+		}
+
+		foreach (T row in page)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			rows.Add(row);
+		}
+
+		return rows;
+	}
+
+	private static async IAsyncEnumerable<T> EnumeratePageAsync(Core core, [EnumeratorCancellation] CancellationToken cancellationToken)
+	{
+		State state = await core.GetStateAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+		foreach (T row in state.Items!)
+		{
+			yield return row;
+		}
+	}
+
+	// The computed pagination, published as one task shared by every caller; Items holds the rows of a keyset page,
+	// read with its pagination.
+	private sealed record State(Pagination Pagination, List<T>? Items);
 
 	/// <summary>
 	/// The state shared by an instance and the views returned by <see cref="WithStrategy"/>.
@@ -300,6 +377,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		IQueryable<T>? queryable,
 		Func<CancellationToken, ValueTask<Pagination>>? paginationFactory,
 		Pagination? knownPagination,
+		Func<CancellationToken, ValueTask<State>>? pageReader,
 		IAsyncDisposable? owner) : IAsyncDisposable, IDisposable
 	{
 		// Created by the first computation: a sequence whose pagination is never computed needs no lifetime.
@@ -311,6 +389,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		public IAsyncEnumerable<T>? Source => source;
 
 		public IQueryable<T>? Queryable => queryable;
+
+		public bool ReadsPage => pageReader is not null;
 
 		public bool IsDisposed => Volatile.Read(ref _disposal) is not null;
 
@@ -596,8 +676,9 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		}
 
 		// Runs synchronously until the first incomplete await, and turns a synchronous throw into a faulted task.
-		private async ValueTask<State> ComputeAsync(CancellationToken lifetime) =>
-			new(await paginationFactory!(lifetime).ConfigureAwait(false));
+		private async ValueTask<State> ComputeAsync(CancellationToken lifetime) => pageReader is not null
+			? await pageReader(lifetime).ConfigureAwait(false)
+			: new State(await paginationFactory!(lifetime).ConfigureAwait(false), null);
 
 		[Diagnostics.CodeAnalysis.SuppressMessage(
 			"Reliability",

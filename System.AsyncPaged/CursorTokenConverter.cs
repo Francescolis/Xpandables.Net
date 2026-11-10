@@ -41,11 +41,6 @@ internal static class CursorTokenConverter<TCursor>
 	private static readonly Func<string, object>? s_parser = BuildParser();
 
 	/// <summary>
-	/// Gets a value indicating whether <typeparamref name="TCursor"/> can be parsed from a token.
-	/// </summary>
-	internal static bool IsSupported => s_parser is not null;
-
-	/// <summary>
 	/// Formats a cursor value as its token representation.
 	/// </summary>
 	internal static string? Format(object? value) => value switch
@@ -81,19 +76,6 @@ internal static class CursorTokenConverter<TCursor>
 
 		return parser(token);
 	}
-
-	/// <summary>
-	/// Coerces an already-materialised token value to <typeparamref name="TCursor"/>.
-	/// </summary>
-	/// <remarks>Callers may hand back a token as the value they originally formatted, or as its string form after
-	/// a round trip through a query string. Both are accepted.</remarks>
-	internal static TCursor? Coerce(object? value) => value switch
-	{
-		null => default,
-		TCursor typed => typed,
-		string text => (TCursor?)Parse(text),
-		_ => (TCursor?)Parse(Format(value)!)
-	};
 
 	private static Func<string, object>? BuildParser()
 	{

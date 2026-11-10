@@ -63,12 +63,12 @@
     }
     public static class CursorOptions
     {
-        public static System.Collections.Generic.CursorOptions<TSource> Create<TSource, TCursor>(System.Linq.Expressions.Expression<System.Func<TSource, TCursor>> selector, System.Collections.Generic.CursorDirection direction = 0, bool isInclusive = false, System.Func<TCursor?, string?>? formatter = null, System.Func<string?, TCursor?>? parser = null) { }
+        public static System.Collections.Generic.CursorOptions<TSource> Create<TSource, TCursor>(System.Linq.Expressions.Expression<System.Func<TSource, TCursor>> selector, System.Func<TSource, TCursor> keyOf, System.Collections.Generic.CursorDirection direction = 0, bool isInclusive = false, System.Func<TCursor?, string?>? formatter = null, System.Func<string?, TCursor?>? parser = null) { }
         public static System.Collections.Generic.CursorOptionsBuilder<TSource> For<TSource>() { }
     }
     public readonly struct CursorOptionsBuilder<TSource> : System.IEquatable<System.Collections.Generic.CursorOptionsBuilder<TSource>>
     {
-        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithKey<TCursor>(System.Linq.Expressions.Expression<System.Func<TSource, TCursor>> selector) { }
+        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithKey<TCursor>(System.Linq.Expressions.Expression<System.Func<TSource, TCursor>> selector, System.Func<TSource, TCursor> keyOf) { }
     }
     public readonly struct CursorOptionsBuilder<TSource, TCursor> : System.IEquatable<System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor>>
     {
@@ -76,26 +76,27 @@
         public System.Collections.Generic.CursorOptions<TSource> Build() { }
         public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> Forward() { }
         public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> Inclusive() { }
+        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> ThenBy<TTieBreaker>(System.Linq.Expressions.Expression<System.Func<TSource, TTieBreaker>> selector, System.Func<TSource, TTieBreaker> tieBreakerOf) { }
         public System.Collections.Generic.CursorOptions<TSource> ToCursorOptions() { }
-        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithAppliedToken(object? token) { }
+        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> Unique() { }
+        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithAppliedToken(System.Collections.Generic.ContinuationToken? token) { }
         public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithDirection(System.Collections.Generic.CursorDirection direction) { }
         public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithFormatter(System.Func<TCursor?, string?> formatter) { }
         public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithParser(System.Func<string?, TCursor?> parser) { }
         public static System.Collections.Generic.CursorOptions<TSource> op_Implicit(System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> builder) { }
     }
-    public sealed class CursorOptions<TSource> : System.IEquatable<System.Collections.Generic.CursorOptions<TSource>>
+    public sealed class CursorOptions<TSource>
     {
-        public CursorOptions() { }
-        public object? AppliedToken { get; init; }
-        public required System.Type CursorType { get; init; }
-        public System.Collections.Generic.CursorDirection Direction { get; init; }
-        public bool IsInclusive { get; init; }
-        public required System.Linq.Expressions.LambdaExpression KeySelector { get; init; }
-        public required System.Func<object?, string?> TokenFormatter { get; init; }
-        public required System.Func<string?, object?> TokenParser { get; init; }
-        public string? FormatAppliedToken() { }
-        public string? FormatToken(object? token) { }
-        public object? ParseToken(string? token) { }
+        public System.Collections.Generic.ContinuationToken? AppliedToken { get; }
+        public System.Type CursorType { get; }
+        public System.Collections.Generic.CursorDirection Direction { get; }
+        public bool IsInclusive { get; }
+        public bool IsUnique { get; }
+        public System.Linq.Expressions.LambdaExpression KeySelector { get; }
+        public System.Linq.Expressions.LambdaExpression? TieBreakerSelector { get; }
+        public string FormatToken(TSource row, System.Collections.Generic.ICursorTokenProtector? protector = null) { }
+        public System.Collections.Generic.ContinuationToken? ParseToken(string? token, System.Collections.Generic.ICursorTokenProtector? protector = null) { }
+        public System.Collections.Generic.CursorOptions<TSource> WithAppliedToken(System.Collections.Generic.ContinuationToken? token) { }
     }
     public sealed class CursorTokenException : System.FormatException
     {

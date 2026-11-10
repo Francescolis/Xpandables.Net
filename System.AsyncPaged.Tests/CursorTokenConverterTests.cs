@@ -15,108 +15,59 @@
  *
 ********************************************************************************/
 using System.Globalization;
+using System.Linq.Expressions;
 
 namespace System.AsyncPaged.Tests;
 
 /// <summary>
-/// Covers cursor token formatting and parsing after the reflection conversion engine was removed from that path.
+/// The key of a cursor token is formatted invariantly and without reflection (a direct call chosen once per key type),
+/// so a token issued by one server reads on any other; the parse of a token's key is checked when the token is read.
 /// </summary>
-/// <remarks>
-/// <para>Token conversion used to run through <c>ChangeTypeNullable(value, cursorType, culture)</c>, whose
-/// implementation reaches <c>MakeGenericType</c>, <c>Activator.CreateInstance</c>, <c>TypeDescriptor.GetConverter</c>
-/// and reflection-based <c>JsonSerializer</c>. None of those survive trimming or AOT compilation, and the public
-/// entry points suppressed IL2026/IL3050 unconditionally, so a published app failed at run time instead of at
-/// build time.</para>
-/// <para>These tests pin the replacement: every scalar a cursor key can reasonably be, parsed invariantly, plus
-/// an actionable failure for anything else.</para>
-/// </remarks>
 public sealed class CursorTokenConverterTests
 {
-	private sealed record Item(int Id, string Name);
-
 	private enum Rank
 	{
 		Bronze = 0,
 		Gold = 1
 	}
 
-	[Fact]
-	public void Int32_RoundTrips()
-	{
-		CursorOptions<Item> options = CursorOptions.Create<Item, int>(item => item.Id);
+	private sealed record Item(int Id, string Name, Guid Uid, Rank Rank, decimal Amount, DateTimeOffset At);
 
-		Assert.Equal("42", options.FormatToken(42));
-		Assert.Equal(42, options.ParseToken("42"));
+	private static readonly Item s_item = new(
+		42, "a b/c", Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e"), Rank.Gold, 1.5m, new DateTimeOffset(2026, 8, 9, 13, 45, 30, TimeSpan.Zero));
+
+	private static string KeyOf<TKey>(Expression<Func<Item, TKey>> selector, Func<Item, TKey> keyOf)
+	{
+		CursorOptions<Item> options = CursorOptions.Create(selector, keyOf);
+		return options.ParseToken(options.FormatToken(s_item))!.Value.Key!;
 	}
 
 	[Fact]
-	public void String_RoundTripsWithoutAlteration()
-	{
-		CursorOptions<Item> options = CursorOptions.Create<Item, string>(item => item.Name);
-
-		Assert.Equal("a b/c", options.FormatToken("a b/c"));
-		Assert.Equal("a b/c", options.ParseToken("a b/c"));
-	}
+	public void Int32_IsInvariant() => Assert.Equal("42", KeyOf(i => i.Id, i => i.Id));
 
 	[Fact]
-	public void Guid_RoundTrips()
-	{
-		Guid value = Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e");
-		CursorOptions<Item> options = CursorOptions.Create<Item, Guid>(item => Guid.Empty);
-
-		string? token = options.FormatToken(value);
-
-		Assert.Equal(value, options.ParseToken(token));
-	}
+	public void String_IsUnaltered() => Assert.Equal("a b/c", KeyOf(i => i.Name, i => i.Name));
 
 	[Fact]
-	public void Enum_RoundTrips()
-	{
-		CursorOptions<Item> options = CursorOptions.Create<Item, Rank>(item => Rank.Bronze);
-
-		string? token = options.FormatToken(Rank.Gold);
-
-		Assert.Equal(Rank.Gold, options.ParseToken(token));
-	}
+	public void Guid_IsTheDFormat() => Assert.Equal("0f8fad5b-d9cb-469f-a165-70867728950e", KeyOf(i => i.Uid, i => i.Uid));
 
 	[Fact]
-	public void DateTimeOffset_RoundTrips()
-	{
-		DateTimeOffset value = new(2026, 8, 9, 13, 45, 30, TimeSpan.Zero);
-		CursorOptions<Item> options = CursorOptions.Create<Item, DateTimeOffset>(item => DateTimeOffset.MinValue);
-
-		string? token = options.FormatToken(value);
-
-		Assert.Equal(value, options.ParseToken(token));
-	}
+	public void Enum_IsItsName() => Assert.Equal("Gold", KeyOf(i => i.Rank, i => i.Rank));
 
 	[Fact]
-	public void NullableInt_RoundTripsAndPreservesNull()
-	{
-		CursorOptions<Item> options = CursorOptions.Create<Item, int?>(item => item.Id);
-
-		Assert.Equal("7", options.FormatToken(7));
-		Assert.Equal(7, options.ParseToken("7"));
-		Assert.Null(options.FormatToken(null));
-		Assert.Null(options.ParseToken(null));
-	}
+	public void DateTimeOffset_IsTheRoundTripFormat() => Assert.Equal("2026-08-09T13:45:30.0000000+00:00", KeyOf(i => i.At, i => i.At));
 
 	[Fact]
-	public void Decimal_ParsesInvariantlyRegardlessOfAmbientCulture()
+	public void Decimal_IsInvariantWhateverTheCulture()
 	{
 		CultureInfo original = CultureInfo.CurrentCulture;
-
 		try
 		{
-			// A cursor token is issued by one machine and presented back to another. Under a culture that
-			// uses ',' as the decimal separator, a culture-sensitive parse would reject — or worse,
-			// silently misread — a token that an invariant machine emitted.
+			// A token is issued by one machine and read by another: under a culture whose decimal separator is ',' a
+			// culture-sensitive format would write a key an invariant machine misreads.
 			CultureInfo.CurrentCulture = new CultureInfo("de-DE");
 
-			CursorOptions<Item> options = CursorOptions.Create<Item, decimal>(item => 0m);
-
-			Assert.Equal("1.5", options.FormatToken(1.5m));
-			Assert.Equal(1.5m, options.ParseToken("1.5"));
+			Assert.Equal("1.5", KeyOf(i => i.Amount, i => i.Amount));
 		}
 		finally
 		{
@@ -125,50 +76,25 @@ public sealed class CursorTokenConverterTests
 	}
 
 	[Fact]
-	public void UnsupportedCursorType_FailsWithAnActionableMessage()
+	public void UnsupportedKey_FailsWithAnActionableMessage()
 	{
-		CursorOptions<Item> options = CursorOptions.Create<Item, Uri>(item => new Uri("https://example.test"));
-
 		NotSupportedException exception = Assert.Throws<NotSupportedException>(
-			() => options.ParseToken("https://example.test"));
+			() => CursorOptions.Create<Item, Uri>(i => new Uri("https://example.test"), i => new Uri("https://example.test")));
 
-		// The message has to name the escape hatch: the previous behaviour was to attempt an open-ended
-		// reflective conversion that only failed once published.
 		Assert.Contains("WithParser", exception.Message, StringComparison.Ordinal);
 	}
 
 	[Fact]
-	public void CustomParser_TakesPrecedenceOverTheBuiltInConversion()
+	public void CustomFormatterAndParser_ReplaceTheBuiltInConversion()
 	{
-		CursorOptions<Item> options = CursorOptions.Create<Item, Uri>(
-			item => new Uri("https://example.test"),
-			formatter: uri => uri?.ToString(),
-			parser: text => text is null ? null : new Uri(text));
+		CursorOptions<Item> options = CursorOptions.For<Item>()
+			.WithKey(i => i.Id, i => i.Id)
+			.WithFormatter(id => string.Create(CultureInfo.InvariantCulture, $"id{id}"))
+			.WithParser(text => int.Parse(text.AsSpan(2), CultureInfo.InvariantCulture))
+			.Unique()
+			.Build();
 
-		string? token = options.FormatToken(new Uri("https://example.test/a"));
-
-		Assert.Equal("https://example.test/a", token);
-		Assert.Equal(new Uri("https://example.test/a"), options.ParseToken(token));
-	}
-
-	[Fact]
-	public void CustomFormatter_ReceivesTheTokenEvenWhenSuppliedAsAString()
-	{
-		CursorOptions<Item> options = CursorOptions.Create<Item, int>(
-			item => item.Id,
-			formatter: value => $"id:{value}");
-
-		// Callers hand tokens back either as the original value or as the string form recovered from a
-		// query string; both have to reach the custom formatter as TCursor.
-		Assert.Equal("id:42", options.FormatToken(42));
-		Assert.Equal("id:42", options.FormatToken("42"));
-	}
-
-	[Fact]
-	public void CursorType_IsStillReported()
-	{
-		CursorOptions<Item> options = CursorOptions.Create<Item, int>(item => item.Id);
-
-		Assert.Equal(typeof(int), options.CursorType);
+		Assert.Equal("id42", options.ParseToken(options.FormatToken(s_item))!.Value.Key);
+		Assert.Throws<CursorTokenException>(() => options.ParseToken(ContinuationToken.ForCursor("42").Format())); // the parser refuses it
 	}
 }
