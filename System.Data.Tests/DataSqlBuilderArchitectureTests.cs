@@ -128,7 +128,7 @@ public sealed class DataSqlBuilderArchitectureTests
 	// again at each node) would make it four times as much.
 	private static void AssertLinear(Func<int, IDataQuery<GoldenOrder, int>> query)
 	{
-		var builder = new PostgreDataSqlBuilder();
+		var builder = new LiteDataSqlBuilder();
 		_ = builder.BuildSelect(query(100));
 
 		long half = Allocated(query(5_000));

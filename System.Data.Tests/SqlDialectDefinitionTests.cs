@@ -38,7 +38,7 @@ public sealed class SqlDialectDefinitionTests
 	[InlineData("Postgre", SqlDialect.PostgreSql, "@", 65535, int.MaxValue, 10000, "TRUE", "", true, false)]
 	[InlineData("My", SqlDialect.MySql, "@", 65535, int.MaxValue, 10000, "1", "", true, false)]
 	[InlineData("Oracle", SqlDialect.Oracle, ":", 65535, 1000, 1000, "1", " FROM DUAL", true, true)]
-	[InlineData("Lite", SqlDialect.SQLite, "@", 999, int.MaxValue, 900, "1", "", false, false)]
+	[InlineData("Lite", SqlDialect.SQLite, "@", 32766, int.MaxValue, 900, "1", "", false, false)]
 	public void Data_MatchesTodaysBuilders(
 		string dialect,
 		SqlDialect expectedDialect,

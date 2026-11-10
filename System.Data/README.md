@@ -248,10 +248,10 @@ hand with `DataQueryArgs.Register(placeholder, slotNames)`, treat every referenc
 
 A set is expanded into an inline `IN` list, split into `OR`-ed batches at the dialect's limit (SQL Server 2000, Oracle 1000, SQLite 900, PostgreSQL and MySQL 10000). `InClauseBatchSize` lowers that batch size; it never raises it past the dialect's limit. Batching bounds one `IN` list, not the command's total parameter count, so several large sets in one predicate can still exceed a provider ceiling.
 
-A statement never carries as many parameters as the database accepts per command (SQL Server 2 100, SQLite 999,
+A statement never carries as many parameters as the database accepts per command (SQL Server 2 100, SQLite 32 766,
 PostgreSQL and MySQL 65 535): building one throws `InvalidOperationException` with the count. On SQL Server, a list that
 would reach the limit is sent as one JSON array read by `OPENJSON` (SQL Server 2016 or later), so `ids.Contains(x.Id)` works
-for any number of ids.
+for any number of ids. The values are sent exactly: a `decimal` with more than 10 decimals, a `TimeSpan` outside 00:00 to 24:00, or a non-finite `double` is refused with `NotSupportedException` rather than changed.
 
 At or above `CollectionParameterThreshold` (200 by default) values, a set can instead be bound as a single parameter:
 

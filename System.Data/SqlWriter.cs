@@ -341,7 +341,7 @@ public sealed partial class SqlWriter
 		if (Parameters.Count >= _maxParameters)
 		{
 			throw new InvalidOperationException(
-				$"The statement carries {Parameters.Count} parameters; {_dialect} accepts fewer than {_maxParameters} per command. " +
+				$"The statement has {Parameters.Count} parameters; the {_dialect} limit is {_maxParameters} per command and a statement must stay below it. " +
 				"Pass fewer values (a Contains list), split the operation, or stage the values in a table.");
 		}
 

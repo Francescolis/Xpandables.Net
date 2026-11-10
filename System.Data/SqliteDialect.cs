@@ -47,11 +47,12 @@ public class SqliteDialect : SqlDialectDefinition
 	public override bool LimitBeforeColumns => false;
 
 	/// <inheritdoc/>
-	/// <remarks>Older SQLite builds cap a statement at 999 host parameters (SQLITE_MAX_VARIABLE_NUMBER).</remarks>
+	/// <remarks>Each <c>IN</c> list stays within the 999 host parameters older SQLite builds accept.</remarks>
 	public override int MaxInClauseValues => 900;
 
 	/// <inheritdoc/>
-	public override int MaxParametersPerCommand => 999;
+	/// <remarks>SQLite 3.32 and later, as bundled by Microsoft.Data.Sqlite, accept 32766 host parameters (SQLITE_MAX_VARIABLE_NUMBER).</remarks>
+	public override int MaxParametersPerCommand => 32766;
 
 	/// <inheritdoc/>
 	public override int MaxRowsPerInsert => int.MaxValue;

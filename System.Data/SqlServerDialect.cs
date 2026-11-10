@@ -209,7 +209,7 @@ public class SqlServerDialect : SqlDialectDefinition
 			for (int i = 0; i < values.Values.Count; i++)
 			{
 				// The column's own binding: a data value unwrapped, an enum on a text column named.
-				object? value = values.CreateParameter("v", values.Values[i]).Value;
+				object? value = (i == 0 ? sample : values.CreateParameter("v", values.Values[i])).Value;
 				if (value is Enum member)
 				{
 					value = Convert.ChangeType(member, Enum.GetUnderlyingType(member.GetType()), CultureInfo.InvariantCulture);
@@ -259,15 +259,19 @@ public class SqlServerDialect : SqlDialectDefinition
 			case long number: json.WriteNumberValue(number); break;
 			case short number: json.WriteNumberValue(number); break;
 			case byte number: json.WriteNumberValue(number); break;
-			case decimal number: json.WriteNumberValue(number); break;
-			case double number: json.WriteNumberValue(number); break;
-			case float number: json.WriteNumberValue(number); break;
+			case decimal number when number.Scale <= 10: json.WriteNumberValue(number); break;
+			case decimal number: throw new NotSupportedException($"The decimal {number.ToString(CultureInfo.InvariantCulture)} has more than 10 decimals, which a decimal(38, 10) JSON column would round: pass fewer values, or bind a table type (SqlFunctions.InTable).");
+			case double number when double.IsFinite(number): json.WriteNumberValue(number); break;
+			case double number: throw new NotSupportedException($"The double {number.ToString(CultureInfo.InvariantCulture)} has no JSON form: pass fewer values, or bind a table type (SqlFunctions.InTable).");
+			case float number when float.IsFinite(number): json.WriteNumberValue(number); break;
+			case float number: throw new NotSupportedException($"The float {number.ToString(CultureInfo.InvariantCulture)} has no JSON form: pass fewer values, or bind a table type (SqlFunctions.InTable).");
 			case Guid guid: json.WriteStringValue(guid); break;
 			case DateTime time: json.WriteStringValue(time.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff", CultureInfo.InvariantCulture)); break;
 			case DateTimeOffset time: json.WriteStringValue(time.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffffzzz", CultureInfo.InvariantCulture)); break;
 			case DateOnly date: json.WriteStringValue(date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)); break;
 			case TimeOnly time: json.WriteStringValue(time.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture)); break;
-			case TimeSpan time: json.WriteStringValue(time.ToString(@"hh\:mm\:ss\.fffffff", CultureInfo.InvariantCulture)); break;
+			case TimeSpan time when time >= TimeSpan.Zero && time < TimeSpan.FromDays(1): json.WriteStringValue(time.ToString(@"hh\:mm\:ss\.fffffff", CultureInfo.InvariantCulture)); break;
+			case TimeSpan time: throw new NotSupportedException($"The TimeSpan {time.ToString("c", CultureInfo.InvariantCulture)} is outside 00:00 to 24:00, which a time JSON column cannot hold: pass fewer values, or bind a table type (SqlFunctions.InTable).");
 			case char character: json.WriteStringValue(character.ToString()); break;
 			default: throw UnsupportedJsonType(value.GetType());
 		}

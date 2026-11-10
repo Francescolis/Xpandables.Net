@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Text.RegularExpressions;
 
 namespace System.Data.Tests;
@@ -104,7 +106,7 @@ public sealed class ParameterBudgetTests
 
 	[Fact]
 	public void Sqlite_OverTheLimit_Throws() =>
-		Assert.Contains("999", Assert.Throws<InvalidOperationException>(() => new LiteDataSqlBuilder().BuildSelect(Having(Ids(1000)))).Message, StringComparison.Ordinal);
+		Assert.Contains("32766", Assert.Throws<InvalidOperationException>(() => new LiteDataSqlBuilder().BuildSelect(Having(Ids(33000)))).Message, StringComparison.Ordinal);
 
 	[Fact]
 	public void Oracle_LimitsAreOneThousandRowsAndTheCommandCeiling() =>
@@ -118,4 +120,110 @@ public sealed class ParameterBudgetTests
 		Assert.Equal(2500, result.Parameters.Count);
 		Assert.Equal(3, Regex.Matches(result.Sql, @"IN \(").Count);
 	}
+
+	private static string JsonOf(IDataQuery<BudgetRow, int> query, out string sql)
+	{
+		SqlQueryResult result = new MsDataSqlBuilder().BuildSelect(query);
+		sql = result.Sql;
+		return (string)Assert.Single(result.Parameters).Value!;
+	}
+
+	private static IDataQuery<BudgetRow, int> Rows(System.Linq.Expressions.Expression<Func<BudgetRow, bool>> where) =>
+		DataQuery.For<BudgetRow>().Where(where).Select(row => row.Id);
+
+	[Fact]
+	public void SqlServer_ExactlyAtTheLimit_IsJson_OneBelowIsNot()
+	{
+		Assert.Contains("OPENJSON", new MsDataSqlBuilder().BuildSelect(Having(Ids(2100))).Sql, StringComparison.Ordinal);
+		Assert.Equal(2099, new MsDataSqlBuilder().BuildSelect(Having(Ids(2099))).Parameters.Count);
+	}
+
+	[Fact]
+	public void SqlServer_JsonText_OfGuidDateOnlyTimeOnlyDecimal()
+	{
+		Guid guid = Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e");
+		Guid[] guids = [.. Enumerable.Repeat(guid, 2200)];
+		DateOnly[] days = [.. Enumerable.Repeat(new DateOnly(2026, 3, 4), 2200)];
+		TimeOnly[] times = [.. Enumerable.Repeat(new TimeOnly(5, 6, 7), 2200)];
+		decimal[] amounts = [.. Enumerable.Repeat(12.5m, 2200)];
+
+		string byGuid = JsonOf(Rows(r => guids.Contains(r.Token)), out string guidSql);
+		string byDay = JsonOf(Rows(r => days.Contains(r.Day)), out string daySql);
+		string byTime = JsonOf(Rows(r => times.Contains(r.At)), out string timeSql);
+		string byAmount = JsonOf(Rows(r => amounts.Contains(r.Amount)), out string amountSql);
+
+		Assert.StartsWith("[\"0f8fad5b-d9cb-469f-a165-70867728950e\",", byGuid, StringComparison.Ordinal);
+		Assert.Contains("value uniqueidentifier", guidSql, StringComparison.Ordinal);
+		Assert.StartsWith("[\"2026-03-04\",", byDay, StringComparison.Ordinal);
+		Assert.Contains("value date", daySql, StringComparison.Ordinal);
+		Assert.StartsWith("[\"05:06:07.0000000\",", byTime, StringComparison.Ordinal);
+		Assert.Contains("value time", timeSql, StringComparison.Ordinal);
+		Assert.StartsWith("[12.5,", byAmount, StringComparison.Ordinal);
+		Assert.Contains("value decimal(38, 10)", amountSql, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void SqlServer_EnumStoredAsText_IsAStringList_AnsiColumn_IsVarchar()
+	{
+		GoldenStatus[] stages = [.. Enumerable.Repeat(GoldenStatus.Active, 2200)];
+		GoldenStatus[] states = [.. Enumerable.Repeat(GoldenStatus.Active, 2200)];
+
+		SqlQueryResult text = new MsDataSqlBuilder().BuildSelect(
+			DataQuery.For<GoldenOrder>().Where(order => stages.Contains(order.Stage)).Select(order => order.Id));
+		SqlQueryResult number = new MsDataSqlBuilder().BuildSelect(
+			DataQuery.For<GoldenOrder>().Where(order => states.Contains(order.Status)).Select(order => order.Id));
+
+		Assert.Contains("WITH (value varchar(max) '$')", text.Sql, StringComparison.Ordinal);
+		Assert.StartsWith("[\"Active\",", (string)Assert.Single(text.Parameters).Value!, StringComparison.Ordinal);
+		Assert.Contains("WITH (value int '$')", number.Sql, StringComparison.Ordinal);
+		Assert.StartsWith("[1,", (string)Assert.Single(number.Parameters).Value!, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void SqlServer_DecimalBeyondTenDecimals_IsRefused()
+	{
+		decimal[] amounts = [.. Enumerable.Repeat(0.12345678901m, 2200)];
+
+		_ = Assert.Throws<NotSupportedException>(() => JsonOf(Rows(r => amounts.Contains(r.Amount)), out _));
+	}
+
+	[Fact]
+	public void SqlServer_TimeSpanOutsideADay_IsRefused()
+	{
+		TimeSpan[] spans = [.. Enumerable.Repeat(TimeSpan.FromHours(25), 2200)];
+		TimeSpan[] negative = [.. Enumerable.Repeat(TimeSpan.FromHours(-1), 2200)];
+		TimeSpan[] fine = [.. Enumerable.Repeat(TimeSpan.FromHours(23), 2200)];
+
+		_ = Assert.Throws<NotSupportedException>(() => JsonOf(Rows(r => spans.Contains(r.Span)), out _));
+		_ = Assert.Throws<NotSupportedException>(() => JsonOf(Rows(r => negative.Contains(r.Span)), out _));
+		Assert.StartsWith("[\"23:00:00.0000000\",", JsonOf(Rows(r => fine.Contains(r.Span)), out _), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void SqlServer_NonFiniteDouble_IsRefused()
+	{
+		double[] ratios = [.. Enumerable.Repeat(double.NaN, 2200)];
+
+		_ = Assert.Throws<NotSupportedException>(() => JsonOf(Rows(r => ratios.Contains(r.Ratio)), out _));
+	}
+}
+
+[Table("BudgetRows")]
+[DataRecord]
+public sealed class BudgetRow
+{
+	[Key]
+	public int Id { get; set; }
+
+	public Guid Token { get; set; }
+
+	public DateOnly Day { get; set; }
+
+	public TimeOnly At { get; set; }
+
+	public decimal Amount { get; set; }
+
+	public TimeSpan Span { get; set; }
+
+	public double Ratio { get; set; }
 }
