@@ -64,6 +64,10 @@ None of these libraries falls back to reflection.
   `System.ComponentModel.DataAnnotations`.
 - The DataAnnotations rules of `IRequiresValidation` types validated by generated code, registered with the generated
   `AddX{Assembly}Validators()`.
+- `IValidationMessageProvider`: the messages of the failed attributes of generated validators, for localization.
+- `[ReplacesAttributeValidation]`: a hand-written validator that replaces the generated attribute validator of its type,
+  so each rule is reported once.
+- Analyzer `XVA004` (error): an `IRequiresValidation` type with no rule and no validator in its assembly.
 - The specification pattern: `ISpecification<T>`, `Specification<T>`, factory methods and combinators.
 
 ### Xpandables.AsyncPaged

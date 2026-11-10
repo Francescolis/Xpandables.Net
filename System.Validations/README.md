@@ -102,7 +102,12 @@ var composite = new CompositeValidator<CreateUser>([new CreateUserValidator(user
 A type that implements `IRequiresValidation` and has **no** validator is a configuration error:
 `CompositeValidator<T>` (when it validates) and `GetRequiredValidator` throw `InvalidOperationException` naming the registration to add
 (`services.AddXValidator<T, TValidator>()` or the generated `AddX{Assembly}Validators()`), so a request is never let
-through unvalidated.
+through unvalidated. `XVA004` reports it at compile time for a type of your project; the run-time
+`InvalidOperationException` stays for a type validated in another assembly whose validator was not registered.
+
+A validator marked `[ReplacesAttributeValidation]` replaces the generated attribute validator of its type: the attributes
+stay for OpenAPI and model metadata, the validator checks what they declare, and each rule is reported once. The
+generated validator is then not registered by `AddX{Assembly}Validators()` (see Registration).
 
 `MultipleValidationException`, which carries several `ValidationResult`s (the validation behavior of
 Xpandables.AspNetCore.Net throws it), lives in Xpandables.Net.
@@ -142,11 +147,38 @@ reflection:
   (`GetRequiredValidator(instance.GetType())`, as the endpoint filter does) finds the derived type's validator.
 - Static properties, indexers and properties without a public getter are not validated (as by the BCL). Abstract and
   static classes get no validator.
+- The messages of failed attributes come from the framework, in English. Register an `IValidationMessageProvider` to
+  supply them (see Messages).
 - The generated validator runs first (`Order` is `int.MinValue`): its errors come before those of your validators.
 - A record's positional parameter attribute targets the parameter, not the property, and is ignored (as by the BCL):
   write `[property: Required]`.
 - The generated validators are `internal sealed` classes in `System.ComponentModel.DataAnnotations.Generated`; they
   call `GeneratedValidation`, a public helper that is not meant to be called directly.
+
+### Messages
+
+The framework's attribute messages are English only. A generated validator asks the `IValidationMessageProvider`
+registered in the container for the message of each failed attribute that has no message of its own (`ErrorMessage` and
+`ErrorMessageResourceType` both `null`; custom attributes included, even one that overrides `FormatErrorMessage`):
+
+```csharp
+public sealed class FrenchMessages : IValidationMessageProvider
+{
+    public string? GetMessage(ValidationAttribute attribute, ValidationContext context) => attribute switch
+    {
+        RequiredAttribute => $"Le champ {context.DisplayName} est obligatoire.",
+        RangeAttribute range => $"Le champ {context.DisplayName} doit être entre {range.Minimum} et {range.Maximum}.",
+        _ => null, // keeps the attribute's own message
+    };
+}
+
+services.AddSingleton<IValidationMessageProvider, FrenchMessages>();
+```
+
+- An attribute with its own message keeps it; a provider that returns `null` keeps the attribute's message.
+- The provider is resolved from the `ValidationContext`'s services, the request's scope, and only when an attribute
+  fails. One that throws propagates to the caller.
+- Hand-written validators write their own messages.
 
 ### Registration
 
@@ -158,7 +190,10 @@ decorator from Xpandables.Net wrapped it):
 - every validator class of the assembly: a non-abstract, non-generic class implementing `IValidator<T>` for a closed
   `T` (once per `IValidator<T>` it implements), with a public constructor; `ICompositeValidator<T>` implementations
   are left out;
-- every generated attribute validator.
+- every generated attribute validator, except that of a type whose validator in the same assembly is marked
+  `[ReplacesAttributeValidation]` (the attribute is inherited by derived validators, and a validator of several types
+  replaces each; it has no effect in another assembly than the validated type, and holds on a validator also marked
+  `[ExcludeFromRegistration]`).
 
 The registrations are closed types; calling the method twice registers nothing more. `{Assembly}` is the assembly name
 as an identifier: dots dropped with each segment capitalized (`My.App` → `AddXMyAppValidators()`). The method is
@@ -172,7 +207,8 @@ disabling the ids it raises; one marked `[Obsolete]` as an error cannot be refer
 |------------|----------|---------|
 | `XVA001` | Warning | A validator class or a validated type with rules is not accessible from the generated code (private nested, file-local), is `[Obsolete]` as an error, validates a type the generated code cannot reference, or (a validator) has no public constructor; it is not registered. |
 | `XVA002` | Warning | A validator class or a validated type with rules is generic; register its closed forms with `AddXValidator<T, TValidator>()`. |
-| `XVA003` | Error | An attribute cannot be rebuilt by the generated code (inaccessible constructor or type, an argument that cannot be written as C#); the type gets no attribute validator. |
+| `XVA003` | Error | An attribute cannot be rebuilt by the generated code (inaccessible constructor or type, an argument that cannot be written as C#); the type gets no attribute validator; not reported when the type's validator replaces attribute validation. |
+| `XVA004` | Error | A type implementing `IRequiresValidation` has no rule and no validator in its assembly (suppress it when its validator lives in another assembly or a custom `IValidatorProvider` resolves it). |
 | `XGN001` | Warning | A referenced assembly whose name maps to the same identifier already declares the registration class. |
 
 ---
@@ -302,7 +338,7 @@ Every method throws `ArgumentNullException` for a `null` argument and returns th
 
 | Namespace | Types |
 |-----------|-------|
-| `System.ComponentModel.DataAnnotations` | `IRequiresValidation`, `IValidator`, `IValidator<T>`, `ICompositeValidator<T>`, `Validator<T>`, `CompositeValidator<T>`, `IValidatorProvider`, `ValidatorProviderExtensions`, `IValidatorResolver`, `IValidatorResolver<T>`, `ValidatorResolver<T>`, `GeneratedValidation` (for the generated code), `ISpecification<T>`, `Specification`, `Specification<T>`, `SpecificationExtensions` |
+| `System.ComponentModel.DataAnnotations` | `IRequiresValidation`, `IValidationMessageProvider`, `ReplacesAttributeValidationAttribute`, `IValidator`, `IValidator<T>`, `ICompositeValidator<T>`, `Validator<T>`, `CompositeValidator<T>`, `IValidatorProvider`, `ValidatorProviderExtensions`, `IValidatorResolver`, `IValidatorResolver<T>`, `ValidatorResolver<T>`, `GeneratedValidation` (for the generated code), `ISpecification<T>`, `Specification`, `Specification<T>`, `SpecificationExtensions` |
 | `Microsoft.Extensions.DependencyInjection` | `ValidatorServiceCollectionExtensions` |
 
 ---

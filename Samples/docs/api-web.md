@@ -493,7 +493,8 @@ public static IResult ToResult<TResult>(this IAsyncPagedEnumerable<TResult> enum
 
 ```csharp
 // Mediator paged request
-public sealed record ListUsers(int PageSize, string? After) : IStreamPagedRequest<UserDto>, IRequiresValidation;
+public sealed record ListUsers([property: Range(1, 100)] int PageSize, string? After)
+    : IStreamPagedRequest<UserDto>, IRequiresValidation;
 
 public sealed class ListUsersHandler(IUserQueries users) : IStreamPagedRequestHandler<ListUsers, UserDto>
 {
@@ -698,7 +699,9 @@ response (500).
 
 - `using System.Handlers.Generated;` or `AddX{Assembly}Handlers` won't resolve. The name follows the **assembly name**
   (`<AssemblyName>` / project file name), not the root namespace.
-- `IRequiresValidation` type with no attributes and no validator class → `InvalidOperationException` at first use.
+- `IRequiresValidation` type with no attributes and no validator class in its assembly → build error `XVA004`. The
+  run-time `InvalidOperationException` remains for a validator in another assembly or a custom `IValidatorProvider`
+  that was not registered.
 - Record positional attributes: `[property: Required]`.
 - Endpoint validation needs `AddXResultEndpointValidator()` + `.WithXValidationSupport()`; mediator validation needs
   `HandlerBehaviors.Validation` + `UseXResultMiddleware()` (exception → 400).
