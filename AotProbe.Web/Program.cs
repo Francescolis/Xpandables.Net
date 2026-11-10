@@ -11,6 +11,7 @@ using System.Text.Json.Serialization;
 
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Options;
 
 // A minimal API application published Native AOT. Each request below is answered by the published binary itself;
 // the process exits with 0 only when every answer is the expected one.
@@ -23,6 +24,7 @@ builder.Services
 	.AddXResultMiddleware()
 	.AddXResultProblemDetails()
 	.AddXResultEndpointValidator()
+	.AddXAsyncPaged()
 	.AddXAotProbeWebValidators()
 	.AddSingleton<Greeter>()
 	.AddSingleton<CommitLog>()
@@ -108,6 +110,39 @@ using (HttpResponseMessage paged = await http.GetAsync(new Uri("/paged-orders", 
 	Check(paged.Content.Headers.ContentType?.CharSet == "utf-8", $"paged charset '{paged.Content.Headers.ContentType}'");
 }
 
+// Pagination requests: the next page is linked with a token signed by Data Protection; an unsigned token or a page size
+// of zero is a 400.
+string? next = null;
+using (HttpResponseMessage first = await http.GetAsync(new Uri("/paged-page?pageSize=1&sort=name", UriKind.Relative)).ConfigureAwait(false))
+{
+	Expect(first, HttpStatusCode.OK, "application/json", "first page");
+	string link = first.Headers.TryGetValues("Link", out IEnumerable<string>? values) ? string.Join(",", values) : string.Empty;
+	Check(link.StartsWith("<http://127.0.0.1:5199/paged-page?pageSize=1&sort=name&continuationToken=", StringComparison.Ordinal)
+		&& link.EndsWith(">; rel=\"next\"", StringComparison.Ordinal), $"next link '{link}'");
+	next = link.Length > 2 ? link[1..link.IndexOf('>', StringComparison.Ordinal)] : null;
+}
+
+using (HttpResponseMessage second = await http.GetAsync(new Uri(next ?? "/missing-link", UriKind.RelativeOrAbsolute)).ConfigureAwait(false))
+{
+	Expect(second, HttpStatusCode.OK, "application/json", "linked page");
+}
+
+using (HttpResponseMessage forged = await http.GetAsync(new Uri("/paged-page?continuationToken=" + ContinuationToken.ForOffset(1).Format(), UriKind.Relative)).ConfigureAwait(false))
+{
+	Expect(forged, HttpStatusCode.BadRequest, "application/problem+json", "unsigned token");
+}
+
+using (HttpResponseMessage zero = await http.GetAsync(new Uri("/paged-page?pageSize=0", UriKind.Relative)).ConfigureAwait(false))
+{
+	Expect(zero, HttpStatusCode.BadRequest, "application/problem+json", "page size zero");
+}
+
+// The endpoint declares the paged response body to OpenAPI.
+Endpoint pagedEndpoint = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)
+	.First(endpoint => endpoint is RouteEndpoint { RoutePattern.RawText: "/paged-page" });
+Check(pagedEndpoint.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Any(metadata => metadata.StatusCode == 200 && metadata.Type == typeof(AsyncPagedEnvelope<Order>)),
+	"paged metadata describes the envelope");
+
 // The response metadata describes the result's value (WithXResultSupport), not Result<T>.
 Endpoint helloEndpoint = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)
 	.First(endpoint => endpoint is RouteEndpoint { RoutePattern.RawText: "/hello/{name}" });
@@ -161,6 +196,12 @@ internal sealed class ProbeRoutes(Greeter greeter) : IMinimalEndpointRoute
 			return Result.Success();
 		}).WithXResultSupport();
 		app.MapGet("/paged-orders", () => Orders().ToAsyncPagedEnumerable()).WithXAsyncPagedSupport<Order>();
+		app.MapGet("/paged-page", (int? pageSize, string? continuationToken, IOptions<PaginationLimits> limits, ICursorTokenProtector protector) =>
+		{
+			PageRequest page = Pagination.FromRequest(pageSize, continuationToken, limits.Value, protector);
+			string next = ContinuationToken.ForOffset(page.GetOffset() + page.PageSize).Format(protector);
+			return Orders().ToAsyncPagedEnumerable(Pagination.Create(page.PageSize, 1, next));
+		}).WithXAsyncPagedSupport<Order>();
 	}
 
 	private static async IAsyncEnumerable<Order> Orders()
@@ -286,4 +327,5 @@ internal sealed class ProbeTransaction(CommitLog log) : IDataTransaction
 // The Request Delegate Generator resolves the metadata of every declared return type when it builds the endpoints,
 // even one the paged filter replaces: without it, every endpoint fails.
 [JsonSerializable(typeof(IAsyncPagedEnumerable<Order>))]
+[JsonSerializable(typeof(AsyncPagedEnvelope<Order>))]
 internal sealed partial class ProbeJsonContext : JsonSerializerContext;

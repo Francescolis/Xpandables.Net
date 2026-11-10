@@ -62,7 +62,7 @@ internal static class Program
 			await StageAsync("events", ExerciseEventsAsync).ConfigureAwait(false);
 			await StageAsync("async-paged", ExerciseAsyncPagedAsync).ConfigureAwait(false);
 			await StageAsync("paged-json", ExercisePagedJsonRoundTripAsync).ConfigureAwait(false);
-			await StageAsync("cursor", () => { ExerciseCursor(); return Task.CompletedTask; }).ConfigureAwait(false);
+			await StageAsync("cursor", ExerciseCursorAsync).ConfigureAwait(false);
 			await StageAsync("data", () => { ExerciseData(); return Task.CompletedTask; }).ConfigureAwait(false);
 			await StageAsync("rests", ExerciseRestsAsync).ConfigureAwait(false);
 			await StageAsync("optional-json", () => { ExerciseOptionalJson(); return Task.CompletedTask; }).ConfigureAwait(false);
@@ -242,6 +242,24 @@ internal static class Program
 
 		await deserialized.DisposeAsync().ConfigureAwait(false);
 
+		// The header is bounded; the items are read once.
+		IAsyncPagedEnumerable<ProbeItem?> capped = JsonDeserializerExtensions.DeserializeAsyncPagedEnumerable(
+			new MemoryStream("{\"meta\":\"0123456789012345678901234567890123456789\",\"items\":[]}"u8.ToArray()),
+			ProbeJsonContext.Default.ProbeItem,
+			readerOptions: new PagedJsonReaderOptions { MaxHeaderBytes = 16 });
+		bool refused = false;
+		try
+		{
+			_ = await capped.GetPaginationAsync().ConfigureAwait(false);
+		}
+		catch (JsonException)
+		{
+			refused = true;
+		}
+
+		Require(refused, "paged JSON header limit");
+		await capped.DisposeAsync().ConfigureAwait(false);
+
 		static async IAsyncEnumerable<ProbeItem> Source()
 		{
 			await Task.Yield();
@@ -250,7 +268,7 @@ internal static class Program
 		}
 	}
 
-	private static void ExerciseCursor()
+	private static async Task ExerciseCursorAsync()
 	{
 		// A cursor reads a row's key with the delegate it carries (never compiling an expression), formats it invariantly
 		// through the CursorTokenConverter<T> chosen for the key type (no reflection), and checks the key of a token it reads.
@@ -275,6 +293,60 @@ internal static class Program
 		DateTimeOffset stamp = new(2026, 8, 9, 13, 45, 30, TimeSpan.Zero);
 		CursorOptions<ProbeItem> byStamp = CursorOptions.Create<ProbeItem, DateTimeOffset>(_ => DateTimeOffset.MinValue, _ => stamp);
 		Require(byStamp.ParseToken(byStamp.FormatToken(row))?.Key == "2026-08-09T13:45:30.0000000+00:00", "date cursor");
+
+		// Continuation tokens: the binary format read back, signed with HMAC-SHA256, a forged one refused.
+		var protector = new HmacCursorTokenProtector(new byte[32]);
+		Require(ContinuationToken.Parse(ContinuationToken.ForOffset(40).Format()).Offset == 40, "offset token round trip");
+		Require(ContinuationToken.Parse(ContinuationToken.ForOffset(40).Format(protector), protector).Offset == 40, "signed offset token");
+		Require(Throws<CursorTokenException>(() => ContinuationToken.Parse(ContinuationToken.ForOffset(40).Format(), protector)), "unsigned token refused");
+		Require(byNameThenId.ParseToken(byNameThenId.FormatToken(row, protector), protector) is { Key: "abc", TieBreaker: "42" }, "signed cursor");
+
+		// Page requests: the size clamped to the limits, the token read, zero refused.
+		PageRequest page = Pagination.FromRequest(5000, ContinuationToken.ForOffset(40).Format(), new PaginationLimits());
+		Require(page.PageSize == 1000 && page.GetOffset() == 40, "page request");
+		Require(Throws<PageSizeOutOfRangeException>(() => Pagination.FromRequest(0, null, new PaginationLimits())), "page size refused");
+
+		// An in-memory query: the total left unknown on request, the next-page token signed and read back by the same protector.
+		List<ProbeItem> rows =
+		[
+			new() { Id = 3, Name = "b" },
+			new() { Id = 2, Name = "a" },
+			new() { Id = 1, Name = "b" },
+			new() { Id = 4, Name = "a" },
+			new() { Id = 5, Name = "c" }
+		];
+
+		Pagination unknownTotal = await Query(rows).Take(2)
+			.ToAsyncPagedEnumerable(cursorOptions: null, new PaginationOptions { SkipTotal = true }).GetPaginationAsync().ConfigureAwait(false);
+		Require(unknownTotal.TotalCount is null, "skipped total");
+
+		Pagination signedPage = await Query(rows).Take(2)
+			.ToAsyncPagedEnumerable(cursorOptions: null, new PaginationOptions { Protector = protector }).GetPaginationAsync().ConfigureAwait(false);
+		Require(signedPage.TotalCount == 5 && signedPage.ContinuationToken is not null
+			&& ContinuationToken.Parse(signedPage.ContinuationToken, protector).Offset == 2, "signed offset page token");
+
+		// A keyset page in memory: three pages of two rows in key order, each read through the token of the one before;
+		// the last page has no token.
+		PaginationOptions signed = new() { Protector = protector };
+		List<int> ids = [];
+		ContinuationToken? applied = null;
+		string? lastToken = "start";
+		for (int pageNumber = 0; pageNumber < 3; pageNumber++)
+		{
+			IAsyncPagedEnumerable<ProbeItem> keyset = Query(rows).Take(2)
+				.ToAsyncPagedEnumerable(byNameThenId.WithAppliedToken(applied), signed);
+			await foreach (ProbeItem item in keyset.WithCancellation(CancellationToken.None).ConfigureAwait(false))
+			{
+				ids.Add(item.Id);
+			}
+
+			lastToken = (await keyset.GetPaginationAsync().ConfigureAwait(false)).ContinuationToken;
+			applied = byNameThenId.ParseToken(lastToken, protector);
+			Require(pageNumber == 2 || applied is not null, "keyset token");
+		}
+
+		Require(ids is [2, 4, 1, 3, 5], $"keyset order ({string.Join(", ", ids)})");
+		Require(lastToken is null, "last keyset page has no token");
 	}
 
 	private static void ExerciseData()
@@ -938,6 +1010,25 @@ internal static class Program
 		if (!condition)
 		{
 			throw new InvalidOperationException($"AOT probe check failed: {what}.");
+		}
+	}
+
+	// An in-memory IQueryable is how the library pages a collection in memory. The probe is where that is proved to work published AOT.
+	[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The probe runs the query it builds; a failure fails the probe.")]
+	[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The probe runs the query it builds; a failure fails the probe.")]
+	private static IQueryable<ProbeItem> Query(List<ProbeItem> rows) => rows.AsQueryable();
+
+	private static bool Throws<TException>(Action action)
+		where TException : Exception
+	{
+		try
+		{
+			action();
+			return false;
+		}
+		catch (TException)
+		{
+			return true;
 		}
 	}
 }
