@@ -1526,6 +1526,7 @@ namespace System.Data
         public SqlParameter() { }
         public int ArgumentIndex { get; init; }
         public System.Func<System.Collections.Generic.IReadOnlyList<object?>, object?>? ArgumentTransform { get; init; }
+        public System.Action<System.Data.Common.DbParameter>? Configure { get; init; }
         public System.Action<System.Data.Common.DbParameter, string>? ConfigureTableValued { get; init; }
         public System.Data.ParameterDirection Direction { get; init; }
         public System.Type? ElementType { get; init; }

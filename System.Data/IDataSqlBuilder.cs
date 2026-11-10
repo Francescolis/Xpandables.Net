@@ -118,6 +118,13 @@ public readonly record struct SqlParameter
 	public byte Scale { get; init; }
 
 	/// <summary>
+	/// Gets an action applied to the provider's parameter after every other setting: for what a <see cref="DbType"/>
+	/// cannot express — an Oracle ref cursor (<c>p =&gt; ((OracleParameter)p).OracleDbType = OracleDbType.RefCursor</c>), a
+	/// provider-specific type or option. The application references its provider; nothing is resolved by reflection.
+	/// </summary>
+	public Action<DbParameter>? Configure { get; init; }
+
+	/// <summary>
 	/// Gets the zero-based index of the compiled-query argument that supplies this parameter's value
 	/// at execution time, or <c>-1</c> when <see cref="Value"/> is already final.
 	/// </summary>
