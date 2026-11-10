@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Data.Common;
 using System.Data.Tests.Support;
 
 using Microsoft.Data.Sqlite;
@@ -58,6 +59,8 @@ public sealed class RawSqlResultSetTests
 	{
 		await using SqliteRepositoryFixture fixture = await SqliteRepositoryFixture.CreateAsync();
 
+		// Microsoft.Data.Sqlite's NextResult already skips statements without columns, so this cannot catch a regression of the
+		// FieldCount filter; the MySQL integration test (Task 6.9) exercises the filter.
 		List<Number> rows = [];
 		await foreach (Number number in fixture.Repository.QueryRawAsync<Number>("SELECT 1 AS Value; CREATE TABLE T (Id INTEGER)"))
 		{
@@ -68,36 +71,117 @@ public sealed class RawSqlResultSetTests
 	}
 
 	[Fact]
-	public void OutputParameter_IsRefused() =>
-		Assert.Throws<ArgumentException>(() => SqliteRepositoryFixture.Unopened().QueryRawAsync<Number>(
+	public async Task OutputParameter_IsRefused()
+	{
+		await using SqliteRepositoryFixture fixture = SqliteRepositoryFixture.Unopened();
+
+		_ = Assert.Throws<ArgumentException>(() => fixture.Repository.QueryRawAsync<Number>(
 			"SELECT 1 AS Value",
 			[new SqlParameter { Name = "o", Direction = ParameterDirection.Output, Type = typeof(int) }]));
+	}
 
 	[Fact]
-	public void Procedure_OnSqlite_IsNotSupported() =>
-		Assert.Throws<NotSupportedException>(() => SqliteRepositoryFixture.Unopened().QueryRawAsync<Number>(DataCommand.Procedure("p")));
+	public async Task Procedure_OnSqlite_IsNotSupported()
+	{
+		await using SqliteRepositoryFixture fixture = SqliteRepositoryFixture.Unopened();
+
+		_ = Assert.Throws<NotSupportedException>(() => fixture.Repository.QueryRawAsync<Number>(DataCommand.Procedure("p")));
+	}
+
+	[Fact]
+	public async Task ProcedureWithOutput_OnSqlite_IsReportedAsOutputMisuse()
+	{
+		await using SqliteRepositoryFixture fixture = SqliteRepositoryFixture.Unopened();
+
+		_ = Assert.Throws<ArgumentException>(() => fixture.Repository.QueryRawAsync<Number>(
+			DataCommand.Procedure("p", new SqlParameter { Name = "o", Direction = ParameterDirection.Output, Type = typeof(int) })));
+	}
+
+	[Fact]
+	public async Task CommandWithMapper_ReadsRows_AndANullMapperThrows()
+	{
+		await using SqliteRepositoryFixture fixture = await SqliteRepositoryFixture.CreateAsync();
+
+		List<long> rows = [];
+		await foreach (long value in fixture.Repository.QueryRawAsync(DataCommand.Text("SELECT 7 AS Value"), static reader => reader.GetInt64(0)))
+		{
+			rows.Add(value);
+		}
+
+		Assert.Equal([7L], rows);
+		_ = Assert.Throws<ArgumentNullException>(() => fixture.Repository.QueryRawAsync<long>(DataCommand.Text("SELECT 7"), null!));
+		_ = Assert.Throws<ArgumentNullException>(() => fixture.Repository.QueryRawAsync<long>("SELECT 7", (Func<DbDataReader, long>)null!));
+	}
+
+	[Fact]
+	public async Task TrailingResultSet_IsObservedOnceAsAFailure()
+	{
+		FailureCounter counter = new();
+		await using SqliteRepositoryFixture fixture = await SqliteRepositoryFixture.CreateAsync(counter);
+
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+		{
+			await foreach (Number _ in fixture.Repository.QueryRawAsync<Number>("SELECT 1 AS Value; SELECT 2 AS Value"))
+			{
+			}
+		});
+
+		Assert.Equal(1, counter.Failed);
+		Assert.Equal(0, counter.Executed);
+	}
+
+	private sealed class FailureCounter : DataCommandInterceptor
+	{
+		public int Failed { get; private set; }
+
+		public int Executed { get; private set; }
+
+		public override ValueTask CommandExecutedAsync(DataCommandContext context, TimeSpan duration, int? rowsAffected, CancellationToken cancellationToken = default)
+		{
+			Executed++;
+			return ValueTask.CompletedTask;
+		}
+
+		public override ValueTask CommandFailedAsync(DataCommandContext context, TimeSpan duration, Exception exception, CancellationToken cancellationToken = default)
+		{
+			Failed++;
+			return ValueTask.CompletedTask;
+		}
+	}
 }
 
 /// <summary>A SQLite in-memory repository of <see cref="RawSqlResultSetTests.Number"/>.</summary>
 public sealed class SqliteRepositoryFixture : IAsyncDisposable
 {
-	private readonly SqliteDb _db;
+	private readonly Func<ValueTask> _dispose;
 
-	private SqliteRepositoryFixture(SqliteDb db, IDataCommandInterceptor? interceptor)
+	private SqliteRepositoryFixture(DataRepository<RawSqlResultSetTests.Number> repository, Func<ValueTask> dispose)
 	{
-		_db = db;
-		Repository = db.Repository<RawSqlResultSetTests.Number>(interceptor);
+		Repository = repository;
+		_dispose = dispose;
 	}
 
 	public DataRepository<RawSqlResultSetTests.Number> Repository { get; }
 
-	public static async Task<SqliteRepositoryFixture> CreateAsync(IDataCommandInterceptor? interceptor = null) =>
-		new(await SqliteDb.CreateAsync(), interceptor);
+	public static async Task<SqliteRepositoryFixture> CreateAsync(IDataCommandInterceptor? interceptor = null)
+	{
+		SqliteDb db = await SqliteDb.CreateAsync();
+		return new(db.Repository<RawSqlResultSetTests.Number>(interceptor), db.DisposeAsync);
+	}
 
 	/// <summary>A repository whose connection is never opened: for calls that fail before they reach the database.</summary>
-	public static DataRepository<RawSqlResultSetTests.Number> Unopened() =>
-		new(new DataConnectionScope(new SqliteConnection("Data Source=:memory:"), SqlDialect.SQLite),
-			new DataSqlServiceAccessor(new LiteDataSqlBuilder(), new DataSqlMapper()));
+	public static SqliteRepositoryFixture Unopened()
+	{
+		SqliteConnection connection = new("Data Source=:memory:");
+		DataConnectionScope scope = new(connection, SqlDialect.SQLite);
+		return new(
+			new DataRepository<RawSqlResultSetTests.Number>(scope, new DataSqlServiceAccessor(new LiteDataSqlBuilder(), new DataSqlMapper())),
+			async () =>
+			{
+				await scope.DisposeAsync();
+				await connection.DisposeAsync();
+			});
+	}
 
-	public ValueTask DisposeAsync() => _db.DisposeAsync();
+	public ValueTask DisposeAsync() => _dispose();
 }

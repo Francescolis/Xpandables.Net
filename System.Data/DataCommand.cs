@@ -69,16 +69,25 @@ public sealed class DataCommand
 	/// <summary>A parameter name without its prefix.</summary>
 	internal static string Bare(string name) => name.TrimStart('@', ':', '?');
 
+	/// <summary>SQL text over an array the caller has copied and does not keep: it becomes the command's parameters.</summary>
+	internal static DataCommand TextOwning(string sql, SqlParameter[] parameters) =>
+		Create(sql, CommandType.Text, parameters, nameof(sql));
+
 	private static DataCommand Create(string text, CommandType commandType, IEnumerable<SqlParameter> parameters, string argument)
 	{
-		ArgumentException.ThrowIfNullOrWhiteSpace(text, argument);
 		ArgumentNullException.ThrowIfNull(parameters);
+		return Create(text, commandType, [.. parameters], argument);
+	}
 
-		SqlParameter[] list = [.. parameters];
-		HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
+	private static DataCommand Create(string text, CommandType commandType, SqlParameter[] parameters, string argument)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(text, argument);
+
+		// Two parameters at least can clash.
+		HashSet<string>? names = parameters.Length > 1 ? new(StringComparer.OrdinalIgnoreCase) : null;
 		bool returnValue = false;
 		bool outputs = false;
-		foreach (SqlParameter parameter in list)
+		foreach (SqlParameter parameter in parameters)
 		{
 			ArgumentException.ThrowIfNullOrWhiteSpace(parameter.Name, nameof(parameters));
 			string name = Bare(parameter.Name);
@@ -87,7 +96,7 @@ public sealed class DataCommand
 				throw new ArgumentException($"The parameter name '{parameter.Name}' is only a prefix.", nameof(parameters));
 			}
 
-			if (!names.Add(name))
+			if (names is not null && !names.Add(name))
 			{
 				throw new ArgumentException($"The parameter '{name}' is given twice: output values are read back by name.", nameof(parameters));
 			}
@@ -114,6 +123,6 @@ public sealed class DataCommand
 			}
 		}
 
-		return new DataCommand(text, commandType, list, outputs);
+		return new DataCommand(text, commandType, parameters, outputs);
 	}
 }

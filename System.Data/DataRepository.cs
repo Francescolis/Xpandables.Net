@@ -710,20 +710,16 @@ public class DataRepository<TData>(
 	}
 
 	/// <inheritdoc />
-	/// <remarks>The arguments are checked when this method is called; the command is sent when the sequence is
-	/// enumerated.</remarks>
 	public virtual IAsyncEnumerable<TResult> QueryRawAsync<TResult>(
 		string sql,
 		IEnumerable<SqlParameter>? parameters = null,
 		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
-		return QueryRawAsync<TResult>(SingleResultCommand(sql, parameters), cancellationToken);
+		return ReadRawAsync(SingleResultCommand(sql, parameters), _sqlMapper.CreateRowMapper<TResult>, cancellationToken);
 	}
 
 	/// <inheritdoc />
-	/// <remarks>The arguments are checked when this method is called; the command is sent when the sequence is
-	/// enumerated.</remarks>
 	public virtual IAsyncEnumerable<TResult> QueryRawAsync<TResult>(
 		string sql,
 		Func<DbDataReader, TResult> mapper,
@@ -731,12 +727,12 @@ public class DataRepository<TData>(
 		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
-		return QueryRawAsync(SingleResultCommand(sql, parameters), mapper, cancellationToken);
+		DataCommand command = SingleResultCommand(sql, parameters);
+		ArgumentNullException.ThrowIfNull(mapper);
+		return ReadRawAsync<TResult>(command, _ => mapper, cancellationToken);
 	}
 
 	/// <inheritdoc />
-	/// <remarks>The arguments are checked and the selector compiled when this method is called; the command is sent
-	/// when the sequence is enumerated.</remarks>
 	public virtual IAsyncEnumerable<TResult> QueryRawAsync<TResult>(
 		string sql,
 		Expression<Func<TData, TResult>> selector,
@@ -758,8 +754,6 @@ public class DataRepository<TData>(
 	}
 
 	/// <inheritdoc />
-	/// <remarks>The arguments are checked when this method is called; the command is sent when the sequence is
-	/// enumerated.</remarks>
 	public virtual IAsyncEnumerable<TResult> QueryRawAsync<TResult>(DataCommand command, CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
@@ -768,8 +762,6 @@ public class DataRepository<TData>(
 	}
 
 	/// <inheritdoc />
-	/// <remarks>The arguments are checked when this method is called; the command is sent when the sequence is
-	/// enumerated.</remarks>
 	public virtual IAsyncEnumerable<TResult> QueryRawAsync<TResult>(
 		DataCommand command,
 		Func<DbDataReader, TResult> mapper,
@@ -812,7 +804,6 @@ public class DataRepository<TData>(
 		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
-		ArgumentException.ThrowIfNullOrWhiteSpace(sql);
 
 		(DbCommand command, DataCommandContext context) = PrepareRawCommand(SingleResultCommand(sql, parameters), DataCommandOperationType.NonQuery);
 
@@ -1494,7 +1485,7 @@ public class DataRepository<TData>(
 			}
 		}
 
-		return DataCommand.Text(sql, list);
+		return DataCommand.TextOwning(sql, list);
 	}
 
 	/// <summary>

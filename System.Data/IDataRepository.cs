@@ -147,6 +147,10 @@ public interface IDataRepository<TData> : IDataRepository
 	/// not <see cref="ParameterDirection.Input"/> throws <see cref="ArgumentException"/> — use <c>ExecuteAsync(DataCommand)</c> or
 	/// <c>QueryMultipleAsync(DataCommand)</c> for those.
 	/// </para>
+	/// <para>
+	/// The parameters are checked as <see cref="DataCommand.Text"/> checks them: unique names (ignoring case and a leading <c>@</c>,
+	/// <c>:</c> or <c>?</c>), no name that is only a prefix. The arguments are checked when the method is called; the command is sent when the sequence is enumerated.
+	/// </para>
 	/// </remarks>
 	/// <typeparam name="TResult">The type to map results to.</typeparam>
 	/// <param name="sql">The SQL query to execute.</param>
@@ -164,6 +168,10 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <see cref="InvalidOperationException"/> after the last row (a consumer that stops early stops the check), and a parameter that is
 	/// not <see cref="ParameterDirection.Input"/> throws <see cref="ArgumentException"/> — use <c>ExecuteAsync(DataCommand)</c> or
 	/// <c>QueryMultipleAsync(DataCommand)</c> for those.
+	/// </para>
+	/// <para>
+	/// The parameters are checked as <see cref="DataCommand.Text"/> checks them: unique names (ignoring case and a leading <c>@</c>,
+	/// <c>:</c> or <c>?</c>), no name that is only a prefix. The arguments are checked when the method is called; the command is sent when the sequence is enumerated.
 	/// </para>
 	/// <para>
 	/// Use this overload when the default property-name-based mapping is insufficient,
@@ -195,6 +203,10 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <c>QueryMultipleAsync(DataCommand)</c> for those.
 	/// </para>
 	/// <para>
+	/// The parameters are checked as <see cref="DataCommand.Text"/> checks them: unique names (ignoring case and a leading <c>@</c>,
+	/// <c>:</c> or <c>?</c>), no name that is only a prefix. The arguments are checked when the method is called; the command is sent when the sequence is enumerated.
+	/// </para>
+	/// <para>
 	/// The raw SQL must select all columns required by the <typeparamref name="TData"/> entity type.
 	/// The <paramref name="selector"/> expression is then applied client-side to project each
 	/// materialized entity into <typeparamref name="TResult"/>.
@@ -219,7 +231,7 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <remarks>
 	/// A further result set with columns throws <see cref="InvalidOperationException"/> after the last row (a consumer that stops early
 	/// stops the check); a parameter that is not <see cref="ParameterDirection.Input"/> throws <see cref="ArgumentException"/>; a
-	/// procedure on SQLite throws <see cref="NotSupportedException"/>.
+	/// procedure on SQLite throws <see cref="NotSupportedException"/>. The arguments are checked when the method is called; the command is sent when the sequence is enumerated.
 	/// </remarks>
 	/// <typeparam name="TResult">The type to map results to.</typeparam>
 	/// <param name="command">The command.</param>
@@ -233,7 +245,7 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <remarks>
 	/// A further result set with columns throws <see cref="InvalidOperationException"/> after the last row (a consumer that stops early
 	/// stops the check); a parameter that is not <see cref="ParameterDirection.Input"/> throws <see cref="ArgumentException"/>; a
-	/// procedure on SQLite throws <see cref="NotSupportedException"/>.
+	/// procedure on SQLite throws <see cref="NotSupportedException"/>. The arguments are checked when the method is called; the command is sent when the sequence is enumerated.
 	/// </remarks>
 	/// <typeparam name="TResult">The type of the result projected by the mapper.</typeparam>
 	/// <param name="command">The command.</param>
@@ -245,6 +257,13 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <summary>
 	/// Executes a raw SQL command (INSERT, UPDATE, DELETE).
 	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// The parameters are checked as <see cref="DataCommand.Text"/> checks them: unique names (ignoring case and a leading <c>@</c>,
+	/// <c>:</c> or <c>?</c>), no name that is only a prefix. The arguments are checked when the method is called; the command is sent when the sequence is enumerated.
+	/// </para>
+	/// <para>A parameter that is not <see cref="ParameterDirection.Input"/> throws <see cref="ArgumentException"/>: its value could not be given back.</para>
+	/// </remarks>
 	/// <param name="sql">The SQL command to execute.</param>
 	/// <param name="parameters">Optional parameters for the command.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
