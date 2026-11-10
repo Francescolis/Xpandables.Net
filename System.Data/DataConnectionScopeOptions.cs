@@ -26,6 +26,7 @@ namespace System.Data;
 public sealed class DataConnectionScopeOptions
 {
 	private TimeSpan? _commandTimeout;
+	private DataConnectionRelease _connectionRelease;
 
 	/// <summary>The options of a scope created without any: no hook, the provider's timeout.</summary>
 	internal static DataConnectionScopeOptions Default { get; } = new();
@@ -53,9 +54,17 @@ public sealed class DataConnectionScopeOptions
 	/// <summary>
 	/// Gets or sets when the scope gives the connection it opened back to the pool (<c>DataBuilder.ConnectionRelease</c>).
 	/// Defaults to <see cref="DataConnectionRelease.AfterCommand"/>. A connection handed to the scope already open is never
-	/// closed before the scope is disposed.
+	/// closed before the scope is disposed, nor is a connection to a database that lives only with it
+	/// (<see cref="SqlDialectDefinition.KeepsConnectionOpen"/>, SQLite in memory).
 	/// </summary>
-	public DataConnectionRelease ConnectionRelease { get; set; }
+	/// <exception cref="ArgumentOutOfRangeException">The value is not a <see cref="DataConnectionRelease"/> member.</exception>
+	public DataConnectionRelease ConnectionRelease
+	{
+		get => _connectionRelease;
+		set => _connectionRelease = Enum.IsDefined(value)
+			? value
+			: throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown connection release.");
+	}
 
 	/// <summary>Copies these options into <paramref name="target"/> (the named options of the provider's scopes).</summary>
 	internal void CopyTo(DataConnectionScopeOptions target)

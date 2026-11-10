@@ -472,7 +472,7 @@ public class DataRepository<TData>(
 		// once, so the gate keeps them apart; it is never held across the enumeration itself, so a consumer that asks
 		// for the pagination mid-stream cannot deadlock against its own loop. The total is -1 until known.
 		SemaphoreSlim commandGate = new(1, 1);
-		bool readerOpen = false;
+		int readersOpen = 0;
 		long total = -1;
 
 		// Settled when the open page's first row gives the total, or when its reader closes (an empty or failed page):
@@ -500,6 +500,7 @@ public class DataRepository<TData>(
 
 			// This enumeration's settlement: a later enumeration replaces the shared one, never this one's.
 			var settledHere = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource replaced = settledHere;
 
 			await commandGate.WaitAsync(token).ConfigureAwait(false);
 			try
@@ -509,8 +510,9 @@ public class DataRepository<TData>(
 					await EnsureTotalAsync(token).ConfigureAwait(false);
 				}
 
+				replaced = totalSettled;
 				totalSettled = settledHere;
-				readerOpen = true;
+				readersOpen++;
 			}
 			finally
 			{
@@ -546,7 +548,14 @@ public class DataRepository<TData>(
 				await commandGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
 				try
 				{
-					readerOpen = false;
+					readersOpen--;
+					// An enumeration that ends while another one reads (refused, as the scope runs one operation at a time) gives the
+					// shared settlement back to the one it replaced.
+					if (readersOpen > 0 && totalSettled == settledHere)
+					{
+						totalSettled = replaced;
+					}
+
 					_ = settledHere.TrySetResult();
 				}
 				finally
@@ -579,7 +588,7 @@ public class DataRepository<TData>(
 				try
 				{
 					// Before enumeration nothing streams: count. While the page streams, its first row has the total.
-					if (!readerOpen)
+					if (readersOpen == 0)
 					{
 						await EnsureTotalAsync(ct).ConfigureAwait(false);
 					}
@@ -716,11 +725,19 @@ public class DataRepository<TData>(
 		SqlQueryResult queryResult = BuildCount(query);
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Scalar, _entityTypeName);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			object? result = await ExecuteScalarInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
-			return Convert.ToInt64(result, CultureInfo.InvariantCulture);
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
+			{
+				object? result = await ExecuteScalarInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+				return Convert.ToInt64(result, CultureInfo.InvariantCulture);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -737,11 +754,19 @@ public class DataRepository<TData>(
 			: _sqlBuilder.BuildExists(query);
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Scalar, _entityTypeName);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			object? result = await ExecuteScalarInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
-			return Convert.ToInt32(result, CultureInfo.InvariantCulture) == 1;
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
+			{
+				object? result = await ExecuteScalarInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+				return Convert.ToInt32(result, CultureInfo.InvariantCulture) == 1;
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -841,10 +866,18 @@ public class DataRepository<TData>(
 	{
 		ThrowIfDisposed();
 		DataCommand command = SingleResultCommand(sql, parameters);
-		(DbCommand dbCommand, DataCommandContext context) = PrepareRawCommand(command, DataCommandOperationType.NonQuery);
-		await using (dbCommand.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			return await RunNonQueryAsync(dbCommand, context, command, cancellationToken).ConfigureAwait(false);
+			(DbCommand dbCommand, DataCommandContext context) = PrepareRawCommand(command, DataCommandOperationType.NonQuery);
+			await using (dbCommand.ConfigureAwait(false))
+			{
+				return await RunNonQueryAsync(dbCommand, context, command, cancellationToken).ConfigureAwait(false);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -854,12 +887,20 @@ public class DataRepository<TData>(
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(command);
 		ThrowIfUnsupported(command);
-		(DbCommand dbCommand, DataCommandContext context) = PrepareRawCommand(command, DataCommandOperationType.NonQuery);
-		await using (dbCommand.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			int affected = await RunNonQueryAsync(dbCommand, context, command, cancellationToken).ConfigureAwait(false);
-			// Read before the command is disposed: the provider fills the output values into its parameters.
-			return DataCommandResult.Read(dbCommand, command.ParameterArray, affected);
+			(DbCommand dbCommand, DataCommandContext context) = PrepareRawCommand(command, DataCommandOperationType.NonQuery);
+			await using (dbCommand.ConfigureAwait(false))
+			{
+				int affected = await RunNonQueryAsync(dbCommand, context, command, cancellationToken).ConfigureAwait(false);
+				// Read before the command is disposed: the provider fills the output values into its parameters.
+				return DataCommandResult.Read(dbCommand, command.ParameterArray, affected);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -970,10 +1011,18 @@ public class DataRepository<TData>(
 
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
+			{
+				return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -1061,10 +1110,18 @@ public class DataRepository<TData>(
 	{
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
+			{
+				return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -1105,24 +1162,32 @@ public class DataRepository<TData>(
 			outputParameter ? DataCommandOperationType.NonQuery : DataCommandOperationType.Scalar,
 			_entityTypeName);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			object? result;
-			if (outputParameter)
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
 			{
-				_ = await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
-				result = command.Parameters.Cast<DbParameter>().First(parameter => parameter.Direction is not ParameterDirection.Input).Value;
-			}
-			else
-			{
-				result = await ExecuteScalarInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
-			}
+				object? result;
+				if (outputParameter)
+				{
+					_ = await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+					result = command.Parameters.Cast<DbParameter>().First(parameter => parameter.Direction is not ParameterDirection.Input).Value;
+				}
+				else
+				{
+					result = await ExecuteScalarInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+				}
 
-			// Providers return the key as their own integer type (SQLite Int64, MySQL UInt64, Oracle decimal).
-			return result is null || result == DBNull.Value
-				? throw new InvalidOperationException($"The insert into '{_entityTypeName}' returned no identity value.")
-				: DataScalarConverter.Convert<TIdentity>(result);
+				// Providers return the key as their own integer type (SQLite Int64, MySQL UInt64, Oracle decimal).
+				return result is null || result == DBNull.Value
+					? throw new InvalidOperationException($"The insert into '{_entityTypeName}' returned no identity value.")
+					: DataScalarConverter.Convert<TIdentity>(result);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -1169,10 +1234,18 @@ public class DataRepository<TData>(
 	{
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
+			{
+				return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -1207,11 +1280,19 @@ public class DataRepository<TData>(
 	private async Task ExecuteByKeyAsync(SqlQueryResult queryResult, TData entity, CancellationToken cancellationToken)
 	{
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
 		int affected;
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			affected = await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
+			{
+				affected = await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 
 		if (affected == 0)
@@ -1253,30 +1334,30 @@ public class DataRepository<TData>(
 			_entityTypeName);
 		object?[] values = new object?[generated.Count];
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			if (output)
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
 			{
-				int affected = await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
-				if (affected == 0)
+				if (output)
 				{
-					throw update ? ConcurrencyFailure(entity) : NoRowReturned();
-				}
-
-				int next = 0;
-				foreach (DbParameter parameter in command.Parameters)
-				{
-					if (parameter.Direction is not ParameterDirection.Input && next < values.Length)
+					int affected = await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+					if (affected == 0)
 					{
-						values[next++] = parameter.Value is DBNull ? null : parameter.Value;
+						throw update ? ConcurrencyFailure(entity) : NoRowReturned();
+					}
+
+					int next = 0;
+					foreach (DbParameter parameter in command.Parameters)
+					{
+						if (parameter.Direction is not ParameterDirection.Input && next < values.Length)
+						{
+							values[next++] = parameter.Value is DBNull ? null : parameter.Value;
+						}
 					}
 				}
-			}
-			else
-			{
-				EnterOperation();
-				try
+				else
 				{
 					(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(
 						command,
@@ -1313,11 +1394,11 @@ public class DataRepository<TData>(
 						throw update ? ConcurrencyFailure(entity) : NoRowReturned();
 					}
 				}
-				finally
-				{
-					await ExitOperationAsync().ConfigureAwait(false);
-				}
 			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 
 		DataRecordMetadata<TData> metadata = DataRecords.Get<TData>();
@@ -1345,10 +1426,18 @@ public class DataRepository<TData>(
 			: _sqlBuilder.BuildDelete(query);
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
+			{
+				return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -1383,28 +1472,20 @@ public class DataRepository<TData>(
 		Func<T, int?> rowsAffected,
 		CancellationToken cancellationToken)
 	{
-		EnterOperation();
+		CommandObservation observation = await StartObservingAsync(context, cancellationToken).ConfigureAwait(false);
+		T result;
 		try
 		{
-			CommandObservation observation = await StartObservingAsync(context, cancellationToken).ConfigureAwait(false);
-			T result;
-			try
-			{
-				result = await execute(command, cancellationToken).ConfigureAwait(false);
-			}
-			catch (Exception exception)
-			{
-				await observation.FailAsync(exception).ConfigureAwait(false);
-				throw;
-			}
-
-			await observation.SucceedAsync(rowsAffected(result), cancellationToken).ConfigureAwait(false);
-			return result;
+			result = await execute(command, cancellationToken).ConfigureAwait(false);
 		}
-		finally
+		catch (Exception exception)
 		{
-			await ExitOperationAsync().ConfigureAwait(false);
+			await observation.FailAsync(exception).ConfigureAwait(false);
+			throw;
 		}
+
+		await observation.SucceedAsync(rowsAffected(result), cancellationToken).ConfigureAwait(false);
+		return result;
 	}
 
 	/// <summary>

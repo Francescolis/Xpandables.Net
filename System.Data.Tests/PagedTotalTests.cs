@@ -66,9 +66,30 @@ public sealed class PagedTotalTests
 		interceptor.PauseOnlyOnce();
 		InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(
 			() => page.ToListAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+		// The first page still reads: a pagination asked now waits for its first row instead of counting on the busy scope.
+		Task<Pagination> afterRefusal = page.GetPaginationAsync();
 		interceptor.Resume();
 
 		Assert.Contains("in use", refused.Message, StringComparison.Ordinal);
+		Assert.Equal(2, (await first.WaitAsync(TimeSpan.FromSeconds(10))).Count);
+		Assert.Equal(3, (await pagination.WaitAsync(TimeSpan.FromSeconds(10))).TotalCount);
+		Assert.Equal(3, (await afterRefusal.WaitAsync(TimeSpan.FromSeconds(10))).TotalCount);
+	}
+
+	[Fact] // a refused enumeration must not mark the page closed while the first one still reads
+	public async Task Pagination_AfterARefusedEnumeration_WaitsForTheReadingPage()
+	{
+		await using SqliteDb db = await NotesAsync();
+		var interceptor = new PausingInterceptor();
+		IAsyncPagedEnumerable<Note> page = db.Repository<Note>(interceptor).QueryPagedAsync(DataQuery.For<Note>().OrderBy(note => note.Id).Skip(0).Take(2).Build());
+
+		Task<List<Note>> first = page.ToListAsync().AsTask();
+		await interceptor.Paused.WaitAsync(TimeSpan.FromSeconds(10));    // the first page's reader is about to open
+		interceptor.PauseOnlyOnce();
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => page.ToListAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+		Task<Pagination> pagination = page.GetPaginationAsync();
+		interceptor.Resume();
+
 		Assert.Equal(2, (await first.WaitAsync(TimeSpan.FromSeconds(10))).Count);
 		Assert.Equal(3, (await pagination.WaitAsync(TimeSpan.FromSeconds(10))).TotalCount);
 	}

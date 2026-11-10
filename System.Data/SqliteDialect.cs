@@ -58,6 +58,33 @@ public class SqliteDialect : SqlDialectDefinition
 	public override int MaxRowsPerInsert => int.MaxValue;
 
 	/// <inheritdoc/>
+	/// <remarks>
+	/// An in-memory database (<c>Data Source=:memory:</c>, or <c>Mode=Memory</c>) lives only while a connection to it is
+	/// open. A connection string <see cref="Common.DbConnectionStringBuilder"/> cannot read is not one.
+	/// </remarks>
+	public override bool KeepsConnectionOpen(string? connectionString)
+	{
+		if (string.IsNullOrEmpty(connectionString))
+		{
+			return false;
+		}
+
+		var builder = new Common.DbConnectionStringBuilder();
+		try
+		{
+			builder.ConnectionString = connectionString;
+		}
+		catch (ArgumentException)
+		{
+			return false;
+		}
+
+		return ((builder.TryGetValue("Data Source", out object? source) || builder.TryGetValue("DataSource", out source) || builder.TryGetValue("Filename", out source))
+				&& source is string path && path.Equals(":memory:", StringComparison.OrdinalIgnoreCase))
+			|| (builder.TryGetValue("Mode", out object? mode) && mode is string text && text.Equals("Memory", StringComparison.OrdinalIgnoreCase));
+	}
+
+	/// <inheritdoc/>
 	public override bool SupportsRightAndFullJoins => false;
 
 	/// <inheritdoc/>

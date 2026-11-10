@@ -52,6 +52,9 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	private bool _openedHere;
 	private readonly bool _allowsOverlap = AllowsOverlap(connection.ConnectionString);
 
+	// A database that lives only with its connection (SQLite in memory) keeps it until disposal (SqlDialectDefinition.KeepsConnectionOpen).
+	private readonly bool _keepsOpen = SqlDialectDefinition.Of(dialect).KeepsConnectionOpen(connection.ConnectionString);
+
 	// Savepoint statements waiting for the next command, where the dialect defers them: a savepoint and its release travel
 	// with the command that follows them instead of a round trip each.
 	private readonly List<(string Savepoint, bool Release)> _pending = [];
@@ -66,8 +69,11 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	/// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="definition"/> is
 	/// <see langword="null"/>.</exception>
 	public DataConnectionScope(DbConnection connection, SqlDialectDefinition definition, DataConnectionScopeOptions? options = null)
-		: this(connection, (definition ?? throw new ArgumentNullException(nameof(definition))).Dialect, options) =>
+		: this(connection, (definition ?? throw new ArgumentNullException(nameof(definition))).Dialect, options)
+	{
 		_definition = definition;
+		_keepsOpen = definition.KeepsConnectionOpen(_connection.ConnectionString);
+	}
 
 	/// <inheritdoc />
 	public DbConnection Connection
@@ -638,6 +644,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	/// <summary>Whether the connection goes back to the pool now (see <see cref="ExitOperationAsync"/>).</summary>
 	private bool CanRelease() =>
 		_options.ConnectionRelease == DataConnectionRelease.AfterCommand
+		&& !_keepsOpen
 		&& _openedHere
 		&& !_isDisposed
 		&& Volatile.Read(ref _operations) == 0

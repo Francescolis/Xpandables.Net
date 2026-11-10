@@ -961,14 +961,19 @@ its dialect and its current transaction:
 - `DataBuilder.CommandTimeout(TimeSpan)` sets one timeout for every command and batch of the database, including the scopes `IDataConnectionScopeFactoryProvider` creates for the connection named by `UseConnectionStringName`.
 - `CreateCommand(SqlQueryResult)` creates a command bound to the scope's transaction, with the statement's parameters.
 
-A scope gives the connection it opened back to the pool after each command run outside a transaction and when its
-transaction ends, and opens it again for the next command (`DataConnectionRelease.AfterCommand`, the default): a request that waits between commands holds no
-connection. `ConnectionRelease(DataConnectionRelease.OnDispose)` keeps it until the scope is disposed — needed for session
-state such as temporary tables. A connection handed to `new DataConnectionScope(…)` already open is never closed before
-disposal. A scope runs one operation at a time: starting a query while another one's rows are still being read throws
-`InvalidOperationException`; read the first one to its end, or give each concurrent task its own scope. A SQL Server
-connection string with `MultipleActiveResultSets=True` runs nested reads on one connection: the check is skipped, and the
-connection goes back to the pool when the last of them ends.
+A scope gives the connection it opened back to the pool after each command run outside a transaction, and opens it again
+for the next command (`DataConnectionRelease.AfterCommand`, the default): a request that waits between commands holds no
+connection. A local transaction (`BeginTransactionAsync`) keeps the connection until it commits or rolls back, then gives
+it back; inside an ambient `TransactionScope`, it goes back at the end of the first command after the scope completes, or
+when the scope is disposed. `ConnectionRelease(DataConnectionRelease.OnDispose)` keeps it until the scope is disposed —
+needed for session state such as temporary tables. A connection handed to `new DataConnectionScope(…)` already open is
+never closed before disposal, nor is an in-memory SQLite database's (`Data Source=:memory:` or `Mode=Memory`), which lives
+only with its connection (`SqlDialectDefinition.KeepsConnectionOpen`). A scope runs one operation at a time: starting a
+query while another one's rows are still being read throws `InvalidOperationException`; read the first one to its end, or
+give each concurrent task its own scope. A reader opened on a command of `scope.CreateCommand()` is not an operation of
+the scope: while it is open run no repository command on that scope, or keep the connection with a transaction or
+`OnDispose`. A SQL Server connection string with `MultipleActiveResultSets=True` runs nested reads on one connection: the
+check is skipped, and the connection goes back to the pool when the last of them ends.
 
 ### Multiple databases
 

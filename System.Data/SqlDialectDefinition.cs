@@ -97,6 +97,15 @@ public abstract class SqlDialectDefinition
 	/// <summary>Gets the longest savepoint name the database accepts.</summary>
 	public virtual int MaxSavepointNameLength => int.MaxValue;
 
+	/// <summary>
+	/// Gets whether a connection opened with <paramref name="connectionString"/> must stay open as long as its scope: a
+	/// database that lives only with its connection (an in-memory one) would be lost if the scope gave the connection back
+	/// between commands. Such a scope behaves as <see cref="DataConnectionRelease.OnDispose"/>. <see langword="false"/> by default.
+	/// </summary>
+	/// <param name="connectionString">The connection's connection string, or <see langword="null"/>.</param>
+	/// <returns><see langword="true"/> when the connection must not be closed before the scope is disposed.</returns>
+	public virtual bool KeepsConnectionOpen(string? connectionString) => false;
+
 	/// <summary>Gets whether a savepoint and its release are sent with the next command (<c>SAVEPOINT x; ...</c>) instead
 	/// of a round trip each: the provider runs several statements in one command and counts only the rows of the last.</summary>
 	internal virtual bool DefersSavepoints => false;

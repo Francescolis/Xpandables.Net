@@ -1512,6 +1512,7 @@ namespace System.Data
         public virtual string EscapeLikePattern(string value) { }
         public virtual string EscapeStringLiteral(string value) { }
         protected int InClauseBatchSize(System.Data.DataSqlBuilderOptions options) { }
+        public virtual bool KeepsConnectionOpen(string? connectionString) { }
         public virtual string QualifyTable(string? schema, string table) { }
         public abstract string QuoteIdentifier(string identifier);
         public virtual void WriteBitwise(System.Data.SqlWriter writer, System.Data.SqlBitwiseKind kind, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
@@ -1702,6 +1703,7 @@ namespace System.Data
         public override string ParameterPrefix { get; }
         public bool SchemaAsAttachedDatabase { get; init; }
         public override bool SupportsRightAndFullJoins { get; }
+        public override bool KeepsConnectionOpen(string? connectionString) { }
         public override string QualifyTable(string? schema, string table) { }
         public override string QuoteIdentifier(string identifier) { }
         public override void WriteConcat(System.Data.SqlWriter writer, System.Data.SqlFragment left, System.Data.SqlFragment right) { }

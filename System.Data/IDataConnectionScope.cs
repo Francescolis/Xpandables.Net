@@ -54,7 +54,9 @@ public interface IDataConnectionScope : IDisposable, IAsyncDisposable
 	/// The connection may still be closed: a scope from <see cref="IDataConnectionScopeFactory.CreateScope"/> opens it on
 	/// first use (<see cref="EnsureOpenAsync"/>). Do not dispose this connection directly; it will be disposed when the
 	/// scope is disposed. A <see cref="DataConnectionScope"/> may close the connection between commands
-	/// (<see cref="DataConnectionRelease.AfterCommand"/>): call <see cref="EnsureOpenAsync"/> before running a command you create.
+	/// (<see cref="DataConnectionRelease.AfterCommand"/>): call <see cref="EnsureOpenAsync"/> before running a command you create. A reader
+	/// opened on such a command is not an operation of the scope: while it is open, run no repository command on the scope, or
+	/// keep the connection with a transaction or <see cref="DataConnectionRelease.OnDispose"/>.
 	/// </remarks>
 	DbConnection Connection { get; }
 
@@ -188,7 +190,8 @@ public interface IDataConnectionScope : IDisposable, IAsyncDisposable
 	/// <returns>A new <see cref="DbCommand"/> configured with the connection and current transaction.</returns>
 	/// <remarks>
 	/// A <see cref="DataConnectionScope"/> may close the connection between commands (<see cref="DataConnectionRelease.AfterCommand"/>):
-	/// call <see cref="EnsureOpenAsync"/> before running a command you create.
+	/// call <see cref="EnsureOpenAsync"/> before running a command you create. A reader opened on it is not an operation of the scope: while it is
+	/// open, run no repository command on the scope, or keep the connection with a transaction or <see cref="DataConnectionRelease.OnDispose"/>.
 	/// </remarks>
 	DbCommand CreateCommand();
 

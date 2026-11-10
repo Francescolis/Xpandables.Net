@@ -21,7 +21,9 @@ public enum DataConnectionRelease
 {
 	/// <summary>
 	/// When a command completes (its reader closed) and no transaction is open: the connection returns to the pool and is
-	/// opened again for the next command, so a scope that waits between commands holds no connection. The default.
+	/// opened again for the next command, so a scope that waits between commands holds no connection. The default. A
+	/// connection to a database that lives only with it (SQLite in memory, <see cref="SqlDialectDefinition.KeepsConnectionOpen"/>)
+	/// is kept until disposal, as with <see cref="OnDispose"/>.
 	/// </summary>
 	AfterCommand = 0,
 
