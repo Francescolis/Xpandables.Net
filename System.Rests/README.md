@@ -723,7 +723,9 @@ multipart upload, give its file parts as bytes. An exception is retried too, exc
 is never re-issued. A server's `Retry-After` (a delay or a date) is honoured, capped at `MaxDelay`; the jitter applies
 to the computed back-off only. A `Retry-After` that would end after the client's `Timeout` stops the retries: a
 retryable status that carries one (a `429` or `503`, for example) is returned with its `Retry-After`, instead of a
-`408` after waiting in vain.
+`408` after waiting in vain. The idempotency key is already on the message when the request interceptors run: an
+interceptor that wants its own key replaces the header (`Headers.Remove`, then add), while a value set by a header
+composer or an `IRestHeader` request before that is kept.
 
 ### `RestCircuitBreakerOptions`
 
