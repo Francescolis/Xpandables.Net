@@ -600,7 +600,7 @@ code.EnsureFailure();                      // InvalidOperationException unless 4
 HttpStatusCode failure = code.Failure();   // returns the code, throws for a success code
 // code.EnsureSuccess() / code.Success()   // throw InvalidOperationException for a failure code
 
-Exception ex = code.GetException("User not found"); // KeyNotFoundException
+Exception ex = code.GetException("User not found"); // ResultException carrying 404
 ```
 
 `IHttpStatusCodeExtension` (`GetTitle`, `GetDetail`, `GetException`) exposes the same mapping as a service.
@@ -612,7 +612,7 @@ register it with `AddXHttpStatusCodeExtension<T>()`.
 ## ⚠️ Exception Extensions
 
 ```csharp
-HttpStatusCode code = new ArgumentNullException("id").GetHttpStatusCode();   // 400
+HttpStatusCode code = new ValidationException("Name is required.").GetHttpStatusCode();   // 400
 
 // Errors from validation exceptions and from problem-details JSON in messages, across inner and aggregate exceptions
 ElementCollection errors = new HttpRequestException("Response: 400 {\"errors\":{\"email\":[\"Required\"]}}")
@@ -626,24 +626,25 @@ string fullMessage = new InvalidOperationException("Outer", new ArgumentExceptio
 
 | Exception (first match wins) | Status |
 |------------------------------|--------|
-| `HttpRequestException` with a `StatusCode` | that code |
-| `ArgumentException` (and subclasses), `ValidationException`, `FormatException` | 400 |
+| `ResultException` | its result's status |
+| `ValidationException` (and `MultipleValidationException`) | 400 |
 | `AuthenticationException` | 401 |
 | `UnauthorizedAccessException`, `SecurityException` | 403 |
-| `KeyNotFoundException`, `FileNotFoundException`, `DirectoryNotFoundException` | 404 |
-| `NotSupportedException` | 405 |
-| `TimeoutException` | 408 |
-| `InvalidDataException` | 422 |
-| `NotImplementedException` | 501 |
+| `DBConcurrencyException` | 409 |
+| `TimeoutException` | 504 |
+| `HttpRequestException` whose inner exception is a `TimeoutException`, or carrying 408 or 504 | 504 |
+| any other `HttpRequestException` (an upstream call failed) | 502 |
 | `OperationCanceledException` caused by a `TimeoutException` | 504 |
-| any other `OperationCanceledException` | 499 (client closed request) |
-| anything else | 500 |
+| any other `OperationCanceledException` | 499 (client closed request); a host answers 500 when the request was not aborted |
+| anything else (`ArgumentException`, `FormatException`, `KeyNotFoundException`, `FileNotFoundException`, `NotSupportedException`, `InvalidDataException`, `NotImplementedException`...) | 500 |
 
-`HttpStatusCode.GetException(message)` is the inverse: 400 `ArgumentException`, 401 `AuthenticationException`, 403
-`UnauthorizedAccessException`, 404 `KeyNotFoundException`, 405 `NotSupportedException`, 408 `TimeoutException`, 422
-`InvalidDataException`, 500 `InvalidOperationException`, 501 `NotImplementedException`, and an
-`HttpRequestException` carrying the code for every other code, so `code.GetException(m).GetHttpStatusCode() == code`
-for every 4xx and 5xx code.
+An exception of the application maps through an `IExceptionStatusMapper` registered in the container
+(`services.AddSingleton<IExceptionStatusMapper, MyMapper>()`): Xpandables.AspNetCore.Net consults it first.
+
+`HttpStatusCode.GetException(message)` is the inverse: 401 `AuthenticationException`, 403 `UnauthorizedAccessException`,
+500 `InvalidOperationException`, 504 `TimeoutException`, a `ResultException` carrying the code for every other 4xx and
+5xx code, so `code.GetException(m).GetHttpStatusCode() == code` for every 4xx and 5xx code, and an
+`HttpRequestException` carrying the code for any other code.
 
 ### Validation exceptions
 

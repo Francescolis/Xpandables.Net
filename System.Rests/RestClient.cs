@@ -289,7 +289,8 @@ public partial class RestClient(
 	/// be reached (name resolution, connection, TLS, proxy tunnel) → <c>503 Service Unavailable</c>; it was
 	/// reached but the exchange failed → <c>502 Bad Gateway</c>. An exception that carries a status code
 	/// (<c>EnsureSuccessStatusCode</c>) keeps it. A per-attempt timeout of the resilience pipeline → <c>504</c>; an
-	/// open circuit → <c>503</c>: neither is an answer from the server.
+	/// open circuit → <c>503</c>: neither is an answer from the server. A <see cref="TimeoutException"/> raised on the
+	/// client → <c>408</c>: the <c>504</c> of System.Net is the server side of an upstream timeout.
 	/// </remarks>
 	private static HttpStatusCode GetFailureStatusCode(Exception exception) => exception switch
 	{
@@ -301,6 +302,7 @@ public partial class RestClient(
 		HttpRequestException => HttpStatusCode.BadGateway,
 		Polly.Timeout.TimeoutRejectedException => HttpStatusCode.GatewayTimeout,
 		Polly.CircuitBreaker.BrokenCircuitException => HttpStatusCode.ServiceUnavailable,
+		TimeoutException => HttpStatusCode.RequestTimeout,
 		_ => exception.GetHttpStatusCode()
 	};
 

@@ -233,7 +233,7 @@ public sealed class AspNetCoreCorrectnessTests
 		context.Response.Body = new MemoryStream();
 		ResultMiddleware sut = ActivatorUtilities.CreateInstance<ResultMiddleware>(context.RequestServices);
 
-		await sut.InvokeAsync(context, _ => throw new KeyNotFoundException("no order 42"));
+		await sut.InvokeAsync(context, _ => throw new ResultException(Result.Failure(HttpStatusCode.NotFound)));
 
 		string body = await ReadBodyAsync(context);
 		Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
@@ -304,7 +304,7 @@ public sealed class AspNetCoreCorrectnessTests
 	{
 		HttpContext context = CreateContext(configure: services => services.AddSingleton<IHttpStatusCodeExtension>(new LocalizedStatusTexts()));
 
-		await CreateMiddleware(context).InvokeAsync(context, _ => throw new KeyNotFoundException("no order 42"));
+		await CreateMiddleware(context).InvokeAsync(context, _ => throw new ResultException(Result.Failure(HttpStatusCode.NotFound)));
 
 		string body = await ReadBodyAsync(context);
 		Assert.Contains("\"title\":\"Introuvable\"", body, StringComparison.Ordinal);
@@ -344,7 +344,7 @@ public sealed class AspNetCoreCorrectnessTests
 	{
 		HttpContext context = CreateContext();
 
-		await CreateMiddleware(context).InvokeAsync(context, _ => throw new KeyNotFoundException("no order 42"));
+		await CreateMiddleware(context).InvokeAsync(context, _ => throw new ResultException(Result.Failure(HttpStatusCode.NotFound)));
 
 		Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
 	}
@@ -367,7 +367,7 @@ public sealed class AspNetCoreCorrectnessTests
 		HttpContext context = CreateContext();
 		context.Request.Headers.Accept = "text/html";
 
-		await CreateMiddleware(context).InvokeAsync(context, _ => throw new KeyNotFoundException("missing"));
+		await CreateMiddleware(context).InvokeAsync(context, _ => throw new ResultException(Result.Failure(HttpStatusCode.NotFound)));
 
 		Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
 	}
@@ -380,7 +380,7 @@ public sealed class AspNetCoreCorrectnessTests
 		// MVC's ValidationProblemDetails.
 		HttpContext context = CreateContext(configure: WithoutReflectionJsonMetadata);
 
-		await CreateMiddleware(context).InvokeAsync(context, _ => throw new KeyNotFoundException("no order 42"));
+		await CreateMiddleware(context).InvokeAsync(context, _ => throw new ResultException(Result.Failure(HttpStatusCode.NotFound)));
 
 		string body = await ReadBodyAsync(context);
 		Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);

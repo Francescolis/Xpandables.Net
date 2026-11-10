@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using System.Results;
 using System.Security.Authentication;
 
 namespace System.Tests;
@@ -309,15 +310,10 @@ public sealed class HttpStatusCodeExtensionsTests
 	}
 
 	[Theory]
-	[InlineData(HttpStatusCode.BadRequest, typeof(ArgumentException))]
 	[InlineData(HttpStatusCode.Unauthorized, typeof(AuthenticationException))]
 	[InlineData(HttpStatusCode.Forbidden, typeof(UnauthorizedAccessException))]
-	[InlineData(HttpStatusCode.NotFound, typeof(KeyNotFoundException))]
-	[InlineData(HttpStatusCode.MethodNotAllowed, typeof(NotSupportedException))]
-	[InlineData(HttpStatusCode.RequestTimeout, typeof(TimeoutException))]
-	[InlineData(HttpStatusCode.UnprocessableContent, typeof(InvalidDataException))]
 	[InlineData(HttpStatusCode.InternalServerError, typeof(InvalidOperationException))]
-	[InlineData(HttpStatusCode.NotImplemented, typeof(NotImplementedException))]
+	[InlineData(HttpStatusCode.GatewayTimeout, typeof(TimeoutException))]
 	public void GetException_MappedStatus_ReturnsSpecificException(HttpStatusCode code, Type expectedType)
 	{
 		Exception ex = code.GetException("message");
@@ -326,29 +322,38 @@ public sealed class HttpStatusCodeExtensionsTests
 		Assert.Equal("message", ex.Message);
 	}
 
-	[Theory]
-	[InlineData(HttpStatusCode.Found)]
-	[InlineData(HttpStatusCode.PaymentRequired)]
-	[InlineData(HttpStatusCode.ProxyAuthenticationRequired)]
+	[Theory] // no BCL exception means these codes, a ResultException carries them
+	[InlineData(HttpStatusCode.BadRequest)]
+	[InlineData(HttpStatusCode.NotFound)]
+	[InlineData(HttpStatusCode.MethodNotAllowed)]
+	[InlineData(HttpStatusCode.RequestTimeout)]
 	[InlineData(HttpStatusCode.Conflict)]
-	[InlineData(HttpStatusCode.PreconditionFailed)]
-	[InlineData(HttpStatusCode.Locked)]
+	[InlineData(HttpStatusCode.UnprocessableContent)]
 	[InlineData(HttpStatusCode.TooManyRequests)]
+	[InlineData(HttpStatusCode.NotImplemented)]
 	[InlineData(HttpStatusCode.BadGateway)]
 	[InlineData(HttpStatusCode.ServiceUnavailable)]
-	[InlineData(HttpStatusCode.GatewayTimeout)]
-	[InlineData(HttpStatusCode.InsufficientStorage)]
-	[InlineData(HttpStatusCode.NetworkAuthenticationRequired)]
-	public void GetException_OtherStatus_ReturnsHttpRequestExceptionCarryingTheCode(HttpStatusCode code)
+	public void GetException_OtherFailureStatus_ReturnsAResultExceptionCarryingTheCode(HttpStatusCode code)
 	{
 		var inner = new InvalidOperationException("inner");
 
 		Exception ex = code.GetException("message", inner);
 
+		ResultException resultException = Assert.IsType<ResultException>(ex);
+		Assert.Equal(code, resultException.Result.StatusCode);
+		Assert.Equal("message", resultException.Message);
+		Assert.Same(inner, resultException.InnerException);
+	}
+
+	[Theory]
+	[InlineData(HttpStatusCode.OK)]
+	[InlineData(HttpStatusCode.Found)]
+	public void GetException_NonFailureStatus_ReturnsHttpRequestExceptionCarryingTheCode(HttpStatusCode code)
+	{
+		Exception ex = code.GetException("message");
+
 		HttpRequestException httpException = Assert.IsType<HttpRequestException>(ex);
 		Assert.Equal(code, httpException.StatusCode);
-		Assert.Equal("message", httpException.Message);
-		Assert.Same(inner, httpException.InnerException);
 	}
 
 	public static TheoryData<HttpStatusCode> ErrorStatusCodes()

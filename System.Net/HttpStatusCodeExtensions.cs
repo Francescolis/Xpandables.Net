@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Net;
+using System.Results;
 using System.Security.Authentication;
 
 namespace System;
@@ -398,16 +399,15 @@ public static class HttpStatusCodeExtensions
 		};
 
 		/// <summary>
-		/// Maps the current HTTP status code to a .NET exception instance with the specified message.
+		/// Maps the current HTTP status code to an exception with the specified message, which
+		/// <see cref="ExceptionExtensions.GetHttpStatusCode(Exception)"/> maps back to the same code.
 		/// </summary>
-		/// <remarks>A specific exception type is returned only where its meaning matches the status code:
-		/// 400 <see cref="ArgumentException"/>, 401 <see cref="AuthenticationException"/>, 403
-		/// <see cref="UnauthorizedAccessException"/>, 404 <see cref="KeyNotFoundException"/>, 405
-		/// <see cref="NotSupportedException"/>, 408 <see cref="TimeoutException"/>, 422 <see cref="InvalidDataException"/>,
-		/// 500 <see cref="InvalidOperationException"/> and 501 <see cref="NotImplementedException"/>. Every other code
-		/// returns an <see cref="HttpRequestException"/> whose <see cref="HttpRequestException.StatusCode"/> carries the
-		/// code, so that <c>code.GetException(message).GetHttpStatusCode()</c> returns <c>code</c> for every 4xx and 5xx
-		/// code.</remarks>
+		/// <remarks>A BCL exception is returned where it has that meaning: 401 <see cref="AuthenticationException"/>, 403
+		/// <see cref="UnauthorizedAccessException"/>, 500 <see cref="InvalidOperationException"/> and 504
+		/// <see cref="TimeoutException"/>. Every other 4xx and 5xx code returns a <see cref="ResultException"/> whose result
+		/// carries the code, so that <c>code.GetException(message).GetHttpStatusCode()</c> returns <c>code</c> for every 4xx
+		/// and 5xx code. Any other code returns an <see cref="HttpRequestException"/> whose
+		/// <see cref="HttpRequestException.StatusCode"/> carries it.</remarks>
 		/// <param name="message">The message to include in the created exception. Cannot be null.</param>
 		/// <param name="innerException">An optional inner exception to include as the cause of the returned exception.</param>
 		/// <returns>An exception instance corresponding to the current HTTP status code, initialized with the specified message.</returns>
@@ -417,15 +417,13 @@ public static class HttpStatusCodeExtensions
 
 			return statusCode switch
 			{
-				HttpStatusCode.BadRequest => new ArgumentException(message, innerException),
 				HttpStatusCode.Unauthorized => new AuthenticationException(message, innerException),
 				HttpStatusCode.Forbidden => new UnauthorizedAccessException(message, innerException),
-				HttpStatusCode.NotFound => new KeyNotFoundException(message, innerException),
-				HttpStatusCode.MethodNotAllowed => new NotSupportedException(message, innerException),
-				HttpStatusCode.RequestTimeout => new TimeoutException(message, innerException),
-				HttpStatusCode.UnprocessableContent => new InvalidDataException(message, innerException),
 				HttpStatusCode.InternalServerError => new InvalidOperationException(message, innerException),
-				HttpStatusCode.NotImplemented => new NotImplementedException(message, innerException),
+				HttpStatusCode.GatewayTimeout => new TimeoutException(message, innerException),
+				_ when statusCode.IsFailure => innerException is null
+					? new ResultException(message, Result.Failure(statusCode))
+					: new ResultException(message, Result.Failure(statusCode), innerException),
 				_ => new HttpRequestException(message, innerException, statusCode)
 			};
 		}

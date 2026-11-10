@@ -204,7 +204,7 @@ public sealed class ResultProblemDetailsServiceTests
     [Fact] // A2: ASP.NET Core's exception handler supplies Status = 500 with the exception; the status counted as populated details
     public async Task TryWriteAsync_ExceptionHandlerProblem_TakesTheExceptionStatus()
     {
-        (ProblemDetails problem, HttpContext context) = await WriteAsync(new ProblemDetails { Status = 500 }, new KeyNotFoundException("no order 42"));
+        (ProblemDetails problem, HttpContext context) = await WriteAsync(new ProblemDetails { Status = 500 }, new ResultException(Result.Failure(HttpStatusCode.NotFound)));
 
         Assert.Equal(404, problem.Status);
         Assert.Equal(404, context.Response.StatusCode);
@@ -213,7 +213,7 @@ public sealed class ResultProblemDetailsServiceTests
     [Fact] // A2: the service lacked the middleware's unwrapping and binding branches
     public async Task TryWriteAsync_WrappedOrBindingException_IsMappedAsByTheMiddleware()
     {
-        (ProblemDetails wrapped, _) = await WriteAsync(new ProblemDetails { Status = 500 }, new TargetInvocationException(new KeyNotFoundException("no order 42")));
+        (ProblemDetails wrapped, _) = await WriteAsync(new ProblemDetails { Status = 500 }, new TargetInvocationException(new ResultException(Result.Failure(HttpStatusCode.NotFound))));
         (ProblemDetails binding, _) = await WriteAsync(new ProblemDetails { Status = 500 }, new BadHttpRequestException("Required parameter \"int id\" was not provided from query string."));
 
         Assert.Equal(404, wrapped.Status);
@@ -223,7 +223,7 @@ public sealed class ResultProblemDetailsServiceTests
     [Fact] // final review: ExceptionHandlerOptions.StatusCodeSelector or an IExceptionHandler chose 409; the mapping overrode it
     public async Task TryWriteAsync_StatusChosenByTheApplication_IsKept()
     {
-        (ProblemDetails problem, HttpContext context) = await WriteAsync(new ProblemDetails { Status = 409 }, new KeyNotFoundException("no order 42"));
+        (ProblemDetails problem, HttpContext context) = await WriteAsync(new ProblemDetails { Status = 409 }, new ResultException(Result.Failure(HttpStatusCode.NotFound)));
 
         Assert.Equal(409, problem.Status);
         Assert.Equal(409, context.Response.StatusCode);
@@ -232,7 +232,7 @@ public sealed class ResultProblemDetailsServiceTests
     [Fact] // A2 review focus: a problem the application described is its own
     public async Task TryWriteAsync_ProblemWithATitle_IsKept()
     {
-        (ProblemDetails problem, _) = await WriteAsync(new ProblemDetails { Status = 500, Title = "Custom" }, new KeyNotFoundException("no order 42"));
+        (ProblemDetails problem, _) = await WriteAsync(new ProblemDetails { Status = 500, Title = "Custom" }, new ResultException(Result.Failure(HttpStatusCode.NotFound)));
 
         Assert.Equal(500, problem.Status);
         Assert.Equal("Custom", problem.Title);

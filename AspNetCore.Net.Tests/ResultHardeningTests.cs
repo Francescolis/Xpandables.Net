@@ -17,6 +17,7 @@
 
 namespace AspNetCore.Net.Tests;
 
+using System.Events.DomainEvents;
 using System.Net;
 using System.Results;
 using System.Text;
@@ -97,5 +98,66 @@ public sealed class ResultHardeningTests
 		await new ResultHeaderWriter().WriteAsync(context, Result.Success(status).WithLocation(new Uri("/x", UriKind.Relative)));
 
 		Assert.Equal(written, context.Response.Headers.Location.Count == 1);
+	}
+
+	[Fact] // the application's mapping comes first
+	public async Task Middleware_MappedException_AnswersTheMappedStatus()
+	{
+		DefaultHttpContext context = Context(services => services.AddSingleton<IExceptionStatusMapper>(new StatusMapper()));
+
+		await MiddlewareAsync(context, _ => throw new OrderMissingException());
+
+		Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
+		Assert.Contains("\"status\":404", await BodyAsync(context), StringComparison.Ordinal);
+	}
+
+	[Fact] // defect: an ArgumentException deep in the server answered 400 with its message
+	public async Task Middleware_UnmappedArgumentException_IsA500WithoutItsMessage()
+	{
+		DefaultHttpContext context = Context();
+
+		await MiddlewareAsync(context, _ => throw new ArgumentException("column Secret is null"));
+
+		Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
+		Assert.DoesNotContain("Secret", await BodyAsync(context), StringComparison.Ordinal);
+	}
+
+	[Fact] // a lost append race is a conflict the client can retry
+	public async Task Middleware_EventStreamConcurrency_IsAConflict()
+	{
+		DefaultHttpContext context = Context();
+
+		await MiddlewareAsync(context, _ => throw new EventStreamConcurrencyException(Guid.NewGuid(), 3, 4));
+
+		Assert.Equal(StatusCodes.Status409Conflict, context.Response.StatusCode);
+	}
+
+	[Fact] // an exception the application answers with a redirect is written without problem details
+	public async Task Middleware_ExceptionMappedToARedirect_IsAnEmptyBody()
+	{
+		DefaultHttpContext context = Context(services => services.AddSingleton<IExceptionStatusMapper>(new StatusMapper()));
+
+		await MiddlewareAsync(context, _ => throw new OrderMovedException());
+
+		Assert.Equal(StatusCodes.Status303SeeOther, context.Response.StatusCode);
+		Assert.Equal(string.Empty, await BodyAsync(context));
+	}
+
+	private sealed class OrderMissingException : Exception;
+
+	private sealed class OrderMovedException : Exception;
+
+	private sealed class StatusMapper : IExceptionStatusMapper
+	{
+		public bool TryGetStatusCode(Exception exception, out HttpStatusCode statusCode)
+		{
+			statusCode = exception switch
+			{
+				OrderMissingException => HttpStatusCode.NotFound,
+				OrderMovedException => HttpStatusCode.SeeOther,
+				_ => default,
+			};
+			return statusCode != default;
+		}
 	}
 }

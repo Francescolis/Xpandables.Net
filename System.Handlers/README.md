@@ -179,7 +179,7 @@ public sealed class GetOrderExceptionHandler : IRequestHandlerException<GetOrder
     public ValueTask<Order> HandleAsync(GetOrderQuery request, Exception exception, CancellationToken cancellationToken = default) =>
         exception is TimeoutException
             ? ValueTask.FromResult(Order.Empty)                  // a fallback response
-            : throw new KeyNotFoundException("Order unavailable.", exception); // propagates as is (404)
+            : throw new KeyNotFoundException("Order unavailable.", exception); // propagates as is
 }
 ```
 

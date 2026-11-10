@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Events.DomainEvents;
 using System.Net;
 using System.Reflection;
 using System.Results;
@@ -44,8 +45,13 @@ internal static class HttpResultContext
 	internal static IHttpStatusCodeExtension StatusCodeExtension(HttpContext context) =>
 		context.RequestServices.GetService<IHttpStatusCodeExtension>() ?? s_statusCodeExtension;
 
+	/// <summary>The non-standard 499 (client closed request) <see cref="ExceptionExtensions.GetHttpStatusCode"/> gives a
+	/// cancellation.</summary>
+	internal const HttpStatusCode ClientClosedRequest = (HttpStatusCode)499;
+
 	/// <summary>The failure <paramref name="exception"/> becomes, with the registered status texts; its message (as
 	/// title) only in development.</summary>
+	/// <remarks>The registered <see cref="IExceptionStatusMapper"/> is consulted first, for every exception.</remarks>
 	internal static Result ToResult(Exception exception, HttpContext context)
 	{
 		if (exception is TargetInvocationException { InnerException: { } inner })
@@ -53,25 +59,36 @@ internal static class HttpResultContext
 			exception = inner;
 		}
 
+		if (context.RequestServices.GetService<IExceptionStatusMapper>() is { } mapper
+			&& mapper.TryGetStatusCode(exception, out HttpStatusCode mapped))
+		{
+			return FromException(exception, mapped, context);
+		}
+
 		return exception switch
 		{
 			BadHttpRequestException badHttpRequest => badHttpRequest.ToResult(context),
 			ResultException resultException => resultException.Result,
-			_ => FromException(exception, context)
+			_ => FromException(exception, StatusCodeOf(exception, context), context)
 		};
 	}
 
-	private static Result FromException(Exception exception, HttpContext context)
+	/// <summary>The status of an exception the application does not map: 409 for a lost append race
+	/// (<see cref="EventStreamConcurrencyException"/>), else <see cref="ExceptionExtensions.GetHttpStatusCode"/>, whose
+	/// 499 is a server failure (500) unless the request was aborted: an application token cancelled the work.</summary>
+	private static HttpStatusCode StatusCodeOf(Exception exception, HttpContext context)
 	{
-		HttpStatusCode statusCode = exception.GetHttpStatusCode();
+		HttpStatusCode statusCode = exception is EventStreamConcurrencyException
+			? HttpStatusCode.Conflict
+			: exception.GetHttpStatusCode();
 
-		// System.Net maps a cancellation to 499 (the client closed the request). One the request did not cause — an
-		// application token — is a server failure, unless it is a timeout (504).
-		if (exception is OperationCanceledException && statusCode != HttpStatusCode.GatewayTimeout)
-		{
-			statusCode = HttpStatusCode.InternalServerError;
-		}
+		return statusCode == ClientClosedRequest && !context.RequestAborted.IsCancellationRequested
+			? HttpStatusCode.InternalServerError
+			: statusCode;
+	}
 
+	private static Result FromException(Exception exception, HttpStatusCode statusCode, HttpContext context)
+	{
 		IHttpStatusCodeExtension statusTexts = StatusCodeExtension(context);
 		return exception
 			.ToResult(statusCode, IsDevelopment(context) ? exception.Message : statusTexts.GetTitle(statusCode))

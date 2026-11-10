@@ -16,6 +16,7 @@
 ********************************************************************************/
 using System.Collections;
 using System.ComponentModel.DataAnnotations;
+using System.Data;
 using System.Net;
 using System.Results;
 using System.Security;
@@ -138,18 +139,18 @@ public static class ExceptionExtensions
 	private const HttpStatusCode ClientClosedRequest = (HttpStatusCode)499;
 
 	/// <summary>
-	/// Maps the provided exception to an appropriate HTTP status code.
+	/// Maps the provided exception to the HTTP status code a server answers it with.
 	/// </summary>
-	/// <remarks>The first matching rule wins: an <see cref="HttpRequestException"/> carrying a status code returns
-	/// that code; <see cref="ArgumentException"/> (and subclasses), <see cref="ValidationException"/> and
-	/// <see cref="FormatException"/> return 400; <see cref="AuthenticationException"/> returns 401;
+	/// <remarks>The first matching rule wins: a <see cref="ResultException"/> returns its result's status;
+	/// <see cref="ValidationException"/> returns 400; <see cref="AuthenticationException"/> returns 401;
 	/// <see cref="UnauthorizedAccessException"/> and <see cref="SecurityException"/> return 403;
-	/// <see cref="KeyNotFoundException"/>, <see cref="FileNotFoundException"/> and
-	/// <see cref="DirectoryNotFoundException"/> return 404; <see cref="NotSupportedException"/> returns 405;
-	/// <see cref="TimeoutException"/> returns 408; <see cref="InvalidDataException"/> returns 422;
-	/// <see cref="NotImplementedException"/> returns 501; an <see cref="OperationCanceledException"/> caused by a
-	/// <see cref="TimeoutException"/> returns 504 and any other <see cref="OperationCanceledException"/> returns the
-	/// non-standard 499 (client closed request); anything else returns 500.</remarks>
+	/// <see cref="DBConcurrencyException"/> returns 409; <see cref="TimeoutException"/> returns 504; an
+	/// <see cref="HttpRequestException"/> (a call to an upstream service failed) returns 504 when its inner exception is a
+	/// <see cref="TimeoutException"/> or it carries 408 or 504, else 502; an <see cref="OperationCanceledException"/>
+	/// caused by a <see cref="TimeoutException"/> returns 504, any other the non-standard 499 (client closed request),
+	/// which a host answers as 500 when the request was not aborted; anything else, an <see cref="ArgumentException"/>,
+	/// a <see cref="KeyNotFoundException"/> or a <see cref="NotSupportedException"/> included, is a failure of the server
+	/// and returns 500. An application maps its own exceptions with <see cref="IExceptionStatusMapper"/>.</remarks>
 	/// <param name="exception">The exception to map to an HTTP status code.</param>
 	/// <returns>The corresponding HTTP status code.</returns>
 	public static HttpStatusCode GetHttpStatusCode(this Exception exception)
@@ -158,15 +159,15 @@ public static class ExceptionExtensions
 
 		return exception switch
 		{
-			HttpRequestException { StatusCode: { } statusCode } => statusCode,
-			ArgumentException or ValidationException or FormatException => HttpStatusCode.BadRequest,
+			ResultException { Result.StatusCode: var resultStatus } => resultStatus,
+			ValidationException => HttpStatusCode.BadRequest,
 			AuthenticationException => HttpStatusCode.Unauthorized,
 			UnauthorizedAccessException or SecurityException => HttpStatusCode.Forbidden,
-			KeyNotFoundException or FileNotFoundException or DirectoryNotFoundException => HttpStatusCode.NotFound,
-			NotSupportedException => HttpStatusCode.MethodNotAllowed,
-			TimeoutException => HttpStatusCode.RequestTimeout,
-			InvalidDataException => HttpStatusCode.UnprocessableContent,
-			NotImplementedException => HttpStatusCode.NotImplemented,
+			DBConcurrencyException => HttpStatusCode.Conflict,
+			TimeoutException => HttpStatusCode.GatewayTimeout,
+			HttpRequestException { InnerException: TimeoutException } => HttpStatusCode.GatewayTimeout,
+			HttpRequestException { StatusCode: HttpStatusCode.RequestTimeout or HttpStatusCode.GatewayTimeout } => HttpStatusCode.GatewayTimeout,
+			HttpRequestException => HttpStatusCode.BadGateway,
 			OperationCanceledException { InnerException: TimeoutException } => HttpStatusCode.GatewayTimeout,
 			OperationCanceledException => ClientClosedRequest,
 			_ => HttpStatusCode.InternalServerError

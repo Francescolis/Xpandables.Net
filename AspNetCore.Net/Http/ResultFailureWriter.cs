@@ -50,7 +50,9 @@ internal static class ResultFailureWriter
 	{
 		await HeaderWriter(context).WriteAsync(context, result).ConfigureAwait(false);
 
-		if (context.Response.HasStarted)
+		// Started, nothing more can be written; a status that is not a failure (an application mapping can answer an
+		// exception with a redirect) has no problem details.
+		if (context.Response.HasStarted || !result.IsFailure)
 		{
 			return;
 		}

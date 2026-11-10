@@ -122,7 +122,8 @@ A failure is written the same way from the middleware, the endpoint filter and t
 ### Exceptions
 
 `ResultMiddleware` catches the exceptions of the rest of the pipeline and answers with problem details, as long as the
-response has not started (an exception thrown after that goes back to the host). The exception is logged first.
+response has not started (an exception thrown after that goes back to the host). The exception is logged first. The
+registered `IExceptionStatusMapper` (System.Net) is consulted first, for every exception.
 
 | Exception | Answer |
 |-----------|--------|
@@ -131,18 +132,14 @@ response has not started (an exception thrown after that goes back to the host).
 | `ResultException` | the result it carries |
 | `BadHttpRequestException` | its status; the error keyed by the parameter name (`"int id"` → `id`) |
 | `ValidationException` / `MultipleValidationException` | 400 with the member errors |
-| `ArgumentException`, `FormatException` | 400 |
 | `AuthenticationException` | 401 |
 | `UnauthorizedAccessException`, `SecurityException` | 403 |
-| `KeyNotFoundException`, `FileNotFoundException`, `DirectoryNotFoundException` | 404 |
-| `NotSupportedException` | 405 |
-| `TimeoutException` | 408 |
-| `InvalidDataException` | 422 |
-| `NotImplementedException` | 501 |
-| `HttpRequestException` with a status code | that status |
+| `DBConcurrencyException`, `EventStreamConcurrencyException` (a lost append race) | 409 |
+| `TimeoutException` | 504 |
+| `HttpRequestException` (an upstream call failed) | 502; 504 when it carries 408/504 or wraps a `TimeoutException` |
 | `OperationCanceledException` wrapping a `TimeoutException` | 504 |
 | any other `OperationCanceledException` (an application token) | 500 |
-| anything else | 500 |
+| anything else (`ArgumentException`, `KeyNotFoundException`, `NotSupportedException`...) | 500, without the exception's message outside development |
 
 The title and detail come from the registered status texts (`IHttpStatusCodeExtension`, or the default ones); a
 `ValidationException` is titled "One or more validation errors occurred.", and a `ResultException` keeps its result as

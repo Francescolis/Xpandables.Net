@@ -451,12 +451,12 @@ string token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
 401/403 produced by the auth middleware (not a `Result`) have no problem-details body unless you add one
 (**[ASP.NET]** `UseStatusCodePages()` with `AddProblemDetails`).
 
-`ResultMiddleware` exception → status map: `ValidationException`/`MultipleValidationException`/`ArgumentException`/
-`FormatException` 400, `AuthenticationException` 401, `UnauthorizedAccessException`/`SecurityException` 403,
-`KeyNotFoundException` 404, `NotSupportedException` 405, `TimeoutException` 408, `InvalidDataException` 422,
-`NotImplementedException` 501, `ResultException` → its result, `BadHttpRequestException` → its status (error keyed by
-parameter), other → 500. Client-aborted cancellations are not answered. Exception messages reach the body only in
-Development.
+`ResultMiddleware` exception → status map: the registered `IExceptionStatusMapper` first; then `ResultException` → its
+result, `BadHttpRequestException` → its status (error keyed by parameter), `ValidationException`/
+`MultipleValidationException` 400, `AuthenticationException` 401, `UnauthorizedAccessException`/`SecurityException` 403,
+`DBConcurrencyException`/`EventStreamConcurrencyException` 409, `TimeoutException` 504, `HttpRequestException` 502 (504 on a
+timeout), other (`ArgumentException`, `KeyNotFoundException`, ...) → 500. Client-aborted cancellations are not answered.
+Exception messages reach the body only in Development.
 
 ---
 
