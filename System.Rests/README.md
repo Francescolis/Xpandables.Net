@@ -432,7 +432,7 @@ public sealed class TraceparentComposer : IRestRequestComposer
 builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, TraceparentComposer>());
 ```
 
-`RestRequestContext` carries the `Attribute`, the `Request`, the `Message` being built and the caller's
+`RestRequestContext` carries the `Attribute`, the `Request`, the `Message` being built, the sending client's `Options` and the caller's
 `Services`. An `IRestResponseComposer` has `CanCompose(RestResponseContext)` and `ComposeAsync`; the first registered
 response composer whose `CanCompose` accepts the response composes it, so a custom one registered before
 `AddXRestResponseComposers()` takes precedence. When no response composer accepts the response,
@@ -711,10 +711,11 @@ A retried method (GET) of a named client that inherits a shared `Retry` shares t
 | `JitterFactor` | 0.2 | Randomizes the computed back-off by up to ± this ratio (0.0 – 1.0) |
 | `RetryableMethods` | GET, HEAD, OPTIONS, TRACE, PUT, DELETE | Methods that may be retried (case-insensitive) |
 | `RetryableStatusCodes` | 408, 429, 500, 502, 503, 504 | Statuses that trigger a retry |
+| `IdempotencyKeyHeader` | `null` | When set (`Idempotency-Key`), a POST or PATCH whose body can be sent again gets this header with a GUID, the same on every attempt, and is retried |
 
 Only idempotent methods are retried by default: a POST or PATCH retried after a timeout or a `503` could be applied
 twice, since the first attempt may have reached the server. Add a method to `RetryableMethods` only for endpoints known
-to be idempotent (for example with an idempotency key). A request whose body cannot be sent again — a non-seekable
+to be idempotent; for endpoints that honour an idempotency key, set `IdempotencyKeyHeader` instead: the key makes a repeated attempt recognizable. A request whose body cannot be sent again — a non-seekable
 stream, or a multipart body with a stream part — is never retried, whatever its method; a seekable stream is rewound to
 where it stood when the request was sent, and a string, byte array, JSON or form body (multipart included) is sent again
 as it is. To retry a multipart upload, give its file parts as bytes. An exception is

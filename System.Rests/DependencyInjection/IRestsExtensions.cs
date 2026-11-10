@@ -128,13 +128,12 @@ public static class IRestsExtensions
 							: DelayBackoffType.Constant,
 						ShouldHandle = args =>
 						{
-							// Only methods the options allow — by default the idempotent ones — and only a body that can be
-							// sent again. Retrying a POST or a PATCH after a timeout or a 503 can apply it twice; a stream
-							// read once fails every later attempt.
+							// Only methods the options allow — by default the idempotent ones — or a request carrying the
+							// idempotency key, and only a body that can be sent again. Retrying a POST or a PATCH without a key
+							// after a timeout or a 503 can apply it twice; a stream read once fails every later attempt.
 							HttpRequestMessage? requestMessage = args.Context.GetRequestMessage();
 							if (requestMessage is not null
-								&& (!retry.RetryableMethods.Contains(requestMessage.Method.Method, StringComparer.OrdinalIgnoreCase)
-									|| !RestReplay.IsReplayable(requestMessage)))
+								&& (!IsRetried(requestMessage, retry) || !RestReplay.IsReplayable(requestMessage)))
 							{
 								return ValueTask.FromResult(false);
 							}
@@ -190,7 +189,7 @@ public static class IRestsExtensions
 						{
 							bool retried = retryOptions is not null
 								&& args.Context.GetRequestMessage() is { } message
-								&& retryOptions.RetryableMethods.Contains(message.Method.Method, StringComparer.OrdinalIgnoreCase);
+								&& IsRetried(message, retryOptions);
 
 							// InfiniteTimeSpan: Polly applies no timeout to this execution.
 							return ValueTask.FromResult(retried ? attemptTimeout : explicitAttempt ?? System.Threading.Timeout.InfiniteTimeSpan);
@@ -202,6 +201,12 @@ public static class IRestsExtensions
 
 		return builder;
 	}
+
+	/// <summary>Whether the retry policy may send <paramref name="message"/> again: a method of
+	/// <see cref="RestRetryOptions.RetryableMethods"/>, or a request carrying the configured idempotency key.</summary>
+	private static bool IsRetried(HttpRequestMessage message, RestRetryOptions retry) =>
+		retry.RetryableMethods.Contains(message.Method.Method, StringComparer.OrdinalIgnoreCase)
+		|| (retry.IdempotencyKeyHeader is { Length: > 0 } header && message.Headers.NonValidated.Contains(header));
 
 	/// <summary>The delay the server asked for with Retry-After (a delta, or a date from now), never negative; null when it
 	/// asked for none.</summary>

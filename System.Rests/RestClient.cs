@@ -106,6 +106,7 @@ public partial class RestClient(
 				Attribute = attribute,
 				Message = new(),
 				Request = sendRequest,
+				Options = _options,
 				Services = _serviceProvider
 			};
 

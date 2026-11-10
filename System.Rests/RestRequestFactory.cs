@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
@@ -189,6 +190,15 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 		if (context.Message.Content is { } content && !content.Headers.NonValidated.Contains(RestRequestPlan.ContentTypeHeader))
 		{
 			RequestBuilders.RestComposition.SetContentType(context, content, addCharSet: false);
+		}
+
+		// A POST or PATCH that can be sent again carries one key for all its attempts, so that the server applies it once.
+		if (context.Options?.Retry?.IdempotencyKeyHeader is { Length: > 0 } keyHeader
+			&& (context.Message.Method == HttpMethod.Post || context.Message.Method == HttpMethod.Patch)
+			&& !context.Message.Headers.NonValidated.Contains(keyHeader)
+			&& RestReplay.IsReplayable(context.Message))
+		{
+			_ = context.Message.Headers.TryAddWithoutValidation(keyHeader, Guid.NewGuid().ToString("D", CultureInfo.InvariantCulture));
 		}
 
 		// Explicit credentials (IRestBasicAuthentication, RequiresAuthentication, an interceptor) win: the request is

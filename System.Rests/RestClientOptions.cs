@@ -269,6 +269,16 @@ public sealed class RestRetryOptions
         504  // Gateway Timeout
     ];
 
+    /// <summary>
+    /// Gets or sets the name of the idempotency key header, for example <c>Idempotency-Key</c>.
+    /// Default is <c>null</c>: no key is sent.
+    /// </summary>
+    /// <remarks>When set, a POST or PATCH whose body can be sent again gets this header with a new GUID, the same on every
+    /// attempt, and is retried as the methods of <see cref="RetryableMethods"/> are: the server recognizes a repeated
+    /// attempt by its key and applies the request once. A request that already carries the header keeps its value and is
+    /// retried too.</remarks>
+    public string? IdempotencyKeyHeader { get; set; }
+
     // Every settable member is copied: a member added to the class is added here.
     internal RestRetryOptions Copy() => new()
     {
@@ -279,6 +289,7 @@ public sealed class RestRetryOptions
         JitterFactor = JitterFactor,
         RetryableMethods = RetryableMethods,
         RetryableStatusCodes = RetryableStatusCodes,
+        IdempotencyKeyHeader = IdempotencyKeyHeader,
     };
 }
 
