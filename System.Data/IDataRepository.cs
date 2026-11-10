@@ -140,6 +140,14 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <summary>
 	/// Executes a raw SQL query and returns results.
 	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// A raw query reads the one result set of its command: a further result set with columns throws
+	/// <see cref="InvalidOperationException"/> after the last row (a consumer that stops early stops the check), and a parameter that is
+	/// not <see cref="ParameterDirection.Input"/> throws <see cref="ArgumentException"/> — use <c>ExecuteAsync(DataCommand)</c> or
+	/// <c>QueryMultipleAsync(DataCommand)</c> for those.
+	/// </para>
+	/// </remarks>
 	/// <typeparam name="TResult">The type to map results to.</typeparam>
 	/// <param name="sql">The SQL query to execute.</param>
 	/// <param name="parameters">Optional parameters for the query.</param>
@@ -151,6 +159,12 @@ public interface IDataRepository<TData> : IDataRepository
 	/// Executes a raw SQL query and maps each row using a custom mapper function.
 	/// </summary>
 	/// <remarks>
+	/// <para>
+	/// A raw query reads the one result set of its command: a further result set with columns throws
+	/// <see cref="InvalidOperationException"/> after the last row (a consumer that stops early stops the check), and a parameter that is
+	/// not <see cref="ParameterDirection.Input"/> throws <see cref="ArgumentException"/> — use <c>ExecuteAsync(DataCommand)</c> or
+	/// <c>QueryMultipleAsync(DataCommand)</c> for those.
+	/// </para>
 	/// <para>
 	/// Use this overload when the default property-name-based mapping is insufficient,
 	/// such as when working with constructor-based DTOs, computed columns, or complex projections.
@@ -175,6 +189,12 @@ public interface IDataRepository<TData> : IDataRepository
 	/// </summary>
 	/// <remarks>
 	/// <para>
+	/// A raw query reads the one result set of its command: a further result set with columns throws
+	/// <see cref="InvalidOperationException"/> after the last row (a consumer that stops early stops the check), and a parameter that is
+	/// not <see cref="ParameterDirection.Input"/> throws <see cref="ArgumentException"/> — use <c>ExecuteAsync(DataCommand)</c> or
+	/// <c>QueryMultipleAsync(DataCommand)</c> for those.
+	/// </para>
+	/// <para>
 	/// The raw SQL must select all columns required by the <typeparamref name="TData"/> entity type.
 	/// The <paramref name="selector"/> expression is then applied client-side to project each
 	/// materialized entity into <typeparamref name="TResult"/>.
@@ -192,6 +212,35 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>An async enumerable of projected results.</returns>
 	IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, Linq.Expressions.Expression<Func<TData, TResult>> selector, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Reads the one result set of a hand-written command, mapping each row by column name.
+	/// </summary>
+	/// <remarks>
+	/// A further result set with columns throws <see cref="InvalidOperationException"/> after the last row (a consumer that stops early
+	/// stops the check); a parameter that is not <see cref="ParameterDirection.Input"/> throws <see cref="ArgumentException"/>; a
+	/// procedure on SQLite throws <see cref="NotSupportedException"/>.
+	/// </remarks>
+	/// <typeparam name="TResult">The type to map results to.</typeparam>
+	/// <param name="command">The command.</param>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>An async enumerable of results.</returns>
+	IAsyncEnumerable<TResult> QueryRawAsync<TResult>(DataCommand command, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Reads the one result set of a hand-written command, mapping each row with <paramref name="mapper"/>.
+	/// </summary>
+	/// <remarks>
+	/// A further result set with columns throws <see cref="InvalidOperationException"/> after the last row (a consumer that stops early
+	/// stops the check); a parameter that is not <see cref="ParameterDirection.Input"/> throws <see cref="ArgumentException"/>; a
+	/// procedure on SQLite throws <see cref="NotSupportedException"/>.
+	/// </remarks>
+	/// <typeparam name="TResult">The type of the result projected by the mapper.</typeparam>
+	/// <param name="command">The command.</param>
+	/// <param name="mapper">Maps the reader, positioned on a row, to a result; the reader must not be kept.</param>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>An async enumerable of mapped results.</returns>
+	IAsyncEnumerable<TResult> QueryRawAsync<TResult>(DataCommand command, Func<Common.DbDataReader, TResult> mapper, CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Executes a raw SQL command (INSERT, UPDATE, DELETE).

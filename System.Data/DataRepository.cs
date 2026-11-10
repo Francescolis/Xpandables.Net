@@ -126,7 +126,7 @@ public class DataRepository<TData>(
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(query);
 
-		return ReadRowsAsync(() => PrepareRead(query, BuildSelect(query)), CommandBehavior.Default, cancellationToken);
+		return ReadRowsAsync(() => PrepareRead(query, BuildSelect(query)), CommandBehavior.Default, null, cancellationToken);
 	}
 
 	/// <inheritdoc/>
@@ -266,6 +266,7 @@ public class DataRepository<TData>(
 			await foreach (TResult row in _owner.ReadRowsAsync<TResult>(
 				() => (_owner.ConnectionScope.CreateCommand(Sql), Context, Map),
 				CommandBehavior.Default,
+				null,
 				cancellationToken).ConfigureAwait(false))
 			{
 				_rows.Add(row);
@@ -310,12 +311,18 @@ public class DataRepository<TData>(
 	private async IAsyncEnumerable<T> ReadRowsAsync<T>(
 		Func<(DbCommand Command, DataCommandContext Context, Func<DbDataReader, Func<DbDataReader, T>> Mapper)> prepare,
 		CommandBehavior behavior,
+		DataCommand? raw,
 		[EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		ThrowIfDisposed();
 		(DbCommand command, DataCommandContext context, Func<DbDataReader, Func<DbDataReader, T>> mapper) = prepare();
 		await using (command.ConfigureAwait(false))
 		{
+			if (raw is not null)
+			{
+				await SendPendingBeforeProcedureAsync(raw, cancellationToken).ConfigureAwait(false);
+			}
+
 			(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(command, context, behavior, cancellationToken)
 				.ConfigureAwait(false);
 			try
@@ -342,12 +349,51 @@ public class DataRepository<TData>(
 
 					yield return item;
 				}
+
+				// Hand-written SQL may return more than the one result set this read gives back: a further one would be lost.
+				if (raw is not null)
+				{
+					InvalidOperationException? lost = null;
+					try
+					{
+						if (await HasFurtherResultSetAsync(reader, cancellationToken).ConfigureAwait(false))
+						{
+							lost = new InvalidOperationException(
+								"The command returned more than one result set: read them with QueryMultipleAsync(DataCommand), or the rows of the others are lost.");
+						}
+					}
+					catch (Exception exception)
+					{
+						await observation.FailAsync(exception).ConfigureAwait(false);
+						throw;
+					}
+
+					if (lost is not null)
+					{
+						await observation.FailAsync(lost).ConfigureAwait(false);
+						throw lost;
+					}
+				}
 			}
 			finally
 			{
 				await CloseReaderAsync(reader, observation).ConfigureAwait(false);
 			}
 		}
+	}
+
+	/// <summary>Whether a result set with columns follows; those without columns (a statement's count, MySQL's status) are skipped.</summary>
+	private static async ValueTask<bool> HasFurtherResultSetAsync(DbDataReader reader, CancellationToken cancellationToken)
+	{
+		while (await reader.NextResultAsync(cancellationToken).ConfigureAwait(false))
+		{
+			if (reader.FieldCount > 0)
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/// <summary>
@@ -358,6 +404,7 @@ public class DataRepository<TData>(
 		ReadRowsAsync(
 			() => PrepareRead(query, query is IBoundDataQuery<TData, TResult> bound ? bound.BuildSelect(_sqlBuilder) : _sqlBuilder.BuildSelect(query, limit)),
 			limit == 1 ? CommandBehavior.SingleRow : CommandBehavior.Default,
+			null,
 			cancellationToken);
 
 	/// <inheritdoc/>
@@ -452,6 +499,7 @@ public class DataRepository<TData>(
 						};
 					}),
 					CommandBehavior.Default,
+					null,
 					token).ConfigureAwait(false))
 				{
 					yield return result;
@@ -670,16 +718,7 @@ public class DataRepository<TData>(
 		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
-		ArgumentException.ThrowIfNullOrWhiteSpace(sql);
-
-		return ReadRowsAsync<TResult>(
-			() =>
-			{
-				(DbCommand c, DataCommandContext ctx) = PrepareRawCommand(SingleResultCommand(sql, parameters), DataCommandOperationType.Reader);
-				return (c, ctx, _sqlMapper.CreateRowMapper<TResult>);
-			},
-			CommandBehavior.Default,
-			cancellationToken);
+		return QueryRawAsync<TResult>(SingleResultCommand(sql, parameters), cancellationToken);
 	}
 
 	/// <inheritdoc />
@@ -692,17 +731,7 @@ public class DataRepository<TData>(
 		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
-		ArgumentException.ThrowIfNullOrWhiteSpace(sql);
-		ArgumentNullException.ThrowIfNull(mapper);
-
-		return ReadRowsAsync(
-			() =>
-			{
-				(DbCommand c, DataCommandContext ctx) = PrepareRawCommand(SingleResultCommand(sql, parameters), DataCommandOperationType.Reader);
-				return (c, ctx, (Func<DbDataReader, Func<DbDataReader, TResult>>)(_ => mapper));
-			},
-			CommandBehavior.Default,
-			cancellationToken);
+		return QueryRawAsync(SingleResultCommand(sql, parameters), mapper, cancellationToken);
 	}
 
 	/// <inheritdoc />
@@ -715,24 +744,65 @@ public class DataRepository<TData>(
 		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
-		ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+		DataCommand command = SingleResultCommand(sql, parameters);
 		ArgumentNullException.ThrowIfNull(selector);
 
 		// The SQL is the caller's: its columns are the entity's, so the selector always runs on the materialised entity.
 		Func<TData, TResult> project = SelectorCompiler.Client<TData, TResult>(selector) ?? (entity => (TResult)(object)entity);
 
-		return ReadRowsAsync(
+		return ReadRawAsync<TResult>(command, reader =>
+		{
+			Func<DbDataReader, TData> read = _sqlMapper.CreateRowMapper<TData>(reader);
+			return row => project(read(row));
+		}, cancellationToken);
+	}
+
+	/// <inheritdoc />
+	/// <remarks>The arguments are checked when this method is called; the command is sent when the sequence is
+	/// enumerated.</remarks>
+	public virtual IAsyncEnumerable<TResult> QueryRawAsync<TResult>(DataCommand command, CancellationToken cancellationToken = default)
+	{
+		ThrowIfDisposed();
+		ThrowIfNotASingleResultCommand(command);
+		return ReadRawAsync(command, _sqlMapper.CreateRowMapper<TResult>, cancellationToken);
+	}
+
+	/// <inheritdoc />
+	/// <remarks>The arguments are checked when this method is called; the command is sent when the sequence is
+	/// enumerated.</remarks>
+	public virtual IAsyncEnumerable<TResult> QueryRawAsync<TResult>(
+		DataCommand command,
+		Func<DbDataReader, TResult> mapper,
+		CancellationToken cancellationToken = default)
+	{
+		ThrowIfDisposed();
+		ThrowIfNotASingleResultCommand(command);
+		ArgumentNullException.ThrowIfNull(mapper);
+		return ReadRawAsync<TResult>(command, _ => mapper, cancellationToken);
+	}
+
+	private IAsyncEnumerable<T> ReadRawAsync<T>(DataCommand command, Func<DbDataReader, Func<DbDataReader, T>> mapper, CancellationToken cancellationToken) =>
+		ReadRowsAsync(
 			() =>
 			{
-				(DbCommand c, DataCommandContext ctx) = PrepareRawCommand(SingleResultCommand(sql, parameters), DataCommandOperationType.Reader);
-				return (c, ctx, (Func<DbDataReader, Func<DbDataReader, TResult>>)(reader =>
-				{
-					Func<DbDataReader, TData> read = _sqlMapper.CreateRowMapper<TData>(reader);
-					return row => project(read(row));
-				}));
+				(DbCommand dbCommand, DataCommandContext context) = PrepareRawCommand(command, DataCommandOperationType.Reader);
+				return (dbCommand, context, mapper);
 			},
 			CommandBehavior.Default,
+			command,
 			cancellationToken);
+
+	private void ThrowIfNotASingleResultCommand(DataCommand command)
+	{
+		ArgumentNullException.ThrowIfNull(command);
+		if (command.HasOutputs)
+		{
+			throw new ArgumentException(
+				"A parameter that is not Input has a value this call cannot give back: use ExecuteAsync(DataCommand) or QueryMultipleAsync(DataCommand).",
+				nameof(command));
+		}
+
+		ThrowIfUnsupported(command);
 	}
 
 	/// <inheritdoc />

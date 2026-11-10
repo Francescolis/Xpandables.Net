@@ -349,6 +349,8 @@ public sealed class CompiledDataUpdateTests
 		public IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 		public IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, Func<DbDataReader, TResult> mapper, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 		public IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, Linq.Expressions.Expression<Func<CompiledProduct, TResult>> selector, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+		public IAsyncEnumerable<TResult> QueryRawAsync<TResult>(DataCommand command, CancellationToken cancellationToken = default) => inner.QueryRawAsync<TResult>(command, cancellationToken);
+		public IAsyncEnumerable<TResult> QueryRawAsync<TResult>(DataCommand command, Func<DbDataReader, TResult> mapper, CancellationToken cancellationToken = default) => inner.QueryRawAsync(command, mapper, cancellationToken);
 		public Task<int> ExecuteAsync(string sql, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 		public Task<int> InsertAsync(CompiledProduct data, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 		public Task<int> InsertAsync(IEnumerable<CompiledProduct> data, CancellationToken cancellationToken = default) => throw new NotSupportedException();
