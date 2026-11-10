@@ -297,7 +297,7 @@ public sealed class DomainEventMetaDataJsonStringConverter : JsonConverter<IRead
                 writer.WriteStringValue(date.ToString("O", CultureInfo.InvariantCulture));
                 break;
             case TimeOnly time:
-                writer.WriteStringValue(time.ToString("O", CultureInfo.InvariantCulture));
+                writer.WriteStringValue(time.ToTimeSpan().ToString("c", CultureInfo.InvariantCulture));
                 break;
             case TimeSpan span:
                 writer.WriteStringValue(span.ToString("c", CultureInfo.InvariantCulture));

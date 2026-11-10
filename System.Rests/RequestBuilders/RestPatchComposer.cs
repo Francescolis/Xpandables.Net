@@ -153,7 +153,7 @@ public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerConte
 			case DateTime date: writer.WriteStringValue(date); break;
 			case DateTimeOffset date: writer.WriteStringValue(date); break;
 			case DateOnly date: writer.WriteStringValue(date.ToString("O", CultureInfo.InvariantCulture)); break;
-			case TimeOnly time: writer.WriteStringValue(time.ToString("O", CultureInfo.InvariantCulture)); break;
+			case TimeOnly time: writer.WriteStringValue(time.ToTimeSpan().ToString("c", CultureInfo.InvariantCulture)); break;
 			default:
 				// Enums and every other type go through the application's metadata, which carries its naming policy.
 				JsonSerializer.Serialize(writer, value,
