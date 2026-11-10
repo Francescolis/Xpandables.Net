@@ -99,8 +99,8 @@ public sealed class PaginationRequestTests
 		await Assert.ThrowsAsync<CursorTokenException>(() =>
 			new AsyncPagedResult<int>(source, new TestJsonContext()).ExecuteAsync(httpContext));
 
-		Assert.DoesNotContain("problem", Body(httpContext), StringComparison.Ordinal);
-		Assert.NotEqual(StatusCodes.Status400BadRequest, httpContext.Response.StatusCode);
+		Assert.DoesNotContain("rfc9110", Body(httpContext), StringComparison.Ordinal);
+		Assert.Equal(StatusCodes.Status500InternalServerError, httpContext.Response.StatusCode);
 
 		static async IAsyncEnumerable<int> FailsAfterOneItem()
 		{
