@@ -47,7 +47,7 @@ public sealed class RegistrationLifetimeTests
 		async Task<string?> SendAsync(string correlation)
 		{
 			DefaultHttpContext context = new();
-			context.Request.Headers["traceparent"] = correlation;
+			context.Request.Headers["X-Correlation-Id"] = correlation;
 			string? seen = null;
 			await middleware.InvokeAsync(context, async _ =>
 			{

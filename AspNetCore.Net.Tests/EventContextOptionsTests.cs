@@ -5,12 +5,19 @@ using Microsoft.AspNetCore;
 public sealed class EventContextOptionsTests
 {
     [Fact]
-    public void DefaultCorrelationIdHeaderName_IsTraceParent()
+    public void DefaultCorrelationIdHeaderName_IsXCorrelationId()
     {
         var options = new EventContextOptions();
 
-        Assert.Equal("traceparent", options.CorrelationIdHeaderName);
+        Assert.Equal("X-Correlation-Id", options.CorrelationIdHeaderName);
     }
+
+    [Theory] // defect: traceparent, the trace context, was the default correlation header
+    [InlineData("traceparent")]
+    [InlineData("TraceParent")]
+    [InlineData(" ")]
+    public void CorrelationIdHeaderName_TraceParentOrBlank_IsRefused(string name) =>
+        Assert.ThrowsAny<ArgumentException>(() => new EventContextOptions { CorrelationIdHeaderName = name });
 
     [Fact]
     public void DefaultCausationIdHeaderName_IsXCausationId()

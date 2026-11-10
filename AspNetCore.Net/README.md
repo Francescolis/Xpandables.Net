@@ -370,7 +370,7 @@ builder.Services.AddXEventContextMiddleware();   // EventContextMiddleware, sing
 // Header names, read on each request (IOptionsMonitor: a change applies to the next request)
 builder.Services.Configure<EventContextOptions>(options =>
 {
-    options.CorrelationIdHeaderName = "traceparent";  // default
+    options.CorrelationIdHeaderName = "X-Correlation-Id";  // default; "traceparent" is refused
     options.CausationIdHeaderName = "X-Causation-Id"; // default
 });
 
@@ -380,18 +380,19 @@ app.UseXEventContextMiddleware();   // or UseXEventContextMiddleware<CustomEvent
 app.MapPost("/api/orders", (ICorrelationContextAccessor context) =>
 {
     string? correlationId = context.Current.CorrelationId;
-    // From the correlation header, else Activity.Current.Id (the W3C traceparent when the id format is W3C)
+    // From the correlation header, else the activity's trace id (32 hex), else a new GUID ("N")
 });
 ```
 
 For each request, `EventContextMiddleware` opens an `ICorrelationContextAccessor` scope holding:
 
-- the **correlation** identifier: the first value of the correlation header, else `Activity.Current?.Id`; it is echoed
-  in the response under the same header name;
+- the **correlation** identifier: the first value of the correlation header, else the trace id of `Activity.Current`
+  (32 hex digits, W3C id format), else a new GUID (`N` format) - never the `traceparent` trace context, which tracing
+  keeps separately; it is always echoed in the response under the same header name;
 - the **causation** identifier: the first value of the causation header, else `null`; it is not echoed.
 
 The identifiers are written to the event tables, whose columns hold 100 characters: a value longer than that, or with
-characters outside visible ASCII (spaces included), is ignored — the correlation falls back to `Activity.Current.Id`,
+characters outside visible ASCII (spaces included), is ignored — the correlation falls back to the activity's trace id or a new GUID,
 the causation is `null` — and is not echoed back.
 
 `UseXEventContextMiddleware()` / `UseXEventContextMiddleware<T>()` throw `InvalidOperationException` when the

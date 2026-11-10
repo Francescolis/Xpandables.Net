@@ -70,7 +70,7 @@ builder.Services
     .AddXMinimalEndpointRoutesGenerated()     // GENERATED: every IMinimalEndpointRoute, transient
     .AddXEventContextAccessor()               // ICorrelationContextAccessor (Xpandables.Events, transitive)
     .AddXEventContextMiddleware()             // EventContextMiddleware (singleton)
-    .Configure<EventContextOptions>(o => o.CorrelationIdHeaderName = "X-Correlation-Id"); // default "traceparent"
+    .Configure<EventContextOptions>(o => o.CorrelationIdHeaderName = "X-Correlation-Id"); // default; "traceparent" is refused
 
 builder.Services.AddSingleton(TimeProvider.System);   // validators/handlers take TimeProvider
 // IDataUnitOfWork is REQUIRED by the DataUnitOfWork behavior, e.g. (System.Data):
@@ -611,7 +611,7 @@ Composition: `Match(ok, fail)`, `Switch(ok, fail)`, `Map`, `Bind`, LINQ `Select`
 // registration: see §1 (AddXEventContextAccessor + AddXEventContextMiddleware + Configure<EventContextOptions>)
 public sealed record EventContextOptions   // namespace Microsoft.AspNetCore
 {
-    public string CorrelationIdHeaderName { get; set; } = "traceparent";
+    public string CorrelationIdHeaderName { get; set; } = "X-Correlation-Id";   // null, white space and "traceparent" throw ArgumentException
     public string CausationIdHeaderName { get; set; } = "X-Causation-Id";
 }
 public interface ICorrelationContextAccessor { CorrelationContext Current { get; } }        // namespace System
@@ -620,8 +620,8 @@ public readonly record struct CorrelationContext { public string? CorrelationId 
 app.MapGet("/whoami", (ICorrelationContextAccessor ctx) => Result.Success(ctx.Current.CorrelationId ?? ""));
 ```
 
-Per request: correlation = first value of the header, else `Activity.Current?.Id`; **echoed** in the response under the
-same header. Causation = header or null (not echoed). Values > 100 chars or outside visible ASCII are ignored.
+Per request: correlation = first value of the header, else the trace id of `Activity.Current` (32 hex), else a new GUID (`N`);
+always **echoed** in the response under the same header. Causation = header or null (not echoed). Values > 100 chars or outside visible ASCII are ignored.
 `accessor.BeginScope(new CorrelationContext { … })` (extension, requires `AsyncLocalCorrelationContextAccessor`) opens a
 scope manually (background work). Without Xpandables.Events: `services.AddSingleton<AsyncLocalCorrelationContextAccessor>()`
 + `services.AddSingleton<ICorrelationContextAccessor>(sp => sp.GetRequiredService<AsyncLocalCorrelationContextAccessor>())`.
