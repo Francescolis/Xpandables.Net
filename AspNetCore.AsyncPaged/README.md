@@ -7,7 +7,7 @@
 
 **ASP.NET Core integration for streaming large or paged datasets asynchronously as JSON — an `IResult`, an endpoint filter, and the extensions that wire them**
 
-[Overview](#-overview) • [Getting Started](#-getting-started) • [Streaming Responses](#-streaming-responses) • [Endpoint Filter](#-endpoint-filter) • [JSON Metadata](#-json-metadata-and-native-aot) • [Failures](#-failures-while-streaming)
+[Overview](#-overview) • [Getting Started](#-getting-started) • [Streaming Responses](#-streaming-responses) • [Endpoint Filter](#-endpoint-filter) • [Requests](#-pagination-requests) • [JSON Metadata](#-json-metadata-and-native-aot) • [Failures](#-failures-while-streaming)
 
 ---
 
@@ -23,7 +23,7 @@
   an endpoint into that result;
 - `WithXAsyncPagedSupport<…>()` — the extensions that add the filter to an endpoint or a route group.
 
-The package registers no service. It serializes through the `IJsonSerializerContext` registered by
+`AddXAsyncPaged()` registers a continuation-token protector over Data Protection and the page-size limits ([Pagination Requests](#-pagination-requests)). The package serializes through the `IJsonSerializerContext` registered by
 `AddXJsonSerializerOptions()` (Xpandables.AspNetCore.Net).
 
 ---
@@ -134,6 +134,36 @@ Both return the builder for chaining. They live in `Microsoft.Extensions.Depende
 
 ---
 
+## 🎫 Pagination Requests
+
+`AddXAsyncPaged(configureLimits?)` registers:
+
+- an `ICursorTokenProtector` over ASP.NET Core Data Protection (`AddDataProtection()`): continuation tokens are
+  authenticated and encrypted with the application's key ring, so a client can neither read nor forge a position (a
+  protector registered before the call is kept);
+- `PaginationLimits` as options (`IOptions<PaginationLimits>`; `MaxPageSize` 1000 and `DefaultPageSize` 50 by default).
+
+```csharp
+builder.Services.AddXAsyncPaged(limits => limits.MaxPageSize = 200);
+
+app.MapGet("/api/orders", (int? pageSize, string? continuationToken, AppDbContext db,
+        IOptions<PaginationLimits> limits, ICursorTokenProtector protector) =>
+    {
+        PageRequest page = Pagination.FromRequest(pageSize, continuationToken, limits.Value, protector);
+        return db.Orders
+            .Take(page.PageSize)
+            .ToAsyncPagedEnumerable(OrderCursor.WithAppliedToken(page.Token), new PaginationOptions { Protector = protector });
+    })
+   .WithXAsyncPagedSupport<Order>();
+```
+
+A `CursorTokenException` (a token that does not read, was altered, or was issued for another cursor) or a
+`PageSizeOutOfRangeException` (a page size of zero or less) is answered `400` with `application/problem+json`
+(`type`, `title`, `status`, `detail`) — thrown by the endpoint, the filter answers it; thrown by a deferred sequence when
+the result starts, the result answers it before writing anything. It is not rethrown.
+
+---
+
 ## 🧾 JSON Metadata and Native AOT
 
 `AsyncPagedResult<TResult>` serializes through the `IJsonSerializerContext` that `AddXJsonSerializerOptions()`
@@ -183,7 +213,7 @@ In every case the sequence is disposed before the exception leaves `ExecuteAsync
 | Namespace | Types |
 |-----------|-------|
 | `Microsoft.AspNetCore.Http` | `AsyncPagedResult<TResult>`, `AsyncPagedExtensions`, `AsyncPagedEndpointFilter<TResult>` |
-| `Microsoft.Extensions.DependencyInjection` | `AsyncPagedEndpointExtensions` (`WithXAsyncPagedSupport`) |
+| `Microsoft.Extensions.DependencyInjection` | `AsyncPagedEndpointExtensions` (`WithXAsyncPagedSupport`), `AsyncPagedServiceCollectionExtensions` (`AddXAsyncPaged`) |
 
 ---
 

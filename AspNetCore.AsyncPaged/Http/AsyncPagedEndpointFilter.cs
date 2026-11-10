@@ -21,6 +21,8 @@ namespace Microsoft.AspNetCore.Http;
 /// <summary>
 /// Provides an endpoint filter that transforms asynchronous paged enumerable results into typed paged response objects.
 /// </summary>
+/// <remarks>A <see cref="CursorTokenException"/> or a <see cref="PageSizeOutOfRangeException"/> thrown by the endpoint is
+/// answered 400 with problem details.</remarks>
 /// <typeparam name="TResult">The item type produced by the paged enumerable returned by the endpoint.</typeparam>
 public sealed class AsyncPagedEndpointFilter<TResult> : IEndpointFilter
 {
@@ -32,7 +34,22 @@ public sealed class AsyncPagedEndpointFilter<TResult> : IEndpointFilter
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(next);
 
-		object? result = await next(context).ConfigureAwait(false);
+		object? result;
+		try
+		{
+			result = await next(context).ConfigureAwait(false);
+		}
+		catch (CursorTokenException exception)
+			when (PaginationProblem.CanAnswer(context.HttpContext))
+		{
+			// A token or a page size the client sent, refused by Pagination.FromRequest or CursorOptions.ParseToken: a 400.
+			return new PaginationProblemResult(exception);
+		}
+		catch (PageSizeOutOfRangeException exception)
+			when (PaginationProblem.CanAnswer(context.HttpContext))
+		{
+			return new PaginationProblemResult(exception);
+		}
 
 		if (result is not IAsyncPagedEnumerable<TResult> paged)
 		{

@@ -31,7 +31,9 @@ namespace Microsoft.AspNetCore.Http;
 /// "application/json; charset=utf-8". The serializer flushes every 16 KB and before waiting for an item the sequence has
 /// not produced yet, so a sequence that waits after its first item (a database reader) starts the response there. A
 /// failure before the first flush is answered 500, with the content type this result set taken back and the headers set before it (a correlation id)
-/// kept, and rethrown for the result middleware; after it, the connection is aborted. The sequence is
+/// kept, and rethrown for the result middleware; a <see cref="CursorTokenException"/> or a <see cref="PageSizeOutOfRangeException"/>
+/// raised before anything is written (a deferred sequence reading the client's token) is answered 400 with problem
+/// details instead, and not rethrown; after the first flush, the connection is aborted. The sequence is
 /// disposed once its serialization ends, successfully or not. A context without metadata for
 /// <typeparamref name="TResult"/> fails the same way: the <see cref="InvalidOperationException"/> is answered 500 and
 /// rethrown, and the sequence is disposed.</remarks>
@@ -83,6 +85,17 @@ public sealed class AsyncPagedResult<TResult>(
 			await JsonSerializer
 				.SerializeAsyncPaged(pipeWriter, _results, typeInfo, cancellationToken)
 				.ConfigureAwait(false);
+		}
+		catch (CursorTokenException exception)
+			when (!cancellationToken.IsCancellationRequested && PaginationProblem.CanAnswer(httpContext))
+		{
+			// A deferred sequence read the client's token only now: a 400, answered here, never a server failure.
+			await PaginationProblem.WriteAsync(httpContext, exception).ConfigureAwait(false);
+		}
+		catch (PageSizeOutOfRangeException exception)
+			when (!cancellationToken.IsCancellationRequested && PaginationProblem.CanAnswer(httpContext))
+		{
+			await PaginationProblem.WriteAsync(httpContext, exception).ConfigureAwait(false);
 		}
 		catch (Exception)
 			when (!cancellationToken.IsCancellationRequested)
