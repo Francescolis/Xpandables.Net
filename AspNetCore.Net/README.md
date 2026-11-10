@@ -181,9 +181,9 @@ written as JSON.
 - any other return value passes through unchanged.
 
 A content type is set only for a response with a body (a 2xx other than 204, with a value): the one the endpoint
-declares for that status (`Produces…`),
-else the framework default. A `string` value is written as text (`text/plain; charset=utf-8`, unless a non-JSON type is
-declared; a declared `text/*` type without charset gets `charset=utf-8`), as minimal APIs write strings.
+declares for that status (`Produces…`), else the framework default. A `string` value is written as text
+(`text/plain; charset=utf-8`, unless a non-JSON type is declared; a declared `text/*` type without charset gets
+`charset=utf-8`), as minimal APIs write strings.
 
 It also rewrites the response metadata (OpenAPI): a `Result<T>` endpoint is described as returning `T` (`text/plain`
 for a string, unless a non-JSON type is declared), a `Result` endpoint as returning no body. The failure statuses depend on the endpoint: declare them

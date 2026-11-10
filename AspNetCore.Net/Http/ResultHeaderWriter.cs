@@ -112,7 +112,7 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 	/// <remarks>Shared with the MVC result filter (Xpandables.AspNetCore.Mvc).</remarks>
 	internal static bool CarriesBody(Result result) => result.IsSuccess && result.StatusCode != HttpStatusCode.NoContent;
 
-	/// <summary>Whether <paramref name="contentType"/> is JSON(<c>application/json</c> or a <c>+json</c> type).</summary>
+	/// <summary>Whether <paramref name="contentType"/> is JSON (<c>application/json</c> or a <c>+json</c> type).</summary>
 	internal static bool IsJson(string contentType) =>
 		MediaTypeHeaderValue.TryParse(contentType, out MediaTypeHeaderValue? mediaType)
 		&& (mediaType.MediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase)

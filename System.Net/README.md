@@ -197,8 +197,8 @@ services.AddTransient(typeof(Lazy<>), typeof(LazyResolved<>));
 ## ✅ Result Pattern
 
 A `Result` represents the outcome of an operation with an HTTP status code. Errors are captured as values rather than
-thrown. `IsSuccess` is true for 2xx, `IsInformational` for 1xx, and `IsFailure` for 4xx and 5xx;
-a redirect (3xx) is neither a success nor a failure.
+thrown. `IsSuccess` is true for 2xx, `IsInformational` for 1xx, and `IsFailure` for 4xx and 5xx; a redirect (3xx) is
+neither a success nor a failure.
 
 | Member | Description |
 |--------|-------------|

@@ -41,9 +41,27 @@ public sealed class StatusClassTests
 		Assert.Equal(failure, new Result { StatusCode = (HttpStatusCode)status }.IsFailure);
 	}
 
-	[Fact]
-	public void EnsureFailure_Redirect_Throws() =>
-		Assert.Throws<InvalidOperationException>(() => HttpStatusCode.Found.EnsureFailure());
+	[Theory]
+	[InlineData(100, true)]
+	[InlineData(200, true)]
+	[InlineData(302, true)]
+	[InlineData(399, true)]
+	[InlineData(400, false)]
+	[InlineData(599, false)]
+	public void EnsureFailure_ThrowsUnlessFourOrFiveHundreds(int status, bool throws)
+	{
+		HttpStatusCode code = (HttpStatusCode)status;
+		Action ensure = () => code.EnsureFailure();
+
+		if (throws)
+		{
+			Assert.Throws<InvalidOperationException>(ensure);
+		}
+		else
+		{
+			ensure();
+		}
+	}
 
 	[Fact]
 	public void EnsureSuccess_Redirect_DoesNotThrow() => HttpStatusCode.Found.EnsureSuccess();

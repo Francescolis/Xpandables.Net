@@ -261,9 +261,9 @@ public static class HttpStatusCodeExtensions
 		public bool IsValidationProblem => (int)statusCode is >= (int)HttpStatusCode.BadRequest and < (int)HttpStatusCode.InternalServerError;
 
 		/// <summary>
-		/// Throws an exception if the HTTP status code represents a failure.
+		/// Throws an exception if the HTTP status code represents a failure (4xx or 5xx).
 		/// </summary>
-		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code indicates a failure.</exception>
+		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code is 4xx or 5xx.</exception>
 		public void EnsureSuccess()
 		{
 			if (statusCode.IsFailure)
@@ -273,10 +273,10 @@ public static class HttpStatusCodeExtensions
 		}
 
 		/// <summary>
-		/// Returns the HTTP status code if it represents a successful response.
+		/// Returns the HTTP status code unless it represents a failure (4xx or 5xx).
 		/// </summary>
-		/// <returns>The HTTP status code that indicates a successful response.</returns>
-		/// <exception cref="InvalidOperationException">Thrown if the current HTTP status code indicates a failure.</exception>
+		/// <returns>The HTTP status code: a 1xx, 2xx or 3xx code.</returns>
+		/// <exception cref="InvalidOperationException">Thrown if the current HTTP status code is 4xx or 5xx.</exception>
 		public HttpStatusCode Success()
 		{
 			if (statusCode.IsFailure)
