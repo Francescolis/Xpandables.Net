@@ -348,7 +348,7 @@ Wire shape (`Content-Type: application/problem+json`, `Cache-Control: no-cache, 
   "status": 400,
   "detail": "…status text…",
   "instance": "/accounts",
-  "errors": { "BirthDate": ["Must be at least 18 years old."], "Email": ["The Email field is not a valid e-mail address."] }
+  "errors": { "birthDate": ["Must be at least 18 years old."], "email": ["The Email field is not a valid e-mail address."] }
 }
 ```
 

@@ -35,6 +35,7 @@ public sealed partial class ValidatorGenerator
 		private const string DisplayAttributeName = "System.ComponentModel.DataAnnotations.DisplayAttribute";
 		private const string ReplacesAttributeValidationName = "System.ComponentModel.DataAnnotations.ReplacesAttributeValidationAttribute";
 		private const string RunsAfterFailedAttributesName = "System.ComponentModel.DataAnnotations.RunsAfterFailedAttributesAttribute";
+		private const string JsonPropertyNameAttributeName = "System.Text.Json.Serialization.JsonPropertyNameAttribute";
 
 		private static readonly SymbolDisplayFormat NameFormat = SymbolDisplayFormat.FullyQualifiedFormat;
 
@@ -270,6 +271,7 @@ public sealed partial class ValidatorGenerator
 			string typeName = type.ToDisplayString();
 			List<PropertyModel> properties = [];
 			HashSet<string> seen = new(StringComparer.Ordinal);
+			List<JsonNameModel> jsonNames = [];
 
 			// The most derived type first, declaration order within a type, each name once (the most derived
 			// declaration): the properties Validator.TryValidateObject sees through TypeDescriptor (a parity test checks it).
@@ -286,6 +288,11 @@ public sealed partial class ValidatorGenerator
 					}
 
 					List<AttributeData> attributes = PropertyAttributes(property);
+					if (JsonName(attributes) is { } jsonName)
+					{
+						jsonNames.Add(new JsonNameModel(property.Name, jsonName));
+					}
+
 					bool own = SymbolEqualityComparer.Default.Equals(current, type);
 					List<string> rules = [];
 					foreach (AttributeData attribute in attributes.Where(attribute => Symbols.DerivesFrom(attribute.AttributeClass, known.ValidationAttribute)))
@@ -341,7 +348,18 @@ public sealed partial class ValidatorGenerator
 				properties.ToEquatableArray(),
 				typeRules.ToEquatableArray(),
 				validatable,
-				Usage.SuppressedIds(type));
+				Usage.SuppressedIds(type),
+				jsonNames.ToEquatableArray());
+		}
+
+		/// <summary>The JSON name of a property's <c>[JsonPropertyName]</c>, if it has one.</summary>
+		private static string? JsonName(List<AttributeData> attributes)
+		{
+			AttributeData? attribute = attributes.FirstOrDefault(static attribute => attribute.AttributeClass?.ToDisplayString() == JsonPropertyNameAttributeName);
+
+			return attribute is { ConstructorArguments.Length: 1 } && attribute.ConstructorArguments[0].Value is string { Length: > 0 } name
+				? name
+				: null;
 		}
 
 		/// <summary>A property's attributes, with those its overridden declarations pass on (inheritable, and only when

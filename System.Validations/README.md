@@ -163,6 +163,17 @@ reflection:
 - The generated validators are `internal sealed` classes in `System.ComponentModel.DataAnnotations.Generated`; they
   call `GeneratedValidation`, a public helper that is not meant to be called directly.
 
+### Error keys
+
+The keys of validation errors are the JSON names the client sent. The generated attribute validator names a property
+with `[JsonPropertyName]` by its JSON path (`$.order_reference`), which is kept as written; any other member name goes
+through the naming policy of the application's JSON options (camelCase by default: `CustomerName` → `customerName`,
+`Lines[0].Quantity` → `lines[0].quantity`). A hand-written validator names a `[JsonPropertyName]` member the same way:
+
+```csharp
+[new ValidationResult("The reference is taken.", ["$.order_reference"])]
+```
+
 ### Messages
 
 The framework's attribute messages are English only. A generated validator asks the `IValidationMessageProvider`

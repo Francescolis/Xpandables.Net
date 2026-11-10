@@ -19,10 +19,12 @@ using System.Events.DomainEvents;
 using System.Net;
 using System.Reflection;
 using System.Results;
+using System.Text.Json;
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Microsoft.AspNetCore.Http;
 
@@ -117,6 +119,23 @@ internal static class HttpResultContext
 			: statusCode;
 	}
 
+	/// <summary>The policy of the validation error keys: the <see cref="JsonSerializerOptions.PropertyNamingPolicy"/> of the
+	/// registered <see cref="Microsoft.AspNetCore.Http.Json.JsonOptions"/> (camelCase, the web default), the names as
+	/// declared when the application set it to <see langword="null"/>; <see langword="null"/> (camelCase) without
+	/// options.</summary>
+	internal static JsonNamingPolicy? NamingPolicy(HttpContext context) =>
+		context.RequestServices.GetService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>() is { } options
+			? options.Value.SerializerOptions.PropertyNamingPolicy ?? DeclaredNamePolicy.Instance
+			: null;
+
+	/// <summary>The names as declared: the JSON options' <see langword="null"/> policy.</summary>
+	private sealed class DeclaredNamePolicy : JsonNamingPolicy
+	{
+		internal static readonly DeclaredNamePolicy Instance = new();
+
+		public override string ConvertName(string name) => name;
+	}
+
 	private static Result FromException(Exception exception, HttpStatusCode statusCode, HttpContext context)
 	{
 		IHttpStatusCodeExtension statusTexts = StatusCodeExtension(context);
@@ -127,8 +146,10 @@ internal static class HttpResultContext
 		// status the application chose.
 		if (exception is ResultException or ValidationException)
 		{
-			return exception
-				.ToResult()
+			Result converted = exception is ValidationException validation
+				? validation.ToResult(NamingPolicy(context))
+				: exception.ToResult();
+			return converted
 				.WithStatusCode(statusCode)
 				.WithTitle(title)
 				.WithDetail(statusTexts.GetDetail(statusCode))

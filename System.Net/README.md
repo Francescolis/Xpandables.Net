@@ -654,6 +654,9 @@ ValidationException ex = validationResults.ToValidationException();
 // an empty sequence → InvalidOperationException
 ```
 
+`ToResult()` of validation results or of a `ValidationException` keys the errors by JSON name: a member path goes
+through the `JsonNamingPolicy` passed (`null`: camelCase), a JSON path (`$.name`) is kept as written after `$.`.
+
 ---
 
 ## 🧭 Type resolution by name

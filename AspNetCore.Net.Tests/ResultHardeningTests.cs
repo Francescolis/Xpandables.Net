@@ -22,6 +22,7 @@ using System.Events.DomainEvents;
 using System.Net;
 using System.Results;
 using System.Text;
+using System.Text.Json.Serialization;
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -279,6 +280,56 @@ public sealed class ResultHardeningTests
 		Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
 		Assert.Equal("1", context.Response.Headers["X-Sent"]);
 		Assert.Equal(string.Empty, await BodyAsync(context));
+	}
+
+	[Fact] // the keys are the JSON names the client sent, a [JsonPropertyName] winning
+	public async Task Validator_ErrorKeys_AreTheJsonNames()
+	{
+		DefaultHttpContext context = Context(services => services.AddXAspNetCoreNetTestsValidators().AddXValidatorProvider());
+		ResultEndpointValidator sut = new(context.RequestServices.GetRequiredService<IValidatorProvider>());
+
+		object? outcome = await sut.ValidateAsync(
+			new DefaultEndpointFilterInvocationContext(context, new JsonNamedOrder()),
+			static _ => ValueTask.FromResult<object?>("endpoint"));
+		await Assert.IsAssignableFrom<IResult>(outcome).ExecuteAsync(context);
+
+		string body = await BodyAsync(context);
+		Assert.Contains("\"order_reference\":[", body, StringComparison.Ordinal);
+		Assert.Contains("\"customerName\":[", body, StringComparison.Ordinal);
+		Assert.Contains("\"lines[0].quantity\":[", body, StringComparison.Ordinal);
+	}
+
+	[Theory] // the mediator's validation exception answers with the same keys; a null policy keeps the declared names
+	[InlineData(true, "customerName")]
+	[InlineData(false, "CustomerName")]
+	public async Task Middleware_ValidationException_KeysFollowTheJsonOptions(bool camelCase, string key)
+	{
+		DefaultHttpContext context = Context(services => services.Configure<Microsoft.AspNetCore.Http.Json.JsonOptions>(options =>
+		{
+			if (!camelCase)
+			{
+				options.SerializerOptions.PropertyNamingPolicy = null;
+			}
+		}));
+
+		await MiddlewareAsync(context, _ => throw new MultipleValidationException([new ValidationResult("required", ["CustomerName"])]));
+
+		Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+		Assert.Contains($"\"{key}\":[", await BodyAsync(context), StringComparison.Ordinal);
+	}
+
+	public sealed record JsonNamedOrder : IRequiresValidation
+	{
+		[Required, JsonPropertyName("order_reference")] public string? Reference { get; init; }
+
+		[Required] public string? CustomerName { get; init; }
+	}
+
+	[RunsAfterFailedAttributes]
+	public sealed class JsonNamedOrderLines : Validator<JsonNamedOrder>
+	{
+		public override IReadOnlyCollection<ValidationResult> Validate(JsonNamedOrder instance) =>
+			[new ValidationResult("The quantity must be positive.", ["Lines[0].Quantity"])];
 	}
 
 	private sealed class FixedMapper(HttpStatusCode statusCode) : IExceptionStatusMapper

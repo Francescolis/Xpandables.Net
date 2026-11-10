@@ -84,7 +84,7 @@ public sealed class EndpointValidatorPassTests
 			? (Result)response.GetType().GetProperty("Result")!.GetValue(response)!
 			: throw new InvalidOperationException();
 		Assert.Equal(HttpStatusCode.Conflict, failure.StatusCode);
-		Assert.Equal(["Id", "Name"], failure.Errors.Select(static entry => entry.Key));
+		Assert.Equal(["id", "Name"], failure.Errors.Select(static entry => entry.Key));
 	}
 
 	[Fact]

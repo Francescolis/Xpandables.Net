@@ -268,6 +268,9 @@ app.MapPost("/api/orders", (CreateOrder request) => Result.Created(request))
 request (`AddXResultEndpointValidator()` registers `ResultEndpointValidator`, scoped, with the validator provider and
 the default header writer; `AddXResultEndpointValidator<T>()` replaces it).
 
+Error keys follow the `PropertyNamingPolicy` of the registered `JsonOptions` (camelCase by default; a `null` policy keeps
+the declared names), as do those of a `ValidationException` answered by the middleware.
+
 `ResultEndpointValidator` validates each `IRequiresValidation` argument before the endpoint runs:
 
 - A failure — with or without member errors, a `ValidationException`, or a `ResultException` with its own status —

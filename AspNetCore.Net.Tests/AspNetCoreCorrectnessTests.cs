@@ -400,7 +400,7 @@ public sealed class AspNetCoreCorrectnessTests
 
 		string body = await ExecuteAsync(outcome, context);
 		Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
-		Assert.Contains("\"Name\":[\"Name is required.\"]", body, StringComparison.Ordinal);
+		Assert.Contains("\"name\":[\"Name is required.\"]", body, StringComparison.Ordinal);
 	}
 
 	[Fact]

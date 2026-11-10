@@ -71,6 +71,29 @@ public static class GeneratedValidation
 		}
 	}
 
+	/// <summary>The results with each member name passed through <paramref name="memberName"/>: the generated validator of a
+	/// type with <c>[JsonPropertyName]</c> properties names them by their JSON path (<c>$.json_name</c>).</summary>
+	/// <param name="errors">The failures, or <see langword="null"/> when there are none.</param>
+	/// <param name="memberName">The conversion of a member name.</param>
+	/// <returns>The renamed results; empty when there are no failures.</returns>
+	public static IReadOnlyCollection<ValidationResult> Rename(ICollection<ValidationResult>? errors, Func<string, string> memberName)
+	{
+		ArgumentNullException.ThrowIfNull(memberName);
+
+		if (errors is null)
+		{
+			return [];
+		}
+
+		List<ValidationResult> renamed = new(errors.Count);
+		foreach (ValidationResult error in errors)
+		{
+			renamed.Add(new ValidationResult(error.ErrorMessage, [.. error.MemberNames.Select(memberName)]));
+		}
+
+		return renamed;
+	}
+
 	// The provider's message for an attribute without its own; the provider is resolved on failure only.
 	private static ValidationResult Localized(ValidationResult failure, ValidationAttribute attribute, ValidationContext context) =>
 		attribute.ErrorMessage is null

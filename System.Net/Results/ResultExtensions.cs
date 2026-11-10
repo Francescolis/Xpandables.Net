@@ -37,12 +37,14 @@ public static partial class ResultExtensions
 	/// Converts a collection of validation results into a structured Result object that represents a bad request.
 	/// </summary>
 	/// <remarks>Throws an ArgumentNullException if the validations parameter is null and an
-	/// ArgumentOutOfRangeException if the collection is empty. This method is intended for use in API scenarios where
-	/// validation errors need to be returned in a standardized format.</remarks>
+	/// ArgumentOutOfRangeException if the collection is empty. The error keys are the JSON names of the members (see
+	/// <see cref="ValidationResultExtensions"/>).</remarks>
 	/// <param name="validations">The collection of validation results to be processed. Cannot be null or empty.</param>
+	/// <param name="namingPolicy">The policy of the member names; <see langword="null"/> applies
+	/// <see cref="JsonNamingPolicy.CamelCase"/>, the ASP.NET Core web default.</param>
 	/// <returns>A Result object that encapsulates the bad request status, including a title, detail message, and any associated
 	/// validation errors.</returns>
-	public static Result ToResult(this IEnumerable<ValidationResult> validations)
+	public static Result ToResult(this IEnumerable<ValidationResult> validations, JsonNamingPolicy? namingPolicy = null)
 	{
 		ArgumentNullException.ThrowIfNull(validations);
 		if (!validations.Any())
@@ -50,7 +52,7 @@ public static partial class ResultExtensions
 			throw new ArgumentOutOfRangeException(nameof(validations), "Validations cannot be empty.");
 		}
 
-		var elements = validations.ToElementCollection();
+		var elements = validations.ToElementCollection(namingPolicy);
 		return Result
 			.Failure()
 			.WithTitle(ValidationErrorsTitle)
@@ -65,21 +67,23 @@ public static partial class ResultExtensions
 	/// ArgumentOutOfRangeException if the validation result indicates success, meaning there are no validation errors to
 	/// report.</remarks>
 	/// <param name="exception">The ValidationException to convert. Cannot be null and must contain validation errors.</param>
+	/// <param name="namingPolicy">The policy of the member names; <see langword="null"/> applies
+	/// <see cref="JsonNamingPolicy.CamelCase"/>.</param>
 	/// <returns>A Result object representing the failure state, including the HTTP status code, a title indicating validation
 	/// errors, and a collection of validation error details.</returns>
-	public static Result ToResult(this ValidationException exception)
+	public static Result ToResult(this ValidationException exception, JsonNamingPolicy? namingPolicy = null)
 	{
 		ArgumentNullException.ThrowIfNull(exception);
 
 		if (exception is MultipleValidationException multiEx)
 		{
-			return multiEx.ValidationResults.ToResult();
+			return multiEx.ValidationResults.ToResult(namingPolicy);
 		}
 
 		ArgumentOutOfRangeException.ThrowIfEqual(exception.ValidationResult, ValidationResult.Success);
 
 		HttpStatusCode statusCode = exception.GetHttpStatusCode();
-		var elements = exception.ValidationResult.ToElementCollection();
+		var elements = exception.ValidationResult.ToElementCollection(namingPolicy);
 
 		return Result
 			.Failure(statusCode)

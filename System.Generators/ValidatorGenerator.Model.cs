@@ -30,6 +30,11 @@ public sealed partial class ValidatorGenerator
 	/// <param name="Attributes">The C# expressions that build the property's validation attributes.</param>
 	private sealed record PropertyModel(string Name, DisplayModel? Display, EquatableArray<string> Attributes);
 
+	/// <summary>A property named otherwise in JSON (<c>[JsonPropertyName]</c>).</summary>
+	/// <param name="Property">The property name.</param>
+	/// <param name="JsonName">Its JSON name.</param>
+	private sealed record JsonNameModel(string Property, string JsonName);
+
 	/// <summary>A type that gets a generated attribute validator.</summary>
 	/// <param name="FullName">The fully qualified type name (<c>global::…</c>).</param>
 	/// <param name="ClassName">The generated validator's class name.</param>
@@ -39,6 +44,7 @@ public sealed partial class ValidatorGenerator
 	/// <param name="TypeAttributes">The C# expressions that build the type's validation attributes.</param>
 	/// <param name="IsValidatableObject">Whether the type implements <c>IValidatableObject</c>.</param>
 	/// <param name="SuppressedIds">The ids a reference to the type raises (see <c>Usage.SuppressedIds</c>).</param>
+	/// <param name="JsonNames">The properties named otherwise in JSON: their members are renamed to <c>$.json_name</c>.</param>
 	private sealed record ValidatedTypeModel(
 		string FullName,
 		string ClassName,
@@ -47,7 +53,8 @@ public sealed partial class ValidatorGenerator
 		EquatableArray<PropertyModel> Properties,
 		EquatableArray<string> TypeAttributes,
 		bool IsValidatableObject,
-		EquatableArray<string> SuppressedIds);
+		EquatableArray<string> SuppressedIds,
+		EquatableArray<JsonNameModel> JsonNames);
 
 	/// <summary>A validator class, for one validated type it implements <c>IValidator&lt;T&gt;</c> for.</summary>
 	/// <param name="Argument">The validated type (<c>global::…</c>).</param>

@@ -528,6 +528,27 @@ public sealed class ValidatorGeneratorTests
 		Assert.Contains("validator is global::App.AAudit || validator is global::App.ZAudit;", run.Output, StringComparison.Ordinal);
 	}
 
+	[Fact] // a [JsonPropertyName] member is named by its JSON path
+	public void JsonNamedProperty_IsRenamedToItsJsonPath()
+	{
+		GeneratorRun run = Run(Usings + """
+			using System.Text.Json.Serialization;
+
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required, JsonPropertyName("order_reference")] public string? Reference { get; set; }
+				[Required] public string? Customer { get; set; }
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.Contains("\"Reference\" => \"$.order_reference\",", run.Output, StringComparison.Ordinal);
+		Assert.Contains("global::System.ComponentModel.DataAnnotations.GeneratedValidation.Rename(errors, MemberName)", run.Output, StringComparison.Ordinal);
+		Assert.DoesNotContain("\"Customer\" =>", run.Output, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void OneMarkedValidatorOfTwoTypes_IsRecognizedByEachAttributeValidator()
 	{

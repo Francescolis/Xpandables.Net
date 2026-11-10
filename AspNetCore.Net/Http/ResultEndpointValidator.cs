@@ -17,6 +17,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Results;
+using System.Text.Json;
 
 using Microsoft.AspNetCore.Http;
 
@@ -63,6 +64,7 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 		int count)
 	{
 		IList<object?> values = context.Arguments;
+		JsonNamingPolicy? namingPolicy = HttpResultContext.NamingPolicy(context.HttpContext);
 
 		// The validators receive RequestAborted, so a validator that queries a database stops once the client has
 		// gone away. Every validator is resolved before any runs: a missing one fails before a validation has run.
@@ -78,7 +80,7 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 				Argument = argument,
 				Validator = validatorProvider.GetRequiredValidator(argumentType),
 			};
-			failure = await ApplyValidationAsync(descriptor, null, context.HttpContext.RequestAborted).ConfigureAwait(false);
+			failure = await ApplyValidationAsync(descriptor, null, namingPolicy, context.HttpContext.RequestAborted).ConfigureAwait(false);
 		}
 		else
 		{
@@ -86,7 +88,7 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 			failure = null;
 			foreach (ValidatorDescriptor descriptor in validators)
 			{
-				failure = await ApplyValidationAsync(descriptor, failure, context.HttpContext.RequestAborted).ConfigureAwait(false);
+				failure = await ApplyValidationAsync(descriptor, failure, namingPolicy, context.HttpContext.RequestAborted).ConfigureAwait(false);
 			}
 		}
 
@@ -112,6 +114,7 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 	private static async ValueTask<Result?> ApplyValidationAsync(
 		ValidatorDescriptor descriptor,
 		Result? failure,
+		JsonNamingPolicy? namingPolicy,
 		CancellationToken cancellationToken)
 	{
 		try
@@ -122,11 +125,11 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 				.ValidateAsync(descriptor.Argument, cancellationToken)
 				.ConfigureAwait(false);
 
-			return validationResults.Count == 0 ? failure : Combine(failure, validationResults.ToResult());
+			return validationResults.Count == 0 ? failure : Combine(failure, validationResults.ToResult(namingPolicy));
 		}
 		catch (ValidationException validationException)
 		{
-			return Combine(failure, validationException.ToResult());
+			return Combine(failure, validationException.ToResult(namingPolicy));
 		}
 		catch (ResultException executionException)
 		{
