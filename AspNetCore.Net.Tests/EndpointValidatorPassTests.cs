@@ -54,6 +54,23 @@ public sealed class EndpointValidatorPassTests
 	}
 
 	[Fact]
+	public void NoValidatedArgument_ReturnsTheEndpointsOwnTask()
+	{
+		using ServiceProvider services = Services();
+		using IServiceScope scope = services.CreateScope();
+		var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+		var pending = new TaskCompletionSource<object?>();
+		ValueTask<object?> endpointTask = new(pending.Task);
+
+		ValueTask<object?> returned = scope.ServiceProvider.GetRequiredService<IResultEndpointValidator>()
+			.ValidateAsync(new DefaultEndpointFilterInvocationContext(context, 42, "text"), _ => endpointTask);
+
+		// Pending, and the very task of the endpoint: the filter has no state machine of its own.
+		Assert.False(returned.IsCompleted);
+		Assert.Equal(endpointTask, returned);
+	}
+
+	[Fact]
 	public async Task TwoInvalidArguments_AreMerged_TheSpecificStatusKept()
 	{
 		using ServiceProvider services = Services();

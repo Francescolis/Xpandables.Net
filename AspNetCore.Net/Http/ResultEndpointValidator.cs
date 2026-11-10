@@ -33,7 +33,7 @@ namespace Microsoft.AspNetCore.Http;
 public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider) : IResultEndpointValidator
 {
 	/// <inheritdoc/>
-	public async ValueTask<object?> ValidateAsync(
+	public ValueTask<object?> ValidateAsync(
 		EndpointFilterInvocationContext context,
 		EndpointFilterDelegate nextDelegate)
 	{
@@ -52,10 +52,17 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 			}
 		}
 
-		if (count == 0)
-		{
-			return await nextDelegate(context).ConfigureAwait(false);
-		}
+		// Nothing to validate: the endpoint's own task, without a state machine of this filter.
+		return count == 0 ? nextDelegate(context) : ValidateCoreAsync(context, nextDelegate, first, count);
+	}
+
+	private async ValueTask<object?> ValidateCoreAsync(
+		EndpointFilterInvocationContext context,
+		EndpointFilterDelegate nextDelegate,
+		int first,
+		int count)
+	{
+		IList<object?> values = context.Arguments;
 
 		// The validators receive RequestAborted, so a validator that queries a database stops once the client has
 		// gone away. Every validator is resolved before any runs: a missing one fails before a validation has run.

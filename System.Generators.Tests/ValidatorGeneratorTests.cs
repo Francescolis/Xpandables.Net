@@ -89,8 +89,228 @@ public sealed class ValidatorGeneratorTests
 			}
 			""", "App");
 
-		Assert.Empty(run.Errors);
+		Diagnostic diagnostic = Assert.Single(run.Result.Diagnostics);
+		Assert.Equal("XVA004", diagnostic.Id);
+		Assert.All(run.Errors, e => Assert.Equal("XVA004", e.Id));
 		Assert.DoesNotContain("AttributeValidator", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ValidatedTypeWithoutRulesOrValidator_ReportsXVA004()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation;
+			""", "App");
+
+		Diagnostic diagnostic = Assert.Single(run.Result.Diagnostics, d => d.Id == "XVA004");
+		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Contains("Order", diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains(diagnostic.Location.SourceTree, run.Compilation.SyntaxTrees);
+	}
+
+	[Fact]
+	public void ValidatedTypeWithAValidator_DoesNotReportXVA004()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation;
+
+			public sealed class OrderRules : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		Assert.DoesNotContain(run.Result.Diagnostics, d => d.Id == "XVA004");
+	}
+
+	[Fact]
+	public void ReplacingValidator_TheAttributeValidatorIsNotRegistered()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Range(1, 9)] public int Rank { get; set; }
+			}
+
+			[ReplacesAttributeValidation]
+			public sealed class OrderRules : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		Assert.Contains("AddXValidator<global::App.Order, global::App.OrderRules>", run.Output, StringComparison.Ordinal);
+		Assert.DoesNotContain("AddXValidator<global::App.Order, global::System.ComponentModel.DataAnnotations.Generated.", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ExcludedValidator_ValidatesTheType_NoXVA004AndNoRegistration()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class ExcludeFromRegistrationAttribute : System.Attribute;
+
+			public sealed class Order : IRequiresValidation;
+
+			[ExcludeFromRegistration]
+			public sealed class OrderRules : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		Assert.DoesNotContain(run.Result.Diagnostics, d => d.Id == "XVA004");
+		Assert.DoesNotContain("global::App.OrderRules", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ReplacingValidator_UnbuildableAttribute_NoXVA003AndCompiles()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				private sealed class OddAttribute : ValidationAttribute
+				{
+					public override bool IsValid(object? value) => true;
+				}
+
+				[Odd] public string? Name { get; set; }
+			}
+
+			[ReplacesAttributeValidation]
+			public sealed class OrderRules : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		Assert.DoesNotContain(run.Result.Diagnostics, d => d.Id == "XVA003");
+		Assert.Empty(run.Errors);
+		Assert.Contains("AddXValidator<global::App.Order, global::App.OrderRules>", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ReplacesAttribute_IsInherited_ByDerivedValidators()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Range(1, 9)] public int Rank { get; set; }
+			}
+
+			[ReplacesAttributeValidation]
+			public abstract class BaseRules : Validator<Order>;
+
+			public sealed class OrderRules : BaseRules
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		Assert.Contains("AddXValidator<global::App.Order, global::App.OrderRules>", run.Output, StringComparison.Ordinal);
+		Assert.DoesNotContain("AddXValidator<global::App.Order, global::System.ComponentModel.DataAnnotations.Generated.", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ReplacingValidatorOfTwoTypes_ReplacesBoth()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Range(1, 9)] public int Rank { get; set; }
+			}
+
+			public sealed class Line : IRequiresValidation
+			{
+				[Range(1, 9)] public int Rank { get; set; }
+			}
+
+			[ReplacesAttributeValidation]
+			public sealed class Rules : Validator<Order>, IValidator<Line>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+				public IReadOnlyCollection<ValidationResult> Validate(Line instance) => [];
+				public ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(Line instance, System.Threading.CancellationToken cancellationToken = default) => new(Validate(instance));
+			}
+			""", "App");
+
+		Assert.Contains("AddXValidator<global::App.Order, global::App.Rules>", run.Output, StringComparison.Ordinal);
+		Assert.Contains("AddXValidator<global::App.Line, global::App.Rules>", run.Output, StringComparison.Ordinal);
+		Assert.DoesNotContain(run.Output.Split('\n').Where(line => line.Contains("AddXValidator<", StringComparison.Ordinal)), line => line.Contains("Generated.", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public void RuleOnlyOnAnInternalProperty_ReportsXVA004()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required] internal string? Name { get; set; }
+			}
+			""", "App");
+
+		Assert.Single(run.Result.Diagnostics, d => d.Id == "XVA004");
+	}
+
+	[Fact]
+	public void PrivateValidatorOfARuleLessType_ReportsXVA001AndXVA004()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation;
+
+			public static class Holder
+			{
+				private sealed class Hidden : Validator<Order>
+				{
+					public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+				}
+			}
+			""", "App");
+
+		// The private validator is not registered (XVA001), so nothing registered validates the type: both are reported.
+		Assert.Single(run.Result.Diagnostics, d => d.Id == "XVA001");
+		Assert.Single(run.Result.Diagnostics, d => d.Id == "XVA004");
+	}
+
+	[Fact]
+	public void ExcludedReplacingValidator_StillReplacesTheAttributeValidator()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class ExcludeFromRegistrationAttribute : System.Attribute;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Range(1, 9)] public int Rank { get; set; }
+			}
+
+			[ExcludeFromRegistration, ReplacesAttributeValidation]
+			public sealed class OrderRules : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		Assert.DoesNotContain("AddXValidator<global::App.Order,", run.Output, StringComparison.Ordinal);
+		Assert.DoesNotContain("global::App.OrderRules", run.Output, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -283,6 +503,88 @@ public sealed class ValidatorGeneratorTests
 			""", "App");
 
 		Assert.Contains(run.Result.Diagnostics, d => d.Id == "XVA002" && d.GetMessage().Contains("AnyRule", StringComparison.Ordinal));
+		Assert.DoesNotContain(run.Result.Diagnostics, d => d.Id == "XVA004");
+	}
+
+	[Fact]
+	public void GenericReplacingValidator_ReplacesTheAttributeValidatorOfItsClosedType()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Range(1, 9)] public int Rank { get; set; }
+			}
+
+			[ReplacesAttributeValidation]
+			public sealed class AnyRule<T> : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		Assert.DoesNotContain("AddXValidator<global::App.Order, global::System.ComponentModel.DataAnnotations.Generated.", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ExcludedCompositeValidator_DoesNotCountAsValidating()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class ExcludeFromRegistrationAttribute : System.Attribute;
+
+			public sealed class Order : IRequiresValidation;
+
+			[ExcludeFromRegistration]
+			public sealed class Composite : ICompositeValidator<Order>
+			{
+				public IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		Assert.Single(run.Result.Diagnostics, d => d.Id == "XVA004");
+	}
+
+	[Fact]
+	public void RuleLessGenericType_DoesNotReportXVA004()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Box<T> : IRequiresValidation;
+			""", "App");
+
+		Assert.DoesNotContain(run.Result.Diagnostics, d => d.Id == "XVA004");
+	}
+
+	[Fact]
+	public void RuleLessPrivateNestedType_DoesNotReportXVA004()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public static class Holder
+			{
+				private sealed class Hidden : IRequiresValidation;
+			}
+			""", "App");
+
+		Assert.DoesNotContain(run.Result.Diagnostics, d => d.Id == "XVA004");
+	}
+
+	[Fact]
+	public void PositionalRecordParameterAttribute_ReportsXVA004WithThePropertyHint()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed record R([Required] string Name) : IRequiresValidation;
+			""", "App");
+
+		Diagnostic diagnostic = Assert.Single(run.Result.Diagnostics, d => d.Id == "XVA004");
+		Assert.Contains("[property:", diagnostic.GetMessage(), StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -546,6 +848,25 @@ public sealed class ValidatorGeneratorTests
 			public sealed class OrderRule : Validator<Order>
 			{
 				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+
+			public sealed class Bare : IRequiresValidation;
+
+			public sealed class BareRule : Validator<Bare>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Bare instance) => [];
+			}
+
+			public sealed class Box<T> : IRequiresValidation;
+
+			public sealed class ExcludeFromRegistrationAttribute : System.Attribute;
+
+			public sealed class Plain : IRequiresValidation;
+
+			[ExcludeFromRegistration]
+			public sealed class PlainRules : Validator<Plain>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Plain instance) => [];
 			}
 			""", "App");
 		GeneratorDriver driver = CSharpGeneratorDriver.Create(

@@ -36,6 +36,10 @@ namespace System.ComponentModel.DataAnnotations
         System.Linq.Expressions.Expression<System.Func<TSource, bool>> Expression { get; }
         bool IsSatisfiedBy(TSource source);
     }
+    public interface IValidationMessageProvider
+    {
+        string? GetMessage(System.ComponentModel.DataAnnotations.ValidationAttribute attribute, System.ComponentModel.DataAnnotations.ValidationContext context);
+    }
     public interface IValidator
     {
         int Order { get; }
@@ -60,6 +64,11 @@ namespace System.ComponentModel.DataAnnotations
     {
         System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult> Validate(TArgument instance);
         System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult>> ValidateAsync(TArgument instance, System.Threading.CancellationToken cancellationToken = default);
+    }
+    [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple=false, Inherited=true)]
+    public sealed class ReplacesAttributeValidationAttribute : System.Attribute
+    {
+        public ReplacesAttributeValidationAttribute() { }
     }
     public abstract class Specification : System.IEquatable<System.ComponentModel.DataAnnotations.Specification>
     {

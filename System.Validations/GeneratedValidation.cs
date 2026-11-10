@@ -44,7 +44,7 @@ public static class GeneratedValidation
 
 		if (required?.GetValidationResult(value, context) is { } missing)
 		{
-			(errors ??= new List<ValidationResult>()).Add(missing);
+			(errors ??= new List<ValidationResult>()).Add(Localized(missing, required, context));
 			return;
 		}
 
@@ -52,7 +52,7 @@ public static class GeneratedValidation
 		{
 			if (!ReferenceEquals(attribute, required) && attribute.GetValidationResult(value, context) is { } failure)
 			{
-				(errors ??= new List<ValidationResult>()).Add(failure);
+				(errors ??= new List<ValidationResult>()).Add(Localized(failure, attribute, context));
 			}
 		}
 	}
@@ -70,4 +70,13 @@ public static class GeneratedValidation
 			}
 		}
 	}
+
+	// The provider's message for an attribute without its own; the provider is resolved on failure only.
+	private static ValidationResult Localized(ValidationResult failure, ValidationAttribute attribute, ValidationContext context) =>
+		attribute.ErrorMessage is null
+		&& attribute.ErrorMessageResourceType is null
+		&& context.GetService(typeof(IValidationMessageProvider)) is IValidationMessageProvider provider
+		&& provider.GetMessage(attribute, context) is { } message
+			? new ValidationResult(message, failure.MemberNames)
+			: failure;
 }

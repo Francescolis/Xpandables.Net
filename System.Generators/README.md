@@ -229,6 +229,8 @@ builder.Services.AddXShopOrdersEventConsumers();
   implementations, composite validators excepted) and every generated validator through
   `AddXValidator<T, TValidator>()`. It is idempotent (`TryAddEnumerable`), emitted when there is something to register,
   and always in an executable.
+  A validator marked `[ReplacesAttributeValidation]` (inherited by derived validators) replaces the generated
+  attribute validator of the type it validates in the same assembly: that one is not registered.
 
 ```csharp
 builder.Services.AddXShopOrdersValidators();
@@ -238,7 +240,8 @@ builder.Services.AddXShopOrdersValidators();
 |------------|----------|---------|
 | `XVA001` | Warning | A validator class or a validated type with rules is not accessible from the generated code (private nested, file-local, `[Obsolete]` as an error), or a validator's validated type cannot be referenced, or a validator has no public constructor; it is not registered. |
 | `XVA002` | Warning | A validator class or a validated type with rules is generic; register its closed forms with `AddXValidator<T, TValidator>()`. |
-| `XVA003` | Error | An attribute cannot be rebuilt by the generated validator (inaccessible constructor or type, or an argument that cannot be written as C#); the type is not validated by attributes. |
+| `XVA003` | Error | An attribute cannot be rebuilt by the generated validator (inaccessible constructor or type, or an argument that cannot be written as C#); the type is not validated by attributes. Not reported when the type's validator replaces attribute validation (`[ReplacesAttributeValidation]`). |
+| `XVA004` | Error | A concrete, non-generic, accessible class implementing `IRequiresValidation` has no usable rule (attributes on public readable instance properties or on the type, `IValidatableObject`) and no validator in its assembly (one marked `[ExcludeFromRegistration]` counts); an attribute on a positional record parameter needs `[property: …]`. Each validation of such a type throws `InvalidOperationException`. Suppress it when the validator lives in another assembly, a custom `IValidatorProvider` resolves it, or it is registered by hand in a form the generator cannot relate to the type (an open generic validator closed with `AddXValidator`, a validator of a base type or interface); project-wide with `<NoWarn>$(NoWarn);XVA004</NoWarn>` in the project or `dotnet_diagnostic.XVA004.severity = none` in `.editorconfig`. |
 
 ---
 
@@ -518,6 +521,7 @@ All diagnostics are in the `Usage` category and enabled by default.
 | `XVA001` | Warning | Validator or validated type not accessible from generated code | `ValidatorGenerator` |
 | `XVA002` | Warning | Generic validator or validated type | `ValidatorGenerator` |
 | `XVA003` | Error | Validation attribute cannot be rebuilt by generated code | `ValidatorGenerator` |
+| `XVA004` | Error | Validated type without validator | `ValidatorGenerator` |
 | `XSR001` | Warning | Service type cannot be registered | `ServiceRegistrationGenerator` |
 | `XSR002` | Warning | Endpoint route cannot be registered | `ServiceRegistrationGenerator` |
 | `XCT001` | Error | Duplicate cache type name | `ServiceRegistrationGenerator` |
