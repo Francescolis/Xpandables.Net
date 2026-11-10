@@ -80,6 +80,29 @@ public sealed class PagedHttpTests
 		Assert.True(paged.Disposed);
 	}
 
+	[Fact]
+	public async Task Result_RefusedWith400_HasNoLink()
+	{
+		DefaultHttpContext httpContext = Request("?pageSize=2");
+
+		await new AsyncPagedResult<int>(new FailingPaged(new CursorTokenException("bad token")), new TestJsonContext()).ExecuteAsync(httpContext);
+
+		Assert.Equal(400, httpContext.Response.StatusCode);
+		Assert.Equal(0, httpContext.Response.Headers.Link.Count);
+	}
+
+	[Fact]
+	public async Task Result_Failing500_HasNoLink()
+	{
+		DefaultHttpContext httpContext = Request("?pageSize=2");
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() =>
+			new AsyncPagedResult<int>(new FailingPaged(new InvalidOperationException("boom")), new TestJsonContext()).ExecuteAsync(httpContext));
+
+		Assert.Equal(500, httpContext.Response.StatusCode);
+		Assert.Equal(0, httpContext.Response.Headers.Link.Count);
+	}
+
 	private static DefaultHttpContext Request(string query)
 	{
 		DefaultHttpContext httpContext = new();
@@ -116,5 +139,18 @@ public sealed class PagedHttpTests
 			Disposed = true;
 			return _inner.DisposeAsync();
 		}
+	}
+
+	// A page with a continuation token whose enumeration fails before the first item.
+	private sealed class FailingPaged(Exception failure) : IAsyncPagedEnumerable<int>
+	{
+		public IAsyncPagedEnumerator<int> GetAsyncEnumerator(CancellationToken cancellationToken = default) => throw failure;
+
+		public Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default) =>
+			Task.FromResult(Pagination.Create(2, 1, "abc", 5));
+
+		public IAsyncPagedEnumerable<int> WithStrategy(PaginationStrategy strategy) => this;
+
+		public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 	}
 }

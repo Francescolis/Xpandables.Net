@@ -16,6 +16,8 @@
 ********************************************************************************/
 using System.Text.Json;
 
+using Microsoft.Net.Http.Headers;
+
 namespace Microsoft.AspNetCore.Http;
 
 /// <summary>
@@ -35,8 +37,8 @@ internal static class PaginationProblem
 	internal static async Task WriteAsync(HttpContext httpContext, Exception exception)
 	{
 		HttpResponse response = httpContext.Response;
-		response.Headers.Remove(Microsoft.Net.Http.Headers.HeaderNames.Link); // a refused request links nowhere
-		response.StatusCode =StatusCodes.Status400BadRequest;
+		response.Headers.Remove(HeaderNames.Link); // a refused request links nowhere
+		response.StatusCode = StatusCodes.Status400BadRequest;
 		response.ContentType = "application/problem+json; charset=utf-8";
 
 		using (Utf8JsonWriter writer = new(response.BodyWriter))

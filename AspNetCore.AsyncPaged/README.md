@@ -123,7 +123,7 @@ another item type, passes through unchanged. When the filter cannot build the st
 `IJsonSerializerContext`), it disposes the sequence before the exception leaves.
 
 `WithXAsyncPagedSupport` also declares the response to OpenAPI: `200`, `application/json`,
-`AsyncPagedEnvelope<TResult>` (`pagination` and `items`).
+`AsyncPagedEnvelope<TResult>` (`pagination` and `items`; the pagination members are written in camelCase whatever the serializer options).
 
 ### Registration overloads
 
