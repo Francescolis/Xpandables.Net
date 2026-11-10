@@ -57,6 +57,18 @@ public sealed class FactoryViewTests
 	}
 
 	[Fact]
+	public async Task Strategy_IsTheOverrideOrManual_UntilTheFirstMove_ThenTheSequences()
+	{
+		IAsyncPagedEnumerable<int> root = AsyncPagedEnumerable.Create<int>(static _ => new ValueTask<IAsyncPagedEnumerable<int>>(Items(PaginationStrategy.ItemAware)));
+
+		await using IAsyncPagedEnumerator<int> enumerator = root.GetAsyncEnumerator();
+
+		Assert.Equal(PaginationStrategy.Manual, enumerator.Strategy);
+		Assert.True(await enumerator.MoveNextAsync());
+		Assert.Equal(PaginationStrategy.ItemAware, enumerator.Strategy);
+	}
+
+	[Fact]
 	public async Task Root_KeepsTheInnerStrategy()
 	{
 		IAsyncPagedEnumerable<int> root = AsyncPagedEnumerable.Create<int>(static _ => new ValueTask<IAsyncPagedEnumerable<int>>(Items(PaginationStrategy.PageAware)));
