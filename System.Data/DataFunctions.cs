@@ -24,8 +24,8 @@ public static class DataFunctions
 {
 	/// <summary>
 	/// The database's current UTC time, read when the statement runs: <c>SYSUTCDATETIME()</c> on SQL Server,
-	/// <c>now()</c> on PostgreSQL (a <c>timestamptz</c>: compare it with <c>timestamptz</c> columns), <c>UTC_TIMESTAMP(6)</c> on MySQL, <c>SYS_EXTRACT_UTC(SYSTIMESTAMP)</c>
-	/// on Oracle and <c>strftime('%Y-%m-%d %H:%M:%f', 'now')</c> on SQLite. Every instance comparing it reads one clock, so
+	/// <c>now()</c> on PostgreSQL (a <c>timestamptz</c>: compare it with <c>timestamptz</c> columns),
+	/// <c>UTC_TIMESTAMP(6)</c> on MySQL, <c>SYS_EXTRACT_UTC(SYSTIMESTAMP)</c> on Oracle and <c>strftime('%Y-%m-%d %H:%M:%f', 'now')</c> on SQLite. Every instance comparing it reads one clock, so
 	/// leases and due times agree between machines whose clocks drift.
 	/// </summary>
 	/// <returns>Never returns: the method is a translation marker.</returns>

@@ -71,6 +71,46 @@ public sealed class RowLockAndDatabaseTimeTests
 	}
 
 	[Fact]
+	public async Task ForUpdateSkipLocked_PagedOrBatched_OutsideATransaction_Throws()
+	{
+		await using SqliteDb db = await LeasesAsync();
+		DataRepository<LockedLease> leases = db.Repository<LockedLease>();
+
+		await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+			await leases.QueryPagedAsync(Claimable()).ToListAsync());
+		await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+			await leases.QueryAsync(CancellationToken.None, Claimable(), Claimable()));
+	}
+
+	[Theory]
+	[InlineData("Ms")]
+	[InlineData("Postgre")]
+	[InlineData("My")]
+	[InlineData("Oracle")]
+	[InlineData("Lite")]
+	public void LockingQuery_AsASubquery_IsRefused(string dialect)
+	{
+		IDataQuery<LockedLease, LockedLease> outer = DataQuery.For<LockedLease>(DataQuerySource.Subquery(Claimable())).Build();
+
+		NotSupportedException exception = Assert.Throws<NotSupportedException>(() => SqlGoldenTests.Create(dialect, null).BuildSelect(outer));
+
+		Assert.Contains("lock the outer query", exception.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void SqlServer_LockingQuery_OverACustomSource_IsRefused()
+	{
+		IDataQuery<LockedLease, LockedLease> query = DataQuery
+			.For<LockedLease>(DataQuerySource.Subquery($"SELECT * FROM LockedLeases"))
+			.ForUpdateSkipLocked()
+			.Build();
+
+		NotSupportedException exception = Assert.Throws<NotSupportedException>(() => SqlGoldenTests.Create("Ms", null).BuildSelect(query));
+
+		Assert.Contains("custom source", exception.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public async Task Predicate_OnTheDatabaseClock_SelectsThePastRows_InsideATransaction()
 	{
 		await using SqliteDb db = await LeasesAsync();

@@ -484,8 +484,6 @@ internal sealed class BoundDataQuery<TData, TResult>(CompiledDataQueryBase<TData
 	public int? Take => DataQueryArgs.ResolvePaging(Template.Take, arguments);
 	public int? Top => DataQueryArgs.ResolvePaging(Template.Top, arguments);
 	public bool IsDistinct => Template.IsDistinct;
-
-	/// <inheritdoc />
 	public bool IsForUpdateSkipLocked => Template.IsForUpdateSkipLocked;
 	public DataQuerySource? Source => Template.Source;
 	public SelectorEvaluation SelectorEvaluation => Template.SelectorEvaluation;

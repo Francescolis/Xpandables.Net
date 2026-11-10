@@ -201,8 +201,16 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 	/// parameter names unique across the outer and inner statements.
 	/// </summary>
 	internal void WriteSelectInto<TEntity, TResult>(IDataQuery<TEntity, TResult> query, SqlWriter writer)
-		where TEntity : class =>
+		where TEntity : class
+	{
+		if (query.IsForUpdateSkipLocked)
+		{
+			throw new NotSupportedException(
+				"A query that uses ForUpdateSkipLocked cannot be a subquery or a derived table: lock the outer query instead.");
+		}
+
 		WriteSelect(writer, query, limit: null, forExists: false, out _);
+	}
 
 	/// <summary>
 	/// Declares a parameter for a value interpolated into a <see cref="DataQuerySource"/> and returns its placeholder, so the
@@ -591,9 +599,16 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 
 		w.Write("\nFROM ");
 		WriteFromSource(w, query.Source, GetTableName<TEntity>(), bindings[0].Alias);
+
 		bool locks = query.IsForUpdateSkipLocked && !forExists;
 		if (locks)
 		{
+			if (query.Source is not null && Definition is SqlServerDialect)
+			{
+				throw new NotSupportedException(
+					"ForUpdateSkipLocked on SQL Server hints a table: a query over a custom source or subquery has none. Lock a query over a table.");
+			}
+
 			Definition.WriteRowLock(w, SqlRowLockPosition.AfterTable);
 		}
 
