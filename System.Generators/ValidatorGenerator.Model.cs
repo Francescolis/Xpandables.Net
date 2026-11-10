@@ -55,7 +55,8 @@ public sealed partial class ValidatorGenerator
 	/// <param name="SuppressedIds">The ids references to both raise (see <c>Usage.SuppressedIds</c>).</param>
 	/// <param name="ReplacesAttributes">Whether the validator is marked <c>[ReplacesAttributeValidation]</c>.</param>
 	/// <param name="Registered">Whether <c>AddX{Assembly}Validators()</c> registers the validator (false for one excluded from registration, which only tells that the type is validated).</param>
-	private sealed record ValidatorClassModel(string Argument, string Implementation, EquatableArray<string> SuppressedIds, bool ReplacesAttributes, bool Registered);
+	/// <param name="RunsAfterFailedAttributes">Whether the validator is marked <c>[RunsAfterFailedAttributes]</c>.</param>
+	private sealed record ValidatorClassModel(string Argument, string Implementation, EquatableArray<string> SuppressedIds, bool ReplacesAttributes, bool Registered, bool RunsAfterFailedAttributes);
 
 	/// <summary>A validated type with no rule at all: reported (XVA004) unless a validator of the assembly validates it.</summary>
 	/// <param name="FullName">The fully qualified type name (<c>global::…</c>).</param>

@@ -37,7 +37,7 @@ public sealed class ValidatorGeneratorTests
 
 		AssertClean(run);
 		Assert.Contains(
-			"internal sealed class App_OrderAttributeValidator(global::System.IServiceProvider services) : global::System.ComponentModel.DataAnnotations.Validator<global::App.Order>",
+			"internal sealed partial class App_OrderAttributeValidator(global::System.IServiceProvider services) : global::System.ComponentModel.DataAnnotations.AttributeValidator<global::App.Order>",
 			run.Output,
 			StringComparison.Ordinal);
 	}
@@ -426,6 +426,54 @@ public sealed class ValidatorGeneratorTests
 		Assert.Contains("AddXValidator<global::App.Order, global::App.OrderRule>(services);", run.Output, StringComparison.Ordinal);
 		Assert.Contains("AddXValidator<global::App.Order, global::System.ComponentModel.DataAnnotations.Generated.App_OrderAttributeValidator>(services);", run.Output, StringComparison.Ordinal);
 		Assert.Contains("AddXValidator<global::App.Line, global::System.ComponentModel.DataAnnotations.Generated.App_LineAttributeValidator>(services);", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact] // defect: the mark must be compiled into the attribute validator, no reflection at run time
+	public void MarkedValidator_IsRecognizedByTheAttributeValidator()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required] public string? Name { get; set; }
+			}
+
+			[RunsAfterFailedAttributes]
+			public sealed class OrderAudit : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+
+			public sealed class OrderRule : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.Contains(
+			"protected override bool RunsAfterFailure(global::System.ComponentModel.DataAnnotations.IValidator<global::App.Order> validator) =>",
+			run.Output,
+			StringComparison.Ordinal);
+		Assert.Contains("validator is global::App.OrderAudit;", run.Output, StringComparison.Ordinal);
+		Assert.DoesNotContain("global::App.OrderRule;", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void WithoutMarkedValidator_NoOverrideIsGenerated()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required] public string? Name { get; set; }
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.DoesNotContain("RunsAfterFailure", run.Output, StringComparison.Ordinal);
 	}
 
 	[Fact]

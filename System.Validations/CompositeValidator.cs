@@ -29,6 +29,9 @@ namespace System.ComponentModel.DataAnnotations;
 /// to <see langword="true"/> for <see cref="ValidateAsync"/> to start every validator at once and await them together
 /// (<see cref="Task.WhenAll(IEnumerable{Task})"/>); <see cref="Validate(TArgument)"/> stays sequential. Use parallel validation
 /// only when validators are independent and thread-safe; their execution order is not defined in parallel mode.</para>
+/// <para>The generated attribute validator of the type (an <see cref="AttributeValidator{TArgument}"/>) runs first; when it
+/// reports errors, the other validators run only when marked <see cref="RunsAfterFailedAttributesAttribute"/>. In parallel
+/// mode, the attribute validator runs first, then the others together.</para>
 /// <para><see cref="Validate(TArgument)"/> and <see cref="ValidateAsync"/> throw <see cref="InvalidOperationException"/> when no
 /// validator was given: a type that requires validation and has no validator is a configuration error.</para>
 /// </remarks>
@@ -54,19 +57,24 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 		ArgumentNullException.ThrowIfNull(instance);
 		ThrowIfNoValidator();
 
-		var failureResult = new List<ValidationResult>();
+		List<ValidationResult>? failures = null;
+		AttributeValidator<TArgument>? failedAttributes = null;
 		foreach (IValidator<TArgument> validator in _validators)
 		{
+			if (failedAttributes is not null && !failedAttributes.RunsAfterFailure(validator))
+			{
+				continue;
+			}
+
 			IReadOnlyCollection<ValidationResult> result = validator.Validate(instance);
 			if (result.Count > 0)
 			{
-				failureResult.AddRange(result);
+				(failures ??= []).AddRange(result);
+				failedAttributes ??= validator as AttributeValidator<TArgument>;
 			}
 		}
 
-		return failureResult.Count == 0
-			? Array.Empty<ValidationResult>()
-			: failureResult;
+		return failures is null ? Array.Empty<ValidationResult>() : failures;
 	}
 
 	/// <inheritdoc/>
@@ -82,13 +90,18 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 			return await ValidateParallelAsync(instance, cancellationToken).ConfigureAwait(false);
 		}
 
-		var failureResult = new List<ValidationResult>();
-
+		List<ValidationResult>? failures = null;
+		AttributeValidator<TArgument>? failedAttributes = null;
 		foreach (IValidator<TArgument> validator in _validators)
 		{
 			// Checked between validators as well as inside them: a sequential chain should stop at
 			// the next boundary rather than run every remaining validator after cancellation.
 			cancellationToken.ThrowIfCancellationRequested();
+
+			if (failedAttributes is not null && !failedAttributes.RunsAfterFailure(validator))
+			{
+				continue;
+			}
 
 			IReadOnlyCollection<ValidationResult> result = await validator
 				.ValidateAsync(instance, cancellationToken)
@@ -96,38 +109,48 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 
 			if (result.Count > 0)
 			{
-				failureResult.AddRange(result);
+				(failures ??= []).AddRange(result);
+				failedAttributes ??= validator as AttributeValidator<TArgument>;
 			}
 		}
 
-		return failureResult.Count == 0
-			? Array.Empty<ValidationResult>()
-			: failureResult;
+		return failures is null ? Array.Empty<ValidationResult>() : failures;
 	}
 
+	// The attribute validators first, whose failure decides which others run; then the others together.
 	private async ValueTask<IReadOnlyCollection<ValidationResult>> ValidateParallelAsync(
 		TArgument instance,
 		CancellationToken cancellationToken)
 	{
+		List<ValidationResult>? failures = null;
+		AttributeValidator<TArgument>? failedAttributes = null;
+		foreach (IValidator<TArgument> validator in _validators)
+		{
+			if (validator is AttributeValidator<TArgument> attributes)
+			{
+				IReadOnlyCollection<ValidationResult> result = await attributes.ValidateAsync(instance, cancellationToken).ConfigureAwait(false);
+				if (result.Count > 0)
+				{
+					(failures ??= []).AddRange(result);
+					failedAttributes ??= attributes;
+				}
+			}
+		}
+
 		Task<IReadOnlyCollection<ValidationResult>>[] tasks = [.. _validators
-			.Select(v => v.ValidateAsync(instance, cancellationToken).AsTask())];
+			.Where(validator => validator is not AttributeValidator<TArgument>
+				&& (failedAttributes is null || failedAttributes.RunsAfterFailure(validator)))
+			.Select(validator => validator.ValidateAsync(instance, cancellationToken).AsTask())];
 
-		IReadOnlyCollection<ValidationResult>[] allResults =
-			await Task.WhenAll(tasks).ConfigureAwait(false);
-
-		var failureResults = allResults.Where(r => r.Count > 0).ToList();
-		if (failureResults.Count == 0)
+		foreach (IReadOnlyCollection<ValidationResult> result in await Task.WhenAll(tasks).ConfigureAwait(false))
 		{
-			return Array.Empty<ValidationResult>();
+			if (result.Count > 0)
+			{
+				(failures ??= []).AddRange(result);
+			}
 		}
 
-		var failure = new List<ValidationResult>();
-		foreach (IReadOnlyCollection<ValidationResult>? failureResult in failureResults)
-		{
-			failure.AddRange(failureResult);
-		}
-
-		return failure;
+		return failures is null ? Array.Empty<ValidationResult>() : failures;
 	}
 
 	/// <summary>A type that requires validation and has no validator is a configuration error, reported as such.</summary>

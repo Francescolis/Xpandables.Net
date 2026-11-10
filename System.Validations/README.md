@@ -81,8 +81,8 @@ public sealed class CreateUserValidator(IUserRepository users) : Validator<Creat
 
 `CompositeValidator<T>` runs every validator registered for a type, in `Order`, and merges their results. It is what
 `ICompositeValidator<T>` resolves to, and what the provider returns when a type has more than one validator: the
-generated attribute validator and your custom validators all run, whichever path (the mediator's `ValidationBehavior`
-or the endpoint filter of Xpandables.AspNetCore.Net) validates the request.
+generated attribute validator runs first, and your custom validators run once the attribute rules pass, whichever path
+(the mediator's `ValidationBehavior` or the endpoint filter of Xpandables.AspNetCore.Net) validates the request.
 
 ```csharp
 ICompositeValidator<CreateUser> validator = scope.ServiceProvider.GetRequiredService<ICompositeValidator<CreateUser>>();
@@ -96,6 +96,9 @@ var composite = new CompositeValidator<CreateUser>([new CreateUserValidator(user
   a cancelled sequence stops at the next validator.
 - With `enableParallelValidation: true`, `ValidateAsync` starts every validator at once and awaits them together
   (`Task.WhenAll`); their execution order is not defined. `Validate` stays sequential.
+- When the generated attribute validator reports errors, the custom validators do not run (a rule never sees a member its
+  attributes require missing, and a client is not answered with a cascade of follow-up errors), except those marked
+  `[RunsAfterFailedAttributes]`. In parallel mode the attribute validator runs first, then the others together.
 - A `null` instance throws `ArgumentNullException`; a `null` validator collection throws `ArgumentNullException` at
   construction.
 
@@ -109,6 +112,10 @@ is suppressed, and for generic or inaccessible validated types.
 A validator marked `[ReplacesAttributeValidation]` replaces the generated attribute validator of its type: the attributes
 stay for OpenAPI and model metadata, the validator checks what they declare, and each rule is reported once. The
 generated validator is then not registered by `AddX{Assembly}Validators()` (see Registration).
+
+A validator marked `[RunsAfterFailedAttributes]` (inherited) runs even when the attribute rules failed. The mark is compiled
+into the generated attribute validator: it applies to the validators `AddX{Assembly}Validators()` of the type's assembly
+registers, not to one of another assembly, a generic validator closed by hand, or one excluded from registration.
 
 `MultipleValidationException`, which carries several `ValidationResult`s (the validation behavior of
 Xpandables.AspNetCore.Net throws it), lives in Xpandables.Net.
@@ -339,7 +346,7 @@ Every method throws `ArgumentNullException` for a `null` argument and returns th
 
 | Namespace | Types |
 |-----------|-------|
-| `System.ComponentModel.DataAnnotations` | `IRequiresValidation`, `IValidationMessageProvider`, `ReplacesAttributeValidationAttribute`, `IValidator`, `IValidator<T>`, `ICompositeValidator<T>`, `Validator<T>`, `CompositeValidator<T>`, `IValidatorProvider`, `ValidatorProviderExtensions`, `IValidatorResolver`, `IValidatorResolver<T>`, `ValidatorResolver<T>`, `GeneratedValidation` (for the generated code), `ISpecification<T>`, `Specification`, `Specification<T>`, `SpecificationExtensions` |
+| `System.ComponentModel.DataAnnotations` | `IRequiresValidation`, `IValidationMessageProvider`, `ReplacesAttributeValidationAttribute`, `AttributeValidator<T>` (for the generated code), `RunsAfterFailedAttributesAttribute`, `IValidator`, `IValidator<T>`, `ICompositeValidator<T>`, `Validator<T>`, `CompositeValidator<T>`, `IValidatorProvider`, `ValidatorProviderExtensions`, `IValidatorResolver`, `IValidatorResolver<T>`, `ValidatorResolver<T>`, `GeneratedValidation` (for the generated code), `ISpecification<T>`, `Specification`, `Specification<T>`, `SpecificationExtensions` |
 | `Microsoft.Extensions.DependencyInjection` | `ValidatorServiceCollectionExtensions` |
 
 ---

@@ -15,6 +15,13 @@
 }
 namespace System.ComponentModel.DataAnnotations
 {
+    public abstract class AttributeValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument> : System.ComponentModel.DataAnnotations.Validator<TArgument>
+        where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation
+    {
+        protected AttributeValidator() { }
+        public override sealed int Order { get; }
+        protected virtual bool RunsAfterFailure(System.ComponentModel.DataAnnotations.IValidator<TArgument> validator) { }
+    }
     public sealed class CompositeValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument> : System.ComponentModel.DataAnnotations.Validator<TArgument>, System.ComponentModel.DataAnnotations.ICompositeValidator<TArgument>, System.ComponentModel.DataAnnotations.IValidator, System.ComponentModel.DataAnnotations.IValidator<TArgument>
         where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation
     {
@@ -69,6 +76,11 @@ namespace System.ComponentModel.DataAnnotations
     public sealed class ReplacesAttributeValidationAttribute : System.Attribute
     {
         public ReplacesAttributeValidationAttribute() { }
+    }
+    [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple=false, Inherited=true)]
+    public sealed class RunsAfterFailedAttributesAttribute : System.Attribute
+    {
+        public RunsAfterFailedAttributesAttribute() { }
     }
     public abstract class Specification : System.IEquatable<System.ComponentModel.DataAnnotations.Specification>
     {
@@ -173,4 +185,5 @@ namespace System.ComponentModel.DataAnnotations
     }
 }
 // Members hidden with [EditorBrowsable(EditorBrowsableState.Never)] (PublicApiGenerator omits the attribute):
+[EditorBrowsable(Never)] System.ComponentModel.DataAnnotations.AttributeValidator`1: System.ComponentModel.DataAnnotations.AttributeValidator`1[TArgument]
 [EditorBrowsable(Never)] System.ComponentModel.DataAnnotations.GeneratedValidation: System.ComponentModel.DataAnnotations.GeneratedValidation

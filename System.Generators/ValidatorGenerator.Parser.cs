@@ -34,6 +34,7 @@ public sealed partial class ValidatorGenerator
 		private const string ValidatableObjectName = "System.ComponentModel.DataAnnotations.IValidatableObject";
 		private const string DisplayAttributeName = "System.ComponentModel.DataAnnotations.DisplayAttribute";
 		private const string ReplacesAttributeValidationName = "System.ComponentModel.DataAnnotations.ReplacesAttributeValidationAttribute";
+		private const string RunsAfterFailedAttributesName = "System.ComponentModel.DataAnnotations.RunsAfterFailedAttributesAttribute";
 
 		private static readonly SymbolDisplayFormat NameFormat = SymbolDisplayFormat.FullyQualifiedFormat;
 
@@ -155,7 +156,8 @@ public sealed partial class ValidatorGenerator
 					else
 					{
 						string implementation = type.ToDisplayString(NameFormat);
-						bool replaces = Replaces(type);
+						bool replaces = Marked(type, ReplacesAttributeValidationName);
+						bool runsAfter = Marked(type, RunsAfterFailedAttributesName);
 						foreach (INamedTypeSymbol contract in contracts)
 						{
 							validators.Add(new ValidatorClassModel(
@@ -163,7 +165,8 @@ public sealed partial class ValidatorGenerator
 								implementation,
 								Usage.SuppressedIds(type).Items.Concat(Usage.SuppressedIds(contract.TypeArguments[0]).Items).ToEquatableArray(),
 								replaces,
-								Registered: true));
+								Registered: true,
+								RunsAfterFailedAttributes: runsAfter));
 						}
 					}
 				}
@@ -174,12 +177,13 @@ public sealed partial class ValidatorGenerator
 				: new TypeModel(validated, validators.ToEquatableArray(), diagnostics.ToEquatableArray(), unvalidated, unbuildable);
 		}
 
-		/// <summary>Whether <paramref name="type"/> or a base class is marked <c>[ReplacesAttributeValidation]</c> (inherited).</summary>
-		private static bool Replaces(INamedTypeSymbol type)
+		/// <summary>Whether <paramref name="type"/> or a base class carries the attribute <paramref name="attributeName"/>
+		/// (both marks of a validator are inherited).</summary>
+		private static bool Marked(INamedTypeSymbol type, string attributeName)
 		{
 			for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
 			{
-				if (current.GetAttributes().Any(static attribute => attribute.AttributeClass?.ToDisplayString() == ReplacesAttributeValidationName))
+				if (current.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == attributeName))
 				{
 					return true;
 				}
@@ -221,13 +225,14 @@ public sealed partial class ValidatorGenerator
 		private static IEnumerable<ValidatorClassModel> Hand(INamedTypeSymbol type, INamedTypeSymbol[] contracts)
 		{
 			string implementation = type.ToDisplayString(NameFormat);
-			bool replaces = Replaces(type);
+			bool replaces = Marked(type, ReplacesAttributeValidationName);
 			return contracts.Select(contract => new ValidatorClassModel(
 				contract.TypeArguments[0].ToDisplayString(NameFormat),
 				implementation,
 				default,
 				ReplacesAttributes: replaces,
-				Registered: false));
+				Registered: false,
+				RunsAfterFailedAttributes: false));
 		}
 
 		private const string InaccessibleReason = "it is not accessible from generated code; make it internal or public";

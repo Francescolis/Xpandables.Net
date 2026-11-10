@@ -47,6 +47,8 @@ public sealed partial class ValidatorGenerator
 				return;
 			}
 
+			EmitRunsAfterFailure(context, types);
+
 			// A type whose validator replaces the attribute rules keeps that validator only.
 			HashSet<string> replaced = [.. types.SelectMany(static type => type.Validators.Items)
 				.Where(static validator => validator.ReplacesAttributes)
@@ -72,7 +74,7 @@ public sealed partial class ValidatorGenerator
 			string[] registrations = [.. types
 				.SelectMany(type => type.Validators.Items
 					.Concat(type.Validated is { } validated && !replaced.Contains(validated.FullName)
-						? [new ValidatorClassModel(validated.FullName, $"global::System.ComponentModel.DataAnnotations.Generated.{validated.ClassName}", validated.SuppressedIds, false, true)]
+						? [new ValidatorClassModel(validated.FullName, $"global::System.ComponentModel.DataAnnotations.Generated.{validated.ClassName}", validated.SuppressedIds, false, true, false)]
 						: []))
 				.Where(static validator => validator.Registered)
 				.Select(validator => $"{Extensions}.AddXValidator<{validator.Argument}, {validator.Implementation}>(services);")
@@ -133,6 +135,46 @@ public sealed partial class ValidatorGenerator
 			context.AddSource($"{validated.ClassName}.AttributeValidator.g.cs", SourceText.From(GeneratedText.Crlf(Write(validated)), Encoding.UTF8));
 		}
 
+		/// <summary>The second part of each generated attribute validator whose type has validators marked
+		/// <c>[RunsAfterFailedAttributes]</c> among those <c>AddX{Assembly}Validators()</c> registers: the mark, as type tests.</summary>
+		private static void EmitRunsAfterFailure(SourceProductionContext context, ImmutableArray<TypeModel> types)
+		{
+			ILookup<string, ValidatorClassModel> marked = types
+				.SelectMany(static type => type.Validators.Items)
+				.Where(static validator => validator.RunsAfterFailedAttributes && validator.Registered)
+				.ToLookup(static validator => validator.Argument, StringComparer.Ordinal);
+
+			foreach (ValidatedTypeModel validated in types.Select(static type => type.Validated).OfType<ValidatedTypeModel>())
+			{
+				ValidatorClassModel[] validators = [.. marked[validated.FullName]];
+				if (validators.Length == 0)
+				{
+					continue;
+				}
+
+				string[] implementations = [.. validators
+					.Select(static validator => validator.Implementation)
+					.Distinct(StringComparer.Ordinal)
+					.OrderBy(static implementation => implementation, StringComparer.Ordinal)];
+
+				StringBuilder source = new();
+				source.Append(GeneratedText.Header(validators
+					.SelectMany(static validator => validator.SuppressedIds.Items)
+					.Concat(validated.SuppressedIds.Items)));
+				source.AppendLine();
+				source.AppendLine("namespace System.ComponentModel.DataAnnotations.Generated;");
+				source.AppendLine();
+				source.AppendLine($"internal sealed partial class {validated.ClassName}");
+				source.AppendLine("{");
+				source.AppendLine("\t/// <inheritdoc/>");
+				source.AppendLine($"\tprotected override bool RunsAfterFailure({DataAnnotations}.IValidator<{validated.FullName}> validator) =>");
+				source.AppendLine($"\t\tvalidator is {string.Join(" or ", implementations)};");
+				source.AppendLine("}");
+
+				context.AddSource($"{validated.ClassName}.RunsAfterFailure.g.cs", SourceText.From(GeneratedText.Crlf(source.ToString()), Encoding.UTF8));
+			}
+		}
+
 		private static string Write(ValidatedTypeModel type)
 		{
 			StringBuilder source = new();
@@ -147,7 +189,7 @@ public sealed partial class ValidatorGenerator
 			source.AppendLine();
 			source.AppendLine($"/// <summary>Validates <see cref=\"{type.FullName}\"/> as Validator.TryValidateObject(…, validateAllProperties: true) does, without reflection.</summary>");
 			source.AppendLine(GeneratedText.GeneratedCodeAttribute);
-			source.AppendLine($"internal sealed class {type.ClassName}(global::System.IServiceProvider services) : {DataAnnotations}.Validator<{type.FullName}>");
+			source.AppendLine($"internal sealed partial class {type.ClassName}(global::System.IServiceProvider services) : {DataAnnotations}.AttributeValidator<{type.FullName}>");
 			source.AppendLine("{");
 
 			for (int index = 0; index < type.Properties.Length; index++)
@@ -173,10 +215,6 @@ public sealed partial class ValidatorGenerator
 			string typeName = SymbolDisplay.FormatLiteral(type.TypeName, quote: true);
 			string typeDisplayName = type.Display is null ? typeName : $"s_display_type.GetName() ?? {typeName}";
 
-			source.AppendLine();
-			source.AppendLine("\t/// <summary>The attribute rules run first, as Validator.TryValidateObject's callers expect, whatever the order");
-			source.AppendLine("\t/// in which the validators were registered.</summary>");
-			source.AppendLine("\tpublic override int Order => int.MinValue;");
 			source.AppendLine();
 			source.AppendLine("\t/// <inheritdoc/>");
 			source.AppendLine($"\tpublic override {Results} Validate({type.FullName} instance)");
