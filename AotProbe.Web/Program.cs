@@ -120,10 +120,13 @@ using (HttpResponseMessage first = await http.GetAsync(new Uri("/paged-page?page
 	Check(link.StartsWith("<http://127.0.0.1:5199/paged-page?pageSize=1&sort=name&continuationToken=", StringComparison.Ordinal)
 		&& link.EndsWith(">; rel=\"next\"", StringComparison.Ordinal), $"next link '{link}'");
 	next = link.Length > 2 ? link[1..link.IndexOf('>', StringComparison.Ordinal)] : null;
+	string firstBody = await first.Content.ReadAsStringAsync().ConfigureAwait(false);
+	Check(firstBody.Contains("\"Ada\"", StringComparison.Ordinal) && !firstBody.Contains("\"Grace\"", StringComparison.Ordinal), $"first page holds one row '{firstBody}'");
 }
 
 // The Link token is signed: it does not parse without the protector.
-string linkedToken = next is null ? string.Empty : next[(next.IndexOf("continuationToken=", StringComparison.Ordinal) + "continuationToken=".Length)..];
+Check(next is not null && next.Contains("continuationToken=", StringComparison.Ordinal), "the first page links the next page with a token");
+string linkedToken = next is null || !next.Contains("continuationToken=", StringComparison.Ordinal) ? string.Empty : next[(next.IndexOf("continuationToken=", StringComparison.Ordinal) + "continuationToken=".Length)..];
 bool unsignedParse = false;
 try
 {
