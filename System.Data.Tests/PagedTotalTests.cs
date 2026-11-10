@@ -94,7 +94,9 @@ public sealed class PagedTotalTests
 		Assert.Equal(3, (await pagination.WaitAsync(TimeSpan.FromSeconds(10))).TotalCount);
 	}
 
-	[Fact] // several refused enumerations: the pagination still waits for the one page that reads
+	// Two refused enumerations, one after the other: the pagination still waits for the one page that reads. This guards the
+	// sequential order; two enumerations refused at once, from two threads, is a race this test does not reproduce.
+	[Fact]
 	public async Task Pagination_AfterTwoRefusedEnumerations_WaitsForTheReadingPage()
 	{
 		await using SqliteDb db = await NotesAsync();

@@ -967,14 +967,17 @@ connection. A local transaction (`BeginTransactionAsync`) keeps the connection u
 it back; inside an ambient `TransactionScope`, it goes back at the end of the first command after the scope completes, or
 when the scope is disposed. `ConnectionRelease(DataConnectionRelease.OnDispose)` keeps it until the scope is disposed —
 needed for session state such as temporary tables. A connection handed to `new DataConnectionScope(…)` already open is
-never closed before disposal, nor is a private in-memory SQLite database's (`Data Source=:memory:`, `file::memory:` without `cache=shared`, or `Mode=Memory` without
-`Cache=Shared`), which lives only with its connection (`SqlDialectDefinition.KeepsConnectionOpen`); a shared-cache one lives
-while any connection to it is open and is released as usual. A scope runs one operation at a time: starting a
-query while another one's rows are still being read throws `InvalidOperationException`; read the first one to its end, or
-give each concurrent task its own scope. A reader opened on a command of `scope.CreateCommand()` is not an operation of
-the scope: while it is open run no repository command on that scope, or keep the connection with a transaction or
-`OnDispose`. A SQL Server connection string with `MultipleActiveResultSets=True` runs nested reads on one connection: the
-check is skipped, and the connection goes back to the pool when the last of them ends.
+never closed before disposal, nor is a private in-memory SQLite database's (`Data Source=:memory:`; `file::memory:` or a
+named `file:notes?mode=memory`, its cache not shared; or `Mode=Memory` without `Cache=Shared`), which lives only with
+its connection (`SqlDialectDefinition.KeepsConnectionOpen`); a shared-cache one (`cache=shared` in the URI, or the
+`Cache=Shared` keyword) lives while any connection to it is open and is released as usual.
+
+A scope runs one operation at a time: starting a query while another one's rows are still being read throws
+`InvalidOperationException`; read the first one to its end, or give each concurrent task its own scope. A reader opened
+on a command of `scope.CreateCommand()` is not an operation of the scope: while it is open run no repository command on
+that scope, or keep the connection with a transaction or `OnDispose`. A SQL Server connection string with
+`MultipleActiveResultSets=True` runs nested reads on one connection: the check is skipped, and the connection goes back
+to the pool when the last of them ends.
 
 ### Multiple databases
 
