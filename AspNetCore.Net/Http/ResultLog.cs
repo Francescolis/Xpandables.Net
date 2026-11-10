@@ -25,47 +25,59 @@ namespace Microsoft.AspNetCore.Http;
 /// Provides high-performance structured log messages for the Result middleware pipeline.
 /// </summary>
 /// <remarks>Shared by <see cref="ResultMiddleware"/>, <see cref="ResultEndpointFilter"/> and the MVC result filter
-/// (Xpandables.AspNetCore.Mvc). All messages use the <c>"ResultMiddleware"</c> category name.</remarks>
+/// (Xpandables.AspNetCore.Mvc). All messages use the <c>"ResultMiddleware"</c> category name. A client failure (4xx) is
+/// information, logged without the values of its errors (they carry what the client sent); a server failure (5xx) is an
+/// error, logged with its exception.</remarks>
 internal static partial class ResultLog
 {
 	internal const string CategoryName = "ResultMiddleware";
 
-	/// <summary>Logs the failure <paramref name="result"/> answered to the request: its exception, or every error.</summary>
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1873:Avoid potentially expensive logging", Justification = "The argument is built under IsEnabled(LogLevel.Warning), the level LogResultFailure declares; the analyzer does not read the level of a source-generated log method.")]
-	internal static void Failure(ILogger logger, HttpContext context, Result result)
+	/// <summary>Logs the failure <paramref name="result"/> answered to the request: a 4xx at Information with its status and
+	/// error keys, a 5xx at Error with <paramref name="exception"/>. Any other status is not a failure and is not logged
+	/// here.</summary>
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1873:Avoid potentially expensive logging", Justification = "The arguments are built under IsEnabled at the level each source-generated method declares; the analyzer does not read the level of a source-generated log method.")]
+	internal static void Failure(ILogger logger, HttpContext context, Result result, Exception? exception)
 	{
-		// The message renders the exception or every error: built only when it will be written.
-		if (logger.IsEnabled(LogLevel.Warning))
+		int status = (int)result.StatusCode;
+		if (status >= 500)
 		{
-			LogResultFailure(
+			if (logger.IsEnabled(LogLevel.Error))
+			{
+				LogServerFailure(logger, context.Request.Method, context.Request.Path, result.StatusCode, exception);
+			}
+		}
+		else if (status >= 400 && logger.IsEnabled(LogLevel.Information))
+		{
+			LogClientFailure(
 				logger,
 				context.Request.Method,
 				context.Request.Path,
 				result.StatusCode,
-				result.Exception?.ToString() ?? (result.HasErrors ? result.Errors.ToString() : string.Empty));
+				result.HasErrors ? string.Join(", ", result.Errors.Select(static entry => entry.Key)) : string.Empty);
 		}
 	}
 
 	[LoggerMessage(
 		EventId = 1,
-		Level = LogLevel.Warning,
-		Message = "Request {Method} {Path} produced a failure result: {StatusCode} — {ErrorMessage}")]
-	internal static partial void LogResultFailure(
+		Level = LogLevel.Information,
+		Message = "Request {Method} {Path} produced a client failure: {StatusCode} (error keys: {ErrorKeys})")]
+	internal static partial void LogClientFailure(
 		ILogger logger,
 		string method,
 		string path,
 		HttpStatusCode statusCode,
-		string? errorMessage);
+		string errorKeys);
 
 	[LoggerMessage(
 		EventId = 2,
 		Level = LogLevel.Error,
-		Message = "Unhandled exception in request {Method} {Path}")]
-	internal static partial void LogUnhandledException(
+		Message = "Request {Method} {Path} produced a server failure: {StatusCode}")]
+	internal static partial void LogServerFailure(
 		ILogger logger,
 		string method,
 		string path,
-		Exception exception);
+		HttpStatusCode statusCode,
+		Exception? exception);
 
 	[LoggerMessage(
 		EventId = 3,

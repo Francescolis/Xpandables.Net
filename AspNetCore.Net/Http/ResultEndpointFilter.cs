@@ -90,7 +90,7 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 
 		if (result.IsFailure)
 		{
-			ResultLog.Failure(_logger, httpContext, result);
+			ResultLog.Failure(_logger, httpContext, result, result.Exception);
 
 			Task writing = ResultFailureWriter.WriteAsync(httpContext, result, result.Exception, _problemDetailsService);
 			return writing.IsCompletedSuccessfully

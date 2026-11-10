@@ -58,9 +58,9 @@ public sealed class ControllerResultTests
 
 		(string category, LogLevel level, EventId eventId, string message) = Assert.Single(loggers.Entries);
 		Assert.Equal("ResultMiddleware", category);
-		Assert.Equal(LogLevel.Warning, level);
+		Assert.Equal(LogLevel.Information, level);
 		Assert.Equal(1, eventId.Id);
-		Assert.StartsWith("Request GET /orders/42 produced a failure result: NotFound", message, StringComparison.Ordinal);
+		Assert.StartsWith("Request GET /orders/42 produced a client failure: NotFound", message, StringComparison.Ordinal);
 	}
 
 	[Fact]

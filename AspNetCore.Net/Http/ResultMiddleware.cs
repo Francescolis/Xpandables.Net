@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Results;
+
 using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Http;
@@ -64,14 +66,11 @@ public sealed class ResultMiddleware : IMiddleware
 		catch (Exception exception)
 			when (!context.Response.HasStarted)
 		{
-			ResultLog.LogUnhandledException(
-				_logger,
-				context.Request.Method,
-				context.Request.Path,
-				exception);
+			Result result = HttpResultContext.ToResult(exception, context);
+			ResultLog.Failure(_logger, context, result, exception);
 
 			await ResultFailureWriter
-				.WriteAsync(context, HttpResultContext.ToResult(exception, context), exception, _problemDetailsService)
+				.WriteAsync(context, result, exception, _problemDetailsService)
 				.ConfigureAwait(false);
 		}
 	}

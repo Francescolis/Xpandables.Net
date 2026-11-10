@@ -234,8 +234,8 @@ validation type (MVC's `ValidationProblemDetails`) directly.
 
 | Event id | Level | Message |
 |----------|-------|---------|
-| 1 | Warning | a request produced a failure result (the filter), with the exception or the errors |
-| 2 | Error | an unhandled exception (the middleware) |
+| 1 | Information | a request was answered with a client failure (4xx): method, path, status and the error keys, never their values |
+| 2 | Error | a request was answered with a server failure (5xx), with its exception (the filter, the middleware) |
 | 3 | Debug | a request completed with a successful result (the filter) |
 
 ---

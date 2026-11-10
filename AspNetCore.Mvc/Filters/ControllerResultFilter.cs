@@ -58,7 +58,7 @@ public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 			{
 				if (context.HttpContext.RequestServices.GetService<ILoggerFactory>() is { } loggerFactory)
 				{
-					ResultLog.Failure(loggerFactory.CreateLogger(ResultLog.CategoryName), context.HttpContext, result);
+					ResultLog.Failure(loggerFactory.CreateLogger(ResultLog.CategoryName), context.HttpContext, result, result.Exception);
 				}
 
 				context.Result = new ObjectResult(ToProblemDetails(context.HttpContext, result))

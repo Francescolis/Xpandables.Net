@@ -76,8 +76,8 @@ problem details are built by
 Xpandables.AspNetCore.Net's `result.ToProblemDetails(httpContext)` (title and detail from the result or the status
 texts, `instance` the request path, `type` `https://httpstatuses.io/{status}`, the result's extensions), then, like the
 minimal API path, carry a `traceId` (`Activity.Current.Id`, else `HttpContext.TraceIdentifier`) and go through
-`ProblemDetailsOptions.CustomizeProblemDetails`. A failed `Result` is logged as on the minimal API path: a warning in the
-`ResultMiddleware` category with the request, the status and the exception or the errors.
+`ProblemDetailsOptions.CustomizeProblemDetails`. A failed `Result` is logged as on the minimal API path, in the
+`ResultMiddleware` category: a 4xx at Information with its error keys, a 5xx at Error with its exception.
 
 A 4xx failure carrying errors (in development, also a 4xx carrying an exception, under `exception`) is MVC's
 `ValidationProblemDetails` (any other failure plain `ProblemDetails`), which
