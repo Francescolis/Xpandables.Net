@@ -123,7 +123,8 @@ A failure is written the same way from the middleware, the endpoint filter and t
 
 `ResultMiddleware` catches the exceptions of the rest of the pipeline and answers with problem details, as long as the
 response has not started (an exception thrown after that goes back to the host). The exception is logged first. The
-registered `IExceptionStatusMapper` (System.Net) is consulted first, for every exception.
+registered `IExceptionStatusMapper` (System.Net) is consulted first, for every exception, and the status it gives wins
+(`services.AddSingleton<IExceptionStatusMapper, MyMapper>();`).
 
 | Exception | Answer |
 |-----------|--------|
@@ -183,8 +184,8 @@ declares for that status (`Produces…`), else the framework default. A `string`
 `charset=utf-8`), as minimal APIs write strings.
 
 It also rewrites the response metadata (OpenAPI): a `Result<T>` endpoint is described as returning `T` (`text/plain`
-for a string, unless a non-JSON type is declared), a `Result` endpoint as returning no body. The failure statuses depend on the endpoint: declare them
-with `Produces400BadRequest()`, `Produces404NotFound()`…
+for a string, unless a non-JSON type is declared), a `Result` endpoint as returning no body. The failure statuses
+depend on the endpoint: declare them with `Produces400BadRequest()`, `Produces404NotFound()`…
 
 ### Result Header Writer
 

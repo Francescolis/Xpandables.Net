@@ -238,6 +238,45 @@ public sealed class ResultProblemDetailsServiceTests
         Assert.Equal("Custom", problem.Title);
     }
 
+    [Fact] // the registered mapper decides the status of the exception handler's problem
+    public async Task TryWriteAsync_RegisteredMapper_DecidesTheStatus()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IExceptionStatusMapper>(new ConflictMapper());
+        var sut = new ResultProblemDetailsService([new TestProblemDetailsWriter(canWrite: true)]);
+        var context = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
+        var pdContext = new ProblemDetailsContext { HttpContext = context, ProblemDetails = new ProblemDetails { Status = 500 }, Exception = new InvalidOperationException("boom") };
+
+        await sut.TryWriteAsync(pdContext);
+
+        Assert.Equal(409, pdContext.ProblemDetails.Status);
+        Assert.Equal(409, context.Response.StatusCode);
+    }
+
+    [Theory] // a cancellation is a 499 when the request was aborted, else a server failure
+    [InlineData(true, 499)]
+    [InlineData(false, 500)]
+    public async Task TryWriteAsync_Cancellation_Is499OnlyWhenTheRequestWasAborted(bool aborted, int expected)
+    {
+        var sut = new ResultProblemDetailsService([new TestProblemDetailsWriter(canWrite: true)]);
+        var context = new DefaultHttpContext { RequestServices = new ServiceCollection().BuildServiceProvider() };
+        context.RequestAborted = new CancellationToken(aborted);
+        var pdContext = new ProblemDetailsContext { HttpContext = context, ProblemDetails = new ProblemDetails { Status = 500 }, Exception = new OperationCanceledException() };
+
+        await sut.TryWriteAsync(pdContext);
+
+        Assert.Equal(expected, pdContext.ProblemDetails.Status);
+    }
+
+    private sealed class ConflictMapper : IExceptionStatusMapper
+    {
+        public bool TryGetStatusCode(Exception exception, out HttpStatusCode statusCode)
+        {
+            statusCode = HttpStatusCode.Conflict;
+            return true;
+        }
+    }
+
     private static async Task<(ProblemDetails Problem, HttpContext Context)> WriteAsync(ProblemDetails problemDetails, Exception exception)
     {
         var sut = new ResultProblemDetailsService([new TestProblemDetailsWriter(canWrite: true)]);

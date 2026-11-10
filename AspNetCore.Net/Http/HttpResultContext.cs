@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.ComponentModel.DataAnnotations;
 using System.Events.DomainEvents;
 using System.Net;
 using System.Reflection;
@@ -90,8 +91,23 @@ internal static class HttpResultContext
 	private static Result FromException(Exception exception, HttpStatusCode statusCode, HttpContext context)
 	{
 		IHttpStatusCodeExtension statusTexts = StatusCodeExtension(context);
+		string title = IsDevelopment(context) ? exception.Message : statusTexts.GetTitle(statusCode);
+
+		// A ResultException and a ValidationException are converted by what they carry and ignore the status passed:
+		// the converted copy (never the exception's own result) keeps its errors, extensions and headers, with the
+		// status the application chose.
+		if (exception is ResultException or ValidationException)
+		{
+			return exception
+				.ToResult()
+				.WithStatusCode(statusCode)
+				.WithTitle(title)
+				.WithDetail(statusTexts.GetDetail(statusCode))
+				.WithException(exception);
+		}
+
 		return exception
-			.ToResult(statusCode, IsDevelopment(context) ? exception.Message : statusTexts.GetTitle(statusCode))
+			.ToResult(statusCode, title)
 			.WithDetail(statusTexts.GetDetail(statusCode));
 	}
 }

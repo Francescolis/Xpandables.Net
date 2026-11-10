@@ -17,6 +17,7 @@
 
 namespace AspNetCore.Net.Tests;
 
+using System.ComponentModel.DataAnnotations;
 using System.Events.DomainEvents;
 using System.Net;
 using System.Results;
@@ -141,6 +142,43 @@ public sealed class ResultHardeningTests
 
 		Assert.Equal(StatusCodes.Status303SeeOther, context.Response.StatusCode);
 		Assert.Equal(string.Empty, await BodyAsync(context));
+	}
+
+	[Fact] // the mapped status wins for a ValidationException too; its member errors stay in the body
+	public async Task Middleware_MappedValidationException_AnswersTheMappedStatusWithItsErrors()
+	{
+		DefaultHttpContext context = Context(services => services.AddSingleton<IExceptionStatusMapper>(new FixedMapper(HttpStatusCode.UnprocessableContent)));
+
+		await MiddlewareAsync(context, _ => throw new ValidationException(new ValidationResult("Name is required.", ["Name"]), null, null));
+
+		string body = await BodyAsync(context);
+		Assert.Equal(StatusCodes.Status422UnprocessableEntity, context.Response.StatusCode);
+		Assert.Contains("\"status\":422", body, StringComparison.Ordinal);
+		Assert.Contains("Name is required.", body, StringComparison.Ordinal);
+	}
+
+	[Fact] // the mapped status wins for a ResultException too; its errors and headers stay
+	public async Task Middleware_MappedResultException_AnswersTheMappedStatusKeepingWhatItCarries()
+	{
+		DefaultHttpContext context = Context(services => services.AddSingleton<IExceptionStatusMapper>(new FixedMapper(HttpStatusCode.Conflict)));
+		Result carried = Result.Failure(HttpStatusCode.NotFound).WithError("id", "No such order.");
+
+		await MiddlewareAsync(context, _ => throw new ResultException(carried));
+
+		string body = await BodyAsync(context);
+		Assert.Equal(StatusCodes.Status409Conflict, context.Response.StatusCode);
+		Assert.Contains("\"status\":409", body, StringComparison.Ordinal);
+		Assert.Contains("No such order.", body, StringComparison.Ordinal);
+		Assert.Equal(HttpStatusCode.NotFound, carried.StatusCode);
+	}
+
+	private sealed class FixedMapper(HttpStatusCode statusCode) : IExceptionStatusMapper
+	{
+		public bool TryGetStatusCode(Exception exception, out HttpStatusCode mapped)
+		{
+			mapped = statusCode;
+			return true;
+		}
 	}
 
 	private sealed class OrderMissingException : Exception;
