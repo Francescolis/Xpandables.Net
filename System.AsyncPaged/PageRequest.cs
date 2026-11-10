@@ -64,6 +64,9 @@ public sealed class PageSizeOutOfRangeException : ArgumentOutOfRangeException
 {
 	private const string ParameterName = "pageSize";
 
+	/// <inheritdoc/>
+	public override string? ParamName => ParameterName;
+
 	/// <summary>Initializes a new instance with a default message.</summary>
 	public PageSizeOutOfRangeException()
 		: base(ParameterName, "The page size must be positive.")

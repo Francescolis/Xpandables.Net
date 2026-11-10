@@ -94,4 +94,32 @@ public sealed class PageRequestTests
 
 		Assert.Throws<CursorTokenException>(() => page.GetOffset());
 	}
+
+	[Fact]
+	public void OffsetOfInt32MaxValue_IsTheOffset()
+	{
+		PageRequest page = Pagination.FromRequest(10, ContinuationToken.ForOffset(int.MaxValue).Format(), s_limits);
+
+		Assert.Equal(int.MaxValue, page.GetOffset());
+	}
+
+	[Fact]
+	public void DefaultEqualToMax_IsValid() =>
+		Assert.Equal(7, Pagination.FromRequest(null, null, new PaginationLimits { MaxPageSize = 7, DefaultPageSize = 7 }).PageSize);
+
+	[Fact]
+	public void EveryConstructor_HasTheParamNamePageSize()
+	{
+		var inner = new InvalidOperationException();
+
+		Assert.All(
+			new PageSizeOutOfRangeException[]
+			{
+				new(),
+				new("message"),
+				new("message", inner),
+				new(-3)
+			},
+			exception => Assert.Equal("pageSize", exception.ParamName));
+	}
 }

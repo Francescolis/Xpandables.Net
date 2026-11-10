@@ -16,6 +16,7 @@
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
+using Token = System.Collections.Generic.ContinuationToken;
 
 namespace System.Collections.Generic;
 
@@ -238,7 +239,7 @@ public readonly record struct Pagination
 			_ => Math.Min(pageSize.Value, limits.MaxPageSize)
 		};
 
-		return new PageRequest(size, string.IsNullOrEmpty(token) ? null : global::System.Collections.Generic.ContinuationToken.Parse(token, protector));
+		return new PageRequest(size, string.IsNullOrEmpty(token) ? null : Token.Parse(token, protector));
 	}
 
 	/// <summary>

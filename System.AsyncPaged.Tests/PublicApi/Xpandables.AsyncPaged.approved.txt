@@ -166,6 +166,7 @@
         public PageSizeOutOfRangeException(int pageSize) { }
         public PageSizeOutOfRangeException(string message) { }
         public PageSizeOutOfRangeException(string message, System.Exception innerException) { }
+        public override string? ParamName { get; }
     }
     public readonly struct Pagination : System.IEquatable<System.Collections.Generic.Pagination>
     {
