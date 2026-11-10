@@ -75,8 +75,8 @@ public sealed class SqlTranslationEdgeCaseTests
 	}
 
 	[Fact]
-	public void OracleBatches_StayWithinTheMultitableInsertLimit() =>
-		Assert.Equal(1000, new OracleDataSqlBuilder().MaxParametersPerCommand);
+	public void Oracle_CommandLimit_IsTheProtocolCeiling() =>
+		Assert.Equal(65535, new OracleDataSqlBuilder().MaxParametersPerCommand);
 
 	[Fact]
 	public void EnumToString_OverANumericColumn_OutsideAComparison_Throws() =>

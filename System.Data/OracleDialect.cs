@@ -43,10 +43,12 @@ public class OracleDialect : SqlDialectDefinition
 	public override int MaxSavepointNameLength => 128;
 
 	/// <inheritdoc/>
-	public override int MaxParametersPerCommand => 1000;
+	/// <remarks>Oracle limits one <c>IN</c> list (ORA-01795), which the dialect splits, not the command.</remarks>
+	public override int MaxParametersPerCommand => 65535;
 
 	/// <inheritdoc/>
-	public override int MaxRowsPerInsert => int.MaxValue;
+	/// <remarks>Each row of an Oracle batch is a <c>SELECT … FROM DUAL</c>: the statement stays a size the parser handles.</remarks>
+	public override int MaxRowsPerInsert => 1000;
 
 	/// <inheritdoc/>
 	public override string ExistsFromClause => " FROM DUAL";

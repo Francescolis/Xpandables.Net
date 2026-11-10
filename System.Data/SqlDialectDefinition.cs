@@ -58,7 +58,7 @@ public abstract class SqlDialectDefinition
 	/// <summary>Gets whether a row limit without an offset is written before the columns (SQL Server <c>TOP</c>).</summary>
 	public abstract bool LimitBeforeColumns { get; }
 
-	/// <summary>Gets the most parameters one command may carry. A batch insert is split to stay below it. Default: SQL Server's 2100.</summary>
+	/// <summary>Gets the most parameters one command may carry: a statement carries fewer (SQL Server counts its text as one), a batch insert is split to stay below, and building a statement that would not throws <see cref="InvalidOperationException"/>. Default: SQL Server's 2100.</summary>
 	public virtual int MaxParametersPerCommand => 2100;
 
 	/// <summary>Gets the most rows one multi-row <c>INSERT … VALUES</c> may carry. Default: SQL Server's 1000.</summary>
