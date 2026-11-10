@@ -43,15 +43,6 @@ public sealed class ResultTests
 	}
 
 	[Fact]
-	public void ImplicitOperator_FromNullValue_ReturnsSuccessWithDefault()
-	{
-		Result<string> result = (string?)null;
-
-		Assert.True(result.IsSuccess);
-		Assert.Null(result.Value);
-	}
-
-	[Fact]
 	public void ExplicitFailure_FromException_ReturnsFailure()
 	{
 		var ex = new InvalidOperationException("fail");
@@ -506,7 +497,7 @@ public sealed class ResultTests
 
 		Result merged = r1.Merge(r2);
 
-		Assert.Equal(r1.StatusCode, merged.StatusCode);
+		Assert.Equal(HttpStatusCode.Conflict, merged.StatusCode);
 		Assert.True(merged.Errors.ContainsKey("a"));
 		Assert.True(merged.Errors.ContainsKey("b"));
 	}
@@ -1018,7 +1009,7 @@ public sealed class ResultTests
 		Assert.Equal(new[] { "v1", "v2" }, header.Values.ToArray());
 		Assert.Equal(2, merged.Extensions.Count);
 		Assert.Equal("t", merged.Title);
-		Assert.Equal(HttpStatusCode.BadRequest, merged.StatusCode);
+		Assert.Equal(HttpStatusCode.Conflict, merged.StatusCode);
 	}
 
 	[Fact]

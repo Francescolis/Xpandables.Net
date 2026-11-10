@@ -70,7 +70,7 @@ builder.Services
     .AddXMinimalEndpointRoutesGenerated()     // GENERATED: every IMinimalEndpointRoute, transient
     .AddXEventContextAccessor()               // ICorrelationContextAccessor (Xpandables.Events, transitive)
     .AddXEventContextMiddleware()             // EventContextMiddleware (singleton)
-    .Configure<EventContextOptions>(o => o.CorrelationIdHeaderName = "X-Correlation-Id"); // default "traceparent"
+    .Configure<EventContextOptions>(o => o.CorrelationIdHeaderName = "X-Correlation-Id"); // default; "traceparent" is refused
 
 builder.Services.AddSingleton(TimeProvider.System);   // validators/handlers take TimeProvider
 // IDataUnitOfWork is REQUIRED by the DataUnitOfWork behavior, e.g. (System.Data):
@@ -348,11 +348,11 @@ Wire shape (`Content-Type: application/problem+json`, `Cache-Control: no-cache, 
   "status": 400,
   "detail": "…status text…",
   "instance": "/accounts",
-  "errors": { "BirthDate": ["Must be at least 18 years old."], "Email": ["The Email field is not a valid e-mail address."] }
+  "errors": { "birthDate": ["Must be at least 18 years old."], "email": ["The Email field is not a valid e-mail address."] }
 }
 ```
 
-Error keys are the `ValidationResult` member names as written (PascalCase), `$` for object-level errors. Any 4xx
+Error keys are the JSON names of the members (camelCase by default; a `[JsonPropertyName]` wins), `$` for object-level errors. Any 4xx
 `Result` carrying errors becomes `HttpValidationProblemDetails` (with `errors`); a 4xx without errors or a 5xx is plain
 `ProblemDetails`. `instance` = request path (no query), `type` = `https://httpstatuses.io/{status}`. In Development a
 4xx's exception is listed under `errors.exception`.
@@ -451,12 +451,12 @@ string token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
 401/403 produced by the auth middleware (not a `Result`) have no problem-details body unless you add one
 (**[ASP.NET]** `UseStatusCodePages()` with `AddProblemDetails`).
 
-`ResultMiddleware` exception → status map: `ValidationException`/`MultipleValidationException`/`ArgumentException`/
-`FormatException` 400, `AuthenticationException` 401, `UnauthorizedAccessException`/`SecurityException` 403,
-`KeyNotFoundException` 404, `NotSupportedException` 405, `TimeoutException` 408, `InvalidDataException` 422,
-`NotImplementedException` 501, `ResultException` → its result, `BadHttpRequestException` → its status (error keyed by
-parameter), other → 500. Client-aborted cancellations are not answered. Exception messages reach the body only in
-Development.
+`ResultMiddleware` exception → status map: the registered `IExceptionStatusMapper` first; then `ResultException` → its
+result, `BadHttpRequestException` → its status (error keyed by parameter), `ValidationException`/
+`MultipleValidationException` 400, `AuthenticationException` 401, `UnauthorizedAccessException`/`SecurityException` 403,
+`DBConcurrencyException`/`EventStreamConcurrencyException` 409, `TimeoutException` 504, `HttpRequestException` 502 (504 on a
+timeout), other (`ArgumentException`, `KeyNotFoundException`, ...) → 500. Client-aborted cancellations are not answered.
+Exception messages reach the body only in Development.
 
 ---
 
@@ -556,7 +556,7 @@ public partial class Result : IEquatable<Result>
 public class Result<TValue> : Result, IEquatable<Result<TValue>>
 {
     [MaybeNull, AllowNull] public new TValue Value { get; init; }
-    public static implicit operator Result<TValue>(TValue? value) => Result.Success(value);
+    public static implicit operator Result<TValue>(TValue? value) => value is null ? Result.NotFound<TValue>() : Result.Success(value);
 }
 ```
 
@@ -570,6 +570,7 @@ public static Result NoContent()                        public static Result<TVa
 public static Result Accepted()                         public static Result<TValue> Accepted<TValue>()
 public static Result Failure(HttpStatusCode statusCode = HttpStatusCode.BadRequest)
 public static Result<TValue> Failure<TValue>(HttpStatusCode statusCode = HttpStatusCode.BadRequest)
+public static Result<TValue> NotFound<TValue>()              // 404, no error (what null converts to)
 public static Result NotFound(string key, string message)    public static Result<TValue> NotFound<TValue>(string key, string message)  // 404 + error
 public static Result Conflict(string key, string message)    public static Result<TValue> Conflict<TValue>(string key, string message)  // 409 + error
 public static Result InternalServerError(Exception exception) public static Result<TValue> InternalServerError<TValue>(Exception exception)
@@ -611,7 +612,7 @@ Composition: `Match(ok, fail)`, `Switch(ok, fail)`, `Map`, `Bind`, LINQ `Select`
 // registration: see §1 (AddXEventContextAccessor + AddXEventContextMiddleware + Configure<EventContextOptions>)
 public sealed record EventContextOptions   // namespace Microsoft.AspNetCore
 {
-    public string CorrelationIdHeaderName { get; set; } = "traceparent";
+    public string CorrelationIdHeaderName { get; set; } = "X-Correlation-Id";   // null, white space and "traceparent" throw ArgumentException
     public string CausationIdHeaderName { get; set; } = "X-Causation-Id";
 }
 public interface ICorrelationContextAccessor { CorrelationContext Current { get; } }        // namespace System
@@ -620,8 +621,8 @@ public readonly record struct CorrelationContext { public string? CorrelationId 
 app.MapGet("/whoami", (ICorrelationContextAccessor ctx) => Result.Success(ctx.Current.CorrelationId ?? ""));
 ```
 
-Per request: correlation = first value of the header, else `Activity.Current?.Id`; **echoed** in the response under the
-same header. Causation = header or null (not echoed). Values > 100 chars or outside visible ASCII are ignored.
+Per request: correlation = first value of the header, else the trace id of `Activity.Current` (32 hex), else a new GUID (`N`);
+always **echoed** in the response under the same header. Causation = header or null (not echoed). Values > 100 chars or outside visible ASCII are ignored.
 `accessor.BeginScope(new CorrelationContext { … })` (extension, requires `AsyncLocalCorrelationContextAccessor`) opens a
 scope manually (background work). Without Xpandables.Events: `services.AddSingleton<AsyncLocalCorrelationContextAccessor>()`
 + `services.AddSingleton<ICorrelationContextAccessor>(sp => sp.GetRequiredService<AsyncLocalCorrelationContextAccessor>())`.
@@ -631,11 +632,12 @@ it is a GC-friendly memo, not a store; do not keep must-survive state such as a 
 
 ```csharp
 public sealed class MemoryAwareCache<TKey, TValue> : IDisposable where TKey : notnull where TValue : class
-public MemoryAwareCache(TimeSpan cleanupInterval = default, TimeSpan maxAge = default)        // Zero interval = no sweeping, no maxAge
+public MemoryAwareCache(TimeProvider? timeProvider = null)                               // sweeps collected entries every 5 min
+public MemoryAwareCache(TimeSpan cleanupInterval, TimeSpan maxAge)                        // zero/negative interval: no sweep; maxAge checked on every read
 public MemoryAwareCache(TimeSpan cleanupInterval, TimeSpan maxAge, TimeProvider timeProvider)
-public TValue GetOrAdd(TKey key, Func<TKey, TValue> factory)    // not atomic: factory may run concurrently
+public TValue GetOrAdd(TKey key, Func<TKey, TValue> factory)    // one factory run per key; a throwing factory stores nothing
 public TValue AddOrUpdate(TKey key, TValue value)
-public bool TryGetValue(TKey key, out TValue? value)            // reads don't check age; sweep removes expired
+public bool TryGetValue(TKey key, out TValue? value)            // a read never returns an entry older than maxAge; the sweep removes expired ones
 public void Clear();  public void Dispose();
 
 builder.Services.AddSingleton(sp => new MemoryAwareCache<Guid, UserDto>(
@@ -647,7 +649,8 @@ UserDto dto = cache.GetOrAdd(id, key => LoadUser(key));
 
 ```csharp
 public const int DefaultPasswordIterations = 600_000;
-public static string HashPassword(string password, int iterations = DefaultPasswordIterations) // 1..10 000 000, else ArgumentOutOfRange
+public const int MinPasswordIterations = 100_000;
+public static string HashPassword(string password, int iterations = DefaultPasswordIterations) // 100 000..10 000 000, else ArgumentOutOfRange; an empty password → ArgumentException
 public static bool VerifyPassword(string password, string passwordHash)                          // constant time; FormatException on a malformed hash
 public static EncryptedValue Encrypt(string value, string key)                                   // AES-256-GCM, PBKDF2 key
 public static string Decrypt(EncryptedValue encrypted, string key)                                // CryptographicException on wrong key/tamper

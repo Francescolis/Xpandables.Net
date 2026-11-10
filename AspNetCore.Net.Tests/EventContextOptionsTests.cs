@@ -1,15 +1,37 @@
 namespace AspNetCore.Net.Tests;
 
 using Microsoft.AspNetCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 public sealed class EventContextOptionsTests
 {
     [Fact]
-    public void DefaultCorrelationIdHeaderName_IsTraceParent()
+    public void DefaultCorrelationIdHeaderName_IsXCorrelationId()
     {
         var options = new EventContextOptions();
 
-        Assert.Equal("traceparent", options.CorrelationIdHeaderName);
+        Assert.Equal("X-Correlation-Id", options.CorrelationIdHeaderName);
+    }
+
+    [Theory] // defect: traceparent, the trace context, was the default correlation header
+    [InlineData("traceparent")]
+    [InlineData("TraceParent")]
+    [InlineData(" ")]
+    [InlineData(null)]
+    public void CorrelationIdHeaderName_TraceParentOrBlank_IsRefused(string? name) =>
+        Assert.ThrowsAny<ArgumentException>(() => new EventContextOptions { CorrelationIdHeaderName = name! });
+
+    [Fact] // the options route (Configure) refuses it too, when the options are resolved
+    public void ConfiguredTraceParent_IsRefusedWhenTheOptionsAreResolved()
+    {
+        ServiceProvider provider = new ServiceCollection()
+            .Configure<EventContextOptions>(options => options.CorrelationIdHeaderName = "traceparent")
+            .BuildServiceProvider();
+
+        IOptions<EventContextOptions> options = provider.GetRequiredService<IOptions<EventContextOptions>>();
+
+        Assert.Throws<ArgumentException>(() => options.Value);
     }
 
     [Fact]

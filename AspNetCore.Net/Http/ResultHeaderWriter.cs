@@ -29,9 +29,10 @@ namespace Microsoft.AspNetCore.Http;
 /// <summary>
 /// Provides functionality to write HTTP response headers for a result in an ASP.NET Core context.
 /// </summary>
-/// <remarks>Writes the status, the content type of a success with a body, the location of a success and the result's headers;
-/// a header whose name is not a token, or whose value is not visible ASCII (space and tab allowed), is dropped. It writes no authentication challenge: that is the
-/// authentication handler's (a 401 from a result carries none).</remarks>
+/// <remarks>Writes the status, the content type of a response with a body (a 2xx other than 204), the location of a 201 or a
+/// redirect, and the result's headers; a header whose name is not a token, or whose value is not visible ASCII (space and
+/// tab allowed), is dropped. It writes no authentication challenge: that is the authentication handler's (a 401 from a
+/// result carries none).</remarks>
 public sealed class ResultHeaderWriter : IResultHeaderWriter
 {
 	// RFC 9110 token characters: the header names Kestrel accepts.
@@ -58,10 +59,10 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 
 		context.Response.StatusCode = (int)result.StatusCode;
 
-		// Only for a success with a body, and only as the endpoint declares it for this status. A failure's
-		// body is problem details, whose writer sets its own content type; a bodiless success has none. The
-		// declared type is the one for this status, so a success never goes out as application/problem+json.
-		if (result.IsSuccess && result.GetObjectValue() is { } value)
+		// Only for a response with a body, and only as the endpoint declares it for this status. A failure's body is problem
+		// details, whose writer sets its own content type; a 204, a redirect and a 304 have none. The declared type is the
+		// one for this status, so a success never goes out as application/problem+json.
+		if (CarriesBody(result) && result.GetObjectValue() is { } value)
 		{
 			string? declared = context.GetContentType();
 
@@ -71,8 +72,8 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 			context.Response.ContentType ??= value is string ? TextContentType(declared) : declared;
 		}
 
-		// A failure's location is not written: it locates nothing the client asked for.
-		if (result.IsSuccess && result.Location is { } location)
+		// A 201 locates what it created, a redirect where to go: no other status carries a location.
+		if ((result.StatusCode == HttpStatusCode.Created || result.StatusCode.IsRedirect) && result.Location is { } location)
 		{
 			context.Response.Headers.Location = ToHeaderValue(location);
 		}
@@ -105,6 +106,11 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 				&& mediaType.Type.Equals("text", StringComparison.OrdinalIgnoreCase)
 				? declared + "; charset=utf-8"
 				: declared;
+
+	/// <summary>Whether <paramref name="result"/> is answered with a body: a success (2xx) other than 204. A failure's body
+	/// is its problem details; a redirect (a 304 included) and a 1xx have none.</summary>
+	/// <remarks>Shared with the MVC result filter (Xpandables.AspNetCore.Mvc).</remarks>
+	internal static bool CarriesBody(Result result) => result.IsSuccess && result.StatusCode != HttpStatusCode.NoContent;
 
 	/// <summary>Whether <paramref name="contentType"/> is JSON (<c>application/json</c> or a <c>+json</c> type).</summary>
 	internal static bool IsJson(string contentType) =>

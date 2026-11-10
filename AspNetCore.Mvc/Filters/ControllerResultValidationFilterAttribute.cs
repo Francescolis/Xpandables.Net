@@ -37,7 +37,7 @@ public sealed class ControllerResultValidationFilterAttribute : ActionFilterAttr
 
 		if (!context.ModelState.IsValid)
 		{
-			context.Result = context.ModelState.ToBadRequestResult();
+			context.Result = context.ModelState.ToBadRequestResult(context.HttpContext);
 		}
 	}
 }

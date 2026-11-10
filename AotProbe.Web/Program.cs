@@ -26,6 +26,7 @@ builder.Services
 	.AddXAotProbeWebValidators()
 	.AddSingleton<Greeter>()
 	.AddSingleton<CommitLog>()
+	.AddSingleton<IExceptionStatusMapper, ProbeStatusMapper>()
 	.AddScoped<IDataUnitOfWork, ProbeUnitOfWork>()
 	.AddXMediator()
 	.AddXAotProbeWebHandlers(HandlerBehaviors.Validation | HandlerBehaviors.DataUnitOfWork)
@@ -64,9 +65,12 @@ using (HttpResponseMessage created = await http.PostAsJsonAsync("/orders", new O
 using (HttpResponseMessage badSignup = await http.PostAsJsonAsync("/signups", new Signup { Email = "nope" }, ProbeJsonContext.Default.Signup).ConfigureAwait(false))
 {
 	Expect(badSignup, HttpStatusCode.BadRequest, "application/problem+json", "invalid signup");
+	string badSignupBody = await badSignup.Content.ReadAsStringAsync().ConfigureAwait(false);
+	Check(badSignupBody.Contains("\"email\":[", StringComparison.Ordinal), "signup error keyed by its camelCase key");
+	Check(badSignupBody.Contains("\"nick_name\":[", StringComparison.Ordinal), "signup error keyed by its JsonPropertyName");
 }
 
-using (HttpResponseMessage signup = await http.PostAsJsonAsync("/signups", new Signup { Email = "ada@example.org" }, ProbeJsonContext.Default.Signup).ConfigureAwait(false))
+using (HttpResponseMessage signup = await http.PostAsJsonAsync("/signups", new Signup { Email = "ada@example.org", Nick = "ada" }, ProbeJsonContext.Default.Signup).ConfigureAwait(false))
 {
 	Expect(signup, HttpStatusCode.Created, "application/json", "signup");
 }
@@ -74,6 +78,21 @@ using (HttpResponseMessage signup = await http.PostAsJsonAsync("/signups", new S
 using (HttpResponseMessage missing = await http.GetAsync(new Uri("/missing/42", UriKind.Relative)).ConfigureAwait(false))
 {
 	Expect(missing, HttpStatusCode.NotFound, "application/problem+json", "missing");
+}
+
+// The application's exception mapping, consulted first.
+using (HttpResponseMessage file = await http.GetAsync(new Uri("/files/report.pdf", UriKind.Relative)).ConfigureAwait(false))
+{
+	Expect(file, HttpStatusCode.NotFound, "application/problem+json", "mapped exception");
+}
+
+// A redirect: its status and Location, no body.
+using (HttpClient noRedirect = new(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri("http://127.0.0.1:5199") })
+using (HttpResponseMessage moved = await noRedirect.GetAsync(new Uri("/moved", UriKind.Relative)).ConfigureAwait(false))
+{
+	Check(moved.StatusCode == HttpStatusCode.Found, $"moved status {(int)moved.StatusCode}");
+	Check(moved.Headers.Location?.OriginalString == "/hello/ada", $"moved location '{moved.Headers.Location}'");
+	Check((await moved.Content.ReadAsByteArrayAsync().ConfigureAwait(false)).Length == 0, "moved body is empty");
 }
 
 // The mediator pipeline: validation and unit of work closed by the generated handler registration, for a request
@@ -153,6 +172,8 @@ internal sealed class ProbeRoutes(Greeter greeter) : IMinimalEndpointRoute
 		app.MapPost("/orders", (Order order) => Result.Created(order)).WithXValidationSupport().WithXResultSupport();
 		app.MapPost("/signups", (Signup signup) => Result.Created(signup)).WithXValidationSupport().WithXResultSupport();
 		app.MapGet("/missing/{id}", (int id) => Result.Failure(HttpStatusCode.NotFound)).WithXResultSupport();
+		app.MapGet("/files/{name}", (string name) => ReadFile(name)).WithXResultSupport();
+		app.MapGet("/moved", () => Result.Success(HttpStatusCode.Found).WithLocation(new Uri("/hello/ada", UriKind.Relative))).WithXResultSupport();
 		app.MapGet("/quote/{id}", async (int id, IMediator mediator, CancellationToken cancellationToken) =>
 			Result.Success(await mediator.SendAsync<Quote, int>(new Quote(id), cancellationToken).ConfigureAwait(false))).WithXResultSupport();
 		app.MapPost("/ship/{name}", async (string name, IMediator mediator, CancellationToken cancellationToken) =>
@@ -162,6 +183,9 @@ internal sealed class ProbeRoutes(Greeter greeter) : IMinimalEndpointRoute
 		}).WithXResultSupport();
 		app.MapGet("/paged-orders", () => Orders().ToAsyncPagedEnumerable()).WithXAsyncPagedSupport<Order>();
 	}
+
+	// The application maps a missing file to 404 (IExceptionStatusMapper); the built-in mapping answers 500.
+	private static Result<string> ReadFile(string name) => throw new FileNotFoundException("No such file.", name);
 
 	private static async IAsyncEnumerable<Order> Orders()
 	{
@@ -176,6 +200,7 @@ internal sealed record Order(string Name) : IRequiresValidation;
 internal sealed record Signup : IRequiresValidation
 {
 	[Required, EmailAddress] public string? Email { get; init; }
+	[Required, JsonPropertyName("nick_name")] public string? Nick { get; init; }
 }
 
 internal sealed class OrderValidator : Validator<Order>
@@ -287,3 +312,13 @@ internal sealed class ProbeTransaction(CommitLog log) : IDataTransaction
 // even one the paged filter replaces: without it, every endpoint fails.
 [JsonSerializable(typeof(IAsyncPagedEnumerable<Order>))]
 internal sealed partial class ProbeJsonContext : JsonSerializerContext;
+
+/// <summary>The application's mapping: a missing file is a 404 (the built-in mapping answers 500).</summary>
+internal sealed class ProbeStatusMapper : IExceptionStatusMapper
+{
+	public bool TryGetStatusCode(Exception exception, out HttpStatusCode statusCode)
+	{
+		statusCode = HttpStatusCode.NotFound;
+		return exception is FileNotFoundException;
+	}
+}

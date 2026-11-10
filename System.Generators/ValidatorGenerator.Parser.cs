@@ -34,6 +34,8 @@ public sealed partial class ValidatorGenerator
 		private const string ValidatableObjectName = "System.ComponentModel.DataAnnotations.IValidatableObject";
 		private const string DisplayAttributeName = "System.ComponentModel.DataAnnotations.DisplayAttribute";
 		private const string ReplacesAttributeValidationName = "System.ComponentModel.DataAnnotations.ReplacesAttributeValidationAttribute";
+		private const string RunsAfterFailedAttributesName = "System.ComponentModel.DataAnnotations.RunsAfterFailedAttributesAttribute";
+		private const string JsonPropertyNameAttributeName = "System.Text.Json.Serialization.JsonPropertyNameAttribute";
 
 		private static readonly SymbolDisplayFormat NameFormat = SymbolDisplayFormat.FullyQualifiedFormat;
 
@@ -74,7 +76,8 @@ public sealed partial class ValidatorGenerator
 			Known known = new(
 				validationAttribute,
 				compilation.GetTypeByMetadataName(ValidatableObjectName),
-				compilation.GetTypeByMetadataName(DisplayAttributeName));
+				compilation.GetTypeByMetadataName(DisplayAttributeName),
+				compilation.GetTypeByMetadataName(JsonPropertyNameAttributeName));
 
 			ImmutableArray<DiagnosticInfo>.Builder diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
 			Location? location = type.Locations.FirstOrDefault();
@@ -155,7 +158,8 @@ public sealed partial class ValidatorGenerator
 					else
 					{
 						string implementation = type.ToDisplayString(NameFormat);
-						bool replaces = Replaces(type);
+						bool replaces = Marked(type, ReplacesAttributeValidationName);
+						bool runsAfter = Marked(type, RunsAfterFailedAttributesName);
 						foreach (INamedTypeSymbol contract in contracts)
 						{
 							validators.Add(new ValidatorClassModel(
@@ -163,7 +167,8 @@ public sealed partial class ValidatorGenerator
 								implementation,
 								Usage.SuppressedIds(type).Items.Concat(Usage.SuppressedIds(contract.TypeArguments[0]).Items).ToEquatableArray(),
 								replaces,
-								Registered: true));
+								Registered: true,
+								RunsAfterFailedAttributes: runsAfter));
 						}
 					}
 				}
@@ -174,12 +179,13 @@ public sealed partial class ValidatorGenerator
 				: new TypeModel(validated, validators.ToEquatableArray(), diagnostics.ToEquatableArray(), unvalidated, unbuildable);
 		}
 
-		/// <summary>Whether <paramref name="type"/> or a base class is marked <c>[ReplacesAttributeValidation]</c> (inherited).</summary>
-		private static bool Replaces(INamedTypeSymbol type)
+		/// <summary>Whether <paramref name="type"/> or a base class carries the attribute <paramref name="attributeName"/>
+		/// (both marks of a validator are inherited).</summary>
+		private static bool Marked(INamedTypeSymbol type, string attributeName)
 		{
 			for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
 			{
-				if (current.GetAttributes().Any(static attribute => attribute.AttributeClass?.ToDisplayString() == ReplacesAttributeValidationName))
+				if (current.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == attributeName))
 				{
 					return true;
 				}
@@ -221,13 +227,14 @@ public sealed partial class ValidatorGenerator
 		private static IEnumerable<ValidatorClassModel> Hand(INamedTypeSymbol type, INamedTypeSymbol[] contracts)
 		{
 			string implementation = type.ToDisplayString(NameFormat);
-			bool replaces = Replaces(type);
+			bool replaces = Marked(type, ReplacesAttributeValidationName);
 			return contracts.Select(contract => new ValidatorClassModel(
 				contract.TypeArguments[0].ToDisplayString(NameFormat),
 				implementation,
 				default,
 				ReplacesAttributes: replaces,
-				Registered: false));
+				Registered: false,
+				RunsAfterFailedAttributes: false));
 		}
 
 		private const string InaccessibleReason = "it is not accessible from generated code; make it internal or public";
@@ -265,6 +272,7 @@ public sealed partial class ValidatorGenerator
 			string typeName = type.ToDisplayString();
 			List<PropertyModel> properties = [];
 			HashSet<string> seen = new(StringComparer.Ordinal);
+			List<JsonNameModel> jsonNames = [];
 
 			// The most derived type first, declaration order within a type, each name once (the most derived
 			// declaration): the properties Validator.TryValidateObject sees through TypeDescriptor (a parity test checks it).
@@ -281,6 +289,11 @@ public sealed partial class ValidatorGenerator
 					}
 
 					List<AttributeData> attributes = PropertyAttributes(property);
+					if (JsonName(attributes, known) is { } jsonName)
+					{
+						jsonNames.Add(new JsonNameModel(property.Name, jsonName));
+					}
+
 					bool own = SymbolEqualityComparer.Default.Equals(current, type);
 					List<string> rules = [];
 					foreach (AttributeData attribute in attributes.Where(attribute => Symbols.DerivesFrom(attribute.AttributeClass, known.ValidationAttribute)))
@@ -336,7 +349,20 @@ public sealed partial class ValidatorGenerator
 				properties.ToEquatableArray(),
 				typeRules.ToEquatableArray(),
 				validatable,
-				Usage.SuppressedIds(type));
+				Usage.SuppressedIds(type),
+				jsonNames.ToEquatableArray());
+		}
+
+		/// <summary>The JSON name of a property's <c>[JsonPropertyName]</c>, if it has one.</summary>
+		private static string? JsonName(List<AttributeData> attributes, Known known)
+		{
+			AttributeData? attribute = known.JsonPropertyNameAttribute is null
+				? null
+				: attributes.FirstOrDefault(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, known.JsonPropertyNameAttribute));
+
+			return attribute is { ConstructorArguments.Length: 1 } && attribute.ConstructorArguments[0].Value is string { Length: > 0 } name
+				? name
+				: null;
 		}
 
 		/// <summary>A property's attributes, with those its overridden declarations pass on (inheritable, and only when
@@ -432,6 +458,7 @@ public sealed partial class ValidatorGenerator
 		private sealed record Known(
 			INamedTypeSymbol ValidationAttribute,
 			INamedTypeSymbol? ValidatableObject,
-			INamedTypeSymbol? DisplayAttribute);
+			INamedTypeSymbol? DisplayAttribute,
+			INamedTypeSymbol? JsonPropertyNameAttribute);
 	}
 }

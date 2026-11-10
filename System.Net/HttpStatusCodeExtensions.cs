@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Net;
+using System.Results;
 using System.Security.Authentication;
 
 namespace System;
@@ -40,10 +41,11 @@ public static class HttpStatusCodeExtensions
 		public bool IsSuccess => (int)statusCode is >= 200 and <= 299;
 
 		/// <summary>
-		/// Determines whether the current status code represents a failure condition.
+		/// Determines whether the current status code represents a failure: a client error (4xx) or a server error (5xx).
 		/// </summary>
-		/// <returns><see langword="true"/> if the status code is neither 2xx nor 1xx; otherwise, <see langword="false"/>.</returns>
-		public bool IsFailure => !statusCode.IsSuccess && !statusCode.IsInformational;
+		/// <returns><see langword="true"/> if the status code is in the range 400-599; otherwise (1xx, 2xx, 3xx),
+		/// <see langword="false"/>.</returns>
+		public bool IsFailure => (int)statusCode is >= 400 and <= 599;
 
 		/// <summary>
 		/// Determines whether the specified HTTP status code is OK (200).
@@ -260,9 +262,9 @@ public static class HttpStatusCodeExtensions
 		public bool IsValidationProblem => (int)statusCode is >= (int)HttpStatusCode.BadRequest and < (int)HttpStatusCode.InternalServerError;
 
 		/// <summary>
-		/// Throws an exception if the HTTP status code represents a failure.
+		/// Throws an exception if the HTTP status code represents a failure (4xx or 5xx).
 		/// </summary>
-		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code indicates a failure.</exception>
+		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code is 4xx or 5xx.</exception>
 		public void EnsureSuccess()
 		{
 			if (statusCode.IsFailure)
@@ -272,10 +274,10 @@ public static class HttpStatusCodeExtensions
 		}
 
 		/// <summary>
-		/// Returns the HTTP status code if it represents a successful response.
+		/// Returns the HTTP status code unless it represents a failure (4xx or 5xx).
 		/// </summary>
-		/// <returns>The HTTP status code that indicates a successful response.</returns>
-		/// <exception cref="InvalidOperationException">Thrown if the current HTTP status code indicates a failure.</exception>
+		/// <returns>The HTTP status code: a 1xx, 2xx or 3xx code.</returns>
+		/// <exception cref="InvalidOperationException">Thrown if the current HTTP status code is 4xx or 5xx.</exception>
 		public HttpStatusCode Success()
 		{
 			if (statusCode.IsFailure)
@@ -287,28 +289,27 @@ public static class HttpStatusCodeExtensions
 		}
 
 		/// <summary>
-		/// Throws an exception if the HTTP status code represents a successful or an informational response.
+		/// Throws an exception unless the HTTP status code represents a failure (4xx or 5xx).
 		/// </summary>
-		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code is 2xx or 1xx.</exception>
+		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code is 1xx, 2xx or 3xx.</exception>
 		public void EnsureFailure()
 		{
-			if (statusCode.IsSuccess || statusCode.IsInformational)
+			if (!statusCode.IsFailure)
 			{
-				throw new InvalidOperationException($"The HTTP status code '{statusCode}' indicates a success.");
+				throw new InvalidOperationException($"The HTTP status code '{statusCode}' does not indicate a failure.");
 			}
 		}
 
 		/// <summary>
-		/// Returns the HTTP status code unless it represents a successful response.
+		/// Returns the HTTP status code if it represents a failure (4xx or 5xx).
 		/// </summary>
-		/// <remarks>Only a 2xx code throws: an informational (1xx) code is returned, unlike <c>EnsureFailure()</c>.</remarks>
 		/// <returns>The HTTP status code.</returns>
-		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code is 2xx.</exception>
+		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code is 1xx, 2xx or 3xx.</exception>
 		public HttpStatusCode Failure()
 		{
-			if (statusCode.IsSuccess)
+			if (!statusCode.IsFailure)
 			{
-				throw new InvalidOperationException($"The HTTP status code '{statusCode}' indicates a success.");
+				throw new InvalidOperationException($"The HTTP status code '{statusCode}' does not indicate a failure.");
 			}
 
 			return statusCode;
@@ -397,16 +398,15 @@ public static class HttpStatusCodeExtensions
 		};
 
 		/// <summary>
-		/// Maps the current HTTP status code to a .NET exception instance with the specified message.
+		/// Maps the current HTTP status code to an exception with the specified message, which
+		/// <see cref="ExceptionExtensions.GetHttpStatusCode(Exception)"/> maps back to the same code.
 		/// </summary>
-		/// <remarks>A specific exception type is returned only where its meaning matches the status code:
-		/// 400 <see cref="ArgumentException"/>, 401 <see cref="AuthenticationException"/>, 403
-		/// <see cref="UnauthorizedAccessException"/>, 404 <see cref="KeyNotFoundException"/>, 405
-		/// <see cref="NotSupportedException"/>, 408 <see cref="TimeoutException"/>, 422 <see cref="InvalidDataException"/>,
-		/// 500 <see cref="InvalidOperationException"/> and 501 <see cref="NotImplementedException"/>. Every other code
-		/// returns an <see cref="HttpRequestException"/> whose <see cref="HttpRequestException.StatusCode"/> carries the
-		/// code, so that <c>code.GetException(message).GetHttpStatusCode()</c> returns <c>code</c> for every 4xx and 5xx
-		/// code.</remarks>
+		/// <remarks>A BCL exception is returned where it has that meaning: 401 <see cref="AuthenticationException"/>, 403
+		/// <see cref="UnauthorizedAccessException"/>, 500 <see cref="InvalidOperationException"/> and 504
+		/// <see cref="TimeoutException"/>. Every other 4xx and 5xx code returns a <see cref="ResultException"/> whose result
+		/// carries the code, so that <c>code.GetException(message).GetHttpStatusCode()</c> returns <c>code</c> for every 4xx
+		/// and 5xx code. Any other code returns an <see cref="HttpRequestException"/> whose
+		/// <see cref="HttpRequestException.StatusCode"/> carries it.</remarks>
 		/// <param name="message">The message to include in the created exception. Cannot be null.</param>
 		/// <param name="innerException">An optional inner exception to include as the cause of the returned exception.</param>
 		/// <returns>An exception instance corresponding to the current HTTP status code, initialized with the specified message.</returns>
@@ -416,15 +416,13 @@ public static class HttpStatusCodeExtensions
 
 			return statusCode switch
 			{
-				HttpStatusCode.BadRequest => new ArgumentException(message, innerException),
 				HttpStatusCode.Unauthorized => new AuthenticationException(message, innerException),
 				HttpStatusCode.Forbidden => new UnauthorizedAccessException(message, innerException),
-				HttpStatusCode.NotFound => new KeyNotFoundException(message, innerException),
-				HttpStatusCode.MethodNotAllowed => new NotSupportedException(message, innerException),
-				HttpStatusCode.RequestTimeout => new TimeoutException(message, innerException),
-				HttpStatusCode.UnprocessableContent => new InvalidDataException(message, innerException),
 				HttpStatusCode.InternalServerError => new InvalidOperationException(message, innerException),
-				HttpStatusCode.NotImplemented => new NotImplementedException(message, innerException),
+				HttpStatusCode.GatewayTimeout => new TimeoutException(message, innerException),
+				_ when statusCode.IsFailure => innerException is null
+					? new ResultException(message, Result.Failure(statusCode))
+					: new ResultException(message, Result.Failure(statusCode), innerException),
 				_ => new HttpRequestException(message, innerException, statusCode)
 			};
 		}

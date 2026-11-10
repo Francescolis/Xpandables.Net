@@ -122,7 +122,13 @@ A failure is written the same way from the middleware, the endpoint filter and t
 ### Exceptions
 
 `ResultMiddleware` catches the exceptions of the rest of the pipeline and answers with problem details, as long as the
-response has not started (an exception thrown after that goes back to the host). The exception is logged first.
+response has not started (an exception thrown after that goes back to the host). The exception is logged first. The
+registered `IExceptionStatusMapper` (System.Net) is consulted first, for every exception, and the status it gives wins
+(`services.AddSingleton<IExceptionStatusMapper, MyMapper>();`).
+Before an error is written, the response is cleared when it has not started: headers the endpoint set, its status
+and its buffered body are dropped, together with any header an earlier middleware wrote directly. Headers added again
+when the response starts (`Response.OnStarting`, as the correlation header and the CORS headers of ASP.NET Core are)
+survive.
 
 | Exception | Answer |
 |-----------|--------|
@@ -131,18 +137,14 @@ response has not started (an exception thrown after that goes back to the host).
 | `ResultException` | the result it carries |
 | `BadHttpRequestException` | its status; the error keyed by the parameter name (`"int id"` → `id`) |
 | `ValidationException` / `MultipleValidationException` | 400 with the member errors |
-| `ArgumentException`, `FormatException` | 400 |
 | `AuthenticationException` | 401 |
 | `UnauthorizedAccessException`, `SecurityException` | 403 |
-| `KeyNotFoundException`, `FileNotFoundException`, `DirectoryNotFoundException` | 404 |
-| `NotSupportedException` | 405 |
-| `TimeoutException` | 408 |
-| `InvalidDataException` | 422 |
-| `NotImplementedException` | 501 |
-| `HttpRequestException` with a status code | that status |
+| `DBConcurrencyException`, `EventStreamConcurrencyException` (a lost append race) | 409 |
+| `TimeoutException` | 504 |
+| `HttpRequestException` (an upstream call failed) | 502; 504 when it carries 408/504 or wraps a `TimeoutException` |
 | `OperationCanceledException` wrapping a `TimeoutException` | 504 |
 | any other `OperationCanceledException` (an application token) | 500 |
-| anything else | 500 |
+| anything else (`ArgumentException`, `KeyNotFoundException`, `NotSupportedException`...) | 500, without the exception's message outside development |
 
 The title and detail come from the registered status texts (`IHttpStatusCodeExtension`, or the default ones); a
 `ValidationException` is titled "One or more validation errors occurred.", and a `ResultException` keeps its result as
@@ -174,18 +176,24 @@ written as JSON.
 
 `WithXResultSupport()` adds `ResultEndpointFilter` to an endpoint (or a route group):
 
-- a successful `Result` is written with its status, `Location` and headers, then its value; a `Result` without a value
-  is answered with its status and no body;
-- a failure is written as above, and the filter returns `Results.Empty`;
+- a `Result` that is not a failure is written with its status, `Location` (a 201 or a 3xx) and headers, then its value when
+  its status carries a body (a 2xx other than 204); a redirect, a 304, a 204 and a result without a value are answered
+  with their status and no body;
+- a failure is written as above, and the filter returns `Results.Empty`; before an error is written, the response is
+  cleared when it has not started: headers the endpoint set, its status and its buffered body are dropped, together
+  with any header an earlier middleware wrote directly; headers added again when the response starts
+  (`Response.OnStarting`, as the correlation header and the CORS headers of ASP.NET Core are) survive;
+- a 499 (client closed request) on a request that was not aborted is written as a 500, as the middleware answers it;
 - any other return value passes through unchanged.
 
-A content type is set only for a success with a value: the one the endpoint declares for that status (`Produces…`),
-else the framework default. A `string` value is written as text (`text/plain; charset=utf-8`, unless a non-JSON type is
-declared; a declared `text/*` type without charset gets `charset=utf-8`), as minimal APIs write strings.
+A content type is set only for a response with a body (a 2xx other than 204, with a value): the one the endpoint
+declares for that status (`Produces…`), else the framework default. A `string` value is written as text
+(`text/plain; charset=utf-8`, unless a non-JSON type is declared; a declared `text/*` type without charset gets
+`charset=utf-8`), as minimal APIs write strings.
 
 It also rewrites the response metadata (OpenAPI): a `Result<T>` endpoint is described as returning `T` (`text/plain`
-for a string, unless a non-JSON type is declared), a `Result` endpoint as returning no body. The failure statuses depend on the endpoint: declare them
-with `Produces400BadRequest()`, `Produces404NotFound()`…
+for a string, unless a non-JSON type is declared), a `Result` endpoint as returning no body. The failure statuses
+depend on the endpoint: declare them with `Produces400BadRequest()`, `Produces404NotFound()`…
 
 ### Result Header Writer
 
@@ -197,9 +205,9 @@ builder.Services.AddXResultHeaderWriter<CustomHeaderWriter>(); // Replace (scope
 `ResultHeaderWriter` (stateless) writes:
 
 - the status;
-- for a success with a value, the content type described above;
-- for a success, the `Location`: escaped, non-ASCII characters percent-encoded as UTF-8, an absolute URI's host in IDN
-  form; a failure's location is not written;
+- for a response with a body, the content type described above;
+- for a 201 or a redirect (3xx), the `Location`: escaped, non-ASCII characters percent-encoded as UTF-8, an absolute
+  URI's host in IDN form; no other status carries one;
 - the result's headers. A header whose name is not an RFC 9110 token, or whose value holds anything but visible ASCII,
   space and tab, is dropped: Kestrel rejects it, and a CR/LF would split the response.
 
@@ -228,9 +236,12 @@ validation type (MVC's `ValidationProblemDetails`) directly.
 
 | Event id | Level | Message |
 |----------|-------|---------|
-| 1 | Warning | a request produced a failure result (the filter), with the exception or the errors |
-| 2 | Error | an unhandled exception (the middleware) |
+| 1 | Information | a request was answered with a client failure (4xx): method, path, status and the error keys, never their values |
+| 2 | Error | a request was answered with a server failure (5xx), with its exception (the filter, the middleware) |
 | 3 | Debug | a request completed with a successful result (the filter) |
+
+A 4xx without errors logs an empty key list. An exception the application's `IExceptionStatusMapper` answers with a
+status that is not a failure (a redirect) is not logged.
 
 ---
 
@@ -256,6 +267,11 @@ app.MapPost("/api/orders", (CreateOrder request) => Result.Created(request))
 `WithXValidationSupport()` adds `ResultEndpointValidationFilter`, which resolves `IResultEndpointValidator` from the
 request (`AddXResultEndpointValidator()` registers `ResultEndpointValidator`, scoped, with the validator provider and
 the default header writer; `AddXResultEndpointValidator<T>()` replaces it).
+
+Error keys follow the `PropertyNamingPolicy` of the registered `Microsoft.AspNetCore.Http.Json.JsonOptions` (the minimal
+API options; camelCase by default; a `null` policy keeps the declared names), as do those of a `ValidationException`
+answered by the middleware. An MVC host that changes its naming policy (`AddJsonOptions`) configures
+`Microsoft.AspNetCore.Http.Json.JsonOptions` the same way.
 
 `ResultEndpointValidator` validates each `IRequiresValidation` argument before the endpoint runs:
 
@@ -356,7 +372,7 @@ builder.Services.AddXEventContextMiddleware();   // EventContextMiddleware, sing
 // Header names, read on each request (IOptionsMonitor: a change applies to the next request)
 builder.Services.Configure<EventContextOptions>(options =>
 {
-    options.CorrelationIdHeaderName = "traceparent";  // default
+    options.CorrelationIdHeaderName = "X-Correlation-Id";  // default; "traceparent" is refused
     options.CausationIdHeaderName = "X-Causation-Id"; // default
 });
 
@@ -366,19 +382,21 @@ app.UseXEventContextMiddleware();   // or UseXEventContextMiddleware<CustomEvent
 app.MapPost("/api/orders", (ICorrelationContextAccessor context) =>
 {
     string? correlationId = context.Current.CorrelationId;
-    // From the correlation header, else Activity.Current.Id (the W3C traceparent when the id format is W3C)
+    // From the correlation header, else the activity's trace id (32 hex), else a new GUID ("N")
 });
 ```
 
 For each request, `EventContextMiddleware` opens an `ICorrelationContextAccessor` scope holding:
 
-- the **correlation** identifier: the first value of the correlation header, else `Activity.Current?.Id`; it is echoed
-  in the response under the same header name;
+- the **correlation** identifier: the first value of the correlation header, else the trace id of `Activity.Current`
+  (32 hex digits; only a W3C-format activity has one, any other format gives a new GUID), else a new GUID (`N`
+  format) - never the `traceparent` trace context, which tracing keeps separately; it is always echoed in the
+  response under the same header name;
 - the **causation** identifier: the first value of the causation header, else `null`; it is not echoed.
 
 The identifiers are written to the event tables, whose columns hold 100 characters: a value longer than that, or with
-characters outside visible ASCII (spaces included), is ignored — the correlation falls back to `Activity.Current.Id`,
-the causation is `null` — and is not echoed back.
+characters outside visible ASCII (spaces included), is ignored — the correlation falls back to the W3C activity's
+trace id or a new GUID, the causation is `null` — and is not echoed back.
 
 `UseXEventContextMiddleware()` / `UseXEventContextMiddleware<T>()` throw `InvalidOperationException` when the
 middleware is not registered. Register the middleware early in the pipeline, so downstream components see the context.

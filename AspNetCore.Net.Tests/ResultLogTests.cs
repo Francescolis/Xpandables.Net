@@ -1,132 +1,214 @@
-﻿namespace AspNetCore.Net.Tests;
+/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+namespace AspNetCore.Net.Tests;
+
+using System.Net;
+using System.Results;
 
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using System.Net;
-using System.Reflection;
 
+/// <summary>A 4xx is the client's (Information, without the values it sent), a 5xx the server's (Error, with the exception).</summary>
 public sealed class ResultLogTests
 {
-    private static readonly Type s_resultLogType = typeof(ResultMiddleware)
-        .Assembly
-        .GetType("Microsoft.AspNetCore.Http.ResultLog")!;
+	[Fact] // defect: every failure was logged at Warning, with the values of its errors
+	public async Task Filter_ClientFailure_IsInformation_WithTheKeysNotTheValues()
+	{
+		RecordingLoggerFactory loggers = new();
+		DefaultHttpContext context = Context();
 
-    [Fact]
-    public void CategoryName_IsResultMiddleware()
-    {
-		FieldInfo field = s_resultLogType
-            .GetField("CategoryName", BindingFlags.NonPublic | BindingFlags.Static)!;
+		_ = await new ResultEndpointFilter(loggers).InvokeAsync(
+			new DefaultEndpointFilterInvocationContext(context),
+			_ => ValueTask.FromResult<object?>(Result.Failure().WithError("email", "ada@example.org is taken")));
 
-        var value = field.GetValue(null);
+		LogEntry entry = Assert.Single(loggers.Entries);
+		Assert.Equal("ResultMiddleware", entry.Category);
+		Assert.Equal(LogLevel.Information, entry.Level);
+		Assert.Equal(1, entry.EventId.Id);
+		Assert.Contains("email", entry.Message, StringComparison.Ordinal);
+		Assert.DoesNotContain("ada@example.org", entry.Message, StringComparison.Ordinal);
+		Assert.Null(entry.Exception);
+	}
 
-        Assert.Equal("ResultMiddleware", value);
-    }
+	[Fact]
+	public async Task Filter_ServerFailure_IsError_WithTheException()
+	{
+		RecordingLoggerFactory loggers = new();
+		DefaultHttpContext context = Context();
+		InvalidOperationException boom = new("boom");
 
-    [Fact]
-    public void LogResultFailure_DoesNotThrow()
-    {
-		MethodInfo? method = s_resultLogType
-            .GetMethod("LogResultFailure", BindingFlags.NonPublic | BindingFlags.Static);
-        Assert.NotNull(method);
+		_ = await new ResultEndpointFilter(loggers).InvokeAsync(
+			new DefaultEndpointFilterInvocationContext(context),
+			_ => ValueTask.FromResult<object?>(Result.InternalServerError(boom)));
 
-		NullLogger logger = NullLogger.Instance;
-		Exception exception = Record.Exception(() =>
-            method.Invoke(null, [logger, "GET", "/test", HttpStatusCode.BadRequest, "error occurred"]));
+		LogEntry entry = Assert.Single(loggers.Entries);
+		Assert.Equal(LogLevel.Error, entry.Level);
+		Assert.Equal(2, entry.EventId.Id);
+		Assert.Same(boom, entry.Exception);
+	}
 
-        Assert.Null(exception);
-    }
+	[Fact]
+	public async Task Middleware_UnhandledException_IsError_WithTheException()
+	{
+		RecordingLoggerFactory loggers = new();
+		DefaultHttpContext context = Context();
+		InvalidOperationException boom = new("boom");
 
-    [Fact]
-    public void LogResultFailure_AcceptsNullErrorMessage()
-    {
-		MethodInfo? method = s_resultLogType
-            .GetMethod("LogResultFailure", BindingFlags.NonPublic | BindingFlags.Static);
-        Assert.NotNull(method);
+		await new ResultMiddleware(loggers).InvokeAsync(context, _ => throw boom);
 
-		NullLogger logger = NullLogger.Instance;
-		Exception exception = Record.Exception(() =>
-            method.Invoke(null, [logger, "POST", "/api", HttpStatusCode.InternalServerError, null]));
+		LogEntry entry = Assert.Single(loggers.Entries);
+		Assert.Equal("ResultMiddleware", entry.Category);
+		Assert.Equal(LogLevel.Error, entry.Level);
+		Assert.Same(boom, entry.Exception);
+	}
 
-        Assert.Null(exception);
-    }
+	[Fact] // a failure without errors lists no keys
+	public async Task Filter_ClientFailureWithoutErrors_IsInformation_WithAnEmptyKeyList()
+	{
+		RecordingLoggerFactory loggers = new();
+		DefaultHttpContext context = Context();
 
-    [Fact]
-    public void LogUnhandledException_DoesNotThrow()
-    {
-		MethodInfo? method = s_resultLogType
-            .GetMethod("LogUnhandledException", BindingFlags.NonPublic | BindingFlags.Static);
-        Assert.NotNull(method);
+		_ = await new ResultEndpointFilter(loggers).InvokeAsync(
+			new DefaultEndpointFilterInvocationContext(context),
+			_ => ValueTask.FromResult<object?>(Result.Failure(HttpStatusCode.NotFound)));
 
-		NullLogger logger = NullLogger.Instance;
-		Exception exception = Record.Exception(() =>
-            method.Invoke(null, [logger, "GET", "/fail", new InvalidOperationException("test")]));
+		LogEntry entry = Assert.Single(loggers.Entries);
+		Assert.Equal(LogLevel.Information, entry.Level);
+		Assert.EndsWith("(error keys: )", entry.Message, StringComparison.Ordinal);
+	}
 
-        Assert.Null(exception);
-    }
+	[Fact]
+	public async Task Filter_SuccessfulResult_IsDebug_Completed()
+	{
+		RecordingLoggerFactory loggers = new(LogLevel.Debug);
+		DefaultHttpContext context = Context();
 
-    [Fact]
-    public void LogResultCompleted_DoesNotThrow()
-    {
-		MethodInfo? method = s_resultLogType
-            .GetMethod("LogResultCompleted", BindingFlags.NonPublic | BindingFlags.Static);
-        Assert.NotNull(method);
+		_ = await new ResultEndpointFilter(loggers).InvokeAsync(
+			new DefaultEndpointFilterInvocationContext(context),
+			_ => ValueTask.FromResult<object?>(Result.Success()));
 
-		NullLogger logger = NullLogger.Instance;
-		Exception exception = Record.Exception(() =>
-            method.Invoke(null, [logger, "GET", "/ok", HttpStatusCode.OK]));
+		LogEntry entry = Assert.Single(loggers.Entries);
+		Assert.Equal(LogLevel.Debug, entry.Level);
+		Assert.Equal(3, entry.EventId.Id);
+	}
 
-        Assert.Null(exception);
-    }
+	[Fact] // the application chose the answer: an exception its mapper answers with a redirect is not logged
+	public async Task Middleware_ExceptionMappedToARedirect_IsNotLogged()
+	{
+		RecordingLoggerFactory loggers = new();
+		DefaultHttpContext context = Context();
+		context.RequestServices = new ServiceCollection()
+			.AddLogging()
+			.AddProblemDetails()
+			.AddSingleton<IExceptionStatusMapper>(new RedirectMapper())
+			.BuildServiceProvider();
 
-    [Fact]
-    public void AllLogMethodsHaveLoggerMessageAttribute()
-    {
-		IEnumerable<MethodInfo> methods = s_resultLogType
-            .GetMethods(BindingFlags.NonPublic | BindingFlags.Static)
-            .Where(m => m.Name.StartsWith("Log", StringComparison.Ordinal));
+		await new ResultMiddleware(loggers).InvokeAsync(context, _ => throw new InvalidOperationException("moved"));
 
-        foreach (MethodInfo? method in methods)
-        {
-			Attribute? attribute = method.GetCustomAttribute(
-                typeof(LoggerMessageAttribute), false);
-            Assert.NotNull(attribute);
-        }
-    }
+		Assert.Equal(StatusCodes.Status303SeeOther, context.Response.StatusCode);
+		Assert.Empty(loggers.Entries);
+	}
 
-    [Fact]
-    public void LogResultFailure_HasEventIdOne()
-    {
-		MethodInfo method = s_resultLogType
-            .GetMethod("LogResultFailure", BindingFlags.NonPublic | BindingFlags.Static)!;
-		LoggerMessageAttribute? attr = method.GetCustomAttribute<LoggerMessageAttribute>(false);
+	[Fact] // a ResultException carrying a 404 is a client failure, whichever path answers it
+	public async Task Middleware_ClientFailureException_IsInformation()
+	{
+		RecordingLoggerFactory loggers = new();
+		DefaultHttpContext context = Context();
 
-        Assert.NotNull(attr);
-        Assert.Equal(1, attr.EventId);
-        Assert.Equal(LogLevel.Warning, attr.Level);
-    }
+		await new ResultMiddleware(loggers).InvokeAsync(context, _ => throw new ResultException(Result.Failure(HttpStatusCode.NotFound)));
 
-    [Fact]
-    public void LogUnhandledException_HasEventIdTwo()
-    {
-		MethodInfo method = s_resultLogType
-            .GetMethod("LogUnhandledException", BindingFlags.NonPublic | BindingFlags.Static)!;
-		LoggerMessageAttribute? attr = method.GetCustomAttribute<LoggerMessageAttribute>(false);
+		LogEntry entry = Assert.Single(loggers.Entries);
+		Assert.Equal(LogLevel.Information, entry.Level);
+		Assert.Equal(1, entry.EventId.Id);
+	}
 
-        Assert.NotNull(attr);
-        Assert.Equal(2, attr.EventId);
-        Assert.Equal(LogLevel.Error, attr.Level);
-    }
+	[Fact] // the validation failure of a minimal endpoint is logged once, as the MVC invalid-model 400 is
+	public async Task ValidationFailureHttpResult_IsLoggedOnceAtInformation_WithTheKeysNotTheValues()
+	{
+		RecordingLoggerFactory loggers = new();
+		using ServiceProvider services = new ServiceCollection()
+			.AddLogging().AddSingleton<ILoggerFactory>(loggers).AddProblemDetails()
+			.AddXResultEndpointValidator().AddXValidator<EndpointValidatorPassTests.Order, EndpointValidatorPassTests.OrderValidator>()
+			.BuildServiceProvider();
+		using IServiceScope scope = services.CreateScope();
+		DefaultHttpContext context = new() { RequestServices = scope.ServiceProvider };
+		context.Request.Method = "POST";
+		context.Request.Path = "/orders";
+		context.Response.Body = new MemoryStream();
 
-    [Fact]
-    public void LogResultCompleted_HasEventIdThree()
-    {
-		MethodInfo method = s_resultLogType
-            .GetMethod("LogResultCompleted", BindingFlags.NonPublic | BindingFlags.Static)!;
-		LoggerMessageAttribute? attr = method.GetCustomAttribute<LoggerMessageAttribute>(false);
+		object? returned = await scope.ServiceProvider.GetRequiredService<IResultEndpointValidator>().ValidateAsync(
+			new DefaultEndpointFilterInvocationContext(context, new EndpointValidatorPassTests.Order { Id = 0 }),
+			static _ => ValueTask.FromResult<object?>("ran"));
+		await Assert.IsAssignableFrom<IResult>(returned).ExecuteAsync(context);
 
-        Assert.NotNull(attr);
-        Assert.Equal(3, attr.EventId);
-        Assert.Equal(LogLevel.Debug, attr.Level);
-    }
+		LogEntry entry = Assert.Single(loggers.Entries);
+		Assert.Equal("ResultMiddleware", entry.Category);
+		Assert.Equal(LogLevel.Information, entry.Level);
+		Assert.Contains("error keys: id", entry.Message, StringComparison.Ordinal);
+		Assert.DoesNotContain("required", entry.Message, StringComparison.Ordinal);
+		Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+	}
+
+	private static DefaultHttpContext Context()
+	{
+		DefaultHttpContext context = new()
+		{
+			RequestServices = new ServiceCollection().AddLogging().AddProblemDetails().BuildServiceProvider()
+		};
+		context.Request.Method = "POST";
+		context.Request.Path = "/orders";
+		context.Response.Body = new MemoryStream();
+		return context;
+	}
+
+	private sealed record LogEntry(string Category, LogLevel Level, EventId EventId, string Message, Exception? Exception);
+
+	private sealed class RedirectMapper : IExceptionStatusMapper
+	{
+		public bool TryGetStatusCode(Exception exception, out HttpStatusCode statusCode)
+		{
+			statusCode = HttpStatusCode.SeeOther;
+			return true;
+		}
+	}
+
+	private sealed class RecordingLoggerFactory(LogLevel minimum = LogLevel.Information) : ILoggerFactory
+	{
+		public List<LogEntry> Entries { get; } = [];
+
+		public LogLevel Minimum { get; } = minimum;
+
+		public void AddProvider(ILoggerProvider provider) { }
+
+		public ILogger CreateLogger(string categoryName) => new RecordingLogger(this, categoryName);
+
+		public void Dispose() { }
+
+		private sealed class RecordingLogger(RecordingLoggerFactory factory, string category) : ILogger
+		{
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+			// Information by default: the filter's "completed" message (Debug) is read only by the test that asks for it.
+			public bool IsEnabled(LogLevel logLevel) => logLevel >= factory.Minimum;
+
+			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+				Func<TState, Exception?, string> formatter) =>
+				factory.Entries.Add(new LogEntry(category, logLevel, eventId, formatter(state, exception), exception));
+		}
+	}
 }

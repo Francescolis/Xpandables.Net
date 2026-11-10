@@ -35,10 +35,9 @@ public sealed class ResultException : Exception
 	/// <remarks>The exception message includes the status code from the provided Result. The
 	/// Result property will reference the same instance passed to this constructor.</remarks>
 	/// <param name="result">The Result instance that describes the failed operation. Must not be null and must represent a failure
-	/// status.</param>
+	/// status (4xx or 5xx).</param>
 	/// <exception cref="ArgumentNullException">Thrown if <paramref name="result"/> is null.</exception>
-	/// <exception cref="InvalidOperationException">Thrown if <paramref name="result"/> has a success (2xx) or an
-	/// informational (1xx) status code.</exception>
+	/// <exception cref="InvalidOperationException">Thrown if <paramref name="result"/> is not a failure (4xx or 5xx).</exception>
 	public ResultException(Result result)
 		: base($"Execution failed with status code: {result?.StatusCode ?? throw new ArgumentNullException(nameof(result))}")
 	{
@@ -53,8 +52,7 @@ public sealed class ResultException : Exception
 	/// <param name="message">The message that describes the error.</param>
 	/// <param name="result">The result that caused the exception.</param>
 	/// <exception cref="ArgumentNullException">Thrown if <paramref name="result"/> is null.</exception>
-	/// <exception cref="InvalidOperationException">Thrown if <paramref name="result"/> has a success (2xx) or an
-	/// informational (1xx) status code.</exception>
+	/// <exception cref="InvalidOperationException">Thrown if <paramref name="result"/> is not a failure (4xx or 5xx).</exception>
 	public ResultException(string message, Result result)
 		: base(message)
 	{
@@ -72,8 +70,7 @@ public sealed class ResultException : Exception
 	/// <param name="result">The result that caused the exception.</param>
 	/// <param name="innerException">The exception that is the cause of the current exception.</param>
 	/// <exception cref="ArgumentNullException">Thrown if <paramref name="result"/> is null.</exception>
-	/// <exception cref="InvalidOperationException">Thrown if <paramref name="result"/> has a success (2xx) or an
-	/// informational (1xx) status code.</exception>
+	/// <exception cref="InvalidOperationException">Thrown if <paramref name="result"/> is not a failure (4xx or 5xx).</exception>
 	public ResultException(
 		string message, Result result, Exception innerException)
 		: base(message, innerException)
