@@ -153,6 +153,20 @@
     {
         System.Collections.Generic.IOrderedAsyncPagedEnumerable<TElement> CreateOrderedEnumerable<TKey>(System.Func<TElement, TKey> keySelector, System.Collections.Generic.IComparer<TKey>? comparer, bool descending);
     }
+    public readonly struct PageRequest : System.IEquatable<System.Collections.Generic.PageRequest>
+    {
+        public PageRequest(int PageSize, System.Collections.Generic.ContinuationToken? Token) { }
+        public int PageSize { get; init; }
+        public System.Collections.Generic.ContinuationToken? Token { get; init; }
+        public int GetOffset() { }
+    }
+    public sealed class PageSizeOutOfRangeException : System.ArgumentOutOfRangeException
+    {
+        public PageSizeOutOfRangeException() { }
+        public PageSizeOutOfRangeException(int pageSize) { }
+        public PageSizeOutOfRangeException(string message) { }
+        public PageSizeOutOfRangeException(string message, System.Exception innerException) { }
+    }
     public readonly struct Pagination : System.IEquatable<System.Collections.Generic.Pagination>
     {
         public required string? ContinuationToken { get; init; }
@@ -188,6 +202,7 @@
         public System.Collections.Generic.Pagination PreviousPage() { }
         public System.Collections.Generic.Pagination WithTotalCount(int totalCount) { }
         public static System.Collections.Generic.Pagination Create(int pageSize, int currentPage, string? continuationToken = null, int? totalCount = default) { }
+        public static System.Collections.Generic.PageRequest FromRequest(int? pageSize, string? token, System.Collections.Generic.PaginationLimits limits, System.Collections.Generic.ICursorTokenProtector? protector = null) { }
         public static System.Collections.Generic.Pagination FromSkipTake(int? skip, int? take, long? totalCount) { }
         public static System.Collections.Generic.Pagination FromTotalCount(int totalCount) { }
     }
@@ -204,6 +219,12 @@
         public System.Text.Json.Serialization.Metadata.JsonTypeInfo<string> String { get; }
         public static System.Collections.Generic.PaginationJsonContext Default { get; }
         public override System.Text.Json.Serialization.Metadata.JsonTypeInfo? GetTypeInfo(System.Type type) { }
+    }
+    public sealed class PaginationLimits
+    {
+        public PaginationLimits() { }
+        public int DefaultPageSize { get; set; }
+        public int MaxPageSize { get; set; }
     }
     public enum PaginationStrategy
     {

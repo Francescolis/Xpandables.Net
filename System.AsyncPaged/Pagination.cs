@@ -208,6 +208,40 @@ public readonly record struct Pagination
 	}
 
 	/// <summary>
+	/// Validates the page a client asked for: the one entry point of a handler that pages.
+	/// </summary>
+	/// <param name="pageSize">The page size asked for; <see langword="null"/> gets <see cref="PaginationLimits.DefaultPageSize"/>,
+	/// a size above <see cref="PaginationLimits.MaxPageSize"/> is clamped to it.</param>
+	/// <param name="token">The continuation token the client sent; <see langword="null"/> or empty for the first page.</param>
+	/// <param name="limits">The page sizes the server accepts.</param>
+	/// <param name="protector">Verifies the token's signature; <see langword="null"/> reads an unsigned token.</param>
+	/// <returns>The page size and the token, read.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="limits"/> is null.</exception>
+	/// <exception cref="ArgumentException"><paramref name="limits"/> holds a size that is not positive, or a default above the maximum.</exception>
+	/// <exception cref="PageSizeOutOfRangeException"><paramref name="pageSize"/> is zero or negative.</exception>
+	/// <exception cref="CursorTokenException"><paramref name="token"/> cannot be read (see <see cref="ContinuationToken.Parse"/>).</exception>
+	public static PageRequest FromRequest(int? pageSize, string? token, PaginationLimits limits, ICursorTokenProtector? protector = null)
+	{
+		ArgumentNullException.ThrowIfNull(limits);
+		if (limits.MaxPageSize < 1 || limits.DefaultPageSize < 1 || limits.DefaultPageSize > limits.MaxPageSize)
+		{
+			throw new ArgumentException(
+				$"The pagination limits are not valid: MaxPageSize ({limits.MaxPageSize}) and DefaultPageSize ({limits.DefaultPageSize}) " +
+				"are positive, and DefaultPageSize is at most MaxPageSize.",
+				nameof(limits));
+		}
+
+		int size = pageSize switch
+		{
+			null => limits.DefaultPageSize,
+			<= 0 => throw new PageSizeOutOfRangeException(pageSize.Value),
+			_ => Math.Min(pageSize.Value, limits.MaxPageSize)
+		};
+
+		return new PageRequest(size, string.IsNullOrEmpty(token) ? null : global::System.Collections.Generic.ContinuationToken.Parse(token, protector));
+	}
+
+	/// <summary>
 	/// Creates a new <see cref="Pagination"/> instance by advancing to the next page.
 	/// </summary>
 	/// <param name="continuationToken">An optional new continuation token for the next page.</param>

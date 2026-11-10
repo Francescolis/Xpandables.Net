@@ -102,6 +102,7 @@ A `readonly record struct`. Page numbers are 1-based; `0` means no page is selec
 | `Pagination.Create(pageSize, currentPage, continuationToken, totalCount)` | Validated factory. |
 | `Pagination.FromTotalCount(totalCount)` | A total only: `PageSize` and `CurrentPage` are `0`. |
 | `Pagination.FromSkipTake(skip, take, totalCount)` | Page `skip / take + 1` (at most `int.MaxValue`) of size `take`; without `take` (or with `take` 0) a single page holds every row. A negative or `null` total is unknown; a total above `int.MaxValue` is clamped. A negative `skip` or `take` throws `ArgumentOutOfRangeException`. |
+| `Pagination.FromRequest(pageSize, token, limits, protector)` | The page a client asked for, validated: a `null` size gets `limits.DefaultPageSize`, a size above `limits.MaxPageSize` is clamped to it, zero or less throws `PageSizeOutOfRangeException` (an `ArgumentOutOfRangeException`); the token is read with `ContinuationToken.Parse` (`CursorTokenException`). Returns a `PageRequest`: `PageSize`, `Token`, and `GetOffset()` (0 without a token; a cursor token has none). |
 | `NextPage(continuationToken)` | `CurrentPage + 1` (at most `int.MaxValue`) with the new token. |
 | `PreviousPage()` | `CurrentPage - 1` and no token, or the same value on the first page. |
 | `WithTotalCount(totalCount)` | Same pagination with another total. |
@@ -109,6 +110,15 @@ A `readonly record struct`. Page numbers are 1-based; `0` means no page is selec
 | `TotalPages` | `ceil(TotalCount / PageSize)`, or `null` when the total is unknown or `PageSize` is 0. |
 | `IsFirstPage`, `IsLastPage`, `HasPreviousPage`, `HasNextPage` | Navigation flags; `IsLastPage` and `HasNextPage` are `false` when the total is unknown. |
 | `HasContinuation`, `IsUnknown`, `IsPaginated` | A token is present; the total is unknown; `Skip > 0 || Take > 0`. |
+
+`PaginationLimits` (`MaxPageSize` 1000 and `DefaultPageSize` 50 by default) is an options class; a handler validates its
+input once and pages with the result:
+
+```csharp
+PageRequest page = Pagination.FromRequest(pageSize, continuationToken, limits);
+
+IAsyncPagedEnumerable<Order> orders = query.Skip(page.GetOffset()).Take(page.PageSize).ToAsyncPagedEnumerable();
+```
 
 The computed members (`Skip`, `TotalPages`, `IsLastPage`, `HasNextPage`) compute in 64 bits, so they never overflow:
 `Skip` saturates at `int.MaxValue` for a page beyond it, and `TotalPages` of a total clamped to `int.MaxValue` is the
@@ -644,7 +654,7 @@ or required from, your project). An `IQueryable<T>` source runs through the call
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Collections.Generic` | `IAsyncPagedEnumerable<T>`, `IOrderedAsyncPagedEnumerable<T>`, `IAsyncPagedEnumerator<T>`, `AsyncPagedEnumerable` / `AsyncPagedEnumerable<T>`, `AsyncPagedFactoryEnumerable<T>`, `AsyncPagedEnumerator` / `AsyncPagedEnumerator<T>`, `Pagination`, `PaginationStrategy`, `PaginationJsonContext`, `CursorOptions` / `CursorOptions<T>`, `CursorOptionsBuilder<TSource>`, `CursorOptionsBuilder<TSource, TCursor>`, `CursorDirection`, `ContinuationToken`, `ContinuationTokenKind`, `CursorTokenException`, `ICursorTokenProtector`, `HmacCursorTokenProtector`, `QueryPaginationNormalizer`, `IAsyncEnumerableExtensions`, `IAsyncPagedEnumerableExtensions`, `IAsyncPagedEnumerableStrategyExtensions` |
+| `System.Collections.Generic` | `IAsyncPagedEnumerable<T>`, `IOrderedAsyncPagedEnumerable<T>`, `IAsyncPagedEnumerator<T>`, `AsyncPagedEnumerable` / `AsyncPagedEnumerable<T>`, `AsyncPagedFactoryEnumerable<T>`, `AsyncPagedEnumerator` / `AsyncPagedEnumerator<T>`, `Pagination`, `PaginationStrategy`, `PaginationJsonContext`, `CursorOptions` / `CursorOptions<T>`, `CursorOptionsBuilder<TSource>`, `CursorOptionsBuilder<TSource, TCursor>`, `CursorDirection`, `PaginationLimits`, `PageRequest`, `PageSizeOutOfRangeException`, `ContinuationToken`, `ContinuationTokenKind`, `CursorTokenException`, `ICursorTokenProtector`, `HmacCursorTokenProtector`, `QueryPaginationNormalizer`, `IAsyncEnumerableExtensions`, `IAsyncPagedEnumerableExtensions`, `IAsyncPagedEnumerableStrategyExtensions` |
 | `System.Linq` | `MaterializationExtensions`, `JoinExtensions`, `OuterJoinExtensions`, `GroupingExtensions`, `ProjectionExtensions`, `PaginationExtensions`, `OrderingExtensions`, `TransformationExtensions`, `SetExtensions`, `SetByExtensions`, `AggregationExtensions`, `WindowingExtensions` |
 | `System.Text.Json` | `JsonSerializerExtensions`, `JsonDeserializerExtensions` |
 | `System.Net.Http.Json` | `HttpContentExtensions` |
