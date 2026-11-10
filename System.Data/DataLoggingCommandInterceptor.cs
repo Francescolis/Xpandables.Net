@@ -82,13 +82,14 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 				context.OperationType,
 				context.EntityTypeName,
 				FormatParameters(context.Parameters),
-				context.CommandText);
+				Text(context));
 #pragma warning restore CA1873
 		}
 
 		return ValueTask.CompletedTask;
 	}
 
+#pragma warning disable CA1873 // Text(context) allocates only for a procedure; the message carries it
 	/// <inheritdoc />
 	public override ValueTask CommandExecutedAsync(
 		DataCommandContext context,
@@ -106,7 +107,7 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 				duration.TotalMilliseconds,
 				rowsAffected,
 				_options.SlowCommandThreshold.Value.TotalMilliseconds,
-				context.CommandText);
+				Text(context));
 		}
 		else
 		{
@@ -116,7 +117,7 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 				context.EntityTypeName,
 				duration.TotalMilliseconds,
 				rowsAffected,
-				context.CommandText);
+				Text(context));
 		}
 
 		return ValueTask.CompletedTask;
@@ -134,11 +135,16 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 			context.OperationType,
 			context.EntityTypeName,
 			duration.TotalMilliseconds,
-			context.CommandText,
+			Text(context),
 			exception);
 
 		return ValueTask.CompletedTask;
 	}
+#pragma warning restore CA1873
+
+	// A procedure is named as such; SQL text is logged as is (no allocation).
+	private static string Text(in DataCommandContext context) =>
+		context.CommandType is CommandType.StoredProcedure ? $"StoredProcedure {context.CommandText}" : context.CommandText;
 
 	private string FormatParameters(IReadOnlyList<SqlParameter> parameters)
 	{

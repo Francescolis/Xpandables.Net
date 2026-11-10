@@ -343,8 +343,9 @@ namespace System.Data
     }
     public readonly struct DataCommandContext : System.IEquatable<System.Data.DataCommandContext>
     {
-        public DataCommandContext(string CommandText, System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters, System.Data.DataCommandOperationType OperationType, string? EntityTypeName = null) { }
+        public DataCommandContext(string CommandText, System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters, System.Data.DataCommandOperationType OperationType, string? EntityTypeName = null, System.Data.CommandType CommandType = 1) { }
         public string CommandText { get; init; }
+        public System.Data.CommandType CommandType { get; init; }
         public string? EntityTypeName { get; init; }
         public System.Data.DataCommandOperationType OperationType { get; init; }
         public System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters { get; init; }

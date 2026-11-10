@@ -133,6 +133,21 @@ public sealed class DataRepositoryInterceptionTests
 	}
 
 	[Fact]
+	public async Task LoggingInterceptor_NamesAProcedure()
+	{
+		var provider = new CapturingLoggerProvider();
+		using var factory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(provider));
+		var interceptor = new DataLoggingCommandInterceptor(factory, Options.Create(new DataCommandInterceptorOptions()));
+		var context = new DataCommandContext("dbo.GetOrders", [], DataCommandOperationType.Reader, "Order", CommandType.StoredProcedure);
+
+		await interceptor.CommandExecutingAsync(context);
+		await interceptor.CommandExecutedAsync(context, TimeSpan.FromMilliseconds(3), 1);
+
+		Assert.Equal(2, provider.Messages.Count);
+		Assert.All(provider.Messages, message => Assert.Contains("StoredProcedure dbo.GetOrders", message, StringComparison.Ordinal));
+	}
+
+	[Fact]
 	public void SourceFiles_AreValidUtf8()
 	{
 		string testsDir = typeof(DataRepositoryInterceptionTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
