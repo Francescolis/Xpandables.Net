@@ -271,7 +271,7 @@ public sealed class ResultHardeningTests
 	public async Task Filter_FailureOnAStartedResponse_LeavesTheResponseAsSent()
 	{
 		DefaultHttpContext context = Context();
-		context.Features.Set<IHttpResponseFeature>(new StartedResponseFeature());
+		context.Features.Set<IHttpResponseFeature>(new StartedResponseFeature { Body = context.Response.Body });
 		context.Response.Headers["X-Sent"] = "1";
 
 		_ = await FilterAsync(context, _ => Result.Failure(HttpStatusCode.Conflict));

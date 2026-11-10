@@ -180,7 +180,9 @@ written as JSON.
   its status carries a body (a 2xx other than 204); a redirect, a 304, a 204 and a result without a value are answered
   with their status and no body;
 - a failure is written as above, and the filter returns `Results.Empty`; before an error is written, the response is
-  cleared when it has not started: headers the endpoint set, its status and its buffered body are dropped;
+  cleared when it has not started: headers the endpoint set, its status and its buffered body are dropped, together with any header an earlier middleware wrote directly; headers
+  added again when the response starts (`Response.OnStarting`, as the correlation header and the CORS headers of
+  ASP.NET Core are) survive;
 - a 499 (client closed request) on a request that was not aborted is written as a 500, as the middleware answers it;
 - any other return value passes through unchanged.
 
