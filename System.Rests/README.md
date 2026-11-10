@@ -715,14 +715,15 @@ A retried method (GET) of a named client that inherits a shared `Retry` shares t
 
 Only idempotent methods are retried by default: a POST or PATCH retried after a timeout or a `503` could be applied
 twice, since the first attempt may have reached the server. Add a method to `RetryableMethods` only for endpoints known
-to be idempotent; for endpoints that honour an idempotency key, set `IdempotencyKeyHeader` instead: the key makes a repeated attempt recognizable. A request whose body cannot be sent again — a non-seekable
-stream, or a multipart body with a stream part — is never retried, whatever its method; a seekable stream is rewound to
-where it stood when the request was sent, and a string, byte array, JSON or form body (multipart included) is sent again
-as it is. To retry a multipart upload, give its file parts as bytes. An exception is
-retried too, except a cancellation: a cancelled request is never re-issued. A server's `Retry-After` (a delay or a
-date) is honoured, capped at `MaxDelay`; the jitter applies to the computed back-off only. A `Retry-After` that would
-end after the client's `Timeout` stops the retries: a retryable status that carries one (a `429` or `503`, for example) is
-returned with its `Retry-After`, instead of a `408` after waiting in vain.
+to be idempotent; for endpoints that honour an idempotency key, set `IdempotencyKeyHeader` instead: the key makes a
+repeated attempt recognizable. A request whose body cannot be sent again — a non-seekable stream, or a multipart body
+with a stream part — is never retried, whatever its method; a seekable stream is rewound to where it stood when the
+request was sent, and a string, byte array, JSON or form body (multipart included) is sent again as it is. To retry a
+multipart upload, give its file parts as bytes. An exception is retried too, except a cancellation: a cancelled request
+is never re-issued. A server's `Retry-After` (a delay or a date) is honoured, capped at `MaxDelay`; the jitter applies
+to the computed back-off only. A `Retry-After` that would end after the client's `Timeout` stops the retries: a
+retryable status that carries one (a `429` or `503`, for example) is returned with its `Retry-After`, instead of a
+`408` after waiting in vain.
 
 ### `RestCircuitBreakerOptions`
 

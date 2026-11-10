@@ -133,7 +133,7 @@ public static class IRestsExtensions
 							// after a timeout or a 503 can apply it twice; a stream read once fails every later attempt.
 							HttpRequestMessage? requestMessage = args.Context.GetRequestMessage();
 							if (requestMessage is not null
-								&& (!IsRetried(requestMessage, retry) || !RestReplay.IsReplayable(requestMessage)))
+								&& !IsRetried(requestMessage, retry))
 							{
 								return ValueTask.FromResult(false);
 							}
@@ -202,11 +202,12 @@ public static class IRestsExtensions
 		return builder;
 	}
 
-	/// <summary>Whether the retry policy may send <paramref name="message"/> again: a method of
-	/// <see cref="RestRetryOptions.RetryableMethods"/>, or a request carrying the configured idempotency key.</summary>
+	/// <summary>Whether the retry policy may send <paramref name="message"/> again: its body can be sent again, and its method
+	/// is one of <see cref="RestRetryOptions.RetryableMethods"/> or it carries the configured idempotency key.</summary>
 	private static bool IsRetried(HttpRequestMessage message, RestRetryOptions retry) =>
-		retry.RetryableMethods.Contains(message.Method.Method, StringComparer.OrdinalIgnoreCase)
-		|| (retry.IdempotencyKeyHeader is { Length: > 0 } header && message.Headers.NonValidated.Contains(header));
+		RestReplay.IsReplayable(message)
+		&& (retry.RetryableMethods.Contains(message.Method.Method, StringComparer.OrdinalIgnoreCase)
+			|| (retry.IdempotencyKeyHeader is { Length: > 0 } header && message.Headers.NonValidated.Contains(header)));
 
 	/// <summary>The delay the server asked for with Retry-After (a delta, or a date from now), never negative; null when it
 	/// asked for none.</summary>

@@ -101,6 +101,28 @@ public sealed class RestResilienceTests
 	}
 
 	[Fact]
+	public async Task KeyedPostWithANonReplayableBody_IsNotCutByTheDerivedAttemptTimeout()
+	{
+		// The key header makes a POST a retried method, but a body that cannot be sent again is never retried: one attempt, the whole budget.
+		var handler = new RestClientBehaviourTests.StubHandler(async token =>
+		{
+			await Task.Delay(TimeSpan.FromSeconds(2), token);
+			return new HttpResponseMessage(HttpStatusCode.OK);
+		});
+
+		using ServiceProvider provider = ResilientClient(handler, options =>
+		{
+			options.Timeout = TimeSpan.FromSeconds(4);
+			options.Retry = new RestRetryOptions { MaxRetryAttempts = 3, Delay = TimeSpan.Zero, JitterFactor = 0, IdempotencyKeyHeader = "Idempotency-Key" };
+		});
+
+		RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(
+			new KeyedPostStreamRequest(new RestResponseCompositionTests.UnknownLengthStream([1])));
+
+		Assert.Equal(HttpStatusCode.OK, response.Result.StatusCode);
+	}
+
+	[Fact]
 	public async Task RetriedMethod_IsCutByTheDerivedAttemptTimeout()
 	{
 		int calls = 0;
