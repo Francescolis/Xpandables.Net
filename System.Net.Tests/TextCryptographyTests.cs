@@ -141,19 +141,49 @@ public sealed class TextCryptographyTests
 	[Fact]
 	public void HashPassword_WithAnIterationCount_StoresItAndVerifies()
 	{
-		string hash = TextCryptography.HashPassword("pw", 1_000);
+		string hash = TextCryptography.HashPassword("pw", 100_000);
 
-		Assert.StartsWith("pbkdf2-sha256$1000$", hash, StringComparison.Ordinal);
+		Assert.StartsWith("pbkdf2-sha256$100000$", hash, StringComparison.Ordinal);
 		Assert.True(TextCryptography.VerifyPassword("pw", hash));
 		Assert.Equal(600_000, TextCryptography.DefaultPasswordIterations);
 	}
 
 	[Theory] // a count VerifyPassword refuses would make the hash unverifiable
 	[InlineData(0)]
+	[InlineData(1)]
+	[InlineData(99_999)]
 	[InlineData(-1)]
 	[InlineData(10_000_001)]
 	public void HashPassword_IterationCountOutOfRange_Throws(int iterations) =>
 		Assert.Throws<ArgumentOutOfRangeException>(() => TextCryptography.HashPassword("pw", iterations));
+
+	[Fact] // defect: an empty password was hashed
+	public void HashPassword_EmptyPassword_Throws() =>
+		Assert.Throws<ArgumentException>(() => TextCryptography.HashPassword(string.Empty));
+
+	[Theory] // defect: a salt Encrypt cannot have written cost a 600 000-iteration derivation before failing
+	[InlineData(0)]
+	[InlineData(8)]
+	[InlineData(32)]
+	public void Decrypt_SaltOfAnotherLength_FailsBeforeTheKeyDerivation(int saltLength)
+	{
+		EncryptedValue encrypted = TextCryptography.Encrypt("data", Key);
+		EncryptedValue altered = encrypted with { Salt = Convert.ToBase64String(new byte[saltLength]) };
+
+		// One successful Decrypt costs one key derivation: a yardstick that scales with the machine's load.
+		var watch = System.Diagnostics.Stopwatch.StartNew();
+		Assert.Equal("data", TextCryptography.Decrypt(encrypted, Key));
+		TimeSpan oneDerivation = watch.Elapsed;
+
+		watch.Restart();
+		for (int round = 0; round < 10; round++)
+		{
+			Assert.Throws<CryptographicException>(() => TextCryptography.Decrypt(altered, Key));
+		}
+
+		// Ten derivations would cost ten times the yardstick; ten length checks cost far less than one derivation.
+		Assert.True(watch.Elapsed < oneDerivation, $"{watch.Elapsed} >= {oneDerivation}");
+	}
 
 	[Theory]
 	[InlineData("")]

@@ -26,11 +26,11 @@ namespace System;
 /// for use in scenarios such as password generation or unique identifiers.</remarks>
 public static class TextGenerator
 {
-	/// <summary>  
-	/// The lookup characters used to generate random string.  
-	/// </summary>  
-	public const string LookupCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGH" +
-		"IJKLMNOPQRSTUVWXYZ0123456789,;!(-è_çà)=@%µ£¨§/.?";
+	/// <summary>
+	/// The lookup characters used to generate random string: the 64 URL-safe ASCII characters (letters, digits, <c>-</c>
+	/// and <c>_</c>), safe in URLs, headers and file names.
+	/// </summary>
+	public const string LookupCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
 
 	/// <summary>  
 	/// Generates a random string of the specified length using the default   

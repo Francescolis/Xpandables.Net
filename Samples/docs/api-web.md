@@ -647,7 +647,7 @@ UserDto dto = cache.GetOrAdd(id, key => LoadUser(key));
 
 ```csharp
 public const int DefaultPasswordIterations = 600_000;
-public static string HashPassword(string password, int iterations = DefaultPasswordIterations) // 1..10 000 000, else ArgumentOutOfRange
+public static string HashPassword(string password, int iterations = DefaultPasswordIterations) // 100 000..10 000 000, else ArgumentOutOfRange
 public static bool VerifyPassword(string password, string passwordHash)                          // constant time; FormatException on a malformed hash
 public static EncryptedValue Encrypt(string value, string key)                                   // AES-256-GCM, PBKDF2 key
 public static string Decrypt(EncryptedValue encrypted, string key)                                // CryptographicException on wrong key/tamper

@@ -68,6 +68,11 @@ public static class TextCryptography
 	/// </summary>
 	public const int DefaultPasswordIterations = 600_000;
 
+	/// <summary>
+	/// The lowest PBKDF2-HMAC-SHA256 iteration count <see cref="HashPassword(string, int)"/> accepts.
+	/// </summary>
+	public const int MinPasswordIterations = 100_000;
+
 	// Fixed by format version 1: changing it makes every value written with version 1 undecryptable. A new count is a
 	// new format version, which Decrypt must keep reading.
 	private const int EncryptionIterations = 600_000;
@@ -161,7 +166,8 @@ public static class TextCryptography
 			throw new CryptographicException(Undecryptable, exception);
 		}
 
-		if (blob.Length < VersionSize + NonceSize + TagSize || blob[0] != FormatVersion)
+		// Checked before the key derivation (600 000 iterations): a value or salt Encrypt cannot have written fails at once.
+		if (blob.Length < VersionSize + NonceSize + TagSize || blob[0] != FormatVersion || salt.Length != SaltSize)
 		{
 			throw new CryptographicException(Undecryptable);
 		}
@@ -193,18 +199,19 @@ public static class TextCryptography
 	/// <remarks>The hash stores the iteration count it was made with, so the count of new hashes can change and the hashes
 	/// already stored keep verifying. Each verification costs as much as the hashing: a lower count serves a workload that
 	/// hashes often, at the price of a cheaper brute force.</remarks>
-	/// <param name="password">The password to hash.</param>
-	/// <param name="iterations">The PBKDF2 iteration count, from 1 to 10 000 000 (the counts
-	/// <see cref="VerifyPassword(string, string)"/> accepts). Defaults to <see cref="DefaultPasswordIterations"/>.</param>
+	/// <param name="password">The password to hash. Cannot be empty.</param>
+	/// <param name="iterations">The PBKDF2 iteration count, from 100 000 (<see cref="MinPasswordIterations"/>) to 10 000 000. Defaults to
+	/// <see cref="DefaultPasswordIterations"/>.</param>
 	/// <returns>The hash, <c>pbkdf2-sha256$&lt;iterations&gt;$&lt;salt&gt;$&lt;hash&gt;</c> (salt and hash in base64),
 	/// to pass to <see cref="VerifyPassword(string, string)"/>.</returns>
 	/// <exception cref="ArgumentNullException"><paramref name="password"/> is <see langword="null"/>.</exception>
-	/// <exception cref="ArgumentOutOfRangeException"><paramref name="iterations"/> is below 1 or above
+	/// <exception cref="ArgumentException"><paramref name="password"/> is empty.</exception>
+	/// <exception cref="ArgumentOutOfRangeException"><paramref name="iterations"/> is below 100 000 or above
 	/// 10 000 000.</exception>
 	public static string HashPassword(string password, int iterations = DefaultPasswordIterations)
 	{
-		ArgumentNullException.ThrowIfNull(password);
-		ArgumentOutOfRangeException.ThrowIfLessThan(iterations, 1);
+		ArgumentException.ThrowIfNullOrEmpty(password);
+		ArgumentOutOfRangeException.ThrowIfLessThan(iterations, MinPasswordIterations);
 		ArgumentOutOfRangeException.ThrowIfGreaterThan(iterations, MaxIterations);
 
 		byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
