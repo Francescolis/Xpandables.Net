@@ -85,7 +85,132 @@ public sealed partial class RestAuthorizationHandlerTests
 
 		Assert.Equal(HttpStatusCode.NoContent, response.Result.StatusCode);
 		Assert.Equal(["token-1", "token-2"], seen);
-		Assert.True(tokens.Refreshed);
+		Assert.Equal(1, tokens.Refreshes);
+	}
+
+	[Fact] // C3: concurrent 401s to one token: one renewal, and each request sent once more with the new token
+	public async Task ConcurrentUnauthorized_RenewTheTokenOnce()
+	{
+		const int count = 5;
+		var allHoldTheFirstToken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var allRejected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		// The renewal waits until every 401 has been disposed, which the handler does right before it asks for a new
+		// token: the requests renew together, not one after the other.
+		var tokens = new TokenState { RefreshGate = allRejected.Task };
+		int firstSends = 0;
+		int rejected = 0;
+		var resent = new System.Collections.Concurrent.ConcurrentBag<string?>();
+		using ServiceProvider provider = Build(new RestClientBehaviourTests.StubHandler(async (request, _) =>
+		{
+			if (request.Headers.Authorization?.Parameter == "token-1")
+			{
+				// No 401 before every request holds token-1.
+				if (Interlocked.Increment(ref firstSends) == count)
+				{
+					allHoldTheFirstToken.SetResult();
+				}
+
+				await allHoldTheFirstToken.Task;
+				return new DisposalSignalResponse(HttpStatusCode.Unauthorized, () =>
+				{
+					if (Interlocked.Increment(ref rejected) == count)
+					{
+						allRejected.SetResult();
+					}
+				});
+			}
+
+			resent.Add(request.Headers.Authorization?.Parameter);
+			return new HttpResponseMessage(HttpStatusCode.NoContent);
+		}), tokens);
+		IRestClient client = provider.GetRequiredService<IRestClient>();
+
+		Task<RestResponse>[] sends = [.. Enumerable.Range(0, count).Select(_ => client.SendAsync(new SecuredPingRequest()))];
+		RestResponse[] responses = await Task.WhenAll(sends).WaitAsync(Patience);
+
+		foreach (RestResponse response in responses)
+		{
+			Assert.Equal(HttpStatusCode.NoContent, response.Result.StatusCode);
+			response.Dispose();
+		}
+
+		Assert.Equal(count, firstSends);
+		Assert.Equal(Enumerable.Repeat<string?>("token-2", count), resent);
+		Assert.Equal(1, tokens.Refreshes);
+		Assert.Equal(2, tokens.Calls);
+	}
+
+	[Fact] // C3: a failed fetch is not kept: its send fails, the next one asks the provider again
+	public async Task FailedFetch_IsNotKept()
+	{
+		var tokens = new TokenState { FaultOn = 1 };
+		var seen = new List<string?>();
+		using ServiceProvider provider = Build(Capture(request => seen.Add(request.Headers.Authorization?.Parameter)), tokens);
+		IRestClient client = provider.GetRequiredService<IRestClient>();
+
+		using (RestResponse failed = await client.SendAsync(new SecuredPingRequest()).WaitAsync(Patience))
+		{
+			Assert.True(failed.Result.IsFailure);
+			Assert.IsType<InvalidOperationException>(failed.Result.Exception);
+		}
+
+		using RestResponse response = await client.SendAsync(new SecuredPingRequest()).WaitAsync(Patience);
+
+		Assert.Equal(HttpStatusCode.NoContent, response.Result.StatusCode);
+		Assert.Equal(["token-2"], seen);
+		Assert.Equal(2, tokens.Calls);
+	}
+
+	[Fact] // C3: a fetch cancelled by its caller fails that caller only: a concurrent send still gets a token
+	public async Task CancelledFetch_FailsItsCallerOnly()
+	{
+		var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var tokens = new TokenState { Gate = gate.Task };
+		using ServiceProvider provider = Build(Capture(_ => { }), tokens);
+		IRestClient client = provider.GetRequiredService<IRestClient>();
+		using var cancelFirst = new CancellationTokenSource();
+
+		Task<RestResponse> first = client.SendAsync(new SecuredPingRequest(), cancelFirst.Token);
+		await tokens.Entered.Task.WaitAsync(Patience);   // the first send holds the fetch
+		Task<RestResponse> second = client.SendAsync(new SecuredPingRequest());
+		await cancelFirst.CancelAsync();
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(Patience));
+		gate.SetResult();
+		using RestResponse response = await second.WaitAsync(Patience);
+
+		Assert.Equal(HttpStatusCode.NoContent, response.Result.StatusCode);
+		Assert.Equal(1, tokens.Calls);
+	}
+
+	[Fact] // C3 + resilience: the token handler is inside the retry: each attempt carries the token current when it is sent
+	public async Task RetriedAttempt_CarriesTheCurrentToken()
+	{
+		var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 10, 12, 0, 0, TimeSpan.Zero));
+		var tokens = new TokenState { Lifetime = TimeSpan.FromSeconds(31) };   // usable for one second
+		var seen = new List<string?>();
+		using ServiceProvider provider = Build(new RestClientBehaviourTests.StubHandler((request, _) =>
+		{
+			seen.Add(request.Headers.Authorization?.ToString());
+			if (seen.Count == 1)
+			{
+				clock.Advance(TimeSpan.FromSeconds(2));   // token-1 is now within 30 s of its expiry
+				return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+			}
+
+			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+		}), tokens, clock, resilience: options =>
+		{
+			options.Timeout = Timeout.InfiniteTimeSpan;
+			options.Retry = new RestRetryOptions { MaxRetryAttempts = 1, Delay = TimeSpan.Zero, JitterFactor = 0 };
+		});
+
+		using RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(new SecuredPingRequest()).WaitAsync(Patience);
+
+		Assert.Equal(HttpStatusCode.NoContent, response.Result.StatusCode);
+		Assert.Equal(["Bearer token-1", "Bearer token-2"], seen);
+		Assert.Equal(0, tokens.Refreshes);
 	}
 
 	[Fact] // C3: a second 401 is the answer, never a loop
@@ -158,7 +283,8 @@ public sealed partial class RestAuthorizationHandlerTests
 		TokenState? tokens,
 		TimeProvider? clock = null,
 		Action<HttpClient>? configure = null,
-		Action<IServiceCollection>? services = null)
+		Action<IServiceCollection>? services = null,
+		Action<RestClientOptions>? resilience = null)
 	{
 		var collection = new ServiceCollection();
 		collection.AddXRestRequestComposers().AddXRestResponseComposers();
@@ -166,13 +292,26 @@ public sealed partial class RestAuthorizationHandlerTests
 			new JsonSerializerOptions { TypeInfoResolver = RestClientTestsJsonContext.Default }));
 		collection.AddSingleton(clock ?? TimeProvider.System);
 		services?.Invoke(collection);
-		IHttpClientBuilder client = collection
-			.AddXRestClient((_, http) =>
-			{
-				http.BaseAddress = new Uri("http://stub/");
-				configure?.Invoke(http);
-			})
-			.ConfigurePrimaryHttpMessageHandler(() => handler);
+		void ConfigureClient(IServiceProvider _, HttpClient http)
+		{
+			http.BaseAddress = new Uri("http://stub/");
+			configure?.Invoke(http);
+		}
+
+		IHttpClientBuilder client;
+		if (resilience is not null)
+		{
+			collection.Configure(resilience);
+			client = collection.AddXRestClientWithResilience(ConfigureClient);
+		}
+		else
+		{
+			client = collection.AddXRestClient(ConfigureClient);
+		}
+
+		_ = client.ConfigurePrimaryHttpMessageHandler(() => handler);
+
+		// After the resilience handler: the token handler is inside it, so each attempt asks for the current token.
 		if (tokens is not null)
 		{
 			collection.AddSingleton(tokens);
@@ -181,6 +320,9 @@ public sealed partial class RestAuthorizationHandlerTests
 
 		return collection.BuildServiceProvider();
 	}
+
+	// A bound on every wait: a broken rule fails the test instead of hanging it.
+	private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
 	private static RestClientBehaviourTests.StubHandler Capture(Action<HttpRequestMessage> see) => new((request, _) =>
 	{
@@ -194,19 +336,54 @@ public sealed partial class RestAuthorizationHandlerTests
 
 		public Task Gate { get; init; } = Task.CompletedTask;
 
+		/// <summary>What a renewal (<see cref="RestTokenContext.ForceRefresh"/>) waits for.</summary>
+		public Task RefreshGate { get; init; } = Task.CompletedTask;
+
+		/// <summary>The call (1-based) that throws, as a token endpoint that is down; 0 for none.</summary>
+		public int FaultOn { get; init; }
+
+		/// <summary>Set when the provider is first called.</summary>
+		public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
 		public int Calls;
 
-		public bool Refreshed { get; set; }
+		public int Refreshes;
 	}
 
 	public sealed class CountingTokenProvider(TokenState state, TimeProvider clock) : IRestTokenProvider
 	{
 		public async ValueTask<RestToken> GetTokenAsync(RestTokenContext context, CancellationToken cancellationToken)
 		{
-			await state.Gate.ConfigureAwait(false);
+			_ = state.Entered.TrySetResult();
+			await state.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
 			int call = Interlocked.Increment(ref state.Calls);
-			state.Refreshed |= context.ForceRefresh;
+			if (call == state.FaultOn)
+			{
+				throw new InvalidOperationException("The token endpoint is down.");
+			}
+
+			if (context.ForceRefresh)
+			{
+				_ = Interlocked.Increment(ref state.Refreshes);
+				await state.RefreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+			}
+
 			return new RestToken(context.Scheme, $"token-{call}", state.Lifetime is { } lifetime ? clock.GetUtcNow() + lifetime : null);
+		}
+	}
+
+	private sealed class DisposalSignalResponse(HttpStatusCode status, Action disposed) : HttpResponseMessage(status)
+	{
+		private int _disposed;
+
+		protected override void Dispose(bool disposing)
+		{
+			if (Interlocked.Exchange(ref _disposed, 1) == 0)
+			{
+				disposed();
+			}
+
+			base.Dispose(disposing);
 		}
 	}
 

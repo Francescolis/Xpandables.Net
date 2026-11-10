@@ -25,7 +25,9 @@ namespace System.Rests;
 /// <see cref="Microsoft.Extensions.DependencyInjection.IHttpClientBuilder"/>, as a singleton: it is called from the
 /// client's message handler, outside the caller's scope. The client keeps the token until 30 seconds before
 /// <see cref="RestToken.ExpiresOn"/>, asks for one token at a time, and asks again, with
-/// <see cref="RestTokenContext.ForceRefresh"/>, when the server answers <c>401</c> to a secured request.</remarks>
+/// <see cref="RestTokenContext.ForceRefresh"/>, when the server answers <c>401</c> to a secured request. A token that
+/// expires within 30 seconds, or has already expired, is not kept: a provider that returns one is asked on every
+/// request.</remarks>
 public interface IRestTokenProvider
 {
 	/// <summary>Gets a token for the client named in <paramref name="context"/>.</summary>

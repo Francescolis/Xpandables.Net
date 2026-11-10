@@ -509,7 +509,8 @@ builder.Services
 `AddXRestTokenProvider<TProvider>()` registers the provider for that client only, as a singleton keyed by the client's
 name: it is called from the client's message handler, outside the caller's scope. The client keeps the token until 30
 seconds before its `ExpiresOn` (a token without one is kept until the server rejects it) and asks the provider for one
-token at a time. When the server answers `401` to a secured request, the client asks for a new token
+token at a time. A token that expires within 30 seconds, or has already expired, is not kept: a provider that returns
+one is asked on every request. When the server answers `401` to a secured request, the client asks for a new token
 (`RestTokenContext.ForceRefresh`) and sends the request once more, when its body can be sent again (see
 [Resilience](#%EF%B8%8F-resilience)); a second `401` is returned. Call it after `AddXRestClientWithResilience`: each
 attempt then carries the current token.
