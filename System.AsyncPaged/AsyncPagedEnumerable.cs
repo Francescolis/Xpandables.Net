@@ -242,7 +242,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		throw new InvalidOperationException(
 			$"The query's provider ({query.Provider.GetType().Name}) is not in memory: counting it with LongCount() would block a " +
 			"thread. Count it asynchronously (pass totalCountAsync; the ToAsyncPagedEnumerable overloads of Xpandables.EntityFramework " +
-			"count with CountAsync), or leave the total unknown (PaginationOptions.SkipTotal).");
+			"count with LongCountAsync), or leave the total unknown (PaginationOptions.SkipTotal).");
 	}
 
 	// A count beyond int.MaxValue is clamped; a negative count is unknown.

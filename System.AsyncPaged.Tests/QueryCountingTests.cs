@@ -45,6 +45,21 @@ public sealed class QueryCountingTests
 		Assert.Equal(ContinuationToken.ForOffset(3).Format(), pagination.ContinuationToken);
 	}
 
+	[Fact] // SkipTotal wins over a given count delegate
+	public async Task SkipTotal_WinsOverTheCountDelegate()
+	{
+		ForeignQueryable<int> foreign = Foreign(10);
+
+		Pagination pagination = await AsyncPagedEnumerable.Create(
+			foreign.Take(3),
+			(_, _) => throw new InvalidOperationException(),
+			options: new PaginationOptions { SkipTotal = true })
+			.GetPaginationAsync();
+
+		Assert.Null(pagination.TotalCount);
+		Assert.Equal(0, foreign.ForeignProvider.Executions);
+	}
+
 	[Fact]
 	public async Task InMemoryProvider_IsCountedSynchronously()
 	{

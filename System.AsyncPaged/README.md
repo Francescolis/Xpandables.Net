@@ -607,7 +607,7 @@ Pagination pagination = await page.GetPaginationAsync(); // PageSize 20, Current
 ```
 
 A pagination factory (`AsyncPagedEnumerable.Create(query, paginationFactory, strategy)`) replaces this derivation:
-nothing is counted, the query's `Skip`/`Take` are not read and cursor options do not apply.
+nothing is counted, the query's `Skip`/`Take` are not read.
 
 ### `QueryPaginationNormalizer`
 

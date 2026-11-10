@@ -105,7 +105,7 @@ public static class IAsyncEnumerableExtensions
 	/// <remarks>As
 	/// <see cref="AsyncPagedEnumerable.Create{T}(IQueryable{T}, CursorOptions{T}?, PaginationOptions?, PaginationStrategy)"/>:
 	/// an in-memory query is counted with <c>LongCount()</c>; any other provider needs an asynchronous count (the overloads of
-	/// Xpandables.EntityFramework count with <c>CountAsync</c>) or <see cref="PaginationOptions.SkipTotal"/>, otherwise this
+	/// Xpandables.EntityFramework count with <c>LongCountAsync</c>) or <see cref="PaginationOptions.SkipTotal"/>, otherwise this
 	/// call throws <see cref="InvalidOperationException"/>.</remarks>
 	public static IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this IQueryable<TSource> source,
 		PaginationStrategy strategy = PaginationStrategy.Manual,
@@ -131,7 +131,7 @@ public static class IAsyncEnumerableExtensions
 	/// <remarks>As
 	/// <see cref="AsyncPagedEnumerable.Create{T}(IQueryable{T}, CursorOptions{T}?, PaginationOptions?, PaginationStrategy)"/>:
 	/// an in-memory query is counted with <c>LongCount()</c>; any other provider needs an asynchronous count (the overloads of
-	/// Xpandables.EntityFramework count with <c>CountAsync</c>) or <see cref="PaginationOptions.SkipTotal"/>, otherwise this
+	/// Xpandables.EntityFramework count with <c>LongCountAsync</c>) or <see cref="PaginationOptions.SkipTotal"/>, otherwise this
 	/// call throws <see cref="InvalidOperationException"/>.</remarks>
 	public static IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this IQueryable<TSource> source,
 		CursorOptions<TSource>? cursorOptions,
