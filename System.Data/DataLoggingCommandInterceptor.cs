@@ -82,7 +82,7 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 				context.OperationType,
 				context.EntityTypeName,
 				FormatParameters(context.Parameters),
-				context.CommandText);
+				Text(context));
 #pragma warning restore CA1873
 		}
 
@@ -96,27 +96,35 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 		int? rowsAffected,
 		CancellationToken cancellationToken = default)
 	{
-		if (_options.SlowCommandThreshold.HasValue &&
-			duration > _options.SlowCommandThreshold.Value)
+		TimeSpan? threshold = _options.SlowCommandThreshold;
+		bool slow = threshold.HasValue && duration > threshold.GetValueOrDefault();
+		if (slow)
 		{
-			LogCommandExecutedSlow(
-				_logger,
-				context.OperationType,
-				context.EntityTypeName,
-				duration.TotalMilliseconds,
-				rowsAffected,
-				_options.SlowCommandThreshold.Value.TotalMilliseconds,
-				context.CommandText);
+			if (_logger.IsEnabled(LogLevel.Warning))
+			{
+				LogCommandExecutedSlow(
+					_logger,
+					context.OperationType,
+					context.EntityTypeName,
+					duration.TotalMilliseconds,
+					rowsAffected,
+					threshold.GetValueOrDefault().TotalMilliseconds,
+					Text(context));
+			}
+
+			return ValueTask.CompletedTask;
 		}
-		else
+
+		if (_logger.IsEnabled(LogLevel.Information))
 		{
+			string text = Text(context);
 			LogCommandExecuted(
 				_logger,
 				context.OperationType,
 				context.EntityTypeName,
 				duration.TotalMilliseconds,
 				rowsAffected,
-				context.CommandText);
+				text);
 		}
 
 		return ValueTask.CompletedTask;
@@ -129,16 +137,23 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 		Exception exception,
 		CancellationToken cancellationToken = default)
 	{
-		LogCommandFailed(
-			_logger,
-			context.OperationType,
-			context.EntityTypeName,
-			duration.TotalMilliseconds,
-			context.CommandText,
-			exception);
+		if (_logger.IsEnabled(LogLevel.Error))
+		{
+			LogCommandFailed(
+				_logger,
+				context.OperationType,
+				context.EntityTypeName,
+				duration.TotalMilliseconds,
+				Text(context),
+				exception);
+		}
 
 		return ValueTask.CompletedTask;
 	}
+
+	// A procedure is named as such; SQL text is logged as is (no allocation).
+	private static string Text(in DataCommandContext context) =>
+		context.CommandType is CommandType.StoredProcedure ? $"StoredProcedure {context.CommandText}" : context.CommandText;
 
 	private string FormatParameters(IReadOnlyList<SqlParameter> parameters)
 	{

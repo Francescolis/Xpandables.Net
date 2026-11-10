@@ -84,7 +84,7 @@ internal static class SqlParameterBinder
 
 		ISqlParameterTypeMapper typeMapper = SqlParameterTypeMapperFactory.GetMapper(dialect);
 
-		// The parameters are read in place when the list is an array or a List<T> (a parameter is an 88-byte struct).
+		// The parameters are read in place when the list is an array or a List<T> (a parameter is a 96-byte struct).
 		ReadOnlySpan<SqlParameter> span = parameters switch
 		{
 			SqlParameter[] array => array,
@@ -131,6 +131,7 @@ internal static class SqlParameterBinder
 			// rewrites the internal metatype — and would defeat Npgsql's array inference, which
 			// only runs when nothing has been set.
 			ApplyCollection(dbParam, param);
+			param.Configure?.Invoke(dbParam);
 			target.Add(dbParam);
 			return;
 		}
@@ -175,6 +176,7 @@ internal static class SqlParameterBinder
 			dbParam.Scale = param.Scale;
 		}
 
+		param.Configure?.Invoke(dbParam);
 		target.Add(dbParam);
 	}
 

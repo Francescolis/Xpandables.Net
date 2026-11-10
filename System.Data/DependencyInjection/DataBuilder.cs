@@ -41,8 +41,8 @@ namespace Microsoft.Extensions.DependencyInjection;
 
 /// <summary>
 /// Configures one database for <see cref="IDataExtensions.AddXData(IServiceCollection, Action{DataBuilder})"/>: where
-/// its connections come from (exactly one <c>Use…</c> call), its SQL builder options, repositories, interceptors and
-/// telemetry.
+/// its connections come from (exactly one <c>Use…</c> call), its SQL builder options, its commands, repositories,
+/// interceptors and telemetry.
 /// </summary>
 /// <remarks>
 /// <para>Per database, <c>AddXData</c> registers the connection factory, the scope factory, a scoped
@@ -58,6 +58,7 @@ public sealed class DataBuilder
 	private readonly DataTelemetryOptions _telemetry = new();
 	private Func<IServiceProvider, IDataConnectionFactory>? _connectionFactory;
 	private SqlDialectDefinition? _sqlDialect;
+	private Action<DbCommand>? _configureCommands;
 	private bool _readsConfiguration;
 
 	internal DataBuilder(object? key) => Key = key;
@@ -151,6 +152,29 @@ public sealed class DataBuilder
 		return this;
 	}
 
+	/// <summary>
+	/// Configures every <see cref="DbCommand"/> of this database once its transaction is set, for a provider setting the
+	/// library does not write: the SQL the repositories build, raw text, procedures, the commands of
+	/// <see cref="IDataConnectionScope.CreateCommand()"/>, and the one that sends waiting savepoint statements.
+	/// </summary>
+	/// <param name="configure">Configures a command; cast it to the provider's type.</param>
+	/// <returns>The builder.</returns>
+	/// <remarks>
+	/// <para>A second call adds its action after the first: both run, in the order given.</para>
+	/// <para>ODP.NET binds a procedure's parameters by position unless <c>OracleCommand.BindByName</c> is set:
+	/// <c>.UseOracle(connectionString).ConfigureCommands(static command =&gt; ((OracleCommand)command).BindByName = true)</c>
+	/// binds them by name. The SQL the library writes names each parameter once, in order: it needs neither.</para>
+	/// <para>An exception the action throws reaches the caller of the operation, and the command is disposed. A
+	/// <see cref="DbBatch"/> (the queries of <c>QueryAsync(queries)</c> where the provider batches them; not on ODP.NET)
+	/// holds <see cref="DbBatchCommand"/>s, which are not commands: it is not configured.</para>
+	/// </remarks>
+	public DataBuilder ConfigureCommands(Action<DbCommand> configure)
+	{
+		ArgumentNullException.ThrowIfNull(configure);
+		_configureCommands += configure;
+		return this;
+	}
+
 	/// <summary>Registers a scoped <see cref="IDataRepository{TData}"/> over this database's scope.</summary>
 	/// <typeparam name="TData">The entity type.</typeparam>
 	/// <returns>The builder.</returns>
@@ -233,6 +257,7 @@ public sealed class DataBuilder
 
 		DataSqlBuilderOptions sqlBuilderOptions = _sqlBuilderOptions;
 		SqlDialectDefinition? sqlDialect = _sqlDialect;
+		Action<DbCommand>? configureCommands = _configureCommands;
 
 		if (_readsConfiguration)
 		{
@@ -242,7 +267,7 @@ public sealed class DataBuilder
 		services.TryAddSingleton<IDataSqlMapper, DataSqlMapper>();
 		Add(services, key, typeof(IDataConnectionFactory), ServiceLifetime.Singleton, connectionFactory);
 		Add(services, key, typeof(IDataConnectionScopeFactory), ServiceLifetime.Singleton, provider =>
-			new DataConnectionScopeFactory(Required<IDataConnectionFactory>(provider, key), sqlDialect));
+			new DataConnectionScopeFactory(Required<IDataConnectionFactory>(provider, key), sqlDialect, configureCommands));
 		Add(services, key, typeof(IDataConnectionScope), ServiceLifetime.Scoped, provider =>
 			Required<IDataConnectionScopeFactory>(provider, key).CreateScope());
 		Add(services, key, typeof(IDataSqlServiceAccessor), ServiceLifetime.Singleton, provider =>

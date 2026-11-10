@@ -115,11 +115,64 @@ public sealed class DataRepositoryTests
 	}
 
 	[Fact]
+	public async Task QueryMultipleAsync_SkipsResultSetsWithoutColumns()
+	{
+		// A set without columns before, and a status set after (as MySQL sends): neither is a result set to read.
+		var data = new DataSet();
+		_ = data.Tables.Add("lead");
+		DataTable values = data.Tables.Add("values");
+		_ = values.Columns.Add("Value", typeof(long));
+		_ = values.Rows.Add(7L);
+		_ = values.Rows.Add(8L);
+		_ = data.Tables.Add("status");
+
+		var connection = new FakeRepoConnection();
+		connection.SetNextReader(data.CreateDataReader());
+		var repo = new DataRepository<RepoEntity>(new DataConnectionScope(connection, SqlDialect.SqlServer), CreateSqlServiceAccessor());
+
+		await using DataResultSets sets = await repo.QueryMultipleAsync(DataCommand.Text("EXEC x"));
+
+		Assert.Equal([7L, 8L], await sets.ReadAsync(static reader => reader.GetInt64(0)));
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => sets.ReadAsync(static reader => reader.GetInt64(0)));
+		DataCommandResult result = await sets.CompleteAsync();
+		Assert.NotNull(result);
+	}
+
+	[Fact]
+	public async Task ExecuteAsync_Command_ReadsOutputsByIndex_AndDbNullAsNull()
+	{
+		var connection = new FakeRepoConnection();
+		connection.SetNextNonQuery(-1, parameters =>
+		{
+			parameters[0].Value = DBNull.Value;   // the input stays the input
+			parameters[1].Value = 42L;
+			parameters[2].Value = DBNull.Value;
+			parameters[3].Value = 7;
+		});
+		var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
+		var repo = new DataRepository<RepoEntity>(scope, CreateSqlServiceAccessor());
+
+		DataCommandResult result = await repo.ExecuteAsync(DataCommand.Procedure(
+			"dbo.Run",
+			new SqlParameter { Name = "@in", Value = 1 },
+			new SqlParameter { Name = "@total", Direction = ParameterDirection.Output, Type = typeof(long) },
+			new SqlParameter { Name = "note", Direction = ParameterDirection.Output, Type = typeof(string) },
+			new SqlParameter { Name = "rc", Direction = ParameterDirection.ReturnValue, Type = typeof(int) }));
+
+		Assert.Equal(-1, result.RowsAffected);
+		Assert.Equal(42L, result.GetOutput<long>("total"));
+		Assert.Null(result.GetOutput<string>("@note"));
+		Assert.Equal(7, result.GetOutput<int>("RC"));
+		_ = Assert.Throws<ArgumentException>(() => result.GetOutput<int>("in"));
+		Assert.Equal(CommandType.StoredProcedure, connection.CreatedCommands[^1].CommandType);
+	}
+
+	[Fact]
 	public async Task ExecuteAsync_Should_Throw_For_Null_Sql()
 	{
 		(DataRepository<RepoEntity>? repo, FakeRepoConnection? connection) = CreateRepoWithNonQuery(0);
 
-		await Assert.ThrowsAsync<ArgumentNullException>(() => repo.ExecuteAsync(null!));
+		await Assert.ThrowsAsync<ArgumentNullException>(() => repo.ExecuteAsync((string)null!));
 		await Assert.ThrowsAsync<ArgumentException>(() => repo.ExecuteAsync(""));
 		await Assert.ThrowsAsync<ArgumentException>(() => repo.ExecuteAsync("   "));
 	}
@@ -393,6 +446,17 @@ public sealed class FakeRepoConnection : DbConnection
 		_behaviors.Enqueue(cmd =>
 		{
 			cmd.Connection = this;
+			return rows;
+		});
+	}
+
+	/// <summary>A non-query that, like a provider, fills the parameters' values once it has run.</summary>
+	public void SetNextNonQuery(int rows, Action<DbParameterCollection> fillParameters)
+	{
+		_behaviors.Enqueue(cmd =>
+		{
+			cmd.Connection = this;
+			fillParameters(cmd.Parameters);
 			return rows;
 		});
 	}

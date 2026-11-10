@@ -10,6 +10,7 @@
         public Microsoft.Extensions.DependencyInjection.DataBuilder AddRepository<TService, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>()
             where TService :  class, System.Data.IDataRepository
             where TImplementation :  class, TService { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureCommands(System.Action<System.Data.Common.DbCommand> configure) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureSqlBuilder(System.Action<System.Data.DataSqlBuilderOptions> configure) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureTelemetry(System.Action<System.Data.DataTelemetryOptions> configure) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder UseConnectionStringName(string name) { }
@@ -333,10 +334,19 @@ namespace System.Data
         public string? SqlTypeName { get; init; }
         public System.Type? ValueType { get; init; }
     }
+    public sealed class DataCommand
+    {
+        public string CommandText { get; }
+        public System.Data.CommandType CommandType { get; }
+        public System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters { get; }
+        public static System.Data.DataCommand Procedure(string name, [System.Runtime.CompilerServices.ParamCollection] System.Collections.Generic.IEnumerable<System.Data.SqlParameter> parameters) { }
+        public static System.Data.DataCommand Text(string sql, [System.Runtime.CompilerServices.ParamCollection] System.Collections.Generic.IEnumerable<System.Data.SqlParameter> parameters) { }
+    }
     public readonly struct DataCommandContext : System.IEquatable<System.Data.DataCommandContext>
     {
-        public DataCommandContext(string CommandText, System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters, System.Data.DataCommandOperationType OperationType, string? EntityTypeName = null) { }
+        public DataCommandContext(string CommandText, System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters, System.Data.DataCommandOperationType OperationType, string? EntityTypeName = null, System.Data.CommandType CommandType = 1) { }
         public string CommandText { get; init; }
+        public System.Data.CommandType CommandType { get; init; }
         public string? EntityTypeName { get; init; }
         public System.Data.DataCommandOperationType OperationType { get; init; }
         public System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters { get; init; }
@@ -370,6 +380,12 @@ namespace System.Data
         Scalar = 1,
         NonQuery = 2,
     }
+    public sealed class DataCommandResult
+    {
+        public DataCommandResult(int rowsAffected, System.Collections.Generic.IReadOnlyDictionary<string, object?>? outputs = null) { }
+        public int RowsAffected { get; }
+        public T? GetOutput<T>(string name) { }
+    }
     public sealed class DataConnectionFactory : System.Data.IDataConnectionFactory, System.IAsyncDisposable, System.IDisposable
     {
         public DataConnectionFactory(System.Data.Common.DbDataSource dataSource, System.Data.SqlDialect dialect) { }
@@ -396,8 +412,8 @@ namespace System.Data
     }
     public sealed class DataConnectionScope : System.Data.IDataConnectionScope, System.IAsyncDisposable, System.IDisposable
     {
-        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialect dialect) { }
-        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialectDefinition definition) { }
+        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialect dialect, System.Action<System.Data.Common.DbCommand>? configureCommand = null) { }
+        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialectDefinition definition, System.Action<System.Data.Common.DbCommand>? configureCommand = null) { }
         public System.Data.Common.DbConnection Connection { get; }
         public System.Data.IDataTransaction? CurrentTransaction { get; }
         public System.Data.SqlDialect Dialect { get; }
@@ -415,7 +431,7 @@ namespace System.Data
     }
     public sealed class DataConnectionScopeFactory : System.Data.IDataConnectionScopeFactory
     {
-        public DataConnectionScopeFactory(System.Data.IDataConnectionFactory connectionFactory, System.Data.SqlDialectDefinition? definition = null) { }
+        public DataConnectionScopeFactory(System.Data.IDataConnectionFactory connectionFactory, System.Data.SqlDialectDefinition? definition = null, System.Action<System.Data.Common.DbCommand>? configureCommand = null) { }
         public System.Data.IDataConnectionScope CreateOpenScope() { }
         public System.Threading.Tasks.Task<System.Data.IDataConnectionScope> CreateOpenScopeAsync(System.Threading.CancellationToken cancellationToken = default) { }
         public System.Data.IDataConnectionScope CreateScope() { }
@@ -771,7 +787,9 @@ namespace System.Data
         public virtual System.Threading.Tasks.Task DeleteAsync(TData entity, System.Threading.CancellationToken cancellationToken = default) { }
         public void Dispose() { }
         public System.Threading.Tasks.ValueTask DisposeAsync() { }
+        public virtual System.Threading.Tasks.Task<System.Data.DataCommandResult> ExecuteAsync(System.Data.DataCommand command, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<int> ExecuteAsync(string sql, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<System.Data.DataCommandResult> ExecuteProcedureAsync(string name, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<bool> ExistsAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<int> InsertAsync(System.Collections.Generic.IEnumerable<TData> entities, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<int> InsertAsync(TData data, System.Threading.CancellationToken cancellationToken = default) { }
@@ -780,7 +798,13 @@ namespace System.Data
         public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<TResult> QueryFirstAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<System.Data.DataResultSets> QueryMultipleAsync(System.Data.DataCommand command, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Collections.Generic.IAsyncPagedEnumerable<TResult> QueryPagedAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryProcedureAsync<TResult>(string name, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryProcedureAsync<TResult>(string name, System.Func<System.Data.Common.DbDataReader, TResult> mapper, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<System.Data.DataResultSets> QueryProcedureMultipleAsync(string name, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(System.Data.DataCommand command, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(System.Data.DataCommand command, System.Func<System.Data.Common.DbDataReader, TResult> mapper, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Func<System.Data.Common.DbDataReader, TResult> mapper, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Linq.Expressions.Expression<System.Func<TData, TResult>> selector, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default) { }
@@ -790,6 +814,14 @@ namespace System.Data
         public virtual System.Threading.Tasks.Task<int> UpdateAsync(System.Data.BoundDataUpdate<TData> update, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task UpdateAsync(TData entity, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<int> UpdateAsync(System.Data.IDataQuery<TData, TData> query, System.Data.DataUpdater<TData> updater, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public sealed class DataResultSets : System.IAsyncDisposable
+    {
+        public System.Threading.Tasks.Task<System.Data.DataCommandResult> CompleteAsync(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask DisposeAsync() { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<T>> ReadAsync<T>(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<T>> ReadAsync<T>(System.Func<System.Data.Common.DbDataReader, T> map, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Data.DataResultSets FromMemory(System.Data.DataCommandResult result, params System.Collections.IEnumerable[] resultSets) { }
     }
     public sealed class DataResults
     {
@@ -1130,7 +1162,9 @@ namespace System.Data
         System.Threading.Tasks.Task<long> CountAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<int> DeleteAsync(System.Data.IDataQuery<TData, TData> query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task DeleteAsync(TData entity, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<System.Data.DataCommandResult> ExecuteAsync(System.Data.DataCommand command, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<int> ExecuteAsync(string sql, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<System.Data.DataCommandResult> ExecuteProcedureAsync(string name, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<bool> ExistsAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<int> InsertAsync(System.Collections.Generic.IEnumerable<TData> data, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<int> InsertAsync(TData data, System.Threading.CancellationToken cancellationToken = default);
@@ -1139,7 +1173,13 @@ namespace System.Data
         System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<TResult> QueryFirstAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<System.Data.DataResultSets> QueryMultipleAsync(System.Data.DataCommand command, System.Threading.CancellationToken cancellationToken = default);
         System.Collections.Generic.IAsyncPagedEnumerable<TResult> QueryPagedAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Collections.Generic.IAsyncEnumerable<TResult> QueryProcedureAsync<TResult>(string name, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
+        System.Collections.Generic.IAsyncEnumerable<TResult> QueryProcedureAsync<TResult>(string name, System.Func<System.Data.Common.DbDataReader, TResult> mapper, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<System.Data.DataResultSets> QueryProcedureMultipleAsync(string name, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
+        System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(System.Data.DataCommand command, System.Threading.CancellationToken cancellationToken = default);
+        System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(System.Data.DataCommand command, System.Func<System.Data.Common.DbDataReader, TResult> mapper, System.Threading.CancellationToken cancellationToken = default);
         System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
         System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Func<System.Data.Common.DbDataReader, TResult> mapper, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
         System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Linq.Expressions.Expression<System.Func<TData, TResult>> selector, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
@@ -1526,6 +1566,7 @@ namespace System.Data
         public SqlParameter() { }
         public int ArgumentIndex { get; init; }
         public System.Func<System.Collections.Generic.IReadOnlyList<object?>, object?>? ArgumentTransform { get; init; }
+        public System.Action<System.Data.Common.DbParameter>? Configure { get; init; }
         public System.Action<System.Data.Common.DbParameter, string>? ConfigureTableValued { get; init; }
         public System.Data.ParameterDirection Direction { get; init; }
         public System.Type? ElementType { get; init; }

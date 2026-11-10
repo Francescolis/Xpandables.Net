@@ -140,6 +140,18 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <summary>
 	/// Executes a raw SQL query and returns results.
 	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// A raw query reads the one result set of its command: a further result set with columns throws
+	/// <see cref="InvalidOperationException"/> after the last row (a consumer that stops early stops the check), and a parameter that is
+	/// not <see cref="ParameterDirection.Input"/> throws <see cref="ArgumentException"/> — use <c>ExecuteAsync(DataCommand)</c> or
+	/// <c>QueryMultipleAsync(DataCommand)</c> for those.
+	/// </para>
+	/// <para>
+	/// The parameters are checked as <see cref="DataCommand.Text"/> checks them: unique names (ignoring case and a leading <c>@</c>,
+	/// <c>:</c> or <c>?</c>), no name that is only a prefix. The arguments are checked when the method is called; the command is sent when the sequence is enumerated.
+	/// </para>
+	/// </remarks>
 	/// <typeparam name="TResult">The type to map results to.</typeparam>
 	/// <param name="sql">The SQL query to execute.</param>
 	/// <param name="parameters">Optional parameters for the query.</param>
@@ -151,6 +163,16 @@ public interface IDataRepository<TData> : IDataRepository
 	/// Executes a raw SQL query and maps each row using a custom mapper function.
 	/// </summary>
 	/// <remarks>
+	/// <para>
+	/// A raw query reads the one result set of its command: a further result set with columns throws
+	/// <see cref="InvalidOperationException"/> after the last row (a consumer that stops early stops the check), and a parameter that is
+	/// not <see cref="ParameterDirection.Input"/> throws <see cref="ArgumentException"/> — use <c>ExecuteAsync(DataCommand)</c> or
+	/// <c>QueryMultipleAsync(DataCommand)</c> for those.
+	/// </para>
+	/// <para>
+	/// The parameters are checked as <see cref="DataCommand.Text"/> checks them: unique names (ignoring case and a leading <c>@</c>,
+	/// <c>:</c> or <c>?</c>), no name that is only a prefix. The arguments are checked when the method is called; the command is sent when the sequence is enumerated.
+	/// </para>
 	/// <para>
 	/// Use this overload when the default property-name-based mapping is insufficient,
 	/// such as when working with constructor-based DTOs, computed columns, or complex projections.
@@ -175,6 +197,16 @@ public interface IDataRepository<TData> : IDataRepository
 	/// </summary>
 	/// <remarks>
 	/// <para>
+	/// A raw query reads the one result set of its command: a further result set with columns throws
+	/// <see cref="InvalidOperationException"/> after the last row (a consumer that stops early stops the check), and a parameter that is
+	/// not <see cref="ParameterDirection.Input"/> throws <see cref="ArgumentException"/> — use <c>ExecuteAsync(DataCommand)</c> or
+	/// <c>QueryMultipleAsync(DataCommand)</c> for those.
+	/// </para>
+	/// <para>
+	/// The parameters are checked as <see cref="DataCommand.Text"/> checks them: unique names (ignoring case and a leading <c>@</c>,
+	/// <c>:</c> or <c>?</c>), no name that is only a prefix. The arguments are checked when the method is called; the command is sent when the sequence is enumerated.
+	/// </para>
+	/// <para>
 	/// The raw SQL must select all columns required by the <typeparamref name="TData"/> entity type.
 	/// The <paramref name="selector"/> expression is then applied client-side to project each
 	/// materialized entity into <typeparamref name="TResult"/>.
@@ -194,13 +226,159 @@ public interface IDataRepository<TData> : IDataRepository
 	IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, Linq.Expressions.Expression<Func<TData, TResult>> selector, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default);
 
 	/// <summary>
+	/// Reads the one result set of a hand-written command, mapping each row by column name.
+	/// </summary>
+	/// <remarks>
+	/// A further result set with columns throws <see cref="InvalidOperationException"/> after the last row (a consumer that stops early
+	/// stops the check); a parameter that is not <see cref="ParameterDirection.Input"/> throws <see cref="ArgumentException"/>; a
+	/// procedure on SQLite throws <see cref="NotSupportedException"/>. The arguments are checked when the method is called; the command is sent when the sequence is enumerated.
+	/// </remarks>
+	/// <typeparam name="TResult">The type to map results to.</typeparam>
+	/// <param name="command">The command.</param>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>An async enumerable of results.</returns>
+	IAsyncEnumerable<TResult> QueryRawAsync<TResult>(DataCommand command, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Reads the one result set of a hand-written command, mapping each row with <paramref name="mapper"/>.
+	/// </summary>
+	/// <remarks>
+	/// A further result set with columns throws <see cref="InvalidOperationException"/> after the last row (a consumer that stops early
+	/// stops the check); a parameter that is not <see cref="ParameterDirection.Input"/> throws <see cref="ArgumentException"/>; a
+	/// procedure on SQLite throws <see cref="NotSupportedException"/>. The arguments are checked when the method is called; the command is sent when the sequence is enumerated.
+	/// </remarks>
+	/// <typeparam name="TResult">The type of the result projected by the mapper.</typeparam>
+	/// <param name="command">The command.</param>
+	/// <param name="mapper">Maps the reader, positioned on a row, to a result; the reader must not be kept.</param>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>An async enumerable of mapped results.</returns>
+	IAsyncEnumerable<TResult> QueryRawAsync<TResult>(DataCommand command, Func<Common.DbDataReader, TResult> mapper, CancellationToken cancellationToken = default);
+
+	/// <summary>
 	/// Executes a raw SQL command (INSERT, UPDATE, DELETE).
 	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// The parameters are checked as <see cref="DataCommand.Text"/> checks them: unique names (ignoring case and a leading <c>@</c>,
+	/// <c>:</c> or <c>?</c>), no name that is only a prefix. The arguments are checked when the task runs; the command runs once.
+	/// </para>
+	/// <para>A parameter that is not <see cref="ParameterDirection.Input"/> throws <see cref="ArgumentException"/>: its value could not be given back.</para>
+	/// </remarks>
 	/// <param name="sql">The SQL command to execute.</param>
 	/// <param name="parameters">Optional parameters for the command.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The number of rows affected.</returns>
 	Task<int> ExecuteAsync(string sql, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Runs a hand-written command — SQL text or a stored procedure — with <c>ExecuteNonQuery</c>.
+	/// </summary>
+	/// <remarks>
+	/// <para>Rows the command returns are not read: use <c>QueryMultipleAsync</c> for them. The result gives the rows affected
+	/// and the values of the output, input-output and return-value parameters, read by name.</para>
+	/// <para>A stored procedure is not supported on SQLite (<see cref="NotSupportedException"/>).</para>
+	/// </remarks>
+	/// <param name="command">The command to run.</param>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>The rows affected and the output parameters.</returns>
+	Task<DataCommandResult> ExecuteAsync(DataCommand command, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Runs a hand-written command — SQL text or a stored procedure — that returns several result sets, and gives them back to
+	/// be read in order, then its output parameters.
+	/// </summary>
+	/// <remarks>
+	/// <para>The command runs when the task is awaited, and its reader is open when the task completes: read each result set
+	/// with <see cref="DataResultSets.ReadAsync{T}(CancellationToken)"/> in the order the command returns them, then call
+	/// <see cref="DataResultSets.CompleteAsync"/> for the rows affected and the output parameters. A result set left unread
+	/// fails <see cref="DataResultSets.CompleteAsync"/>.</para>
+	/// <para>The connection is busy until the result is disposed (<c>await using</c>). A stored procedure is not supported on
+	/// SQLite (<see cref="NotSupportedException"/>).</para>
+	/// </remarks>
+	/// <param name="command">The command to run.</param>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>The result sets, to read in order.</returns>
+	Task<DataResultSets> QueryMultipleAsync(DataCommand command, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Runs the stored procedure <paramref name="name"/> with <c>ExecuteNonQuery</c> and gives back the rows it affected, its
+	/// output parameters and its return value: <c>ExecuteAsync(DataCommand.Procedure(name, parameters))</c>.
+	/// </summary>
+	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>). The name is sent as SQL:
+	/// never build it from user input.</param>
+	/// <param name="parameters">Its parameters, named as the procedure names them. On Oracle, ODP.NET binds them by position
+	/// unless <c>OracleCommand.BindByName</c> is set: give them in the procedure's declaration order, or set <c>BindByName</c>
+	/// with <see cref="Microsoft.Extensions.DependencyInjection.DataBuilder.ConfigureCommands"/>. An output or a return value
+	/// has a <see cref="SqlParameter.Type"/>.</param>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>The rows affected and the outputs, read with <see cref="DataCommandResult.GetOutput{T}(string)"/>.</returns>
+	/// <remarks>Rows the procedure returns are not read: use <see cref="QueryProcedureMultipleAsync"/>. A blank name or
+	/// parameters <see cref="DataCommand"/> refuses throw when the method is called; <see cref="NotSupportedException"/> and the
+	/// database's errors come through the task.</remarks>
+	/// <exception cref="ArgumentException">A blank name, or parameters <see cref="DataCommand"/> refuses: thrown when the method
+	/// is called.</exception>
+	/// <exception cref="NotSupportedException">The database is SQLite, which has no stored procedures: through the task.</exception>
+	Task<DataCommandResult> ExecuteProcedureAsync(string name, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Calls the stored procedure <paramref name="name"/> and reads its result sets in order, then its output parameters:
+	/// <c>QueryMultipleAsync(DataCommand.Procedure(name, parameters))</c>.
+	/// </summary>
+	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>). The name is sent as SQL:
+	/// never build it from user input.</param>
+	/// <param name="parameters">Its parameters, named as the procedure names them. On Oracle, ODP.NET binds them by position
+	/// unless <c>OracleCommand.BindByName</c> is set: give them in the procedure's declaration order, or set <c>BindByName</c>
+	/// with <see cref="Microsoft.Extensions.DependencyInjection.DataBuilder.ConfigureCommands"/>.</param>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>The result sets, to read in order.</returns>
+	/// <remarks>A blank name or parameters <see cref="DataCommand"/> refuses throw when the method is called;
+	/// <see cref="NotSupportedException"/> and the database's errors come through the task.</remarks>
+	/// <exception cref="ArgumentException">A blank name, or parameters <see cref="DataCommand"/> refuses: thrown when the method
+	/// is called.</exception>
+	/// <exception cref="NotSupportedException">The database is SQLite, which has no stored procedures: through the task.</exception>
+	Task<DataResultSets> QueryProcedureMultipleAsync(string name, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Reads the one result set of the stored procedure <paramref name="name"/>, each row mapped as <see cref="QueryRawAsync{TResult}(DataCommand, CancellationToken)"/>
+	/// maps it: <c>QueryRawAsync&lt;TResult&gt;(DataCommand.Procedure(name, parameters))</c>.
+	/// </summary>
+	/// <typeparam name="TResult">The type each row is mapped to.</typeparam>
+	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>). The name is sent as SQL:
+	/// never build it from user input.</param>
+	/// <param name="parameters">Its parameters, named as the procedure names them. On Oracle, ODP.NET binds them by position
+	/// unless <c>OracleCommand.BindByName</c> is set: give them in the procedure's declaration order, or set <c>BindByName</c>
+	/// with <see cref="Microsoft.Extensions.DependencyInjection.DataBuilder.ConfigureCommands"/>.</param>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>The rows, streamed.</returns>
+	/// <remarks>A further result set with columns throws <see cref="InvalidOperationException"/> after the last row; a parameter
+	/// that is not <c>Input</c> throws <see cref="ArgumentException"/> (use <see cref="ExecuteProcedureAsync"/> or
+	/// <see cref="QueryProcedureMultipleAsync"/>). The arguments are checked when the method is called; the procedure runs when the
+	/// sequence is enumerated.</remarks>
+	/// <exception cref="ArgumentException">A blank name, parameters <see cref="DataCommand"/> refuses, or a parameter that is not <c>Input</c>.</exception>
+	/// <exception cref="NotSupportedException">The database is SQLite, which has no stored procedures.</exception>
+	IAsyncEnumerable<TResult> QueryProcedureAsync<TResult>(string name, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Reads the one result set of the stored procedure <paramref name="name"/>, each row mapped by <paramref name="mapper"/>:
+	/// <see cref="QueryRawAsync{TResult}(DataCommand, Func{Common.DbDataReader, TResult}, CancellationToken)"/>.
+	/// </summary>
+	/// <typeparam name="TResult">The type each row is mapped to.</typeparam>
+	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>). The name is sent as SQL:
+	/// never build it from user input.</param>
+	/// <param name="mapper">Maps the current row of the reader.</param>
+	/// <param name="parameters">Its parameters, named as the procedure names them. On Oracle, ODP.NET binds them by position
+	/// unless <c>OracleCommand.BindByName</c> is set: give them in the procedure's declaration order, or set <c>BindByName</c>
+	/// with <see cref="Microsoft.Extensions.DependencyInjection.DataBuilder.ConfigureCommands"/>.</param>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>The rows, streamed.</returns>
+	/// <remarks>A further result set with columns throws <see cref="InvalidOperationException"/> after the last row; a parameter
+	/// that is not <c>Input</c> throws <see cref="ArgumentException"/> (use <see cref="ExecuteProcedureAsync"/> or
+	/// <see cref="QueryProcedureMultipleAsync"/>). The arguments are checked when the method is called; the procedure runs when the
+	/// sequence is enumerated.</remarks>
+	/// <exception cref="ArgumentException">A blank name, parameters <see cref="DataCommand"/> refuses, or a parameter that is not <c>Input</c>.</exception>
+	/// <exception cref="ArgumentNullException"><paramref name="mapper"/> is <see langword="null"/>.</exception>
+	/// <exception cref="NotSupportedException">The database is SQLite, which has no stored procedures.</exception>
+	IAsyncEnumerable<TResult> QueryProcedureAsync<TResult>(string name, Func<Common.DbDataReader, TResult> mapper, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Inserts a single data into the database.

@@ -577,6 +577,162 @@ travel in one `DbBatch`, one round trip; elsewhere (SQLite, ODP.NET) they run on
 Each query is observed by the interceptors as if it ran alone. Fewer than two queries, or one given twice, throw
 `ArgumentException`; a null query `ArgumentNullException`; `Of` with a query that was not read, `ArgumentException`.
 
+### Stored procedures, output parameters and several result sets
+
+A hand-written command is a `DataCommand`: SQL text (`DataCommand.Text(sql, parameters)`) or a stored procedure
+(`DataCommand.Procedure(name, parameters)`, the name as the database knows it, schema included). Its parameters are
+`SqlParameter`s; a parameter whose `Direction` is `Output`, `InputOutput` or `ReturnValue` is read back by name.
+`DataCommand` checks its arguments when it is created (`ArgumentException`): the text or name is not blank, parameter
+names are unique (ignoring case and a leading `@`, `:` or `?`), there is at most one `ReturnValue`, and an `Output` or
+`ReturnValue` parameter, or an `InputOutput` one whose value is `null`, has a `Type` (or a `Configure`), because the
+provider would otherwise guess its type. A `string` or `byte[]` output (`Output` or `InputOutput`) also needs a `Size`
+large enough for the value that comes back: SqlClient refuses a size of 0 and ODP.NET fails on a buffer too small
+(`ORA-06502`). This is not checked; Npgsql and MySqlConnector do not need it.
+
+The name of a procedure is sent as SQL: never build it from user input. It may be schema-qualified or quoted, and is
+not checked beyond being not blank.
+
+Four members are dedicated to procedures; each is shorthand for the matching `DataCommand` member given
+`DataCommand.Procedure(name, parameters)`: `ExecuteAsync`, `QueryRawAsync`, `QueryMultipleAsync`. The rows below are
+read as a data record:
+
+```csharp
+[DataRecord]
+public sealed record Number(int Value);
+```
+
+```csharp
+// Outputs and the return value (SQL Server).
+DataCommandResult result = await repository.ExecuteProcedureAsync("dbo.XpCustomer",
+[
+    new SqlParameter { Name = "id", Value = 5 },
+    new SqlParameter { Name = "total", Direction = ParameterDirection.Output, Type = typeof(int) },
+    new SqlParameter { Name = "ret", Direction = ParameterDirection.ReturnValue, Type = typeof(int) },
+]);
+int total = result.GetOutput<int>("total");
+int status = result.GetOutput<int>("ret");
+
+// One result set, each row read as a record, or by a mapper.
+List<Number> rows = await repository
+    .QueryProcedureAsync<Number>("dbo.XpRows", [new SqlParameter { Name = "n", Value = 3 }])
+    .ToListAsync();
+List<int> values = await repository
+    .QueryProcedureAsync("dbo.XpRows", reader => reader.GetInt32(0), [new SqlParameter { Name = "n", Value = 3 }])
+    .ToListAsync();
+
+// Several result sets, then the outputs.
+await using DataResultSets sets = await repository.QueryProcedureMultipleAsync("dbo.XpCustomer",
+[
+    new SqlParameter { Name = "id", Value = 5 },
+    new SqlParameter { Name = "total", Direction = ParameterDirection.Output, Type = typeof(int) },
+]);
+IReadOnlyList<Number> first = await sets.ReadAsync<Number>();
+IReadOnlyList<Number> second = await sets.ReadAsync<Number>();
+DataCommandResult outputs = await sets.CompleteAsync();
+```
+
+`QueryProcedureAsync` takes input parameters only (an output throws `ArgumentException` when the method is called: use
+`ExecuteProcedureAsync` or `QueryProcedureMultipleAsync`).
+
+The `DataCommand` members take SQL text as well as a procedure:
+
+| Member | Gives back |
+|---|---|
+| `ExecuteAsync(DataCommand)` | `DataCommandResult`: `RowsAffected`, and `GetOutput<T>(name)` for each output, input-output and return-value parameter. Rows the command returns are not read |
+| `QueryMultipleAsync(DataCommand)` | `DataResultSets`: every result set, read in order, then the outputs |
+| `QueryRawAsync<T>(DataCommand)` (and with a mapper) | The rows of the one result set, lazily |
+
+```csharp
+// An Oracle anonymous block with an output.
+DataCommandResult result = await repository.ExecuteAsync(DataCommand.Text(
+    "BEGIN :total := 41 + 1; END;",
+    new SqlParameter { Name = "total", Direction = ParameterDirection.Output, Type = typeof(int) }));
+int total = result.GetOutput<int>("total"); // 42
+
+// Several SELECTs in one round trip.
+await using DataResultSets sets = await repository.QueryMultipleAsync(DataCommand.Text(
+    "SELECT Id, Name FROM Customers WHERE Region = @region; SELECT Id, Total FROM Orders WHERE Region = @region",
+    new SqlParameter { Name = "region", Value = region }));
+IReadOnlyList<Customer> customers = await sets.ReadAsync<Customer>();
+IReadOnlyList<int> orderTotals = await sets.ReadAsync(reader => reader.GetInt32(1));
+_ = await sets.CompleteAsync();
+```
+
+`DataResultSets`:
+
+- `ReadAsync<T>()` reads the next result set that has columns (a count, or MySQL's trailing status, is skipped),
+  mapping its rows as `QueryRawAsync<T>` does; `ReadAsync(map)` calls `map` on the reader for each row, and `map` must
+  not keep it. Reading past the last result set throws `InvalidOperationException`.
+- `CompleteAsync()` checks that no result set is left (one would be lost: `InvalidOperationException`), closes the
+  reader and gives back the `DataCommandResult`; the provider fills the outputs only then.
+- The connection is busy until the `DataResultSets` is disposed: another command on the same connection fails on a
+  provider without multiple active result sets. Dispose it (`await using`); disposing without `CompleteAsync` closes
+  the reader and checks nothing.
+- It is not thread-safe: one call at a time. A failure of the command or of the mapper, or a cancellation, closes it,
+  and a later call throws `ObjectDisposedException`. The command is observed once, as a single command.
+- `DataResultSets.FromMemory(new DataCommandResult(rowsAffected, outputs), firstSet, secondSet)` builds result sets
+  from rows already in memory, for a test double of `IDataRepository<T>`: each `ReadAsync<T>` gives back the next set's
+  rows (they must already be `T`; a mapper is not called) and `CompleteAsync` gives back the `DataCommandResult`.
+
+`QueryRawAsync` and `ExecuteAsync(string)` read one result set and no outputs, and refuse to lose either: a parameter
+that is not `Input` throws `ArgumentException` (use `ExecuteAsync(DataCommand)` or `QueryMultipleAsync`) — when
+`QueryRawAsync` is called, and through the task of `ExecuteAsync(string)`, an async method whose argument and support
+errors all arrive through its task — and a further result set with columns after the last row of `QueryRawAsync` throws
+`InvalidOperationException` pointing to `QueryMultipleAsync` (a consumer that stops early never reaches the check).
+
+`SqlParameter.Configure` sets what the provider needs and `SqlParameter` has no member for, after the library's own
+settings. An Oracle `SYS_REFCURSOR` output is a result set of the reader:
+
+```csharp
+var cursor = new SqlParameter
+{
+    Name = "rows",
+    Direction = ParameterDirection.Output,
+    Configure = static parameter => ((OracleParameter)parameter).OracleDbType = OracleDbType.RefCursor,
+};
+
+await using DataResultSets sets = await repository.QueryProcedureMultipleAsync("XpCursor", [cursor]);
+IReadOnlyList<Number> numbers = await sets.ReadAsync<Number>();
+_ = await sets.CompleteAsync();
+```
+
+Procedures are logged and traced by name (`db.stored_procedure.name`, a span named `{operation} {procedure}`), and the
+savepoint statements waiting in a transaction are sent before a procedure runs.
+
+| Provider | Procedure | Result sets | Outputs |
+|---|---|---|---|
+| SQL Server | RPC on the name; parameters bind by name, given without `@`; the return value is a `ReturnValue` parameter | From the reader | After the reader closes |
+| MySQL | `CALL name(…)`, built by MySqlConnector from the routine's metadata, which needs `EXECUTE` on the routine (or its database) and no more; parameters bind by name | From the reader; the trailing status is skipped | After the reader closes |
+| Oracle | `BEGIN name(…); END;`; ODP.NET binds by position (see below) | Implicit results (`DBMS_SQL.RETURN_RESULT`) and `SYS_REFCURSOR` outputs, in order | After the reader closes |
+| PostgreSQL | `CALL name(…)` through Npgsql, which binds `IN`, `INOUT` and `OUT` parameters by name, in any order | A procedure returns no rows: read a function with `SELECT * FROM fn(@a)` as text | `INOUT` and `OUT` values, through `ExecuteProcedureAsync` or `ExecuteAsync` |
+| SQLite | None: a procedure is refused with `NotSupportedException`, thrown when `QueryProcedureAsync` or `QueryRawAsync` is called, and as a faulted task from `ExecuteProcedureAsync`, `QueryProcedureMultipleAsync`, `ExecuteAsync(DataCommand)` and `QueryMultipleAsync` | Several statements in one text, through `QueryMultipleAsync` | None |
+
+A PostgreSQL procedure returning refcursors is not read automatically; read a set-returning function with
+`QueryRawAsync<T>(DataCommand.Text("SELECT * FROM fn(@a)", …))`, or several with `QueryMultipleAsync`.
+
+#### Oracle parameter order
+
+ODP.NET binds a command's parameters by position unless `OracleCommand.BindByName` is set. A procedure called with its
+parameters in another order than its declaration raises no error and returns a wrong result. Either give the parameters
+in the procedure's declaration order, or set `BindByName` for the database with `ConfigureCommands`.
+
+#### ConfigureCommands
+
+`DataBuilder.ConfigureCommands(Action<DbCommand>)` sets a provider property the library does not write. The action runs
+on every command of the database, after its transaction is set: the SQL the repositories build, raw text, procedures,
+the commands of `IDataConnectionScope.CreateCommand()` and the one that sends waiting savepoint statements. A second
+call adds its action after the first. Cast the command to the provider's type:
+
+```csharp
+services.AddXData(data => data
+    .UseOracle(connectionString)
+    .ConfigureCommands(static command => ((OracleCommand)command).BindByName = true)
+    .AddRepository<Order>());
+```
+
+An exception the action throws reaches the caller of the operation, and the command is disposed. The queries of
+`QueryAsync(queries)` that travel in a `DbBatch` are not configured: a batch holds `DbBatchCommand`s, not commands.
+
 ### Update and delete by entity
 
 ```csharp
@@ -859,6 +1015,7 @@ trimmed application can see come from its own expression trees that build anonym
 - `DataValueAttribute` and `DataValues`
 - `IDataSqlBuilder` and the five dialect builders
 - `DataSqlMapper`
+- `DataCommand`, `DataCommandResult` and `DataResultSets`
 - `SqlQueryResult` and `SqlParameter`
 - `SqlFunctions`
 

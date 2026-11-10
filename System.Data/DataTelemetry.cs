@@ -1,18 +1,18 @@
-﻿/*******************************************************************************
- * Copyright (C) 2025-2026 Kamersoft
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- *
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
 ********************************************************************************/using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
@@ -34,6 +34,10 @@ internal static class DataTelemetry
 
 	internal static readonly Histogram<double> Duration = Meter.CreateHistogram<double>(
 		"db.client.operation.duration", unit: "s", description: "Duration of database client operations.");
+
+	/// <summary>Whether a span or the duration histogram has a listener: a command is observed only then.
+	/// A listener attached while a command is starting may miss that one command.</summary>
+	internal static bool IsObserved => Source.HasListeners() || Duration.Enabled;
 
 	/// <summary>The <c>db.system.name</c> of a dialect (OpenTelemetry semantic conventions).</summary>
 	internal static string SystemName(SqlDialect dialect) => dialect switch
@@ -67,12 +71,18 @@ internal static class DataTelemetry
 				["db.operation.name"] = context.OperationType.ToString(),
 				["db.collection.name"] = context.EntityTypeName,
 			};
-			if (recordCommandText)
+			bool procedure = context.CommandType is CommandType.StoredProcedure;
+			if (procedure)
+			{
+				tags["db.stored_procedure.name"] = context.CommandText;
+			}
+			else if (recordCommandText)
 			{
 				tags["db.query.text"] = context.CommandText;
 			}
 
-			return Source.StartActivity(ActivityKind.Client, tags: tags, name: $"{context.OperationType} {context.EntityTypeName}");
+			return Source.StartActivity(ActivityKind.Client, tags: tags,
+				name: $"{context.OperationType} {(procedure ? context.CommandText : context.EntityTypeName)}");
 		}
 		catch (Exception exception)
 		{

@@ -1,18 +1,18 @@
-﻿/*******************************************************************************
- * Copyright (C) 2025-2026 Kamersoft
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- *
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
 ********************************************************************************/using System.Diagnostics;
 
 using Microsoft.Extensions.Logging;
@@ -61,6 +61,9 @@ public sealed partial class DataCommandInterceptorChain : IDataCommandIntercepto
 	/// Gets the telemetry options of the database this chain belongs to.
 	/// </summary>
 	public DataTelemetryOptions Telemetry { get; }
+
+	/// <summary>Whether the chain has no interceptor: it observes nothing, it only carries the telemetry options.</summary>
+	internal bool IsEmpty => _interceptors.Length == 0;
 
 	/// <inheritdoc />
 	public async ValueTask CommandExecutingAsync(DataCommandContext context, CancellationToken cancellationToken = default)

@@ -201,7 +201,7 @@ public sealed class DataEdgeCaseTests
 	private sealed class SecondCounting : CountingInterceptor;
 
 	/// <summary>A reader whose close fails, as a provider surfacing an error of a trailing statement does.</summary>
-	private sealed class ThrowingOnCloseReader(DbDataReader inner) : DbDataReader
+	internal sealed class ThrowingOnCloseReader(DbDataReader inner) : DbDataReader
 	{
 		public override int Depth => inner.Depth;
 		public override int FieldCount => inner.FieldCount;

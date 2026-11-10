@@ -95,6 +95,9 @@ None of these libraries falls back to reflection.
   `TransactionScope` enlistment and post-commit callbacks.
 - `AddXData` registration per database (keyed for several databases), command interceptors, and OpenTelemetry spans and
   metrics (`Xpandables.Data`).
+- Stored procedures, output and return-value parameters and several result sets: `DataCommand`,
+  `ExecuteAsync(DataCommand)`, `QueryMultipleAsync`, `ExecuteProcedureAsync`, `QueryProcedureAsync` and
+  `QueryProcedureMultipleAsync`, with `DataBuilder.ConfigureCommands` for provider settings such as Oracle `BindByName`.
 
 ### Xpandables.Events
 

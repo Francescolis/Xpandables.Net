@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 
 using System.Data.Tests.Support;
 
@@ -128,6 +129,80 @@ public sealed class DataTelemetryTests
 
 		Assert.Equal(1, spans.Stopped.Count(span => span.GetTagItem("db.query.text") is string text && text.StartsWith("INSERT", StringComparison.Ordinal)));
 		Assert.Equal(1, spans.Stopped.Count(span => span.GetTagItem("db.query.text") is null));
+	}
+
+	[Fact]
+	public async Task DefaultInterceptor_WithAListener_StillRecordsTheCommand()
+	{
+		await using SqliteDb db = await CreateAsync();
+		using var spans = new Spans(nameof(Beacon));
+
+		await db.Repository<Beacon>().ExecuteAsync("DELETE FROM Beacons");
+
+		Assert.Single(spans.Stopped);
+	}
+
+	[Fact]
+	public async Task DefaultInterceptor_WithoutAListener_StillRunsTheCommands()
+	{
+		await using SqliteDb db = await CreateAsync();
+		DataRepository<Flare> flares = db.Repository<Flare>();
+
+		Assert.Equal(1, await flares.InsertAsync(new Flare { Id = 1, Name = "a" }));
+		Assert.Single(await flares.QueryAsync(DataQuery.For<Flare>().Build()).ToListAsync());
+		await Assert.ThrowsAnyAsync<SqliteException>(() => flares.ExecuteAsync("INSERT INTO Missing VALUES (1)"));
+	}
+
+	[Fact]
+	public async Task EmptyChain_WithAListener_StillRecordsTheCommandText()
+	{
+		await using SqliteDb db = await CreateAsync();
+		using var spans = new Spans(nameof(Flare));
+		var chain = new DataCommandInterceptorChain([], telemetry: new DataTelemetryOptions { RecordCommandText = true });
+
+		await db.Repository<Flare>(chain).InsertAsync(new Flare { Id = 1, Name = "a" });
+
+		Activity span = Assert.Single(spans.Stopped);
+		Assert.StartsWith("INSERT", Assert.IsType<string>(span.GetTagItem("db.query.text")), StringComparison.Ordinal);
+	}
+
+	private sealed class CountingInterceptor : DataCommandInterceptor
+	{
+		public int Executed;
+
+		public override ValueTask CommandExecutedAsync(DataCommandContext context, TimeSpan duration, int? rowsAffected, CancellationToken cancellationToken = default)
+		{
+			Interlocked.Increment(ref Executed);
+			return default;
+		}
+	}
+
+	[Fact]
+	public async Task InterceptorSubclass_WithoutAListener_IsStillNotified()
+	{
+		await using SqliteDb db = await CreateAsync();
+		var counting = new CountingInterceptor();
+
+		await db.Repository<Flare>(counting).InsertAsync(new Flare { Id = 1, Name = "a" });
+
+		Assert.Equal(1, counting.Executed);
+	}
+
+	[Fact]
+	public async Task DependencyInjectionRepository_RunsWithoutAListener_AndIsRecordedWithOne()
+	{
+		using var database = new SharedSqliteDatabase();
+		var services = new ServiceCollection();
+		services.AddXData(data => data.UseSqlite(database.ConnectionString).AddRepository<Note>());
+		await using ServiceProvider provider = services.BuildServiceProvider();
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IDataRepository<Note> notes = scope.ServiceProvider.GetRequiredService<IDataRepository<Note>>();
+
+		Assert.Equal(1, await notes.InsertAsync(new Note { Id = 1, Text = "a" }));
+
+		using var spans = new Spans(nameof(Note));
+		Assert.Equal(1, await notes.InsertAsync(new Note { Id = 2, Text = "b" }));
+		Assert.NotEmpty(spans.Stopped);
 	}
 
 	[Fact]
