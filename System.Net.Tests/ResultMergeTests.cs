@@ -41,6 +41,7 @@ public sealed class ResultMergeTests
 	[InlineData(HttpStatusCode.NotFound, HttpStatusCode.OK, HttpStatusCode.NotFound)]
 	[InlineData(HttpStatusCode.Created, HttpStatusCode.OK, HttpStatusCode.Created)]
 	[InlineData(HttpStatusCode.OK, HttpStatusCode.Found, HttpStatusCode.OK)]
+	[InlineData(HttpStatusCode.Found, HttpStatusCode.NotFound, HttpStatusCode.NotFound)]
 	public void Status_TheFailureWins_ThenTheHigherFailure(HttpStatusCode receiver, HttpStatusCode other, HttpStatusCode expected) =>
 		Assert.Equal(expected, new Result { StatusCode = receiver }.Merge(new Result { StatusCode = other }).StatusCode);
 
@@ -64,6 +65,17 @@ public sealed class ResultMergeTests
 
 		Assert.Equal(HttpStatusCode.Conflict, merged.StatusCode);
 		Assert.Null(merged.Title);
+	}
+
+	[Fact]
+	public void NonFailureOther_TheReceiversTitleAndDetailAreKept()
+	{
+		Result merged = Result.Failure(HttpStatusCode.NotFound).WithTitle("Missing").WithDetail("Missing detail")
+			.Merge(new Result { StatusCode = HttpStatusCode.OK }.WithTitle("Fine").WithDetail("Fine detail"));
+
+		Assert.Equal(HttpStatusCode.NotFound, merged.StatusCode);
+		Assert.Equal("Missing", merged.Title);
+		Assert.Equal("Missing detail", merged.Detail);
 	}
 
 	[Fact]

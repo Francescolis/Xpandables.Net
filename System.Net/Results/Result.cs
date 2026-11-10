@@ -217,9 +217,9 @@ public partial class Result : IEquatable<Result>
 	/// Creates a new Result that combines the details of the current instance with those of the specified
 	/// Result.
 	/// </summary>
-	/// <remarks>The status kept is the receiver's, unless <paramref name="other"/> is a failure and the receiver is not,
-	/// or both fail and <paramref name="other"/> has the greater status: the failure wins, then the higher failure. The
-	/// title and detail come with the status kept (when both results have it, the non-empty ones of
+	/// <remarks>The status kept is the receiver's, unless <paramref name="other"/> is a failure (a 4xx or 5xx status) and
+	/// the receiver is not, or both fail and <paramref name="other"/> has the greater status: the failure wins, then the
+	/// higher failure. The title and detail come with the status kept (when both results have it, the non-empty ones of
 	/// <paramref name="other"/> first). Errors, headers, extensions, and exception information from both Results are
 	/// combined; the location and value are the receiver's.</remarks>
 	/// <param name="other">The Result whose properties and error information are combined. Cannot be null.</param>
@@ -250,10 +250,10 @@ public partial class Result : IEquatable<Result>
 	{
 		ArgumentNullException.ThrowIfNull(other);
 
-		// A failure here is a 4xx or 5xx status (a redirect is not one). The failure wins, then the higher failure; on equal
-		// footing the receiver's status is kept. The title and detail come with the status kept: from the result that
-		// holds it, the other's non-empty ones first when both hold it.
-		bool otherWins = (int)other.StatusCode >= 400 && ((int)StatusCode < 400 || other.StatusCode > StatusCode);
+		// The failure wins, then the higher failure; on equal footing the receiver's status is kept. The title and detail
+		// come with the status kept: from the result that holds it, the other's non-empty ones first when both hold it.
+		static bool Fails(HttpStatusCode status) => (int)status is >= 400 and <= 599;
+		bool otherWins = Fails(other.StatusCode) && (!Fails(StatusCode) || other.StatusCode > StatusCode);
 		bool sameStatus = other.StatusCode == StatusCode;
 		Result owner = otherWins ? other : this;
 

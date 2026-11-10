@@ -19,7 +19,8 @@ using System.Results;
 
 namespace System.Tests;
 
-/// <summary>A null value converted implicitly is a 404, never a 200 success; an explicit Success(null) is a success without a value.</summary>
+/// <summary>A null value converted implicitly is a 404, never a 200 success; an explicit Success(null) is a success
+/// without a value.</summary>
 public sealed class ResultNullTests
 {
 	[Fact] // defect: the implicit conversion turned null into a 200 success

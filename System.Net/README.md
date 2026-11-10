@@ -395,11 +395,11 @@ an empty collection.
 
 ### Merge Results
 
-`Merge` returns a new `Result`; neither operand is modified. The status is the first result's, unless the second is a failure
-and the first is not, or both fail and the second's status is greater: the failure wins (a failure is a 4xx or 5xx status), then the higher failure. The
-title and detail come with the status kept (when both results have it, the second's non-empty ones first); the location
-and value are the first result's. Errors, headers and extensions are combined according to a `MergeStrategy`, and
-exceptions are combined.
+`Merge` returns a new `Result`; neither operand is modified. The status is the first result's, unless the second is a
+failure and the first is not, or both fail and the second's status is greater: the failure wins (a failure is a 4xx or
+5xx status), then the higher failure. The title and detail come with the status kept (when both results have it, the
+second's non-empty ones first); the location and value are the first result's. Errors, headers and extensions are
+combined according to a `MergeStrategy`, and exceptions are combined.
 
 ```csharp
 Result first = Result.Failure().WithError("code", "error1");

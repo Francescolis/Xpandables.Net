@@ -428,7 +428,7 @@ public Result Merge(Result other)
 
 **Behavior:**
 - Returns a new `Result`; neither instance is modified
-- Keeps the failure's status: the current one, unless `other` fails and the current does not, or both fail and `other`'s is greater
+- Keeps the failure's status (a failure is a 4xx or 5xx status): the current one, unless `other` fails and the current does not, or both fail and `other`'s is greater
 - Title/Detail come with the status kept (`other`'s non-empty ones when both have the same status); location and value are the current result's
 - Concatenates errors, headers, extensions (duplicates merge values)
 - Combines exceptions
