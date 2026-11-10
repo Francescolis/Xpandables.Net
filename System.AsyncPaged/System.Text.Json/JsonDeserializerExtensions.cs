@@ -29,8 +29,8 @@ namespace System.Text.Json;
 /// System.Text.Json.
 /// </summary>
 /// <remarks>The body is <c>{"pagination":{…},"items":[…]}</c>, the format <see cref="JsonSerializerExtensions"/>
-/// writes: an optional <c>pagination</c> first, <c>items</c> last, nothing else (or, with <c>topLevelValues</c>, a root
-/// array of items). The items are read as they are enumerated, in one pass, by
+/// writes: an optional <c>pagination</c> first, then <c>items</c>; other root properties before the items are skipped
+/// (or, with <c>topLevelValues</c>, a root array of items). The items are read as they are enumerated, in one pass, by
 /// <see cref="JsonSerializer.DeserializeAsyncEnumerable{TValue}(Stream, JsonTypeInfo{TValue}, CancellationToken)"/>; a
 /// <see cref="Stream"/> or a <see cref="PipeReader"/> is read without being buffered whole.</remarks>
 public static class JsonDeserializerExtensions
@@ -51,6 +51,7 @@ public static class JsonDeserializerExtensions
 		/// <param name="utf8Json">The stream that provides the UTF-8 encoded JSON data to be deserialized.</param>
 		/// <param name="jsonTypeInfo">Metadata used to control the deserialization of objects of type TValue.</param>
 		/// <param name="strategy">The pagination strategy to use when deserializing the JSON data.</param>
+		/// <param name="readerOptions">The limits of the reader; <see langword="null"/> for <see cref="PagedJsonReaderOptions.Default"/>.</param>
 		/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation.</param>
 		/// <returns>An asynchronous paged enumerable that yields deserialized objects of type TValue from the provided JSON
 		/// data. If the input contains no data, the enumerable will be empty.</returns>
@@ -60,13 +61,14 @@ public static class JsonDeserializerExtensions
 			Stream utf8Json,
 			JsonTypeInfo<TValue> jsonTypeInfo,
 			PaginationStrategy strategy = PaginationStrategy.Manual,
+			PagedJsonReaderOptions? readerOptions = null,
 			CancellationToken cancellationToken = default)
 		{
 			ArgumentNullException.ThrowIfNull(utf8Json);
 			ArgumentNullException.ThrowIfNull(jsonTypeInfo);
 
 			return DeserializeAsyncPagedEnumerable(
-				utf8Json: utf8Json, topLevelValues: false, jsonTypeInfo: jsonTypeInfo, strategy: strategy,
+				utf8Json: utf8Json, topLevelValues: false, jsonTypeInfo: jsonTypeInfo, strategy: strategy, readerOptions: readerOptions,
 				cancellationToken: cancellationToken);
 		}
 
@@ -85,6 +87,7 @@ public static class JsonDeserializerExtensions
 		/// <param name="jsonTypeInfo">Metadata used to control the deserialization of objects of type TValue.</param>
 		/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous enumeration operation.</param>
 		/// <param name="strategy">The pagination strategy to use when deserializing the JSON data.</param>
+		/// <param name="readerOptions">The limits of the reader; <see langword="null"/> for <see cref="PagedJsonReaderOptions.Default"/>.</param>
 		/// <returns>An asynchronous paged enumerable that yields deserialized TValue elements from the provided JSON stream.</returns>
 		/// <exception cref="ArgumentNullException">Thrown when <paramref name="utf8Json"/> or <paramref name="jsonTypeInfo"/> is null.</exception>
 		/// <exception cref="OperationCanceledException">Thrown when the operation is canceled.</exception>
@@ -93,12 +96,13 @@ public static class JsonDeserializerExtensions
 			bool topLevelValues,
 			JsonTypeInfo<TValue> jsonTypeInfo,
 			PaginationStrategy strategy = PaginationStrategy.Manual,
+			PagedJsonReaderOptions? readerOptions = null,
 			CancellationToken cancellationToken = default)
 		{
 			ArgumentNullException.ThrowIfNull(utf8Json);
 			ArgumentNullException.ThrowIfNull(jsonTypeInfo);
 
-			return DeserializeAsyncPagedEnumerableCore(utf8Json, jsonTypeInfo, topLevelValues, strategy,
+			return DeserializeAsyncPagedEnumerableCore(utf8Json, jsonTypeInfo, topLevelValues, strategy, readerOptions,
 				cancellationToken);
 		}
 
@@ -111,6 +115,7 @@ public static class JsonDeserializerExtensions
 		/// <param name="utf8Json">The pipe reader that provides the UTF-8 encoded JSON data to be deserialized.</param>
 		/// <param name="jsonTypeInfo">Metadata used to control the deserialization of objects of type TValue.</param>
 		/// <param name="strategy">The pagination strategy to use when deserializing the JSON data.</param>
+		/// <param name="readerOptions">The limits of the reader; <see langword="null"/> for <see cref="PagedJsonReaderOptions.Default"/>.</param>
 		/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation.</param>
 		/// <returns>An asynchronous paged enumerable that yields deserialized objects of type TValue from the provided JSON
 		/// data. If the input contains no data, the enumerable will be empty.</returns>
@@ -120,13 +125,14 @@ public static class JsonDeserializerExtensions
 			PipeReader utf8Json,
 			JsonTypeInfo<TValue> jsonTypeInfo,
 			PaginationStrategy strategy = PaginationStrategy.Manual,
+			PagedJsonReaderOptions? readerOptions = null,
 			CancellationToken cancellationToken = default)
 		{
 			ArgumentNullException.ThrowIfNull(utf8Json);
 			ArgumentNullException.ThrowIfNull(jsonTypeInfo);
 
 			return DeserializeAsyncPagedEnumerable(
-				utf8Json: utf8Json, topLevelValues: false, jsonTypeInfo: jsonTypeInfo, strategy: strategy,
+				utf8Json: utf8Json, topLevelValues: false, jsonTypeInfo: jsonTypeInfo, strategy: strategy, readerOptions: readerOptions,
 				cancellationToken: cancellationToken);
 		}
 
@@ -144,6 +150,7 @@ public static class JsonDeserializerExtensions
 		/// <param name="jsonTypeInfo">Metadata used to control the deserialization of objects of type TValue.</param>
 		/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous enumeration operation.</param>
 		/// <param name="strategy">The pagination strategy to use when deserializing the JSON data.</param>
+		/// <param name="readerOptions">The limits of the reader; <see langword="null"/> for <see cref="PagedJsonReaderOptions.Default"/>.</param>
 		/// <returns>An asynchronous paged enumerable that yields deserialized TValue elements from the provided JSON stream.</returns>
 		/// <exception cref="ArgumentNullException">Thrown when <paramref name="utf8Json"/> or <paramref name="jsonTypeInfo"/> is null.</exception>
 		/// <exception cref="OperationCanceledException">Thrown when the operation is canceled.</exception>
@@ -152,6 +159,7 @@ public static class JsonDeserializerExtensions
 			bool topLevelValues,
 			JsonTypeInfo<TValue> jsonTypeInfo,
 			PaginationStrategy strategy = PaginationStrategy.Manual,
+			PagedJsonReaderOptions? readerOptions = null,
 			CancellationToken cancellationToken = default)
 		{
 			ArgumentNullException.ThrowIfNull(utf8Json);
@@ -159,7 +167,7 @@ public static class JsonDeserializerExtensions
 
 			// The reader is borrowed: the stream over it leaves it open, and the caller completes it.
 			return DeserializeAsyncPagedEnumerableCore(utf8Json.AsStream(leaveOpen: true), jsonTypeInfo, topLevelValues,
-				strategy, cancellationToken);
+				strategy, readerOptions, cancellationToken);
 		}
 	}
 
@@ -172,11 +180,13 @@ public static class JsonDeserializerExtensions
 		JsonTypeInfo<TValue> jsonTypeInfo,
 		bool topLevelValues,
 		PaginationStrategy strategy,
+		PagedJsonReaderOptions? readerOptions,
 		CancellationToken cancellationToken)
 	{
 		// The reader is the sequence's source and its owner: disposing the sequence releases the stream, whether
 		// or not the items were enumerated.
-		PagedJsonReader<TValue> reader = new(utf8Json, jsonTypeInfo, topLevelValues, cancellationToken);
+		PagedJsonReader<TValue> reader = new(utf8Json, jsonTypeInfo, topLevelValues,
+			(readerOptions ?? PagedJsonReaderOptions.Default).MaxHeaderBytes, cancellationToken);
 		return new AsyncPagedEnumerable<TValue?>(reader, reader.ReadPaginationAsync, strategy, owner: reader);
 	}
 
@@ -190,8 +200,8 @@ public static class JsonDeserializerExtensions
 	/// in one pass.
 	/// </summary>
 	/// <remarks>
-	/// <para>The body is frozen: <c>pagination</c> is optional and first, <c>items</c> is last, and the root object
-	/// holds nothing else. With <c>topLevelValues</c>, a root array is the items. The header is read once, under the
+	/// <para>The body has an optional <c>pagination</c> before the <c>items</c>; other root properties before the items are
+	/// skipped. With <c>topLevelValues</c>, a root array is the items. The header is read once, under the
 	/// reader's own lifetime (the creation token, cancelled when the stream is released), and never past the opening
 	/// bracket of the items, so a pagination request does not consume them; each caller waits for it with its own
 	/// token.</para>
@@ -204,6 +214,7 @@ public static class JsonDeserializerExtensions
 		Stream utf8Json,
 		JsonTypeInfo<TValue> jsonTypeInfo,
 		bool topLevelValues,
+		int maxHeaderBytes,
 		CancellationToken creationToken) : IAsyncEnumerable<TValue?>, IAsyncDisposable
 	{
 		private const int InitialHeaderBufferSize = 4096;
@@ -305,6 +316,7 @@ public static class JsonDeserializerExtensions
 				// the body: a read bringing none of them leaves the parse as it was.
 				if (read != 0 && _buffer.AsSpan(previous, read).IndexOfAny("[}"u8) < 0)
 				{
+					ThrowIfTheHeaderIsLongerThan(_length - ByteOrderMarkLength(_buffer.AsSpan(0, _length)));
 					continue;
 				}
 
@@ -326,6 +338,7 @@ public static class JsonDeserializerExtensions
 
 				if (parsed)
 				{
+					ThrowIfTheHeaderIsLongerThan((itemsStart >= 0 ? itemsStart : bodyEnd) - ByteOrderMarkLength(_buffer.AsSpan(0, _length)));
 					if (itemsStart >= 0)
 					{
 						return new Header(pagination, new ItemsArrayStream(this, itemsStart, itemsCloseTheRoot));
@@ -340,6 +353,20 @@ public static class JsonDeserializerExtensions
 				{
 					throw new JsonException("Incomplete JSON data encountered while reading a paged body.");
 				}
+
+				// The header has not ended within the bytes read: it is at least that long.
+				ThrowIfTheHeaderIsLongerThan(_length - ByteOrderMarkLength(_buffer.AsSpan(0, _length)));
+			}
+		}
+
+		// headerLength: the header's length in bytes, or, while it has not ended, the least it can be.
+		private void ThrowIfTheHeaderIsLongerThan(int headerLength)
+		{
+			if (headerLength > maxHeaderBytes)
+			{
+				throw new JsonException(
+					$"The header of a paged JSON body (everything before the \"items\" array) is longer than {maxHeaderBytes} bytes " +
+					"(PagedJsonReaderOptions.MaxHeaderBytes).");
 			}
 		}
 
@@ -496,7 +523,9 @@ public static class JsonDeserializerExtensions
 						ExceptionDispatchInfo.Throw(failure);
 					}
 
-					return false;
+					throw new InvalidOperationException(
+						"The items of a paged JSON body are read once, and this sequence has been enumerated already. " +
+						"Materialize it (MaterializeAsync) to enumerate it again.");
 				}
 
 				_owns = true;
@@ -753,8 +782,8 @@ public static class JsonDeserializerExtensions
 	}
 
 	/// <summary>
-	/// Reads the header of a paged body up to its items array; false when <paramref name="body"/> ends inside it and
-	/// more data may follow.
+	/// Reads the header of a paged body up to its items array: the root properties before it are read (pagination) or
+	/// skipped (any other); false when <paramref name="body"/> ends inside the header and more data may follow.
 	/// </summary>
 	/// <param name="body">The bytes read so far, from the start of the body.</param>
 	/// <param name="isFinalBlock">Whether the body ends with <paramref name="body"/>.</param>
@@ -817,13 +846,44 @@ public static class JsonDeserializerExtensions
 				$"A paged JSON body must be an object with an \"items\" array; its root is a {reader.TokenType} value.");
 		}
 
-		if (!reader.Read())
+		bool paginationRead = false;
+		while (true)
 		{
-			return false;
-		}
+			if (!reader.Read())
+			{
+				return false;
+			}
 
-		if (reader.TokenType == JsonTokenType.PropertyName && reader.ValueTextEquals(PaginationPropertyNameUtf8))
-		{
+			if (reader.TokenType == JsonTokenType.EndObject)
+			{
+				bodyEnd = origin + (int)reader.BytesConsumed;
+				return true;
+			}
+
+			// A property of the root object: the items end the header; the pagination is read; any other is skipped.
+			if (NameIs(ref reader, ItemsPropertyNameUtf8, "items"))
+			{
+				if (!reader.Read())
+				{
+					return false;
+				}
+
+				if (reader.TokenType != JsonTokenType.StartArray)
+				{
+					throw new JsonException($"The \"items\" of a paged JSON body must be an array; found a {reader.TokenType} value.");
+				}
+
+				itemsStart = origin + (int)reader.TokenStartIndex;
+				itemsCloseTheRoot = true;
+				return true;
+			}
+
+			bool isPagination = NameIs(ref reader, PaginationPropertyNameUtf8, "pagination");
+			if (isPagination && paginationRead)
+			{
+				throw new JsonException("A paged JSON body holds one \"pagination\"; this one holds two.");
+			}
+
 			if (!reader.Read())
 			{
 				return false;
@@ -835,46 +895,25 @@ public static class JsonDeserializerExtensions
 				return false;
 			}
 
-			int start = (int)reader.TokenStartIndex;
-			pagination = PaginationJson.Read(json[start..(int)end.BytesConsumed]);
-			reader = end;
-
-			if (!reader.Read())
+			if (isPagination)
 			{
-				return false;
+				pagination = PaginationJson.Read(json[(int)reader.TokenStartIndex..(int)end.BytesConsumed]);
+				paginationRead = true;
 			}
-		}
 
-		if (reader.TokenType == JsonTokenType.EndObject)
-		{
-			bodyEnd = origin + (int)reader.BytesConsumed;
-			return true;
+			reader = end;
 		}
-
-		if (reader.TokenType != JsonTokenType.PropertyName || !reader.ValueTextEquals(ItemsPropertyNameUtf8))
-		{
-			string found = reader.TokenType == JsonTokenType.PropertyName
-				? $"the property '{reader.GetString()}'"
-				: $"a {reader.TokenType} token";
-			throw new JsonException(
-				"A paged JSON body is {\"pagination\":{…},\"items\":[…]}: an optional \"pagination\" first, \"items\" " +
-				$"last and nothing else; found {found}.");
-		}
-
-		if (!reader.Read())
-		{
-			return false;
-		}
-
-		if (reader.TokenType != JsonTokenType.StartArray)
-		{
-			throw new JsonException($"The \"items\" of a paged JSON body must be an array; found a {reader.TokenType} value.");
-		}
-
-		itemsStart = origin + (int)reader.TokenStartIndex;
-		itemsCloseTheRoot = true;
-		return true;
 	}
+
+	// The length of the UTF-8 byte order mark the body starts with; 0 when it has none.
+	private static int ByteOrderMarkLength(ReadOnlySpan<byte> body) => body.StartsWith(Utf8ByteOrderMark) ? Utf8ByteOrderMark.Length : 0;
+
+	// The name in any casing: the exact name first, then an ASCII case-insensitive comparison (an escaped name is unescaped).
+	private static bool NameIs(ref Utf8JsonReader reader, ReadOnlySpan<byte> utf8Name, string name) =>
+		reader.ValueTextEquals(utf8Name)
+		|| (reader.ValueIsEscaped
+			? string.Equals(reader.GetString(), name, StringComparison.OrdinalIgnoreCase)
+			: Ascii.EqualsIgnoreCase(reader.ValueSpan, utf8Name));
 
 	private static ReadOnlySpan<byte> PaginationPropertyNameUtf8 => "pagination"u8;
 	private static ReadOnlySpan<byte> ItemsPropertyNameUtf8 => "items"u8;

@@ -40,17 +40,19 @@ public static class HttpContentExtensions
 	/// <param name="content">The HTTP content to read and deserialize.</param>
 	/// <param name="jsonTypeInfo">The type metadata to use when deserializing the JSON content.</param>
 	/// <param name="strategy">The pagination strategy to use when deserializing the paged data.</param>
+	/// <param name="readerOptions">The limits of the reader; <see langword="null"/> for <see cref="PagedJsonReaderOptions.Default"/>.</param>
 	/// <param name="cancellationToken">The token of the returned sequence for its whole life: it cancels the reading of
 	/// the items, whatever token a later call passes. <c>GetPaginationAsync</c> observes its own token only.</param>
 	public static IAsyncPagedEnumerable<TValue?> ReadFromJsonAsAsyncPagedEnumerable<TValue>(this HttpContent content,
 		JsonTypeInfo<TValue> jsonTypeInfo,
 		PaginationStrategy strategy = PaginationStrategy.Manual,
+		PagedJsonReaderOptions? readerOptions = null,
 		CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(content);
 		ArgumentNullException.ThrowIfNull(jsonTypeInfo);
 
-		return ReadFromJsonAsAsyncPagedEnumerableCore(content, jsonTypeInfo, strategy, cancellationToken);
+		return ReadFromJsonAsAsyncPagedEnumerableCore(content, jsonTypeInfo, strategy, readerOptions, cancellationToken);
 	}
 
 	/// <summary>
@@ -61,6 +63,7 @@ public static class HttpContentExtensions
 	/// <param name="content">The HTTP content to read and deserialize.</param>
 	/// <param name="context">The source-generated JSON serialization context that contains metadata for <typeparamref name="TValue"/>.</param>
 	/// <param name="strategy">The pagination strategy to use when deserializing the paged data.</param>
+	/// <param name="readerOptions">The limits of the reader; <see langword="null"/> for <see cref="PagedJsonReaderOptions.Default"/>.</param>
 	/// <param name="cancellationToken">The token of the returned sequence for its whole life: it cancels the reading of
 	/// the items, whatever token a later call passes. <c>GetPaginationAsync</c> observes its own token only.</param>
 	/// <remarks>As the overload taking a <see cref="JsonTypeInfo{T}"/>; the context must register
@@ -68,6 +71,7 @@ public static class HttpContentExtensions
 	public static IAsyncPagedEnumerable<TValue?> ReadFromJsonAsAsyncPagedEnumerable<TValue>(this HttpContent content,
 		JsonSerializerContext context,
 		PaginationStrategy strategy = PaginationStrategy.Manual,
+		PagedJsonReaderOptions? readerOptions = null,
 		CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(content);
@@ -75,13 +79,14 @@ public static class HttpContentExtensions
 
 		JsonTypeInfo<TValue> jsonTypeInfo = JsonSerializerExtensions.GetRequiredTypeInfo<TValue>(context);
 
-		return ReadFromJsonAsAsyncPagedEnumerableCore(content, jsonTypeInfo, strategy, cancellationToken);
+		return ReadFromJsonAsAsyncPagedEnumerableCore(content, jsonTypeInfo, strategy, readerOptions, cancellationToken);
 	}
 
 	private static IAsyncPagedEnumerable<TValue?> ReadFromJsonAsAsyncPagedEnumerableCore<TValue>(
 		HttpContent content,
 		JsonTypeInfo<TValue> jsonTypeInfo,
 		PaginationStrategy strategy,
+		PagedJsonReaderOptions? readerOptions,
 		CancellationToken cancellationToken)
 	{
 		return AsyncPagedEnumerable.Create<TValue?>(async ct =>
@@ -91,7 +96,7 @@ public static class HttpContentExtensions
 			// The first use's token opens the body; the method's token is the sequence's for its whole life, as with the
 			// Stream and PipeReader overloads. The sequence owns the content stream: disposing it releases the HTTP
 			// response body.
-			return JsonSerializer.DeserializeAsyncPagedEnumerable(contentStream, jsonTypeInfo, strategy, cancellationToken);
+			return JsonSerializer.DeserializeAsyncPagedEnumerable(contentStream, jsonTypeInfo, strategy, readerOptions, cancellationToken);
 		});
 	}
 

@@ -62,8 +62,7 @@ internal static class PaginationJson
 
 	/// <summary>Reads the pagination from <paramref name="json"/>, one complete JSON value; null is
 	/// <see cref="Pagination.Empty"/>.</summary>
-	/// <exception cref="JsonException">The value is not an object, or a member has the wrong type.</exception>
-	/// <exception cref="ArgumentOutOfRangeException">A count is negative (<see cref="Pagination.Create"/>).</exception>
+	/// <exception cref="JsonException">The value is not an object, a member has the wrong type, or a count is negative.</exception>
 	internal static Pagination Read(ReadOnlySpan<byte> json)
 	{
 		var reader = new Utf8JsonReader(json, isFinalBlock: true, state: default);
@@ -120,7 +119,9 @@ internal static class PaginationJson
 
 	private static int ReadCount(ref Utf8JsonReader reader, string name) =>
 		reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value)
-			? value
+			? value >= 0
+				? value
+				: throw new JsonException($"The pagination's \"{name}\" must not be negative; found {value}.")
 			: throw new JsonException(reader.TokenType == JsonTokenType.Number
 				? $"The pagination's \"{name}\" must be a whole number that fits in 32 bits; found {Encoding.UTF8.GetString(reader.ValueSpan)}."
 				: $"The pagination's \"{name}\" must be a whole number; found a {reader.TokenType} value.");

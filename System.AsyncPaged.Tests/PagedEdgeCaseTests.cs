@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace System.AsyncPaged.Tests;
 
@@ -118,16 +119,16 @@ public sealed class PagedEdgeCaseTests
 		return (read, tokens);
 	}
 
-	[Fact] // a failure that is not a JsonException is recorded too: the next consumer sees it, not a pipe error
-	public async Task NonJsonFailure_IsReportedToTheNextConsumer()
+	[Fact] // a failure of the header is recorded: the next consumer sees it, not a pipe error
+	public async Task NegativeCount_IsAJsonException_ReportedToTheNextConsumer()
 	{
 		var pipe = new Pipe();
 		await pipe.Writer.WriteAsync("""{"pagination":{"pageSize":-1,"currentPage":1,"continuationToken":null,"totalCount":null},"items":[1]}"""u8.ToArray());
 		await pipe.Writer.CompleteAsync();
 		IAsyncPagedEnumerable<int> paged = JsonSerializer.DeserializeAsyncPagedEnumerable(pipe.Reader, TestItemJsonContext.Default.Int32);
 
-		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => paged.GetPaginationAsync());
-		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+		await Assert.ThrowsAsync<JsonException>(() => paged.GetPaginationAsync());
+		await Assert.ThrowsAsync<JsonException>(async () =>
 		{
 			await foreach (int _ in paged)
 			{
@@ -289,21 +290,51 @@ public sealed class PagedEdgeCaseTests
 	}
 
 	[Fact] // the failure the enumeration meets first is reported to a later pagination read
-	public async Task NonJsonFailure_SeenByTheEnumeration_IsReportedToALaterPaginationRead()
+	public async Task NegativeCount_SeenByTheEnumeration_IsReportedToALaterPaginationRead()
 	{
 		var pipe = new Pipe();
 		await pipe.Writer.WriteAsync("""{"pagination":{"pageSize":-1,"currentPage":1,"continuationToken":null,"totalCount":null},"items":[1]}"""u8.ToArray());
 		await pipe.Writer.CompleteAsync();
 		IAsyncPagedEnumerable<int> paged = JsonSerializer.DeserializeAsyncPagedEnumerable(pipe.Reader, TestItemJsonContext.Default.Int32);
 
-		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+		await Assert.ThrowsAsync<JsonException>(async () =>
 		{
 			await foreach (int _ in paged)
 			{
 			}
 		});
-		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => paged.GetPaginationAsync());
+		await Assert.ThrowsAsync<JsonException>(() => paged.GetPaginationAsync());
+	}
+
+	[Fact] // a failure that is not a JsonException (an item's own constructor) is kept and reported to the next consumer
+	public async Task NonJsonFailure_IsKeptAndReportedToALaterEnumeration()
+	{
+		IAsyncPagedEnumerable<ThrowingItem?> paged = JsonSerializer.DeserializeAsyncPagedEnumerable(
+			new MemoryStream("""{"items":[{}]}"""u8.ToArray()), ThrowingItemJsonContext.Default.ThrowingItem);
+
+		await Assert.ThrowsAsync<FormatException>(async () =>
+		{
+			await foreach (ThrowingItem? _ in paged)
+			{
+			}
+		});
+		await Assert.ThrowsAsync<FormatException>(async () =>
+		{
+			await foreach (ThrowingItem? _ in paged)
+			{
+			}
+		});
+	}
+
+	internal sealed class ThrowingItem
+	{
+		public ThrowingItem() => throw new FormatException("The item refuses to be built.");
 	}
 
 	private sealed record Row(DateTimeOffset At, DateTime When, TimeOnly Time, Guid Uid = default);
+}
+
+[JsonSerializable(typeof(PagedEdgeCaseTests.ThrowingItem))]
+internal sealed partial class ThrowingItemJsonContext : JsonSerializerContext
+{
 }

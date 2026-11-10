@@ -203,8 +203,6 @@ public sealed class JsonPagedChunkedReadTests
 	/// header.
 	/// </summary>
 	[Theory]
-	[InlineData("""{"meta":{},"items":[]}""")]
-	[InlineData("""{"pagination":""" + PaginationJson + ""","meta":1,"items":[]}""")]
 	[InlineData("""{"pagination":""" + PaginationJson + ""","pagination":""" + PaginationJson + ""","items":[]}""")]
 	[InlineData("""{"items":{"items":[1]}}""")]
 	[InlineData("""{"items":null}""")]

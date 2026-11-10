@@ -440,8 +440,8 @@ namespace System.Net.Http.Json
 {
     public static class HttpContentExtensions
     {
-        public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> ReadFromJsonAsAsyncPagedEnumerable<TValue>(this System.Net.Http.HttpContent content, System.Text.Json.Serialization.JsonSerializerContext context, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
-        public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> ReadFromJsonAsAsyncPagedEnumerable<TValue>(this System.Net.Http.HttpContent content, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> ReadFromJsonAsAsyncPagedEnumerable<TValue>(this System.Net.Http.HttpContent content, System.Text.Json.Serialization.JsonSerializerContext context, System.Collections.Generic.PaginationStrategy strategy = 0, System.Text.Json.PagedJsonReaderOptions? readerOptions = null, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> ReadFromJsonAsAsyncPagedEnumerable<TValue>(this System.Net.Http.HttpContent content, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Text.Json.PagedJsonReaderOptions? readerOptions = null, System.Threading.CancellationToken cancellationToken = default) { }
     }
 }
 namespace System.Text.Json
@@ -450,10 +450,10 @@ namespace System.Text.Json
     {
         extension(System.Text.Json.JsonSerializer)
         {
-            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Stream utf8Json, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
-            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Stream utf8Json, bool topLevelValues, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
-            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Pipelines.PipeReader utf8Json, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
-            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Pipelines.PipeReader utf8Json, bool topLevelValues, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
+            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Stream utf8Json, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Text.Json.PagedJsonReaderOptions? readerOptions = null, System.Threading.CancellationToken cancellationToken = default) { }
+            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Stream utf8Json, bool topLevelValues, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Text.Json.PagedJsonReaderOptions? readerOptions = null, System.Threading.CancellationToken cancellationToken = default) { }
+            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Pipelines.PipeReader utf8Json, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Text.Json.PagedJsonReaderOptions? readerOptions = null, System.Threading.CancellationToken cancellationToken = default) { }
+            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Pipelines.PipeReader utf8Json, bool topLevelValues, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Text.Json.PagedJsonReaderOptions? readerOptions = null, System.Threading.CancellationToken cancellationToken = default) { }
         }
     }
     public static class JsonSerializerExtensions
@@ -465,6 +465,12 @@ namespace System.Text.Json
             public static System.Threading.Tasks.Task SerializeAsyncPaged<TValue>(System.IO.Pipelines.PipeWriter utf8Json, System.Collections.Generic.IAsyncPagedEnumerable<TValue> pagedEnumerable, System.Text.Json.Serialization.JsonSerializerContext context, System.Threading.CancellationToken cancellationToken = default) { }
             public static System.Threading.Tasks.Task SerializeAsyncPaged<TValue>(System.IO.Stream utf8Json, System.Collections.Generic.IAsyncPagedEnumerable<TValue> pagedEnumerable, System.Text.Json.Serialization.JsonSerializerContext context, System.Threading.CancellationToken cancellationToken = default) { }
         }
+    }
+    public sealed class PagedJsonReaderOptions
+    {
+        public PagedJsonReaderOptions() { }
+        public int MaxHeaderBytes { get; init; }
+        public static System.Text.Json.PagedJsonReaderOptions Default { get; }
     }
 }
 // Members hidden with [EditorBrowsable(EditorBrowsableState.Never)] (PublicApiGenerator omits the attribute):

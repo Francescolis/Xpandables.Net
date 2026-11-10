@@ -382,7 +382,7 @@ written and read without metadata:
 - reading matches the names in any casing, skips other members (such as the computed properties of a body written
   elsewhere), and reads a missing member as its default: a `null` total or token, a zero page size or page; a `null`
   pagination is `Pagination.Empty`. A member of the wrong type, or a count beyond 32 bits, is a `JsonException`; a
-  negative count, the `ArgumentOutOfRangeException` of `Pagination`.
+  negative count, a `JsonException`.
 
 ### Writing (`System.Text.Json.JsonSerializerExtensions`)
 
@@ -418,7 +418,9 @@ Overloads take a `PipeWriter` or a `Stream`, and a `JsonTypeInfo<T>` or a `JsonS
 ```csharp
 // Returns at once; the input is read as the sequence is enumerated or its pagination requested.
 IAsyncPagedEnumerable<Order?> orders = JsonSerializer.DeserializeAsyncPagedEnumerable(
-    stream, AppJsonContext.Default.Order, PaginationStrategy.Manual, ct);
+    stream, AppJsonContext.Default.Order, PaginationStrategy.Manual,
+    // readerOptions: new PagedJsonReaderOptions { MaxHeaderBytes = 64 * 1024 } bounds the header
+    cancellationToken: ct);
 
 // A root JSON array (no pagination object)
 IAsyncPagedEnumerable<Order?> fromArray = JsonSerializer.DeserializeAsyncPagedEnumerable(
@@ -431,27 +433,29 @@ IAsyncPagedEnumerable<Order?> fromArray = JsonSerializer.DeserializeAsyncPagedEn
   one, or one disposed before its first `MoveNextAsync`) closes nothing. A failure closing the stream is reported by
   the call that closes it: the last `MoveNextAsync`, or the disposal. The `PipeReader` overloads borrow the reader (for
   example `HttpContext.Request.BodyReader`): the caller completes it.
-- **Frozen format.** The body is the wire format above: `pagination` is optional and comes first, `items` comes last,
-  and the root object holds nothing else. With `topLevelValues: true`, a root array is read as the items (pagination
-  `Pagination.Empty`). A UTF-8 byte order mark is skipped. The header, up to the opening bracket of `items`, is read
-  once, under the sequence's creation token, by whichever consumer asks first, so requesting the pagination never
-  consumes the items; the items array is then read by `JsonSerializer.DeserializeAsyncEnumerable`, in one pass, with
-  the options of the item metadata (which decide whether comments are allowed between the items). The header and the
-  closing brace allow none.
-- **Single pass.** The items can be enumerated once (the input is a stream). A pagination request after the items have
-  been read returns the pagination of the header. A body without `pagination` reports `Pagination.Empty`.
+- **Format.** The body is the wire format above: `pagination` is optional and comes before `items`; `items` comes last.
+  Other root properties before `items` are skipped, whatever their value; `pagination` and `items` are matched in any
+  casing. With `topLevelValues: true`, a root array is read as the items (pagination `Pagination.Empty`). A UTF-8 byte
+  order mark is skipped. The header — everything before the opening bracket of `items`, or the whole body without
+  items — is read once, under the sequence's creation token, by whichever consumer asks first, so requesting the
+  pagination never consumes the items; it is at most `PagedJsonReaderOptions.MaxHeaderBytes` long (1 MiB by default), a
+  longer one is a `JsonException` raised once that many bytes are read. The items array is then read by
+  `JsonSerializer.DeserializeAsyncEnumerable`, in one pass, with the options of the item metadata. The header and the
+  closing brace allow no comments.
+- **Single pass.** The items can be enumerated once (the input is a stream): a second enumeration throws
+  `InvalidOperationException` (`MaterializeAsync` reads them into memory first), unless it reports the kept failure of
+  the first. A pagination request after the items have been read returns the pagination of the header. A body without
+  `pagination` reports `Pagination.Empty`.
 - **Empty body.** An empty (or blank) body is an empty page: no items, `Pagination.Empty`.
-- **Errors** are `JsonException`s. A body that is not in the frozen format (another property, `pagination` after
-  `items`, an `items` value that is not an array, a comment in the header), a root array without
-  `topLevelValues: true`, a scalar root, a `pagination` object missing one of its required members, or content after a
-  body without items is reported by `GetPaginationAsync` and by the enumeration. Truncated or malformed JSON in the
+- **Errors** are `JsonException`s. A body that is not in this format (two `pagination` members, an `items` value
+  that is not an array, a comment in the header), a root array without `topLevelValues: true`, a scalar root, a
+  `pagination` member of the wrong type or a negative count, or content after a body without items is reported by `GetPaginationAsync` and by the enumeration. Truncated or malformed JSON in the
   items, or content after the items array (a `pagination` placed after the items included), is reported by the
   enumeration; the header of such a body has no pagination, so `GetPaginationAsync` returns `Pagination.Empty`. A
   failure of the items is kept and reported to every later enumeration, never turned into an empty page; the
   pagination read before it stays available. A cancellation of the enumeration while it waits for the header leaves
   the items to the next enumeration; once the items are being read, it is kept like a failure. An exception other than
-  a `JsonException` raised while a value is deserialized (for example the `ArgumentOutOfRangeException` of a negative
-  `PageSize`, or one thrown by an item's own constructor or setter) is kept and reported the same way.
+  a `JsonException` raised while a value is deserialized (for example one thrown by an item's own constructor or setter) is kept and reported the same way.
 - The `cancellationToken` passed at creation is observed by the enumeration together with the enumeration's own
   token; `GetPaginationAsync` observes its own token only.
 
@@ -468,7 +472,7 @@ Pagination pagination = await orders.GetPaginationAsync();
 await foreach (Order? order in orders) { /* … */ }
 ```
 
-`ReadFromJsonAsAsyncPagedEnumerable(jsonTypeInfo | context, strategy, ct)` returns a deferred sequence: the content
+`ReadFromJsonAsAsyncPagedEnumerable(jsonTypeInfo | context, strategy, readerOptions, ct)` returns a deferred sequence: the content
 stream is opened on first use and shared by every `WithStrategy` view (pagination from one view, the items from
 another), and the items can be enumerated once across them. A non-UTF-8 `charset` in `Content-Type` is transcoded to
 UTF-8; an unknown charset throws `InvalidOperationException` on first use (the first pagination request or
@@ -682,7 +686,7 @@ or required from, your project). An `IQueryable<T>` source runs through the call
 |-----------|-------|
 | `System.Collections.Generic` | `IAsyncPagedEnumerable<T>`, `IOrderedAsyncPagedEnumerable<T>`, `IAsyncPagedEnumerator<T>`, `AsyncPagedEnumerable` / `AsyncPagedEnumerable<T>`, `AsyncPagedFactoryEnumerable<T>`, `AsyncPagedEnumerator` / `AsyncPagedEnumerator<T>`, `Pagination`, `PaginationStrategy`, `PaginationJsonContext`, `CursorOptions` / `CursorOptions<T>`, `CursorOptionsBuilder<TSource>`, `CursorOptionsBuilder<TSource, TCursor>`, `CursorDirection`, `PaginationLimits`, `PageRequest`, `PaginationOptions`, `PageSizeOutOfRangeException`, `ContinuationToken`, `ContinuationTokenKind`, `CursorTokenException`, `ICursorTokenProtector`, `HmacCursorTokenProtector`, `QueryPaginationNormalizer`, `IAsyncEnumerableExtensions`, `IAsyncPagedEnumerableExtensions`, `IAsyncPagedEnumerableStrategyExtensions` |
 | `System.Linq` | `MaterializationExtensions`, `JoinExtensions`, `OuterJoinExtensions`, `GroupingExtensions`, `ProjectionExtensions`, `PaginationExtensions`, `OrderingExtensions`, `TransformationExtensions`, `SetExtensions`, `SetByExtensions`, `AggregationExtensions`, `WindowingExtensions` |
-| `System.Text.Json` | `JsonSerializerExtensions`, `JsonDeserializerExtensions` |
+| `System.Text.Json` | `JsonSerializerExtensions`, `JsonDeserializerExtensions`, `PagedJsonReaderOptions` |
 | `System.Net.Http.Json` | `HttpContentExtensions` |
 
 ---
