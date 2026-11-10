@@ -737,12 +737,13 @@ door.TransitionToState(new Open());
 ```
 
 A transition runs, in order: `CanTransitionTo` (a refusal throws `InvalidOperationException` and runs nothing else),
-`OnStateTransitioning`, `StateTransitioning`, exit of the previous state, the swap, entry of the new state,
+`OnStateTransitioning`, `StateTransitioning`, the swap, exit of the previous state, entry of the new state,
 `OnStateTransitioned`, `StateTransitioned`. No lock is held while user code runs. The swap is an atomic
-compare-and-swap against the state the transition started from: when a concurrent transition replaced it first, this
-one throws `InvalidOperationException` and its state change is not applied (its pre-swap callbacks may already have
-run). The comparison is by reference, so a state replaced and then restored with the same instance is not detected.
-A state entered with a context of the wrong type throws `InvalidOperationException`.
+compare-and-swap against the state the transition started from, made before any state exits: when a concurrent
+transition replaced it first, this one throws `InvalidOperationException` and exits nothing (its pre-swap callbacks may
+already have run). The comparison is by reference, so a state replaced and then restored with the same instance is not
+detected. A state entered with a context of the wrong type throws `InvalidOperationException`. `TransitionTime` comes
+from the context's `TimeProvider` (override the protected property; `TimeProvider.System` by default).
 
 ---
 

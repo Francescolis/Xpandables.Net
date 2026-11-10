@@ -100,9 +100,15 @@ public sealed class StateContextTests
 	{
 		public string Name { get; } = name;
 
-		protected override void OnEnteringStateContext(TestContext context) => context.Log.Add($"Enter {Name}");
+		public Action? OnExit { get; set; }
 
-		protected override void OnExitingStateContext(TestContext context) => context.Log.Add($"Exit {Name}");
+		protected override void OnEnteringStateContext(TestContext context) => context.Write($"Enter {Name}");
+
+		protected override void OnExitingStateContext(TestContext context)
+		{
+			context.Write($"Exit {Name}");
+			OnExit?.Invoke();
+		}
 	}
 
 	private sealed class TestContext : StateContext<TestState>
@@ -113,13 +119,72 @@ public sealed class StateContextTests
 
 		public Func<TestState, bool>? Allow { get; init; }
 
+		public TimeProvider? Clock { get; init; }
+
+		protected override TimeProvider TimeProvider => Clock ?? base.TimeProvider;
+
+		// Two transitions may log at once (ConcurrentTransitions_TheLoserExitsNothing).
+		public void Write(string entry)
+		{
+			lock (Log)
+			{
+				Log.Add(entry);
+			}
+		}
+
 		protected override bool CanTransitionTo(TestState newState) => Allow?.Invoke(newState) ?? true;
 
 		protected override void OnStateTransitioning(TestState? currentState, TestState newState) =>
-			Log.Add($"OnTransitioning {currentState?.Name}->{newState.Name} current={CurrentState?.Name}");
+			Write($"OnTransitioning {currentState?.Name}->{newState.Name} current={CurrentState?.Name}");
 
 		protected override void OnStateTransitioned(TestState? previousState, TestState currentState) =>
-			Log.Add($"OnTransitioned {previousState?.Name}->{currentState.Name} current={CurrentState.Name}");
+			Write($"OnTransitioned {previousState?.Name}->{currentState.Name} current={CurrentState.Name}");
+	}
+
+	private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+	{
+		public override DateTimeOffset GetUtcNow() => now;
+	}
+
+	[Fact] // defect: a transition that lost the race had already exited the previous state
+	public void ConcurrentTransitions_TheLoserExitsNothing()
+	{
+		var a = new TestState("A");
+		var context = new TestContext(a);
+		using var started = new Barrier(2);
+		using var exiting = new Barrier(2);
+		int exits = 0;
+		// Both transitions start from A; a loser that exits A would meet the winner at the exit.
+		context.StateTransitioning += (_, _) => { _ = started.SignalAndWait(TimeSpan.FromSeconds(5)); };
+		a.OnExit = () =>
+		{
+			_ = Interlocked.Increment(ref exits);
+			_ = exiting.SignalAndWait(TimeSpan.FromSeconds(1));
+		};
+		Exception?[] failures = new Exception?[2];
+		TestState[] targets = [new TestState("B"), new TestState("C")];
+
+		Thread[] threads = [.. targets.Select((target, index) => new Thread(() =>
+			failures[index] = Record.Exception(() => context.TransitionToState(target))))];
+		Array.ForEach(threads, static thread => thread.Start());
+		Array.ForEach(threads, static thread => thread.Join());
+
+		Assert.Equal(1, exits);
+		Assert.Single(failures, static failure => failure is InvalidOperationException);
+		Assert.Single(failures, static failure => failure is null);
+	}
+
+	[Fact] // the transition time comes from the context's clock, never DateTimeOffset.UtcNow
+	public void TransitionTime_ComesFromTheContextsTimeProvider()
+	{
+		DateTimeOffset now = new(2026, 11, 10, 12, 0, 0, TimeSpan.Zero);
+		var context = new TestContext(new TestState("A")) { Clock = new FixedTimeProvider(now) };
+		DateTimeOffset? seen = null;
+		context.StateTransitioned += (_, e) => seen = e.TransitionTime;
+
+		context.TransitionToState(new TestState("B"));
+
+		Assert.Equal(now, seen);
 	}
 
 	[Fact]
