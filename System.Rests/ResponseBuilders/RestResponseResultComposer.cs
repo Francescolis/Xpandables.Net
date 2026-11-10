@@ -49,7 +49,7 @@ public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerial
 		await response.Content.LoadIntoBufferAsync(cancellationToken).ConfigureAwait(false);
 		if (response.Content.Headers.ContentLength == 0)
 		{
-			return RestResponses.Create(response, Result.Success(response.StatusCode));
+			return RestResponses.Create(context, Result.Success(response.StatusCode));
 		}
 
 		var request = (IRestRequestResult)context.Request;
@@ -62,13 +62,13 @@ public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerial
 			Stream body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
 			object? value = await JsonSerializer.DeserializeAsync(body, jsonTypeInfo, cancellationToken).ConfigureAwait(false);
 
-			return RestResponses.Create(response, request.ToSuccess(value, response.StatusCode));
+			return RestResponses.Create(context, request.ToSuccess(value, response.StatusCode));
 		}
 		catch (JsonException exception)
 		{
 			// A 2xx whose body is not the declared result is not a success: the upstream answered with something the
 			// caller cannot use (502), rather than a 2xx whose IsSuccess is true with no value.
-			return RestResponses.Create(response, Result.Failure(HttpStatusCode.BadGateway).WithException(exception));
+			return RestResponses.Create(context, Result.Failure(HttpStatusCode.BadGateway).WithException(exception));
 		}
 	}
 }

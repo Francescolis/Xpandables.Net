@@ -123,7 +123,24 @@ public sealed class RestTransportTests
 		using var copy = new MemoryStream();
 		await typed.Result.Value!.CopyToAsync(copy);
 		Assert.Equal(bytes, copy.ToArray());
-		Assert.True(typed.Result.Headers.ContainsKey("X-Probe"));
+		Assert.Equal("1", Assert.Single(typed.Headers!.GetValues("X-Probe")));
+	}
+
+	[Fact] // C8: the client passes its options to the composers
+	public async Task ClientOptions_ForwardTheirHeaders()
+	{
+		IRestClient client = RestClientBehaviourTests.Client(
+			new RestClientBehaviourTests.StubHandler((_, _) =>
+			{
+				var message = new HttpResponseMessage(HttpStatusCode.NoContent);
+				message.Headers.Add("X-Request-Charge", "3");
+				return Task.FromResult(message);
+			}),
+			configure: services => services.Configure<RestClientOptions>(options => options.ForwardedResponseHeaders = ["X-Request-Charge"]));
+
+		using RestResponse response = await client.SendAsync(new PingByIdRequest());
+
+		Assert.Equal("3", response.Result.Headers["X-Request-Charge"]!.Values.ToString());
 	}
 
 	[Fact] // A transport failure while reading the body is a 502

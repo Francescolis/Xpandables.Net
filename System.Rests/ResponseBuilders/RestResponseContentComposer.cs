@@ -51,7 +51,7 @@ public sealed class RestResponseContentComposer : IRestResponseComposer
 
 			// The stream is a view over the response content: disposing the response closes it. The response is
 			// therefore handed to the RestResponse, which releases it with the stream.
-			RestResponse binary = RestResponses.Create(response, Result.Success(stream, response.StatusCode));
+			RestResponse binary = RestResponses.Create(context, Result.Success(stream, response.StatusCode));
 			binary.TakeOwnershipOf(response);
 			return binary;
 		}
@@ -62,7 +62,7 @@ public sealed class RestResponseContentComposer : IRestResponseComposer
 
 		// A body of unknown length that turns out empty has no value, as a declared empty body has.
 		return RestResponses.Create(
-			response,
+			context,
 			text.Length == 0 ? Result.Success(response.StatusCode) : Result.Success(text, response.StatusCode));
 	}
 }

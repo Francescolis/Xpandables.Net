@@ -197,6 +197,7 @@ public partial class RestClient(
 				{
 					Message = response,
 					Request = sendRequest,
+					Options = _options,
 					Services = _serviceProvider
 				};
 

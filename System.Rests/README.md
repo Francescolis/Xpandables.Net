@@ -333,7 +333,7 @@ its connection. `IRestClient.HttpClient` exposes the underlying client, owned by
 
 A failure raised by the client because the exchange did not complete (a timeout, a transport or pipeline
 exception) carries the exception that caused it (`Result.Exception`) and no headers; a failure returned by the server
-carries an `HttpRequestException` whose `StatusCode` is that status, and the response headers.
+carries an `HttpRequestException` whose `StatusCode` is that status, and the forwarded response headers.
 A failure result never copies the client's request headers (they typically hold the `Authorization` header).
 
 ---
@@ -346,7 +346,8 @@ RestResponse response = await client.SendAsync(request);
 // The outcome is the Result
 bool ok = response.Result.IsSuccess;
 HttpStatusCode status = response.Result.StatusCode;
-ElementCollection headers = response.Result.Headers;   // the HTTP response headers (not the content headers)
+ElementCollection headers = response.Result.Headers;   // Location, Retry-After, ETag, … (see below)
+HttpResponseHeaders? all = response.Headers;           // every response header received
 Exception? error = response.Result.Exception;
 object? value = response.Result.GetObjectValue();
 Version version = response.Version;
@@ -368,6 +369,12 @@ A conversion (`ToRestResponse`, `ToRestResponse<T>`, `ToRestResponseValidated<T>
 binary response, the HTTP response behind it — to the converted response, keeping headers and extensions. Dispose the
 converted response. A value that `ToRestResponse<T>` does not carry over (it is not a `T`; the converted result holds
 `default`) stays with the original, which disposes it when disposed.
+
+`Result.Headers` receives the headers a caller acts on — `Location`, `Retry-After`, `ETag`, `Last-Modified`,
+`Content-Language`, `Content-Disposition`, `WWW-Authenticate`, `Link` — and those named in
+`RestClientOptions.ForwardedResponseHeaders`: a result's headers can be written to the application's own HTTP response,
+and upstream headers (`Set-Cookie`, internal routing headers) must not travel that far. Every header received stays on
+`RestResponse.Headers`.
 
 The response composer is chosen by the response and the request:
 
@@ -697,6 +704,7 @@ A retried method (GET) of a named client that inherits a shared `Retry` shares t
 | `AttemptTimeout` | (computed) | `PerAttemptTimeout` when set to a positive value; otherwise `Timeout` divided by the attempts (`MaxRetryAttempts + 1` when `Retry` is set, else 1), never below 1 s; infinite when `Timeout` is infinite and `PerAttemptTimeout` is not set |
 | `Retry` | `null` | Retry policy; `null` disables it |
 | `CircuitBreaker` | `null` | Circuit breaker policy; `null` disables it |
+| `ForwardedResponseHeaders` | empty | Response headers copied into `Result.Headers` besides `Location`, `Retry-After`, `ETag`, `Last-Modified`, `Content-Language`, `Content-Disposition`, `WWW-Authenticate`, `Link` |
 | `Logging` | (see [Logging](#-logging)) | `EnableLogging` (`true`), `LogLevel` (`Information`), `LogRequestBody` / `LogResponseBody` (`false`), `MaxLoggedBodyLength` (4096, also the excerpt of an error body in the failure's exception message), `LogQueryString` (`false`) |
 
 ### `RestRetryOptions`

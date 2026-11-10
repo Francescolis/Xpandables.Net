@@ -117,6 +117,16 @@ public sealed class RestClientOptions
     public RestCircuitBreakerOptions? CircuitBreaker { get; set; }
 
     /// <summary>
+    /// Gets or sets the names of the response headers copied into <c>Result.Headers</c> besides the built-in ones
+    /// (<c>Location</c>, <c>Retry-After</c>, <c>ETag</c>, <c>Last-Modified</c>, <c>Content-Language</c>,
+    /// <c>Content-Disposition</c>, <c>WWW-Authenticate</c>, <c>Link</c>). Default is empty.
+    /// </summary>
+    /// <remarks>A result's headers can be written to an HTTP response of the application: only the headers a caller acts
+    /// on, and those named here, travel that far. Every header received stays readable on
+    /// <see cref="Response.Headers"/>.</remarks>
+    public ImmutableArray<string> ForwardedResponseHeaders { get; set; } = [];
+
+    /// <summary>
     /// Gets the logging options: whether <see cref="RestClient"/> writes entries, at which level, and what they show.
     /// </summary>
     public RestLoggingOptions Logging { get; private init; } = new();
@@ -129,6 +139,7 @@ public sealed class RestClientOptions
         PerAttemptTimeout = PerAttemptTimeout,
         Retry = Retry?.Copy(),
         CircuitBreaker = CircuitBreaker?.Copy(),
+        ForwardedResponseHeaders = ForwardedResponseHeaders,
         Logging = Logging.Copy(),
     };
 }

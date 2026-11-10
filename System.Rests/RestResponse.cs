@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.ComponentModel;
+using System.Net.Http.Headers;
 using System.Results;
 
 namespace System.Rests;
@@ -123,6 +124,14 @@ public abstract class Response : Disposable
 	public string? ReasonPhrase { get; init; }
 
 	/// <summary>
+	/// Gets every header of the HTTP response, as received; <see langword="null"/> for a failure the client raised
+	/// (nothing was received).
+	/// </summary>
+	/// <remarks>The result's headers hold only those meant to travel with it
+	/// (<see cref="RestClientOptions.ForwardedResponseHeaders"/>); the content headers are on the content.</remarks>
+	public HttpResponseHeaders? Headers { get; init; }
+
+	/// <summary>
 	/// Indicates whether the response is generic (i.e., not tied to a specific type).
 	/// </summary>
 	public virtual bool IsGeneric => false;
@@ -179,7 +188,8 @@ public sealed class RestResponse : Response
 			   // The composed result when it has the type already (a request declaring TResult): no copy.
 			   Result = Result as Result<TResult> ?? Result.ToResult<TResult>(),
 			   Version = Version,
-			   ReasonPhrase = ReasonPhrase
+			   ReasonPhrase = ReasonPhrase,
+			   Headers = Headers
 		   },
 		   valueMoves: Result.GetObjectValue() is null or TResult);
 
@@ -196,7 +206,8 @@ public sealed class RestResponse : Response
 	   {
 		   Result = Result,
 		   Version = Version,
-		   ReasonPhrase = ReasonPhrase
+		   ReasonPhrase = ReasonPhrase,
+		   Headers = Headers
 	   });
 
 	/// <inheritdoc/>
@@ -269,7 +280,8 @@ public sealed class RestResponse<TValue> : Response
 		{
 			Result = Result,
 			Version = Version,
-			ReasonPhrase = ReasonPhrase
+			ReasonPhrase = ReasonPhrase,
+			Headers = Headers
 		});
 
 	/// <inheritdoc/>

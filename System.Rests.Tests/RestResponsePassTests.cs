@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Net;
+using System.Net.Http.Headers;
 using System.Results;
 using System.Text;
 using System.Text.Json;
@@ -74,16 +75,43 @@ public sealed class RestResponsePassTests
 		Assert.True(costs.Min() <= 1200, string.Join(", ", costs));
 	}
 
-	[Fact]
-	public async Task Headers_AreCarriedIntoTheResult_WithEveryValue()
+	[Fact] // C8: only the headers a caller acts on travel with the result; every header stays on the response
+	public async Task Result_CarriesTheAllowListedHeaders_TheResponseCarriesThemAll()
 	{
 		using ServiceProvider services = Services();
 		using HttpResponseMessage message = await BufferedAsync("""{"Id":42}""", "application/json");
+		message.Headers.ETag = new EntityTagHeaderValue("\"v1\"");
+		message.Headers.TryAddWithoutValidation("Link", ["<a>; rel=next", "<b>; rel=last"]);
+		message.Content.Headers.ContentLanguage.Add("fr");
+		message.Headers.TryAddWithoutValidation("Set-Cookie", "session=secret");
 
 		using RestResponse response = await new RestResponseFactory().CreateResponseAsync(Context(message, new RowRequest(), services));
 
+		Assert.Equal("\"v1\"", response.Result.Headers["ETag"]!.Values.ToString());
+		Assert.Equal("<a>; rel=next,<b>; rel=last", response.Result.Headers["Link"]!.Values.ToString());
+		Assert.Equal("fr", response.Result.Headers["Content-Language"]!.Values.ToString());
+		Assert.False(response.Result.Headers.ContainsKey("X-Id"));
+		Assert.False(response.Result.Headers.ContainsKey("Set-Cookie"));
+		Assert.Equal(["1", "2"], response.Headers!.GetValues("X-Id"));
+	}
+
+	[Fact] // C8: a header named in ForwardedResponseHeaders travels with the result too
+	public async Task ForwardedResponseHeaders_AreCarriedIntoTheResult()
+	{
+		using ServiceProvider services = Services();
+		using HttpResponseMessage message = await BufferedAsync("""{"Id":42}""", "application/json");
+		RestResponseContext context = new()
+		{
+			Message = message,
+			Request = new RowRequest(),
+			Services = services,
+			Options = new RestClientOptions { ForwardedResponseHeaders = ["X-Id"] },
+		};
+
+		using RestResponse response = await new RestResponseFactory().CreateResponseAsync(context);
+
 		Assert.Equal("1,2", response.Result.Headers["X-Id"]!.Values.ToString());
-		Assert.Equal("only", response.Result.Headers["X-One"]!.Values.ToString());
+		Assert.False(response.Result.Headers.ContainsKey("X-One"));
 	}
 
 	[Theory]

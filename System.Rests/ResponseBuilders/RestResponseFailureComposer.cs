@@ -70,7 +70,7 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 				}
 			}
 
-			return Compose(response, buffer.AsSpan(0, length), CharsetOf(response.Content));
+			return Compose(context, buffer.AsSpan(0, length), CharsetOf(response.Content));
 		}
 		finally
 		{
@@ -107,8 +107,10 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 
 	// A JSON body is parsed as UTF-8 and only the part the message shows is decoded; any other body is decoded once, and
 	// that text is both the failure message and the source of the excerpt. A body in another charset is decoded with it.
-	private RestResponse Compose(HttpResponseMessage response, ReadOnlySpan<byte> body, Encoding? charset)
+	private RestResponse Compose(RestResponseContext context, ReadOnlySpan<byte> body, Encoding? charset)
 	{
+		HttpResponseMessage response = context.Message;
+
 		// Without a charset, a UTF-16 or UTF-32 byte order mark names the encoding (UTF-32 LE starts like UTF-16 LE).
 		charset ??= body.StartsWith(Encoding.UTF32.Preamble) ? Encoding.UTF32
 			: body.StartsWith(Encoding.Unicode.Preamble) ? Encoding.Unicode
@@ -122,7 +124,7 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 
 		if (body.Length == 0)
 		{
-			return RestResponses.Create(response, Result.Failure(response.StatusCode).WithException(Failure(response, [], truncated: false)));
+			return RestResponses.Create(context, Result.Failure(response.StatusCode).WithException(Failure(response, [], truncated: false)));
 		}
 
 		Result result;
@@ -153,7 +155,7 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 			exception = Failure(response, text.AsSpan(0, Math.Min(text.Length, _maxBodyLength)), text.Length > _maxBodyLength);
 		}
 
-		return RestResponses.Create(response, result.WithException(exception));
+		return RestResponses.Create(context, result.WithException(exception));
 	}
 
 	private static HttpRequestException Failure(HttpResponseMessage response, ReadOnlySpan<char> excerpt, bool truncated) =>
