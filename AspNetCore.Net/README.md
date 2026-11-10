@@ -240,6 +240,9 @@ validation type (MVC's `ValidationProblemDetails`) directly.
 | 2 | Error | a request was answered with a server failure (5xx), with its exception (the filter, the middleware) |
 | 3 | Debug | a request completed with a successful result (the filter) |
 
+A 4xx without errors logs an empty key list. An exception the application's `IExceptionStatusMapper` answers with a
+status that is not a failure (a redirect) is not logged.
+
 ---
 
 ## 🛡️ Endpoint Validation
