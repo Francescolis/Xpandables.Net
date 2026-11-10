@@ -741,11 +741,11 @@ An open circuit surfaces as a `503` failure, a per-attempt timeout as a `504`, a
 | 5 | Error | Request failed with an exception |
 | 8 | Debug | Request aborted by a request interceptor |
 
-`Logging.EnableLogging = false` silences these entries. Bodies are logged only with `Logging.LogRequestBody` / `Logging.LogResponseBody`, only
-when the logger is enabled at that level, truncated to `Logging.MaxLoggedBodyLength`. A request body of unknown length (a
-non-seekable stream, for example) or that cannot be rewound, a streamed response and a binary response are never read
-for a log. `RestRequestFactory` logs, at `Debug`, the
-interceptor that short-circuited a request.
+`Logging.EnableLogging = false` silences these entries. Bodies are logged only with `Logging.LogRequestBody`
+/ `Logging.LogResponseBody`, only when the logger is enabled at that level, truncated to
+`Logging.MaxLoggedBodyLength`. A request body of unknown length (a non-seekable stream, for example) or that
+cannot be rewound, a streamed response and a binary response are never read for a log. `RestRequestFactory`
+logs, at `Debug`, the interceptor that short-circuited a request.
 
 ---
 

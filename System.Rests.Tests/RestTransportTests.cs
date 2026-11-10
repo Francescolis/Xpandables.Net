@@ -188,6 +188,7 @@ public sealed class RestTransportTests
 		public override void SetLength(long value) => throw new NotSupportedException();
 		public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 	}
+
 	[Fact] // C7: a query can carry identifiers, search terms or keys: it is not logged unless asked for
 	public async Task SendingEntry_LogsTheUriWithoutItsQuery_UnlessLogQueryString()
 	{
@@ -212,6 +213,21 @@ public sealed class RestTransportTests
 			message.StartsWith("Sending", StringComparison.Ordinal) && message.Contains("q=secret", StringComparison.Ordinal));
 	}
 
+	[Fact] // the fragment never reaches the server and is no part of what is logged either
+	public async Task SendingEntry_LogsTheUriWithoutItsFragmentAndQuery()
+	{
+		var logger = new CapturingLogger();
+		IRestClient client = RestClientBehaviourTests.Client(
+			RestResponseCompositionTests.Respond(HttpStatusCode.OK),
+			configure: services => services.AddSingleton<ILogger<RestClient>>(logger));
+
+		using RestResponse response = await client.SendAsync(new FragmentLoggingRequest("secret"));
+
+		string sending = Assert.Single(logger.Messages, message => message.StartsWith("Sending", StringComparison.Ordinal));
+		Assert.Contains("/page", sending, StringComparison.Ordinal);
+		Assert.DoesNotContain("section", sending, StringComparison.Ordinal);
+		Assert.DoesNotContain("secret", sending, StringComparison.Ordinal);
+	}
 
 	private sealed class CapturingLogger : ILogger<RestClient>
 	{
@@ -237,6 +253,12 @@ public sealed partial class UploadRequest(Stream body) : IRestStream
 
 [RestGet("/search")]
 public sealed partial class QueryLoggingRequest(string term) : IRestQueryString
+{
+	public IDictionary<string, string?>? GetQueryString() => new Dictionary<string, string?> { ["q"] = term };
+}
+
+[RestGet("/page#section")]
+public sealed partial class FragmentLoggingRequest(string term) : IRestQueryString
 {
 	public IDictionary<string, string?>? GetQueryString() => new Dictionary<string, string?> { ["q"] = term };
 }

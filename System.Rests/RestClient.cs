@@ -1,4 +1,5 @@
 ﻿/*******************************************************************************
+#pragma warning restore CA1873
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -125,7 +126,7 @@ public partial class RestClient(
 			// Checked first: the URI without its query is a new string, made only for an entry that is written.
 			if (_logger.IsEnabled(logLevel))
 			{
-#pragma warning disable CA1873 // guarded by IsEnabled(logLevel); the analyzer does not follow a level passed as an argument
+#pragma warning disable CA1873 // reported although IsEnabled(logLevel) guards the call: the analyzer does not match a level passed as an argument
 				LogSendingRequest(_logger, logLevel, restRequest.HttpRequestMessage.Method,
 					LoggedUri(restRequest.HttpRequestMessage.RequestUri, logging.LogQueryString), request.Name);
 #pragma warning restore CA1873
