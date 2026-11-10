@@ -25,6 +25,7 @@ public sealed class TypeBindingTests
 		Assert.Equal(DbType.Date, Bound(new SqlParameter { Name = "p0", Value = new DateOnly(2026, 11, 10) }, dialect).DbType);
 		Assert.Equal(DbType.Time, Bound(new SqlParameter { Name = "p0", Value = new TimeOnly(13, 45) }, dialect).DbType);
 		Assert.Equal(DbType.Date, Bound(new SqlParameter { Name = "p0", Type = typeof(DateOnly?) }, dialect).DbType);
+		Assert.Equal(DbType.Date, Bound(new SqlParameter { Name = "p0", Type = typeof(DateOnly?), Value = null }, dialect).DbType);
 	}
 
 	[Fact]
@@ -42,12 +43,12 @@ public sealed class TypeBindingTests
 		DbParameter time = Bound(new SqlParameter { Name = "p0", Value = new TimeOnly(13, 45, 30) }, SqlDialect.Oracle);
 		DbParameter span = Bound(new SqlParameter { Name = "p0", Value = TimeSpan.FromMinutes(90) }, SqlDialect.Oracle);
 
-		// No DbType names INTERVAL DAY TO SECOND: ODP.NET infers it from a TimeSpan whose DbType was never set (the fake's
+		// No DbType names INTERVAL DAY TO SECOND: ODP.NET infers it from a TimeSpan whose DbType was never set 
 		// default is 0).
 		Assert.Equal(new TimeSpan(13, 45, 30), time.Value);
-		Assert.Equal(default, time.DbType);
+		Assert.False(((FakeDbParameter)time).DbTypeWasSet);
 		Assert.Equal(TimeSpan.FromMinutes(90), span.Value);
-		Assert.Equal(default, span.DbType);
+		Assert.False(((FakeDbParameter)span).DbTypeWasSet);
 	}
 
 	[Fact]
@@ -73,6 +74,70 @@ public sealed class TypeBindingTests
 		Assert.Equal(-1, Bound(new SqlParameter { Name = "p0", Value = new string('x', 4001) }, SqlDialect.SqlServer).Size);
 		Assert.Equal(12, Bound(new SqlParameter { Name = "p0", Value = "abc", Size = 12 }, SqlDialect.SqlServer).Size);
 		Assert.Equal(0, Bound(new SqlParameter { Name = "p0", Value = "abc" }, SqlDialect.PostgreSql).Size);
+	}
+
+	[Fact]
+	public void Oracle_NullDateOnly_IsADate()
+	{
+		Assert.Equal(DbType.Date, Bound(new SqlParameter { Name = "p0", Type = typeof(DateOnly?) }, SqlDialect.Oracle).DbType);
+		Assert.Equal(DbType.Date, Bound(new SqlParameter { Name = "p0", Type = typeof(DateOnly) }, SqlDialect.Oracle).DbType);
+	}
+
+	[Theory]
+	[InlineData(typeof(TimeSpan))]
+	[InlineData(typeof(TimeSpan?))]
+	[InlineData(typeof(TimeOnly))]
+	[InlineData(typeof(TimeOnly?))]
+	public void Oracle_NullInterval_LeavesTheDbTypeToTheProvider(Type type)
+	{
+		Assert.False(((FakeDbParameter)Bound(new SqlParameter { Name = "p0", Type = type }, SqlDialect.Oracle)).DbTypeWasSet);
+		Assert.False(((FakeDbParameter)Bound(new SqlParameter { Name = "p0", Type = type, Value = null }, SqlDialect.Oracle)).DbTypeWasSet);
+	}
+
+	[Fact]
+	public void SqlServer_StringSizeBoundaries()
+	{
+		static int Size(string text, DbType? dbType = null) =>
+			Bound(new SqlParameter { Name = "p0", Value = text, DbType = dbType }, SqlDialect.SqlServer).Size;
+
+		Assert.Equal(4000, Size(string.Empty));
+		Assert.Equal(4000, Size(new string('x', 4000)));
+		Assert.Equal(-1, Size(new string('x', 4001)));
+		Assert.Equal(8000, Size(new string('x', 4001), DbType.AnsiString));
+		Assert.Equal(8000, Size(new string('x', 8000), DbType.AnsiString));
+		Assert.Equal(-1, Size(new string('x', 8001), DbType.AnsiString));
+	}
+
+	[Fact]
+	public void EnumStoredAsVarchar_BindsAnsiStrings_ConstantAndSlot()
+	{
+		SqlQueryResult constant = new MsDataSqlBuilder().BuildSelect(
+			DataQuery.For<CodedItem>().Where(item => item.Status == CodeStatus.Active && item.Wide == CodeStatus.Active).Build());
+		Assert.Equal([DbType.AnsiString, null], constant.Parameters.Select(parameter => parameter.DbType));
+		Assert.Equal("Active", constant.Parameters[0].Value);
+
+		CompiledDataQuery<CodedItem, CodeStatus, CodedItem> compiled = DataQuery.Compile<CodedItem, CodeStatus, CodedItem>(args =>
+			DataQuery.For<CodedItem>().Where(item => item.Status == args.Value).Build());
+		SqlQueryResult slot = compiled.Bind(CodeStatus.Active).BuildSelect(new MsDataSqlBuilder());
+		Assert.Equal(DbType.AnsiString, Assert.Single(slot.Parameters).DbType);
+		Assert.Equal("Active", slot.Parameters[0].Value);
+	}
+
+	[Fact]
+	public void StringMatchesAndMembershipOverAVarcharColumn_BindAnsiStrings()
+	{
+		foreach (SqlQueryResult result in new[]
+		{
+			new MsDataSqlBuilder().BuildSelect(DataQuery.For<CodedItem>().Where(item => item.Code.StartsWith("a")).Build()),
+			new MsDataSqlBuilder().BuildSelect(DataQuery.For<CodedItem>().Where(item => item.Code.EndsWith("a")).Build()),
+			new MsDataSqlBuilder().BuildSelect(DataQuery.For<CodedItem>().Where(item => item.Code.Contains("a")).Build()),
+			new MsDataSqlBuilder().BuildSelect(DataQuery.For<CodedItem>().Where(item => new[] { "a", "b" }.Contains(item.Code)).Build()),
+			new PostgreDataSqlBuilder().BuildSelect(DataQuery.For<CodedItem>().Where(item => item.Code.Contains("a")).Build()),
+		})
+		{
+			Assert.NotEmpty(result.Parameters);
+			Assert.All(result.Parameters, parameter => Assert.Equal(DbType.AnsiString, parameter.DbType));
+		}
 	}
 
 	[Fact]
@@ -106,6 +171,12 @@ public sealed class CodedItem
 	public string Plain { get; set; } = "";
 
 	public string Name { get; set; } = "";
+
+	[Column("Status", TypeName = "varchar(50)")]
+	public CodeStatus Status { get; set; }
+
+	[Column("Wide", TypeName = "nvarchar(50)")]
+	public CodeStatus Wide { get; set; }
 }
 
 [Table("Slots")]
@@ -120,4 +191,10 @@ public sealed class TypedSlot
 	public TimeOnly At { get; set; }
 
 	public DateOnly? Until { get; set; }
+}
+
+public enum CodeStatus
+{
+	None,
+	Active,
 }

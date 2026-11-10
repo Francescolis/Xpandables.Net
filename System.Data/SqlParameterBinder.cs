@@ -142,9 +142,9 @@ internal static class SqlParameterBinder
 		dbParam.Value = dialect == SqlDialect.Oracle ? OracleValue(value) : value;
 
 		// An explicit DbType first, then the declared type, then the value's. ODP.NET binds INTERVAL DAY TO SECOND from a
-		// TimeSpan only when no DbType is set: no DbType names it.
+		// TimeSpan only when no DbType is set: no DbType names it, a null of the type included.
 		DbType? dbType = param.DbType
-			?? (dialect == SqlDialect.Oracle && dbParam.Value is TimeSpan ? null
+			?? (dialect == SqlDialect.Oracle && IsInterval(param.Type ?? valueType) ? null
 				: param.Type is not null ? typeMapper.MapClrTypeToDbType(param.Type)
 				: valueType is not null ? typeMapper.MapClrTypeToDbType(valueType)
 				: null);
@@ -187,6 +187,10 @@ internal static class SqlParameterBinder
 		param.Configure?.Invoke(dbParam);
 		target.Add(dbParam);
 	}
+
+	/// <summary>Whether ODP.NET types the parameter itself: a <see cref="TimeSpan"/> or <see cref="TimeOnly"/>, nullable or not.</summary>
+	private static bool IsInterval(Type? type) =>
+		type is not null && (Nullable.GetUnderlyingType(type) ?? type) is var underlying && (underlying == typeof(TimeSpan) || underlying == typeof(TimeOnly));
 
 	/// <summary>
 	/// The value ODP.NET binds: it has no <see cref="Guid"/> (RAW(16) holds <see cref="Guid.ToByteArray()"/>, which the reader

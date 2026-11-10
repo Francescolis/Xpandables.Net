@@ -94,12 +94,22 @@ public partial class DataSqlBuilder
 		return mappings;
 	}
 
-	/// <summary>A string column stored as single-byte text: <c>varchar</c>/<c>char</c> by its <c>[Column(TypeName)]</c>, or <c>[Unicode(false)]</c>.</summary>
-	private static bool IsAnsi(DataColumnMetadata column) =>
-		column.ClrType == typeof(string)
-		&& (!column.IsUnicode
-			|| (column.SqlTypeName?.TrimStart() is { } type
-				&& (type.StartsWith("varchar", StringComparison.OrdinalIgnoreCase) || type.StartsWith("char", StringComparison.OrdinalIgnoreCase))));
+	/// <summary>
+	/// A text column stored as single-byte text: a string, or an enum stored under its name, in a column declared
+	/// <c>varchar</c>/<c>char</c> by its <c>[Column(TypeName)]</c> or marked <c>[Unicode(false)]</c>.
+	/// </summary>
+	private static bool IsAnsi(DataColumnMetadata column)
+	{
+		Type type = Nullable.GetUnderlyingType(column.ClrType) ?? column.ClrType;
+		if (type != typeof(string) && !(type.IsEnum && IsStringSqlType(column.SqlTypeName)))
+		{
+			return false;
+		}
+
+		return !column.IsUnicode
+			|| (column.SqlTypeName?.TrimStart() is { } name
+				&& (name.StartsWith("varchar", StringComparison.OrdinalIgnoreCase) || name.StartsWith("char", StringComparison.OrdinalIgnoreCase)));
+	}
 
 	private static IReadOnlyDictionary<string, ColumnBinding> GetColumnBindingsForType(Type entityType)
 	{

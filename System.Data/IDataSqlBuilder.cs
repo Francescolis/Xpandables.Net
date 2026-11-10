@@ -108,7 +108,7 @@ public readonly record struct SqlParameter
 
 	/// <summary>
 	/// Gets the size of the parameter in bytes (for string or binary types).
-	/// Defaults to 0, meaning the size is not limited or is inferred from the value.
+	/// Defaults to 0, meaning the provider infers it from the value; on SQL Server a string of size 0 is bound with 4000 (8000 single-byte), or -1 (max) when longer, so one plan serves every length.
 	/// </summary>
 	public int Size { get; init; }
 

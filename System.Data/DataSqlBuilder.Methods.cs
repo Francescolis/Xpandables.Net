@@ -265,8 +265,9 @@ public partial class DataSqlBuilder
 			SqlLikeKind.EndsWith => text => $"%{definition.EscapeLikePattern(text)}",
 			_ => text => $"%{definition.EscapeLikePattern(text)}%",
 		};
-		SqlFragment pattern = w.Defer(x => WritePatternParameter(x, valueExpression, wrap));
-		SqlFragment value = w.Defer(x => WritePatternParameter(x, valueExpression, static text => text));
+		ColumnBinding? matched = TryGetColumnBinding(columnExpression, bindings);
+		SqlFragment pattern = w.Defer(x => WritePatternParameter(x, valueExpression, wrap, matched));
+		SqlFragment value = w.Defer(x => WritePatternParameter(x, valueExpression, static text => text, matched));
 		Definition.WriteLike(w, kind, comparison, operand, pattern, value);
 	}
 
@@ -274,7 +275,7 @@ public partial class DataSqlBuilder
 	/// Writes the parameter carrying a matched text. <paramref name="pattern"/> builds the final value from the raw text; it
 	/// is applied now to a constant, and at execution time to a compiled-query argument.
 	/// </summary>
-	private static void WritePatternParameter(SqlWriter w, Expression valueExpr, Func<string, string> pattern)
+	private static void WritePatternParameter(SqlWriter w, Expression valueExpr, Func<string, string> pattern, ColumnBinding? column)
 	{
 		if (DataQueryArgs.TryGetSlot(valueExpr, out int slot, out _))
 		{
@@ -282,6 +283,7 @@ public partial class DataSqlBuilder
 			{
 				Name = name,
 				Type = typeof(string),
+				DbType = column is { IsAnsi: true } ? DbType.AnsiString : null,
 				ArgumentIndex = slot,
 				ArgumentTransform = arguments => pattern(arguments[slot]?.ToString() ?? string.Empty),
 			});
@@ -289,7 +291,7 @@ public partial class DataSqlBuilder
 		}
 
 		object? value = ExtractConstantValue(valueExpr);
-		w.Write(w.AddParameter(new SqlParameter { Name = w.NextParameterName, Value = pattern(value?.ToString() ?? string.Empty) }));
+		w.Write(w.AddParameter(new SqlParameter { Name = w.NextParameterName, Value = pattern(value?.ToString() ?? string.Empty), DbType = column is { IsAnsi: true } ? DbType.AnsiString : null }));
 	}
 
 	/// <summary>Writes <see cref="string.Equals(string)"/>, instance or static, with an optional <see cref="StringComparison"/>.</summary>
@@ -647,7 +649,7 @@ public partial class DataSqlBuilder
 		WriteExpression(w, methodCall.Arguments[0], bindings);
 		w.Write(negated ? " NOT LIKE " : " LIKE ");
 		object? pattern = ExtractConstantValue(methodCall.Arguments[1]);
-		w.Write(w.AddParameter(new SqlParameter { Name = w.NextParameterName, Value = pattern }));
+		w.Write(w.AddParameter(new SqlParameter { Name = w.NextParameterName, Value = pattern, DbType = TryGetColumnBinding(methodCall.Arguments[0], bindings) is { IsAnsi: true } ? DbType.AnsiString : null }));
 
 		if (methodCall.Arguments.Count == 3)
 		{

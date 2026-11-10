@@ -777,6 +777,75 @@ public sealed class DataRecordGeneratorTests
 			&& diagnostic.Location.SourceTree?.FilePath.EndsWith(".g.cs", StringComparison.Ordinal) == true));
 	}
 
+	private const string UnicodeAttributeSource = """
+		namespace Microsoft.EntityFrameworkCore
+		{
+			[System.AttributeUsage(System.AttributeTargets.Property)]
+			public sealed class UnicodeAttribute(bool unicode = true) : System.Attribute { }
+		}
+
+		""";
+
+	[Fact]
+	public void UnicodeFalse_EmitsIsUnicodeFalse_AndBareOrTrueDoesNot()
+	{
+		GeneratorRun run = Run(Usings + UnicodeAttributeSource + """
+			namespace App {
+
+			[DataRecord]
+			public sealed class Item
+			{
+				public int Id { get; set; }
+
+				[Microsoft.EntityFrameworkCore.Unicode(false)]
+				public string Plain { get; set; } = "";
+
+				[Microsoft.EntityFrameworkCore.Unicode]
+				public string Bare { get; set; } = "";
+
+				[Microsoft.EntityFrameworkCore.Unicode(true)]
+				public string Wide { get; set; } = "";
+			}
+			}
+			""");
+
+		Assert.Empty(run.Errors);
+		string[] lines = run.Source("App.Item.DataRecord.g.cs").Split('\n');
+		Assert.Contains("IsUnicode: false),", Assert.Single(lines, line => line.Contains("new(\"Plain\"", StringComparison.Ordinal)));
+		Assert.DoesNotContain("IsUnicode", Assert.Single(lines, line => line.Contains("new(\"Bare\"", StringComparison.Ordinal)));
+		Assert.DoesNotContain("IsUnicode", Assert.Single(lines, line => line.Contains("new(\"Wide\"", StringComparison.Ordinal)));
+	}
+
+	[Fact]
+	public void ChangingOnlyTheUnicodeAttribute_ChangesTheModel()
+	{
+		static CSharpCompilation Source(string attribute) => Compile(Usings + UnicodeAttributeSource + $$"""
+			namespace App {
+
+			[DataRecord]
+			public sealed class Item
+			{
+				public int Id { get; set; }
+
+				{{attribute}}
+				public string Plain { get; set; } = "";
+			}
+			}
+			""");
+		CSharpCompilation before = Source("[Microsoft.EntityFrameworkCore.Unicode(true)]");
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(
+			[new DataRecordGenerator().AsSourceGenerator()],
+			driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+		driver = driver.RunGenerators(before);
+
+		CSharpCompilation after = before.ReplaceSyntaxTree(before.SyntaxTrees.Last(), Source("[Microsoft.EntityFrameworkCore.Unicode(false)]").SyntaxTrees.Last());
+		GeneratorRunResult result = driver.RunGenerators(after).GetRunResult().Results[0];
+
+		Assert.Contains(
+			result.TrackedSteps["DataRecordTypes"].SelectMany(step => step.Outputs),
+			output => output.Reason is IncrementalStepRunReason.Modified or IncrementalStepRunReason.New);
+	}
+
 	[Fact]
 	public void UnchangedInput_IsCached()
 	{
