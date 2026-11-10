@@ -62,7 +62,7 @@ public sealed partial class ValidatorGenerator : IIncrementalGenerator
 	private static readonly DiagnosticDescriptor NoValidator = new(
 		"XVA004",
 		"Validated type without validator",
-		"'{0}' implements IRequiresValidation but has no validation rule and no validator in this assembly: each request of this type fails with InvalidOperationException. Add DataAnnotations attributes or a validator, or suppress XVA004 when its validator lives in another assembly.",
+		"'{0}' implements IRequiresValidation but has no validation rule and no validator in this assembly: each request of this type fails with InvalidOperationException. Add DataAnnotations attributes or a validator (an attribute on a positional record parameter applies to the parameter: use [property: …]), or suppress XVA004 when its validator lives in another assembly or a custom IValidatorProvider supplies it.",
 		"Usage",
 		DiagnosticSeverity.Error,
 		isEnabledByDefault: true);

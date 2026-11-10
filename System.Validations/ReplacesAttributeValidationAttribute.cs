@@ -21,5 +21,10 @@ namespace System.ComponentModel.DataAnnotations;
 /// registers this validator and not the attribute one, so each rule is checked — and reported — once. The attributes stay
 /// on the type for what else reads them (OpenAPI, model metadata); the validator checks what they declare itself.
 /// </summary>
-[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
+/// <remarks>
+/// The attribute is inherited: a validator derived from a marked validator replaces the attribute validator too. A validator
+/// that replaces several types (one <c>IValidator&lt;T&gt;</c> per type) replaces each of them. It has no effect when it is declared
+/// in another assembly than the validated type: the assembly of the type registers its attribute validator.
+/// </remarks>
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = true)]
 public sealed class ReplacesAttributeValidationAttribute : Attribute;

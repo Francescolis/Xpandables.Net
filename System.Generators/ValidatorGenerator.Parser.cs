@@ -60,9 +60,15 @@ public sealed partial class ValidatorGenerator
 				return null;
 			}
 
-			if (type.IsAbstract || type.IsStatic || Usage.IsExcludedFromRegistration(type))
+			if (type.IsAbstract || type.IsStatic)
 			{
 				return null;
+			}
+
+			// A validator excluded from registration is registered by hand: it still validates its types, for XVA004.
+			if (Usage.IsExcludedFromRegistration(type))
+			{
+				return Excluded(type, compilation);
 			}
 
 			Known known = new(
@@ -83,6 +89,7 @@ public sealed partial class ValidatorGenerator
 
 			ValidatedTypeModel? validated = null;
 			UnvalidatedModel? unvalidated = null;
+			UnbuildableModel? unbuildable = null;
 			if (type.AllInterfaces.Contains(requiresValidation, SymbolEqualityComparer.Default))
 			{
 				if (generic || notRegistered is not null)
@@ -97,11 +104,18 @@ public sealed partial class ValidatorGenerator
 				}
 				else
 				{
+					int before = diagnostics.Count;
 					validated = Validated(type, compilation, known, diagnostics, cancellationToken);
 
-					// No rule at all (an unbuildable one is XVA003): the registration step reports it unless a validator of
-					// the assembly validates it.
-					if (validated is null && !HasRules(type, known))
+					// The diagnostics of a rule that cannot be rebuilt (XVA003) are reported by the registration step: a
+					// validator marked [ReplacesAttributeValidation] makes them moot. With none, a type without a validated
+					// model has no rule at all: reported (XVA004) unless a validator of the assembly validates it.
+					if (diagnostics.Count > before)
+					{
+						unbuildable = new UnbuildableModel(type.ToDisplayString(NameFormat), diagnostics.Skip(before).ToEquatableArray());
+						diagnostics.RemoveRange(before, diagnostics.Count - before);
+					}
+					else if (validated is null)
 					{
 						unvalidated = new UnvalidatedModel(type.ToDisplayString(NameFormat), DiagnosticInfo.Create(NoValidator, location, name));
 					}
@@ -141,23 +155,62 @@ public sealed partial class ValidatorGenerator
 					else
 					{
 						string implementation = type.ToDisplayString(NameFormat);
-						bool replaces = type.GetAttributes().Any(static attribute =>
-							attribute.AttributeClass?.ToDisplayString() == ReplacesAttributeValidationName);
+						bool replaces = Replaces(type);
 						foreach (INamedTypeSymbol contract in contracts)
 						{
 							validators.Add(new ValidatorClassModel(
 								contract.TypeArguments[0].ToDisplayString(NameFormat),
 								implementation,
 								Usage.SuppressedIds(type).Items.Concat(Usage.SuppressedIds(contract.TypeArguments[0]).Items).ToEquatableArray(),
-								replaces));
+								replaces,
+								Registered: true));
 						}
 					}
 				}
 			}
 
-			return validated is null && unvalidated is null && validators.Count == 0 && diagnostics.Count == 0
+			return validated is null && unvalidated is null && unbuildable is null && validators.Count == 0 && diagnostics.Count == 0
 				? null
-				: new TypeModel(validated, validators.ToEquatableArray(), diagnostics.ToEquatableArray(), unvalidated);
+				: new TypeModel(validated, validators.ToEquatableArray(), diagnostics.ToEquatableArray(), unvalidated, unbuildable);
+		}
+
+		/// <summary>Whether <paramref name="type"/> or a base class is marked <c>[ReplacesAttributeValidation]</c> (inherited).</summary>
+		private static bool Replaces(INamedTypeSymbol type)
+		{
+			for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
+			{
+				if (current.GetAttributes().Any(static attribute => attribute.AttributeClass?.ToDisplayString() == ReplacesAttributeValidationName))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		/// <summary>A validator excluded from registration is registered by hand: it is not checked for what generated code
+		/// needs, and only tells which types a validator validates (XVA004).</summary>
+		private static TypeModel? Excluded(INamedTypeSymbol type, Compilation compilation)
+		{
+			if (compilation.GetTypeByMetadataName(ValidatorName) is not { } validatorContract)
+			{
+				return null;
+			}
+
+			string implementation = type.ToDisplayString(NameFormat);
+			ValidatorClassModel[] validators = [.. type.AllInterfaces
+				.Where(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, validatorContract)
+					&& contract.TypeArguments[0] is not ITypeParameterSymbol)
+				.Select(contract => new ValidatorClassModel(
+					contract.TypeArguments[0].ToDisplayString(NameFormat),
+					implementation,
+					default,
+					ReplacesAttributes: false,
+					Registered: false))];
+
+			return validators.Length == 0
+				? null
+				: new TypeModel(null, validators.ToEquatableArray(), default, null, null);
 		}
 
 		private const string InaccessibleReason = "it is not accessible from generated code; make it internal or public";

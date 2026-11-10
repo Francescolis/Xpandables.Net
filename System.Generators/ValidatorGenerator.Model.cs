@@ -54,19 +54,31 @@ public sealed partial class ValidatorGenerator
 	/// <param name="Implementation">The validator class (<c>global::…</c>).</param>
 	/// <param name="SuppressedIds">The ids references to both raise (see <c>Usage.SuppressedIds</c>).</param>
 	/// <param name="ReplacesAttributes">Whether the validator is marked <c>[ReplacesAttributeValidation]</c>.</param>
-	private sealed record ValidatorClassModel(string Argument, string Implementation, EquatableArray<string> SuppressedIds, bool ReplacesAttributes);
+	/// <param name="Registered">Whether <c>AddX{Assembly}Validators()</c> registers the validator (false for one excluded from registration, which only tells that the type is validated).</param>
+	private sealed record ValidatorClassModel(string Argument, string Implementation, EquatableArray<string> SuppressedIds, bool ReplacesAttributes, bool Registered);
 
-	/// <summary>One declaration: the validated type it is (when it has rules), the validator classes it is, its diagnostics.</summary>
 	/// <summary>A validated type with no rule at all: reported (XVA004) unless a validator of the assembly validates it.</summary>
 	/// <param name="FullName">The fully qualified type name (<c>global::…</c>).</param>
 	/// <param name="Diagnostic">The XVA004 diagnostic.</param>
 	private sealed record UnvalidatedModel(string FullName, DiagnosticInfo Diagnostic);
 
+	/// <summary>The XVA003 diagnostics of a type whose rules cannot all be rebuilt: reported by the registration step unless a validator replaces the attribute validator.</summary>
+	/// <param name="FullName">The fully qualified type name (<c>global::…</c>).</param>
+	/// <param name="Diagnostics">The XVA003 diagnostics.</param>
+	private sealed record UnbuildableModel(string FullName, EquatableArray<DiagnosticInfo> Diagnostics);
+
+	/// <summary>One declaration: the validated type it is (when it has rules), the validator classes it is, its diagnostics.</summary>
+	/// <param name="Validated">The validated type, when it has rules the generated code can rebuild.</param>
+	/// <param name="Validators">The validator classes, one per validated type.</param>
+	/// <param name="Diagnostics">The diagnostics reported with the declaration.</param>
+	/// <param name="Unvalidated">The type, when it has no rule at all (XVA004).</param>
+	/// <param name="Unbuildable">The type, when a rule cannot be rebuilt (XVA003).</param>
 	private sealed record TypeModel(
 		ValidatedTypeModel? Validated,
 		EquatableArray<ValidatorClassModel> Validators,
 		EquatableArray<DiagnosticInfo> Diagnostics,
-		UnvalidatedModel? Unvalidated);
+		UnvalidatedModel? Unvalidated,
+		UnbuildableModel? Unbuildable);
 
 	/// <summary>What the registration needs from the compilation.</summary>
 	/// <param name="AssemblyName">The assembly name.</param>
