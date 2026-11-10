@@ -26,11 +26,12 @@ namespace System.Data;
 /// value fails to convert.</remarks>
 public sealed class DataCommand
 {
-	private DataCommand(string commandText, CommandType commandType, IReadOnlyList<SqlParameter> parameters, bool hasOutputs)
+	private DataCommand(string commandText, CommandType commandType, SqlParameter[] parameters, bool hasOutputs)
 	{
 		CommandText = commandText;
 		CommandType = commandType;
-		Parameters = parameters;
+		ParameterArray = parameters;
+		Parameters = Array.AsReadOnly(parameters);
 		HasOutputs = hasOutputs;
 	}
 
@@ -42,6 +43,9 @@ public sealed class DataCommand
 
 	/// <summary>Gets the parameters, in the order they are bound.</summary>
 	public IReadOnlyList<SqlParameter> Parameters { get; }
+
+	/// <summary>The array <see cref="Parameters"/> wraps: the binder reads an array in place.</summary>
+	internal SqlParameter[] ParameterArray { get; }
 
 	/// <summary>Gets whether a parameter is not <see cref="ParameterDirection.Input"/>: its value comes back.</summary>
 	internal bool HasOutputs { get; }
@@ -110,6 +114,6 @@ public sealed class DataCommand
 			}
 		}
 
-		return new DataCommand(text, commandType, Array.AsReadOnly(list), outputs);
+		return new DataCommand(text, commandType, list, outputs);
 	}
 }

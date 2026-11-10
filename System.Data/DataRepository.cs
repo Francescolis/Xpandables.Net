@@ -672,8 +672,12 @@ public class DataRepository<TData>(
 		ThrowIfDisposed();
 		ArgumentException.ThrowIfNullOrWhiteSpace(sql);
 
-		return ReadRowsAsync(
-			() => PrepareRawRead(sql, parameters, _sqlMapper.CreateRowMapper<TResult>),
+		return ReadRowsAsync<TResult>(
+			() =>
+			{
+				(DbCommand c, DataCommandContext ctx) = PrepareRawCommand(SingleResultCommand(sql, parameters), DataCommandOperationType.Reader);
+				return (c, ctx, _sqlMapper.CreateRowMapper<TResult>);
+			},
 			CommandBehavior.Default,
 			cancellationToken);
 	}
@@ -692,7 +696,11 @@ public class DataRepository<TData>(
 		ArgumentNullException.ThrowIfNull(mapper);
 
 		return ReadRowsAsync(
-			() => PrepareRawRead<TResult>(sql, parameters, _ => mapper),
+			() =>
+			{
+				(DbCommand c, DataCommandContext ctx) = PrepareRawCommand(SingleResultCommand(sql, parameters), DataCommandOperationType.Reader);
+				return (c, ctx, (Func<DbDataReader, Func<DbDataReader, TResult>>)(_ => mapper));
+			},
 			CommandBehavior.Default,
 			cancellationToken);
 	}
@@ -714,11 +722,15 @@ public class DataRepository<TData>(
 		Func<TData, TResult> project = SelectorCompiler.Client<TData, TResult>(selector) ?? (entity => (TResult)(object)entity);
 
 		return ReadRowsAsync(
-			() => PrepareRawRead<TResult>(sql, parameters, reader =>
+			() =>
 			{
-				Func<DbDataReader, TData> read = _sqlMapper.CreateRowMapper<TData>(reader);
-				return row => project(read(row));
-			}),
+				(DbCommand c, DataCommandContext ctx) = PrepareRawCommand(SingleResultCommand(sql, parameters), DataCommandOperationType.Reader);
+				return (c, ctx, (Func<DbDataReader, Func<DbDataReader, TResult>>)(reader =>
+				{
+					Func<DbDataReader, TData> read = _sqlMapper.CreateRowMapper<TData>(reader);
+					return row => project(read(row));
+				}));
+			},
 			CommandBehavior.Default,
 			cancellationToken);
 	}
@@ -732,7 +744,7 @@ public class DataRepository<TData>(
 		ThrowIfDisposed();
 		ArgumentException.ThrowIfNullOrWhiteSpace(sql);
 
-		(DbCommand command, DataCommandContext context) = PrepareRawCommand(sql, parameters, DataCommandOperationType.NonQuery);
+		(DbCommand command, DataCommandContext context) = PrepareRawCommand(SingleResultCommand(sql, parameters), DataCommandOperationType.NonQuery);
 
 		await using (command.ConfigureAwait(false))
 		{
@@ -1351,48 +1363,68 @@ public class DataRepository<TData>(
 	}
 
 	/// <summary>
-	/// Materialises the parameters, creates the command for a raw SQL statement, and binds them to it.
+	/// Creates the command of a <see cref="DataCommand"/> and binds its parameters. SQL text carries the savepoint statements
+	/// waiting before it; a procedure's text is its name alone, so they wait for <see cref="SendPendingBeforeProcedureAsync"/>.
 	/// </summary>
-	/// <param name="sql">The raw SQL to execute.</param>
-	/// <param name="parameters">The parameters to bind, if any.</param>
-	/// <param name="operationType">The operation the interceptor should be told about.</param>
-	/// <returns>The prepared command and the context describing it.</returns>
-	private (DbCommand Command, DataCommandContext Context) PrepareRawCommand(
-		string sql,
-		IEnumerable<SqlParameter>? parameters,
-		DataCommandOperationType operationType)
+	private (DbCommand Command, DataCommandContext Context) PrepareRawCommand(DataCommand command, DataCommandOperationType operationType)
 	{
-		IReadOnlyList<SqlParameter> paramList = parameters as IReadOnlyList<SqlParameter> ?? [.. parameters ?? []];
-
 		DataConnectionScope? scope = ConnectionScope as DataConnectionScope;
-		DbCommand command = scope?.NewCommand() ?? ConnectionScope.CreateCommand();
+		DbCommand dbCommand = scope?.NewCommand() ?? ConnectionScope.CreateCommand();
 		try
 		{
-			command.CommandText = sql;
-			ApplyParameters(command, paramList);
-			if (scope is not null)
+			dbCommand.CommandType = command.CommandType;
+			dbCommand.CommandText = command.CommandText;
+			ApplyParameters(dbCommand, command.ParameterArray);
+			if (scope is not null && command.CommandType is CommandType.Text)
 			{
-				command.CommandText = scope.WithPending(sql);
+				dbCommand.CommandText = scope.WithPending(command.CommandText);
 			}
 		}
 		catch
 		{
 			// A parameter that cannot be bound fails the call before the command is handed out: it is released here.
-			command.Dispose();
+			dbCommand.Dispose();
 			throw;
 		}
 
-		return (command, new DataCommandContext(sql, paramList, operationType, _entityTypeName));
+		return (dbCommand, new DataCommandContext(command.CommandText, command.Parameters, operationType, _entityTypeName, command.CommandType));
 	}
 
-	/// <summary>The command of a raw query, read on each enumeration, and the row mapper of its reader.</summary>
-	private (DbCommand Command, DataCommandContext Context, Func<DbDataReader, Func<DbDataReader, T>> Mapper) PrepareRawRead<T>(
-		string sql,
-		IEnumerable<SqlParameter>? parameters,
-		Func<DbDataReader, Func<DbDataReader, T>> mapper)
+	/// <summary>Sends the savepoint statements waiting, on their own, before a procedure (whose text cannot carry them).</summary>
+	private async ValueTask SendPendingBeforeProcedureAsync(DataCommand command, CancellationToken cancellationToken)
 	{
-		(DbCommand command, DataCommandContext context) = PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader);
-		return (command, context, mapper);
+		if (command.CommandType is CommandType.StoredProcedure && ConnectionScope is DataConnectionScope scope)
+		{
+			await scope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
+			await scope.SendPendingAsync(cancellationToken).ConfigureAwait(false);
+		}
+	}
+
+	private void ThrowIfUnsupported(DataCommand command)
+	{
+		if (command.CommandType is CommandType.StoredProcedure && ConnectionScope.Dialect is SqlDialect.SQLite)
+		{
+			throw new NotSupportedException("SQLite has no stored procedures: run the SQL with DataCommand.Text.");
+		}
+	}
+
+	/// <summary>The command of a <c>string</c> overload: SQL text whose parameters are all inputs, the only values such an
+	/// overload can give back being rows or a count.</summary>
+	private static DataCommand SingleResultCommand(string sql, IEnumerable<SqlParameter>? parameters)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+		SqlParameter[] list = [.. parameters ?? []];
+		foreach (SqlParameter parameter in list)
+		{
+			if (parameter.Direction is not ParameterDirection.Input)
+			{
+				throw new ArgumentException(
+					"A parameter that is not Input has a value this call cannot give back: use ExecuteAsync(DataCommand) or QueryMultipleAsync(DataCommand).",
+					nameof(parameters));
+			}
+		}
+
+		return DataCommand.Text(sql, list);
 	}
 
 	/// <summary>
