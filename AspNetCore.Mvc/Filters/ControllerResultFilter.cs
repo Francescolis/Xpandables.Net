@@ -57,26 +57,38 @@ public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 				? HttpResultContext.AsServerFailure(returned, httpContext)
 				: returned;
 
+			// Nothing the action set before failing goes out with the failure, as on the minimal API path.
+			if (result.IsFailure && !httpContext.Response.HasStarted)
+			{
+				httpContext.Response.Clear();
+			}
+
 			await ResultFailureWriter
 				.HeaderWriter(httpContext)
 				.WriteAsync(httpContext, result)
 				.ConfigureAwait(false);
 
 			int statusCode = (int)result.StatusCode;
+			ILogger? logger = httpContext.RequestServices.GetService<ILoggerFactory>()?.CreateLogger(ResultLog.CategoryName);
 
 			if (result.IsFailure)
 			{
-				if (httpContext.RequestServices.GetService<ILoggerFactory>() is { } loggerFactory)
+				if (logger is not null)
 				{
-					ResultLog.Failure(loggerFactory.CreateLogger(ResultLog.CategoryName), httpContext, result, result.Exception);
+					ResultLog.Failure(logger, httpContext, result, result.Exception);
 				}
 
 				context.Result = new ObjectResult(ToProblemDetails(httpContext, result))
 				{
 					StatusCode = statusCode
 				};
+				await next().ConfigureAwait(false);
+				return;
 			}
-			else if (ResultHeaderWriter.CarriesBody(result) && result.GetObjectValue() is { } value)
+
+			LogCompleted(logger, httpContext, result);
+
+			if (ResultHeaderWriter.CarriesBody(result) && result.GetObjectValue() is { } value)
 			{
 				// The result's status, not the action result's own: Ok(Result.Created(order)) answers 201.
 				objectResult.Value = value;
@@ -90,6 +102,16 @@ public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 		}
 
 		await next().ConfigureAwait(false);
+	}
+
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1873:Avoid potentially expensive logging", Justification = "The argument is built under IsEnabled(LogLevel.Debug), the level LogResultCompleted declares; the analyzer does not read the level of a source-generated log method.")]
+	private static void LogCompleted(ILogger? logger, HttpContext httpContext, Result result)
+	{
+		// The path is converted to text only when the message is written.
+		if (logger is not null && logger.IsEnabled(LogLevel.Debug))
+		{
+			ResultLog.LogResultCompleted(logger, httpContext.Request.Method, httpContext.Request.Path, result.StatusCode);
+		}
 	}
 
 	/// <summary>

@@ -270,6 +270,19 @@ public sealed class MvcResultExtensionsTests
 		Assert.Equal("The JSON value could not be converted to System.Int32.", development.Errors["$.quantity"]!.Values.ToString());
 	}
 
+	[Fact] // a binder key that starts with $ but is no JSON path keeps its message
+	public void ToResult_DollarPrefixedBinderKey_KeepsItsMessageOutsideDevelopment()
+	{
+		ModelStateDictionary modelState = new();
+		modelState.AddModelError("$top", "The value 'x' is not valid for $top.");
+		modelState.AddModelError("$[0]", "The JSON value could not be converted to System.Int32.");
+
+		Result production = modelState.ToResult();
+
+		Assert.Equal("The value 'x' is not valid for $top.", production.Errors["$top"]!.Values.ToString());
+		Assert.Equal(HttpStatusCode.BadRequest.Detail, production.Errors["$[0]"]!.Values.ToString());
+	}
+
 	[Fact] // review focus 3
 	public void ToResult_SeveralErrorsOnAKey_AreKeptInOrder()
 	{

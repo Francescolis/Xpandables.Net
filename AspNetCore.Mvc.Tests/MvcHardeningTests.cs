@@ -57,6 +57,10 @@ public sealed class MvcHardeningTests
 		Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 		Assert.Contains("$.quantity", body, StringComparison.Ordinal);
 		Assert.Equal(echoed, body.Contains("System.Int32", StringComparison.Ordinal));
+		if (!echoed)
+		{
+			Assert.Contains(HttpStatusCode.BadRequest.Detail, body, StringComparison.Ordinal);
+		}
 	}
 
 	[Fact] // defect: Ok(result) kept 200 over the result's 201
@@ -102,15 +106,98 @@ public sealed class MvcHardeningTests
 		Assert.Equal(StatusCodes.Status500InternalServerError, Assert.IsAssignableFrom<ObjectResult>(executing.Result).StatusCode);
 	}
 
-	private static ResultExecutingContext Executing(IActionResult actionResult)
+	[Fact] // a 499 on an aborted request is kept, though no one reads it
+	public async Task Filter_ClientClosedRequestOnAnAbortedRequest_Stays499()
+	{
+		ResultExecutingContext executing = Executing(new ObjectResult(new OperationCanceledException().ToResult()));
+		executing.HttpContext.RequestAborted = new CancellationToken(canceled: true);
+
+		await new ControllerResultFilter().OnResultExecutionAsync(executing, () => Task.FromResult<ResultExecutedContext>(null!));
+
+		Assert.Equal(499, Assert.IsAssignableFrom<ObjectResult>(executing.Result).StatusCode);
+	}
+
+	[Fact] // a 304 has no body
+	public async Task Filter_NotModified_IsAStatusCodeResult()
+	{
+		ResultExecutingContext executing = Executing(new ObjectResult(Result.Success("ignored", HttpStatusCode.NotModified)));
+
+		await new ControllerResultFilter().OnResultExecutionAsync(executing, () => Task.FromResult<ResultExecutedContext>(null!));
+
+		Assert.Equal(StatusCodes.Status304NotModified, Assert.IsType<StatusCodeResult>(executing.Result).StatusCode);
+	}
+
+	[Fact] // a success without a value has no body
+	public async Task Filter_SuccessWithoutAValue_IsAStatusCodeResult()
+	{
+		ResultExecutingContext executing = Executing(new ObjectResult(Result.Success(HttpStatusCode.Accepted)));
+
+		await new ControllerResultFilter().OnResultExecutionAsync(executing, () => Task.FromResult<ResultExecutedContext>(null!));
+
+		Assert.Equal(StatusCodes.Status202Accepted, Assert.IsType<StatusCodeResult>(executing.Result).StatusCode);
+	}
+
+	[Fact] // defect: a header set before the failure went out with the problem details
+	public async Task Filter_Failure_DropsTheHeadersSetBefore()
+	{
+		ResultExecutingContext executing = Executing(new ObjectResult(Result.Failure(HttpStatusCode.NotFound)));
+		executing.HttpContext.Response.Headers["X-Before"] = "set";
+
+		await new ControllerResultFilter().OnResultExecutionAsync(executing, () => Task.FromResult<ResultExecutedContext>(null!));
+
+		Assert.False(executing.HttpContext.Response.Headers.ContainsKey("X-Before"));
+		Assert.Equal(StatusCodes.Status404NotFound, Assert.IsAssignableFrom<ObjectResult>(executing.Result).StatusCode);
+	}
+
+	[Fact] // a success is logged as the minimal API path logs it: event 3, Debug
+	public async Task Filter_Success_LogsTheCompletionAtDebug()
+	{
+		CapturingProvider provider = new();
+		ResultExecutingContext executing = Executing(new ObjectResult(Result.Success("order")), provider);
+
+		await new ControllerResultFilter().OnResultExecutionAsync(executing, () => Task.FromResult<ResultExecutedContext>(null!));
+
+		Assert.Contains(provider.Entries, static entry => entry.Id == 3 && entry.Level == LogLevel.Debug);
+	}
+
+	[Theory] // the validation filter reads the request's environment
+	[InlineData("Production", false)]
+	[InlineData("Development", true)]
+	public void ValidationFilter_GatesTheFormatterMessageByTheRequestsEnvironment(string environment, bool echoed)
 	{
 		ServiceCollection services = new();
-		services.AddLogging();
+		services.AddSingleton<IWebHostEnvironment>(new TestEnvironment { EnvironmentName = environment });
+		DefaultHttpContext http = new() { RequestServices = services.BuildServiceProvider() };
+		ActionContext actionContext = new(http, new RouteData(), new ActionDescriptor());
+		actionContext.ModelState.AddModelError("$.quantity", "The JSON value could not be converted to System.Int32.");
+		ActionExecutingContext executing = new(actionContext, [], new Dictionary<string, object?>(), controller: new object());
+
+		new ControllerResultValidationFilterAttribute().OnActionExecuting(executing);
+
+		Result result = Assert.IsType<Result>(Assert.IsType<BadRequestObjectResult>(executing.Result).Value);
+		Assert.Equal(echoed, result.Errors["$.quantity"]!.Values.ToString()!.Contains("System.Int32", StringComparison.Ordinal));
+	}
+
+	private static ResultExecutingContext Executing(IActionResult actionResult, CapturingProvider? provider = null)
+	{
+		ServiceCollection services = new();
+		services.AddLogging(builder => { if (provider is not null) { builder.SetMinimumLevel(LogLevel.Debug).AddProvider(provider); } });
 		services.AddProblemDetails();
 		services.AddSingleton<IWebHostEnvironment>(new TestEnvironment());
 		DefaultHttpContext context = new() { RequestServices = services.BuildServiceProvider() };
 		context.Response.Body = new MemoryStream();
 		return new(new ActionContext(context, new RouteData(), new ActionDescriptor()), [], actionResult, controller: new object());
+	}
+
+	private sealed class CapturingProvider : ILoggerProvider, ILogger
+	{
+		public List<(int Id, LogLevel Level)> Entries { get; } = [];
+		public ILogger CreateLogger(string categoryName) => this;
+		public void Dispose() { }
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+		public bool IsEnabled(LogLevel logLevel) => true;
+		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+			Entries.Add((eventId.Id, logLevel));
 	}
 
 	private sealed class TestEnvironment : IWebHostEnvironment
