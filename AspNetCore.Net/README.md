@@ -393,8 +393,8 @@ For each request, `EventContextMiddleware` opens an `ICorrelationContextAccessor
 - the **causation** identifier: the first value of the causation header, else `null`; it is not echoed.
 
 The identifiers are written to the event tables, whose columns hold 100 characters: a value longer than that, or with
-characters outside visible ASCII (spaces included), is ignored — the correlation falls back to the W3C activity's trace id or a new
-GUID, the causation is `null` — and is not echoed back.
+characters outside visible ASCII (spaces included), is ignored — the correlation falls back to the W3C activity's
+trace id or a new GUID, the causation is `null` — and is not echoed back.
 
 `UseXEventContextMiddleware()` / `UseXEventContextMiddleware<T>()` throw `InvalidOperationException` when the
 middleware is not registered. Register the middleware early in the pipeline, so downstream components see the context.

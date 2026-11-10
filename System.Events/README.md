@@ -89,8 +89,9 @@ Create the tables with the [built-in scripts](#supported-databases-built-in-sql-
 ## 🧾 Events
 
 Every event implements `IEvent`: `EventId` (a version 7 GUID by default), `OccurredOn` (UTC now by default),
-`CausationId` and `CorrelationId` (strings; for HTTP flows the `X-Correlation-Id` header value, else the request activity's trace id, else a new identifier - never the `traceparent`), `GetEventName()`, and
-`TryGetCausationGuidId`/`TryGetCorrelationGuidId` to parse those ids as GUIDs.
+`CausationId` and `CorrelationId` (strings; for HTTP flows the correlation header value (`X-Correlation-Id` by
+default), else the trace id of the request's W3C activity, else a new identifier - never the `traceparent` trace
+context), `GetEventName()`, and `TryGetCausationGuidId`/`TryGetCorrelationGuidId` to parse those ids as GUIDs.
 
 | Base type | Namespace | Use |
 |---|---|---|

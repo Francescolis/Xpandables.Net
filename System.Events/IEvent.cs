@@ -41,8 +41,8 @@ public interface IEvent
 	/// Gets the correlation identifier for tracking related events across streams.
 	/// </summary>
 	/// <remarks>
-	/// For HTTP flows this is the correlation header value (<c>X-Correlation-Id</c>), else the request activity's trace id,
-	/// else a new identifier - never the <c>traceparent</c> trace context.
+	/// For HTTP flows this is the correlation header value (<c>X-Correlation-Id</c> by default), else the trace id of the
+	/// request's W3C activity, else a new identifier - never the <c>traceparent</c> trace context.
 	/// Null if this event is not part of a correlated flow.
 	/// </remarks>
 	string? CorrelationId { get; init; }

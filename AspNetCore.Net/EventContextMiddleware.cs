@@ -28,9 +28,9 @@ namespace Microsoft.AspNetCore;
 /// distributed tracing and event tracking.
 /// </summary>
 /// <remarks>EventContextMiddleware reads the correlation id from its header, else the trace id of the current
-/// W3C activity (32 hex digits; another id format is not used), else a new identifier (a GUID, 32 hex digits), and the causation id from its header,
-/// and makes them available via ICorrelationContextAccessor for the duration of the request. It also ensures the
-/// correlation ID is always included in the response headers, set again when the response starts, so an error
+/// W3C activity (32 hex digits; another id format is not used), else a new identifier (a GUID, 32 hex digits), and
+/// the causation id from its header, and makes them available via ICorrelationContextAccessor for the duration of the
+/// request. It also ensures the correlation ID is always included in the response headers, set again when the response starts, so an error
 /// response written after a <c>Response.Clear()</c> (the exception handler's) carries it too. This middleware is
 /// typically used to enable end-to-end tracing and event correlation across distributed systems. Register this
 /// middleware early in the pipeline to ensure downstream components have access to the event context. Identifiers

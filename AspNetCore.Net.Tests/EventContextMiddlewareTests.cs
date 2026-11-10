@@ -135,6 +135,7 @@ public sealed class EventContextMiddlewareTests
 		(CorrelationContext seen, HttpContext context) = await InvokeAsync(new());
 
 		Assert.True(Guid.TryParseExact(seen.CorrelationId, "N", out _), seen.CorrelationId);
+		Assert.NotEqual(new string('0', 32), seen.CorrelationId);
 		Assert.Equal(seen.CorrelationId, context.Response.Headers["X-Correlation-Id"]);
 	}
 
