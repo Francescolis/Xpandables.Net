@@ -1355,6 +1355,13 @@ public class DataRepository<TData>(
 	private async ValueTask<CommandObservation> StartObservingAsync(DataCommandContext context, CancellationToken cancellationToken)
 	{
 		await ConnectionScope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
+
+		// Nothing observes: the exact no-op interceptor (a subclass or a chain is observed) and no telemetry listener.
+		if (_interceptor.GetType() == typeof(DataCommandInterceptor) && !DataTelemetry.IsObserved)
+		{
+			return CommandObservation.None;
+		}
+
 		await NotifyExecutingAsync(context, cancellationToken).ConfigureAwait(false);
 
 		bool recordCommandText = _interceptor is DataCommandInterceptorChain { Telemetry.RecordCommandText: true };
@@ -1388,6 +1395,16 @@ public class DataRepository<TData>(
 	private sealed class CommandObservation(DataRepository<TData> owner, DataCommandContext context, Activity? activity, long startTimestamp)
 	{
 		private int _ended;
+
+		/// <summary>The observation of a command nothing observes: already ended, so its callbacks return at once.</summary>
+		public static readonly CommandObservation None = Ended();
+
+		private static CommandObservation Ended()
+		{
+			var observation = new CommandObservation(null!, default, null, 0);
+			observation._ended = 1;
+			return observation;
+		}
 
 		public async ValueTask SucceedAsync(int? rowsAffected, CancellationToken cancellationToken)
 		{

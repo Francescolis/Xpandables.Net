@@ -131,6 +131,28 @@ public sealed class DataTelemetryTests
 	}
 
 	[Fact]
+	public async Task DefaultInterceptor_WithAListener_StillRecordsTheCommand()
+	{
+		await using SqliteDb db = await CreateAsync();
+		using var spans = new Spans(nameof(Beacon));
+
+		await db.Repository<Beacon>().ExecuteAsync("DELETE FROM Beacons");
+
+		Assert.Single(spans.Stopped);
+	}
+
+	[Fact]
+	public async Task DefaultInterceptor_WithoutAListener_RunsTheCommands()
+	{
+		await using SqliteDb db = await CreateAsync();
+		DataRepository<Flare> flares = db.Repository<Flare>();
+
+		Assert.Equal(1, await flares.InsertAsync(new Flare { Id = 1, Name = "a" }));
+		Assert.Single(await flares.QueryAsync(DataQuery.For<Flare>().Build()).ToListAsync());
+		await Assert.ThrowsAnyAsync<SqliteException>(() => flares.ExecuteAsync("INSERT INTO Missing VALUES (1)"));
+	}
+
+	[Fact]
 	public async Task ThrowingActivityListener_DoesNotFailTheCommand()
 	{
 		await using SqliteDb db = await CreateAsync();
