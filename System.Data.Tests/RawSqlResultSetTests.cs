@@ -105,8 +105,12 @@ public sealed class RawSqlResultSetTests
 
 		_ = Assert.Throws<NotSupportedException>(() => repository.QueryProcedureAsync<Number>("p"));
 		_ = Assert.Throws<NotSupportedException>(() => repository.QueryProcedureAsync("p", reader => new Number(reader.GetInt64(0))));
-		_ = await Assert.ThrowsAsync<NotSupportedException>(() => repository.ExecuteProcedureAsync("p"));
-		_ = await Assert.ThrowsAsync<NotSupportedException>(() => repository.QueryProcedureMultipleAsync("p"));
+		Task<DataCommandResult> execute = repository.ExecuteProcedureAsync("p");
+		Assert.True(execute.IsFaulted);
+		_ = await Assert.ThrowsAsync<NotSupportedException>(() => execute);
+		Task<DataResultSets> multiple = repository.QueryProcedureMultipleAsync("p");
+		Assert.True(multiple.IsFaulted);
+		_ = await Assert.ThrowsAsync<NotSupportedException>(() => multiple);
 	}
 
 	[Fact]
@@ -115,10 +119,17 @@ public sealed class RawSqlResultSetTests
 		await using SqliteRepositoryFixture fixture = SqliteRepositoryFixture.Unopened();
 		DataRepository<Number> repository = fixture.Repository;
 
+		SqlParameter[] duplicates = [new SqlParameter { Name = "a", Value = 1 }, new SqlParameter { Name = "@A", Value = 2 }];
+		SqlParameter[] output = [new SqlParameter { Name = "total", Direction = ParameterDirection.Output, Type = typeof(int) }];
+		Func<DbDataReader, Number> mapper = reader => new Number(reader.GetInt64(0));
+
 		_ = Assert.Throws<ArgumentException>(() => repository.QueryProcedureAsync<Number>(" "));
-		_ = await Assert.ThrowsAsync<ArgumentException>(() => repository.ExecuteProcedureAsync(""));
-		_ = await Assert.ThrowsAsync<ArgumentException>(() => repository.QueryProcedureMultipleAsync("p",
-			[new SqlParameter { Name = "a", Value = 1 }, new SqlParameter { Name = "@A", Value = 2 }]));
+		_ = Assert.Throws<ArgumentException>(() => repository.QueryProcedureAsync<Number>("p", duplicates));
+		_ = Assert.Throws<ArgumentException>(() => repository.QueryProcedureAsync(" ", mapper));
+		_ = Assert.Throws<ArgumentException>(() => repository.QueryProcedureAsync("p", mapper, duplicates));
+		_ = Assert.Throws<ArgumentException>(() => repository.QueryProcedureAsync("p", mapper, output));
+		_ = Assert.Throws<ArgumentException>(() => { _ = repository.ExecuteProcedureAsync(""); });
+		_ = Assert.Throws<ArgumentException>(() => { _ = repository.QueryProcedureMultipleAsync("p", duplicates); });
 	}
 
 	[Fact]
