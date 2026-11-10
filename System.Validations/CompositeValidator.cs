@@ -28,7 +28,7 @@ namespace System.ComponentModel.DataAnnotations;
 /// concatenated in that order. By default, they are executed sequentially. Set <paramref name="enableParallelValidation"/>
 /// to <see langword="true"/> for <see cref="ValidateAsync"/> to start every validator at once and await them together
 /// (<see cref="Task.WhenAll(IEnumerable{Task})"/>); <see cref="Validate(TArgument)"/> stays sequential. Use parallel validation
-/// only when validators are independent and thread-safe; their execution order is not defined in parallel mode.</para>
+/// only when validators are independent and thread-safe; their execution order among the other validators is not defined in parallel mode.</para>
 /// <para>The generated attribute validator of the type (an <see cref="AttributeValidator{TArgument}"/>) runs first; when it
 /// reports errors, the other validators run only when marked <see cref="RunsAfterFailedAttributesAttribute"/>. In parallel
 /// mode, the attribute validator runs first, then the others together.</para>
@@ -137,9 +137,14 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 			}
 		}
 
-		Task<IReadOnlyCollection<ValidationResult>>[] tasks = [.. _validators
-			.Where(validator => validator is not AttributeValidator<TArgument>
-				&& (failedAttributes is null || failedAttributes.RunsAfterFailure(validator)))
+		IEnumerable<IValidator<TArgument>> others = _validators.Where(static validator => validator is not AttributeValidator<TArgument>);
+		if (failedAttributes is not null)
+		{
+			AttributeValidator<TArgument> failed = failedAttributes;
+			others = others.Where(validator => failed.RunsAfterFailure(validator));
+		}
+
+		Task<IReadOnlyCollection<ValidationResult>>[] tasks = [.. others
 			.Select(validator => validator.ValidateAsync(instance, cancellationToken).AsTask())];
 
 		foreach (IReadOnlyCollection<ValidationResult> result in await Task.WhenAll(tasks).ConfigureAwait(false))

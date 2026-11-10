@@ -168,7 +168,7 @@ public sealed partial class ValidatorGenerator
 				source.AppendLine("{");
 				source.AppendLine("\t/// <inheritdoc/>");
 				source.AppendLine($"\tprotected override bool RunsAfterFailure({DataAnnotations}.IValidator<{validated.FullName}> validator) =>");
-				source.AppendLine($"\t\tvalidator is {string.Join(" or ", implementations)};");
+				source.AppendLine($"\t\t{string.Join(" || ", implementations.Select(static implementation => $"validator is {implementation}"))};");
 				source.AppendLine("}");
 
 				context.AddSource($"{validated.ClassName}.RunsAfterFailure.g.cs", SourceText.From(GeneratedText.Crlf(source.ToString()), Encoding.UTF8));
