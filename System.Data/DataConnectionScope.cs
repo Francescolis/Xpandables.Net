@@ -16,6 +16,8 @@
 ********************************************************************************/
 using System.Data.Common;
 
+using Microsoft.Extensions.Logging;
+
 namespace System.Data;
 
 /// <summary>
@@ -50,6 +52,8 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 
 	// Whether the scope opened the connection itself: only then may it close it before disposal (DataConnectionRelease).
 	private bool _openedHere;
+
+	private ILogger? _transactionLogger;
 	private readonly bool _allowsOverlap = AllowsOverlap(connection.ConnectionString);
 
 	// A database that lives only with its connection (a private in-memory SQLite database) keeps it until disposal (SqlDialectDefinition.KeepsConnectionOpen).
@@ -58,6 +62,9 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	// Savepoint statements waiting for the next command, where the dialect defers them: a savepoint and its release travel
 	// with the command that follows them instead of a round trip each.
 	private readonly List<(string Savepoint, bool Release)> _pending = [];
+
+	/// <summary>The logger of the scope's transactions, created once from the options' logger factory.</summary>
+	private ILogger? TransactionLogger => _transactionLogger ??= _options.LoggerFactory?.CreateLogger<DataTransaction>();
 
 	/// <summary>
 	/// Initializes a scope over <paramref name="connection"/> written for a custom dialect definition (its savepoint name
@@ -213,7 +220,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			.BeginTransactionAsync(isolationLevel, cancellationToken)
 			.ConfigureAwait(false);
 
-		_currentTransaction = new DataTransaction(transaction, OnTransactionCompleted);
+		_currentTransaction = new DataTransaction(transaction, OnTransactionCompleted, TransactionLogger);
 		return _currentTransaction;
 	}
 
@@ -235,7 +242,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		}
 
 		DbTransaction transaction = _connection.BeginTransaction(isolationLevel);
-		_currentTransaction = new DataTransaction(transaction, OnTransactionCompleted);
+		_currentTransaction = new DataTransaction(transaction, OnTransactionCompleted, TransactionLogger);
 		return _currentTransaction;
 	}
 
@@ -549,7 +556,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			_enlistedIn = ambient;
 		}
 
-		return new AmbientTransactionParticipant(ambient);
+		return new AmbientTransactionParticipant(ambient, TransactionLogger);
 	}
 
 	/// <summary>

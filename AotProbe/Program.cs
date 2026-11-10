@@ -804,6 +804,20 @@ internal static class Program
 		// A record inserted, read twice, projected through a constructor, then updated from a stale copy.
 		await docs.InsertAsync(new ProbeDoc { Id = 1, Title = "one" }).ConfigureAwait(false);
 		Require(scope.ServiceProvider.GetRequiredService<IDataConnectionScope>().Connection.State == ConnectionState.Closed, "connection released after the command");
+
+		// An asynchronous callback registered on a transaction runs once it commits.
+		bool committedRan = false;
+		await using (IDataTransaction transaction = await scope.ServiceProvider.GetRequiredService<IDataConnectionScope>().BeginTransactionAsync().ConfigureAwait(false))
+		{
+			transaction.OnCommitted(async _ =>
+			{
+				await Task.Yield();
+				committedRan = true;
+			});
+			await transaction.CommitAsync().ConfigureAwait(false);
+		}
+
+		Require(committedRan, "async after-commit callback");
 		IDataQuery<ProbeDoc, ProbeDoc> byId = DataQuery.For<ProbeDoc>().Where(doc => doc.Id == 1).Build();
 		ProbeDoc mine = await docs.QuerySingleAsync(byId).ConfigureAwait(false);
 		ProbeDoc theirs = await docs.QuerySingleAsync(byId).ConfigureAwait(false);

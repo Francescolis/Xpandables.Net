@@ -16,6 +16,9 @@
 ********************************************************************************/
 using System.Data.Common;
 
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
 namespace System.Data;
 
 /// <summary>
@@ -64,6 +67,27 @@ public sealed class DataConnectionScopeOptions
 		set => _connectionRelease = Enum.IsDefined(value)
 			? value
 			: throw new ArgumentOutOfRangeException(nameof(ConnectionRelease), value, "Unknown connection release: AfterCommand or OnDispose.");
+	}
+
+	/// <summary>
+	/// Gets or sets the logger factory of the scope's transactions: a callback run after a commit that fails is logged at
+	/// <see cref="LogLevel.Error"/>. <c>DataBuilder</c> sets the container's; <see langword="null"/> traces the failure.
+	/// </summary>
+	public ILoggerFactory? LoggerFactory { get; set; }
+
+	/// <summary>A copy of these options with the services of <paramref name="services"/>.</summary>
+	internal DataConnectionScopeOptions Resolve(IServiceProvider services)
+	{
+		var resolved = new DataConnectionScopeOptions();
+		ResolveInto(resolved, services);
+		return resolved;
+	}
+
+	/// <summary>Copies these options into <paramref name="target"/>, with the services of <paramref name="services"/>.</summary>
+	internal void ResolveInto(DataConnectionScopeOptions target, IServiceProvider services)
+	{
+		CopyTo(target);
+		target.LoggerFactory = LoggerFactory ?? services.GetService<ILoggerFactory>();
 	}
 
 	/// <summary>Copies these options into <paramref name="target"/> (the named options of the provider's scopes).</summary>

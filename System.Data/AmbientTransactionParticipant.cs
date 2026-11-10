@@ -16,6 +16,8 @@
 ********************************************************************************/
 using System.Data.Common;
 
+using Microsoft.Extensions.Logging;
+
 namespace System.Data;
 
 /// <summary>
@@ -27,16 +29,18 @@ internal sealed class AmbientTransactionParticipant : IDataTransaction
 {
 	private readonly Transactions.Transaction _ambient;
 	private readonly Lock _gate = new();
-	private List<Action>? _committedCallbacks;
+	private readonly ILogger? _logger;
+	private List<Func<CancellationToken, ValueTask>>? _committedCallbacks;
 	private Transactions.TransactionStatus? _outcome;
 	private bool _isCommitted;
 	private bool _isRolledBack;
 
 	// The outcome is recorded as soon as the ambient transaction reports it: once its scope is disposed, the transaction
 	// can no longer be subscribed to, and a callback registered then is answered from the recorded outcome.
-	public AmbientTransactionParticipant(Transactions.Transaction ambient)
+	public AmbientTransactionParticipant(Transactions.Transaction ambient, ILogger? logger = null)
 	{
 		_ambient = ambient;
+		_logger = logger;
 		_ambient.TransactionCompleted += OnAmbientCompleted;
 	}
 
@@ -121,6 +125,12 @@ internal sealed class AmbientTransactionParticipant : IDataTransaction
 	public void OnCommitted(Action callback)
 	{
 		ArgumentNullException.ThrowIfNull(callback);
+		OnCommitted(DataTransaction.Wrap(callback));
+	}
+
+	public void OnCommitted(Func<CancellationToken, ValueTask> callback)
+	{
+		ArgumentNullException.ThrowIfNull(callback);
 		lock (_gate)
 		{
 			if (_isRolledBack || _outcome is { } outcome && outcome is not Transactions.TransactionStatus.Committed)
@@ -135,12 +145,12 @@ internal sealed class AmbientTransactionParticipant : IDataTransaction
 			}
 		}
 
-		DataTransaction.RunCommitted(callback);
+		DataTransaction.RunCommitted([callback], _logger);
 	}
 
 	private void OnAmbientCompleted(object? sender, Transactions.TransactionEventArgs e)
 	{
-		List<Action>? callbacks;
+		List<Func<CancellationToken, ValueTask>>? callbacks;
 		Transactions.TransactionStatus outcome = e.Transaction?.TransactionInformation.Status ?? Transactions.TransactionStatus.Aborted;
 		lock (_gate)
 		{
@@ -151,10 +161,7 @@ internal sealed class AmbientTransactionParticipant : IDataTransaction
 
 		if (outcome is Transactions.TransactionStatus.Committed && callbacks is not null)
 		{
-			foreach (Action callback in callbacks)
-			{
-				DataTransaction.RunCommitted(callback);
-			}
+			DataTransaction.RunCommitted(callbacks, _logger);
 		}
 	}
 

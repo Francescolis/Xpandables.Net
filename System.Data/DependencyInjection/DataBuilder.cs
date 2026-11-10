@@ -300,13 +300,14 @@ public sealed class DataBuilder
 		// The scopes the provider creates for this database's named connection run their commands as its own do.
 		if (_connectionName is { } connectionName)
 		{
-			services.AddOptions<DataConnectionScopeOptions>(connectionName).Configure(scopeOptions.CopyTo);
+			services.AddOptions<DataConnectionScopeOptions>(connectionName)
+				.Configure<IServiceProvider>((options, provider) => scopeOptions.ResolveInto(options, provider));
 		}
 
 		services.TryAddSingleton<IDataSqlMapper, DataSqlMapper>();
 		Add(services, key, typeof(IDataConnectionFactory), ServiceLifetime.Singleton, connectionFactory);
 		Add(services, key, typeof(IDataConnectionScopeFactory), ServiceLifetime.Singleton, provider =>
-			new DataConnectionScopeFactory(Required<IDataConnectionFactory>(provider, key), sqlDialect, scopeOptions));
+			new DataConnectionScopeFactory(Required<IDataConnectionFactory>(provider, key), sqlDialect, scopeOptions.Resolve(provider)));
 		Add(services, key, typeof(IDataConnectionScope), ServiceLifetime.Scoped, provider =>
 			Required<IDataConnectionScopeFactory>(provider, key).CreateScope());
 		Add(services, key, typeof(IDataSqlServiceAccessor), ServiceLifetime.Singleton, provider =>

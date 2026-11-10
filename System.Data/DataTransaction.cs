@@ -16,34 +16,42 @@
 ********************************************************************************/
 using System.Data.Common;
 
+using Microsoft.Extensions.Logging;
+
 namespace System.Data;
 
 /// <summary>
-/// Wraps a <see cref="DbTransaction"/> with explicit states: active, committed or rolled back, and rollback-only once
-/// an inner (joined) transaction rolled back.
+/// Wraps a <see cref="DbTransaction"/> with explicit states: active, committed, rolled back or ended with an unknown commit
+/// outcome, and rollback-only once an inner (joined) transaction rolled back.
 /// </summary>
 /// <remarks>
-/// A transaction begun on a scope that already has one joins it (<see cref="IDataConnectionScope.BeginTransactionAsync"/>):
+/// <para>A transaction begun on a scope that already has one joins it (<see cref="IDataConnectionScope.BeginTransactionAsync"/>):
 /// the inner handle's commit does nothing, and its rollback — or its disposal without a commit — marks this transaction
 /// rollback-only, so its commit rolls back and throws instead of committing work an inner part refused. Disposing an
-/// active transaction rolls it back.
+/// active transaction rolls it back.</para>
+/// <para>The commit is never cancelled by the caller's token: cancelled once sent, its outcome would be unknown. When the
+/// provider's commit fails, <see cref="DataCommitOutcomeUnknownException"/> is thrown, nothing is rolled back and no
+/// callback runs.</para>
 /// </remarks>
 /// <param name="transaction">The provider transaction.</param>
-/// <param name="onCompleted">Called once the transaction commits or rolls back.</param>
-public sealed class DataTransaction(DbTransaction transaction, Action? onCompleted = null) : IDataTransaction
+/// <param name="onCompleted">Called once the transaction commits, rolls back or ends with an unknown outcome.</param>
+/// <param name="logger">Logs the failures of the callbacks run after the commit; <see langword="null"/> traces them.</param>
+public sealed partial class DataTransaction(DbTransaction transaction, Action? onCompleted = null, ILogger? logger = null) : IDataTransaction
 {
 	private enum State
 	{
 		Active,
 		Committed,
 		RolledBack,
+		OutcomeUnknown,
 	}
 
 	private readonly DbTransaction _transaction = transaction ?? throw new ArgumentNullException(nameof(transaction));
 	private readonly Action? _onCompleted = onCompleted;
+	private readonly ILogger? _logger = logger;
 	private State _state;
 	private bool _isDisposed;
-	private List<Action>? _committedCallbacks;
+	private List<Func<CancellationToken, ValueTask>>? _committedCallbacks;
 
 	/// <inheritdoc />
 	public DbTransaction DbTransaction => _transaction;
@@ -65,6 +73,14 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 	/// </summary>
 	public bool IsRollbackOnly { get; private set; }
 
+	/// <summary>How the completed transaction ended, for the messages of the handles joined to it.</summary>
+	internal string Outcome => _state switch
+	{
+		State.Committed => "committed",
+		State.RolledBack => "rolled back",
+		_ => "ended with an unknown commit outcome",
+	};
+
 	/// <summary>Marks the transaction rollback-only: an inner transaction that joined it rolled back.</summary>
 	internal void MarkRollbackOnly() => IsRollbackOnly = true;
 
@@ -76,14 +92,22 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 	public void OnCommitted(Action callback)
 	{
 		ArgumentNullException.ThrowIfNull(callback);
+		OnCommitted(Wrap(callback));
+	}
 
+	/// <inheritdoc />
+	public void OnCommitted(Func<CancellationToken, ValueTask> callback)
+	{
+		ArgumentNullException.ThrowIfNull(callback);
 		switch (_state)
 		{
 			case State.Committed:
-				RunCommitted(callback);
+				RunCommitted([callback], _logger);
 				break;
 			case State.RolledBack:
 				throw new InvalidOperationException("The transaction has been rolled back: its work will not be committed.");
+			case State.OutcomeUnknown:
+				throw new InvalidOperationException("The transaction's commit has an unknown outcome: its callbacks do not run.");
 			default:
 				(_committedCallbacks ??= []).Add(callback);
 				break;
@@ -102,24 +126,78 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 		}
 	}
 
-	/// <summary>Runs a callback of a committed transaction: its failure is traced, never thrown to the committer.</summary>
+	/// <summary>A synchronous callback as an asynchronous one.</summary>
+	internal static Func<CancellationToken, ValueTask> Wrap(Action callback) => _ =>
+	{
+		callback();
+		return ValueTask.CompletedTask;
+	};
+
+	/// <summary>Runs the callbacks of a committed transaction in order, waiting for each: a failure is logged, never thrown.</summary>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
 		Justification = "The transaction is committed: a failing callback must not report the commit as failed.")]
-	internal static void RunCommitted(Action callback)
+	internal static void RunCommitted(IReadOnlyList<Func<CancellationToken, ValueTask>> callbacks, ILogger? logger)
 	{
-		try
+		foreach (Func<CancellationToken, ValueTask> callback in callbacks)
 		{
-			callback();
-		}
-		catch (Exception exception)
-		{
-			Diagnostics.Trace.TraceWarning($"A callback run after the commit failed: {exception}");
+			try
+			{
+				ValueTask pending = callback(CancellationToken.None);
+				if (pending.IsCompletedSuccessfully)
+				{
+					pending.GetAwaiter().GetResult();
+				}
+				else
+				{
+					pending.AsTask().GetAwaiter().GetResult();
+				}
+			}
+			catch (Exception exception)
+			{
+				ReportCallbackFailure(logger, exception);
+			}
 		}
 	}
+
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "The transaction is committed: a failing callback must not report the commit as failed.")]
+	private static async ValueTask RunCommittedAsync(
+		IReadOnlyList<Func<CancellationToken, ValueTask>> callbacks,
+		ILogger? logger,
+		CancellationToken cancellationToken)
+	{
+		foreach (Func<CancellationToken, ValueTask> callback in callbacks)
+		{
+			try
+			{
+				await callback(cancellationToken).ConfigureAwait(false);
+			}
+			catch (Exception exception)
+			{
+				ReportCallbackFailure(logger, exception);
+			}
+		}
+	}
+
+	private static void ReportCallbackFailure(ILogger? logger, Exception exception)
+	{
+		if (logger is null)
+		{
+			Diagnostics.Trace.TraceError($"A callback run after the commit failed; the transaction is committed: {exception}");
+		}
+		else
+		{
+			LogCallbackFailed(logger, exception);
+		}
+	}
+
+	[LoggerMessage(EventId = 30, Level = LogLevel.Error, Message = "A callback run after the commit failed; the transaction is committed.")]
+	private static partial void LogCallbackFailed(ILogger logger, Exception exception);
 
 	/// <inheritdoc />
 	/// <exception cref="InvalidOperationException">The transaction is completed, or rollback-only (it is rolled back
 	/// before the exception is thrown).</exception>
+	/// <exception cref="DataCommitOutcomeUnknownException">The provider's commit failed: the outcome is unknown.</exception>
 	public async Task CommitAsync(CancellationToken cancellationToken = default)
 	{
 		ThrowIfCompleted();
@@ -138,13 +216,36 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 			throw RolledBackByInner();
 		}
 
-		await _transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-		Complete(State.Committed);
+		try
+		{
+			// The caller's token is not passed: a commit cancelled once sent would have an unknown outcome.
+			await _transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+		}
+		catch (Exception exception)
+		{
+			throw EndWithUnknownOutcome(exception);
+		}
+
+		List<Func<CancellationToken, ValueTask>>? callbacks = TakeCallbacks();
+		try
+		{
+			Complete(State.Committed);
+		}
+		finally
+		{
+			// After the scope released the transaction, so a callback may begin the next one; and even when releasing it
+			// failed, since the commit itself is durable.
+			if (callbacks is not null)
+			{
+				await RunCommittedAsync(callbacks, _logger, cancellationToken).ConfigureAwait(false);
+			}
+		}
 	}
 
 	/// <inheritdoc />
 	/// <exception cref="InvalidOperationException">The transaction is completed, or rollback-only (it is rolled back
 	/// before the exception is thrown).</exception>
+	/// <exception cref="DataCommitOutcomeUnknownException">The provider's commit failed: the outcome is unknown.</exception>
 	public void Commit()
 	{
 		ThrowIfCompleted();
@@ -163,8 +264,27 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 			throw RolledBackByInner();
 		}
 
-		_transaction.Commit();
-		Complete(State.Committed);
+		try
+		{
+			_transaction.Commit();
+		}
+		catch (Exception exception)
+		{
+			throw EndWithUnknownOutcome(exception);
+		}
+
+		List<Func<CancellationToken, ValueTask>>? callbacks = TakeCallbacks();
+		try
+		{
+			Complete(State.Committed);
+		}
+		finally
+		{
+			if (callbacks is not null)
+			{
+				RunCommitted(callbacks, _logger);
+			}
+		}
 	}
 
 	/// <inheritdoc />
@@ -172,6 +292,7 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 	{
 		ThrowIfCompleted();
 		await _transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+		_committedCallbacks = null;
 		Complete(State.RolledBack);
 	}
 
@@ -180,6 +301,7 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 	{
 		ThrowIfCompleted();
 		_transaction.Rollback();
+		_committedCallbacks = null;
 		Complete(State.RolledBack);
 	}
 
@@ -204,6 +326,7 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 				finally
 				{
 					// Rolled back even when the rollback failed: the provider discards the work when disposed.
+					_committedCallbacks = null;
 					Complete(State.RolledBack);
 				}
 			}
@@ -236,6 +359,7 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 				finally
 				{
 					// Rolled back even when the rollback failed: the provider discards the work when disposed.
+					_committedCallbacks = null;
 					Complete(State.RolledBack);
 				}
 			}
@@ -257,33 +381,43 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 		// The state first: a completed transaction is disposed by its scope, and "already committed" is the useful answer.
 		if (IsCompleted)
 		{
-			throw new InvalidOperationException(
-				$"The transaction has already been {(IsCommitted ? "committed" : "rolled back")}. A completed transaction cannot be committed or rolled back again.");
+			throw new InvalidOperationException(_state is State.OutcomeUnknown
+				? "The transaction's commit has an unknown outcome: it cannot be committed or rolled back again."
+				: $"The transaction has already been {(IsCommitted ? "committed" : "rolled back")}. A completed transaction cannot be committed or rolled back again.");
 		}
 
 		ObjectDisposedException.ThrowIf(_isDisposed, this);
 	}
 
+	/// <summary>Ends the transaction whose commit failed and returns the exception to throw: releasing it may fail, but the
+	/// unknown outcome is what the caller must see (a retry must never run the work again).</summary>
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "A failed release must not hide the unknown outcome of the commit; it is traced.")]
+	private DataCommitOutcomeUnknownException EndWithUnknownOutcome(Exception failure)
+	{
+		_committedCallbacks = null;
+		try
+		{
+			Complete(State.OutcomeUnknown);
+		}
+		catch (Exception exception)
+		{
+			Diagnostics.Trace.TraceWarning($"Releasing a transaction whose commit has an unknown outcome failed: {exception}");
+		}
+
+		return new DataCommitOutcomeUnknownException(DataCommitOutcomeUnknownException.DefaultMessage, failure);
+	}
+
+	private List<Func<CancellationToken, ValueTask>>? TakeCallbacks()
+	{
+		List<Func<CancellationToken, ValueTask>>? callbacks = _committedCallbacks;
+		_committedCallbacks = null;
+		return callbacks;
+	}
+
 	private void Complete(State state)
 	{
 		_state = state;
-		try
-		{
-			_onCompleted?.Invoke();
-		}
-		finally
-		{
-			// After the scope released the transaction, so a callback may begin the next one; and even when releasing it
-			// failed, since the commit itself is durable.
-			List<Action>? callbacks = _committedCallbacks;
-			_committedCallbacks = null;
-			if (state is State.Committed && callbacks is not null)
-			{
-				foreach (Action callback in callbacks)
-				{
-					RunCommitted(callback);
-				}
-			}
-		}
+		_onCompleted?.Invoke();
 	}
 }

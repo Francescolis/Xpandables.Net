@@ -217,6 +217,7 @@ public sealed class BehaviorIntegrationTests
         private readonly List<Action> _onCommitted = [];
 
         public void OnCommitted(Action callback) => _onCommitted.Add(callback);
+        public void OnCommitted(Func<CancellationToken, ValueTask> callback) => _onCommitted.Add(() => callback(CancellationToken.None).AsTask().GetAwaiter().GetResult());
 
         public Task CommitAsync(CancellationToken cancellationToken = default)
         {

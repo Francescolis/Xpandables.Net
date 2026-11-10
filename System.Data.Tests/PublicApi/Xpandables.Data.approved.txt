@@ -389,6 +389,12 @@ namespace System.Data
         public int RowsAffected { get; }
         public T? GetOutput<T>(string name) { }
     }
+    public sealed class DataCommitOutcomeUnknownException : System.Data.DataException
+    {
+        public DataCommitOutcomeUnknownException() { }
+        public DataCommitOutcomeUnknownException(string message) { }
+        public DataCommitOutcomeUnknownException(string message, System.Exception innerException) { }
+    }
     public sealed class DataConnectionFactory : System.Data.IDataConnectionFactory, System.IAsyncDisposable, System.IDisposable
     {
         public DataConnectionFactory(System.Data.Common.DbDataSource dataSource, System.Data.SqlDialect dialect) { }
@@ -461,6 +467,7 @@ namespace System.Data
         public System.TimeSpan? CommandTimeout { get; set; }
         public System.Action<System.Data.Common.DbCommand>? ConfigureCommand { get; set; }
         public System.Data.DataConnectionRelease ConnectionRelease { get; set; }
+        public Microsoft.Extensions.Logging.ILoggerFactory? LoggerFactory { get; set; }
     }
     public sealed class DataConstructorMetadata : System.IEquatable<System.Data.DataConstructorMetadata>
     {
@@ -937,7 +944,7 @@ namespace System.Data
     }
     public sealed class DataTransaction : System.Data.IDataTransaction, System.IAsyncDisposable, System.IDisposable
     {
-        public DataTransaction(System.Data.Common.DbTransaction transaction, System.Action? onCompleted = null) { }
+        public DataTransaction(System.Data.Common.DbTransaction transaction, System.Action? onCompleted = null, Microsoft.Extensions.Logging.ILogger? logger = null) { }
         public System.Data.Common.DbTransaction DbTransaction { get; }
         public bool IsCommitted { get; }
         public bool IsCompleted { get; }
@@ -949,6 +956,7 @@ namespace System.Data
         public void Dispose() { }
         public System.Threading.Tasks.ValueTask DisposeAsync() { }
         public void OnCommitted(System.Action callback) { }
+        public void OnCommitted(System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask> callback) { }
         public void Rollback() { }
         public System.Threading.Tasks.Task RollbackAsync(System.Threading.CancellationToken cancellationToken = default) { }
     }
@@ -1275,6 +1283,7 @@ namespace System.Data
         void Commit();
         System.Threading.Tasks.Task CommitAsync(System.Threading.CancellationToken cancellationToken = default);
         void OnCommitted(System.Action callback);
+        void OnCommitted(System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask> callback);
         void Rollback();
         System.Threading.Tasks.Task RollbackAsync(System.Threading.CancellationToken cancellationToken = default);
     }

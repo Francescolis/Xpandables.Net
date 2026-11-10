@@ -853,11 +853,18 @@ Disposing a transaction that was not committed rolls it back, so `await using` i
   true while that ambient transaction is active.
 - **After the commit.** `transaction.OnCommitted(callback)` runs the callback once the work is durable: after this
   transaction's commit, or after the outermost one for a participant, a savepoint or an ambient transaction; never when
-  it rolls back (a rollback to a savepoint drops the callbacks registered after it). Callbacks run synchronously on the
-  committing thread; registered once the outermost transaction committed, one runs at once; one that throws is traced
-  and does not fail the commit.
+  it rolls back (a rollback to a savepoint drops the callbacks registered after it). Callbacks run on the committing
+  thread, in registration order; registered once the outermost transaction committed, one runs at once; one that throws
+  is logged and does not fail the commit.
 - **One command at a time.** A scope wraps one ADO.NET connection, which runs one command at a time (MARS is
   provider-specific): do not run queries of the same scope concurrently.
+
+A commit is never cancelled by the token passed to `CommitAsync`: once sent, a cancelled commit would have an unknown
+outcome. When the database does not confirm a commit (the connection dropped while committing),
+`DataCommitOutcomeUnknownException` is thrown: the transaction may or may not be committed, nothing is rolled back, no
+after-commit callback runs, and the work must not be run again blindly — read the data back first.
+`OnCommitted(Func<CancellationToken, ValueTask>)` registers asynchronous work after the commit; `CommitAsync` awaits it.
+A callback that fails is logged at `Error` (logger category `System.Data.DataTransaction`) and never fails the commit.
 
 Outside DI, build the unit of work from a scope you own, or let `DataUnitOfWorkFactory` create both:
 

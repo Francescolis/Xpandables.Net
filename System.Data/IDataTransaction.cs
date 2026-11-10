@@ -81,11 +81,13 @@ public interface IDataTransaction : IDisposable, IAsyncDisposable
     /// <summary>
     /// Commits the transaction asynchronously.
     /// </summary>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <param name="cancellationToken">A token passed to the asynchronous callbacks run after the commit; the commit itself
+    /// is never cancelled, since a commit cancelled once sent would have an unknown outcome.</param>
     /// <returns>A task representing the asynchronous commit operation.</returns>
     /// <exception cref="InvalidOperationException">
     /// Thrown when the transaction has already been completed.
     /// </exception>
+    /// <exception cref="DataCommitOutcomeUnknownException">The provider's commit failed: the outcome is unknown, nothing was rolled back.</exception>
     Task CommitAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -94,6 +96,7 @@ public interface IDataTransaction : IDisposable, IAsyncDisposable
     /// <exception cref="InvalidOperationException">
     /// Thrown when the transaction has already been completed.
     /// </exception>
+    /// <exception cref="DataCommitOutcomeUnknownException">The provider's commit failed: the outcome is unknown, nothing was rolled back.</exception>
     void Commit();
 
     /// <summary>
@@ -122,10 +125,22 @@ public interface IDataTransaction : IDisposable, IAsyncDisposable
     /// <remarks>Registered once the outermost transaction has committed, the callback runs at once; a joined or ambient
     /// handle that reports <see cref="IsCommitted"/> still waits for the outermost commit. Callbacks run synchronously on
     /// the committing thread, in registration order (an ambient transaction may report its outcome on another thread); one
-    /// that throws neither fails the commit nor stops the others (its failure is traced). A rollback to a savepoint drops
-    /// the callbacks registered after that savepoint was set.</remarks>
+    /// that throws neither fails the commit nor stops the others (its failure is logged). A rollback to a savepoint drops
+    /// the callbacks registered after that savepoint was set. A commit whose outcome is unknown
+    /// (<see cref="DataCommitOutcomeUnknownException"/>) runs none.</remarks>
     /// <param name="callback">The action to run after the commit.</param>
     /// <exception cref="ArgumentNullException"><paramref name="callback"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">The transaction has been rolled back, or disposed without a commit.</exception>
     void OnCommitted(Action callback);
+
+    /// <summary>
+    /// Registers an asynchronous callback that runs once the work of this transaction is committed, as
+    /// <see cref="OnCommitted(Action)"/> does: <see cref="CommitAsync"/> awaits it with its own token, after the callbacks
+    /// registered before it; <see cref="Commit"/> and an ambient transaction's completion wait for it on the committing
+    /// thread. A callback that fails is logged and neither fails the commit nor stops the others.
+    /// </summary>
+    /// <param name="callback">The callback to run after the commit.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="callback"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The transaction has been rolled back, or its commit has an unknown outcome.</exception>
+    void OnCommitted(Func<CancellationToken, ValueTask> callback);
 }

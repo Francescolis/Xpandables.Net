@@ -62,7 +62,7 @@ internal sealed class DataTransactionParticipant(DataTransaction outer) : IDataT
 		if (outer.IsCompleted)
 		{
 			throw new InvalidOperationException(
-				$"The outer transaction has already been {(outer.IsCommitted ? "committed" : "rolled back")}: the inner transaction cannot roll back.");
+				$"The outer transaction has already been {outer.Outcome}: the inner transaction cannot roll back.");
 		}
 
 		_isRolledBack = true;
@@ -87,6 +87,12 @@ internal sealed class DataTransactionParticipant(DataTransaction outer) : IDataT
 
 	// The work commits with the outer transaction; a refusal here makes the outer one roll back, dropping the callback.
 	public void OnCommitted(Action callback)
+	{
+		ArgumentNullException.ThrowIfNull(callback);
+		OnCommitted(DataTransaction.Wrap(callback));
+	}
+
+	public void OnCommitted(Func<CancellationToken, ValueTask> callback)
 	{
 		ArgumentNullException.ThrowIfNull(callback);
 		if (_isRolledBack)
