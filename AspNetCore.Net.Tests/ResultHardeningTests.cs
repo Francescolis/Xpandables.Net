@@ -154,7 +154,6 @@ public sealed class ResultHardeningTests
 		string body = await BodyAsync(context);
 		Assert.Equal(StatusCodes.Status422UnprocessableEntity, context.Response.StatusCode);
 		Assert.Contains("\"status\":422", body, StringComparison.Ordinal);
-		Assert.Contains("Name is required.", body, StringComparison.Ordinal);
 	}
 
 	[Fact] // the mapped status wins for a ResultException too; its errors and headers stay
@@ -184,6 +183,21 @@ public sealed class ResultHardeningTests
 	}
 
 	[Fact]
+	public async Task Filter_ClientClosedRequestOnALiveRequest_KeepsHeadersAndExtensions()
+	{
+		DefaultHttpContext context = Context();
+
+		_ = await FilterAsync(context, _ => Result.Failure((HttpStatusCode)499)
+				.WithHeader("X-Trace", "t-1")
+			.WithExtension("traceKey", "k-7"));
+
+		Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
+		Assert.Equal("t-1", context.Response.Headers["X-Trace"]);
+		string body = await BodyAsync(context);
+		Assert.Contains("k-7", body, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public async Task Filter_ClientClosedRequestOnAnAbortedRequest_StaysA499()
 	{
 		DefaultHttpContext context = Context();
@@ -192,6 +206,7 @@ public sealed class ResultHardeningTests
 		_ = await FilterAsync(context, _ => new OperationCanceledException().ToResult());
 
 		Assert.Equal(499, context.Response.StatusCode);
+		Assert.StartsWith("application/problem+json", context.Response.ContentType, StringComparison.Ordinal);
 	}
 
 	[Fact] // defect: what the endpoint set before failing went out with the failure

@@ -23,10 +23,11 @@ namespace Microsoft.AspNetCore.Http;
 /// <summary>
 /// Provides an endpoint filter that writes a <see cref="Result"/> returned by a minimal API endpoint.
 /// </summary>
-/// <remarks>A failure (4xx, 5xx) is written as problem details and <see cref="Results.Empty"/> is returned; any other result
-/// has its status, location and headers written, then its value is returned when its status carries a body (a 2xx other
-/// than 204), else <see cref="Results.Empty"/>: a redirect, a 304 and a 204 have no body. Any other return value passes
-/// through unchanged. A 499 result on a request that was not aborted is written as 500. Added by <c>WithXResultSupport()</c>.</remarks>
+/// <remarks>A failure (4xx, 5xx) is written as problem details and <see cref="Results.Empty"/> is returned; any other
+/// result has its status, location and headers written, then its value is returned when its status carries a body (a 2xx
+/// other than 204), else <see cref="Results.Empty"/>: a redirect, a 304 and a 204 have no body. Any other return value
+/// passes through unchanged. A 499 result on a request that was not aborted is written as 500. Added by
+/// <c>WithXResultSupport()</c>.</remarks>
 public sealed class ResultEndpointFilter : IEndpointFilter
 {
 	private readonly ILogger _logger;
