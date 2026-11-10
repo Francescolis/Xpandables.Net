@@ -48,62 +48,76 @@ public static class AsyncPagedEnumerable
 		new AsyncPagedEnumerable<T>(source, paginationFactory, strategy);
 
 	/// <summary>
-	/// Creates an asynchronous paged enumerable over the specified query, optionally using a custom pagination
-	/// strategy.
+	/// Creates an asynchronous paged enumerable over one page of a query.
 	/// </summary>
-	/// <remarks>The returned enumerable supports asynchronous iteration and paging, allowing efficient
-	/// retrieval of large result sets. If a custom pagination factory is provided, it is called on the first
-	/// pagination request, and again after a failed attempt. This method does not execute the query until
-	/// enumeration begins.
-	/// <para>Without a pagination factory, the total count is the synchronous <c>LongCount()</c> of the query with
-	/// <c>Skip</c>/<c>Take</c> removed, which blocks the calling thread on a database provider. Use
-	/// <see cref="Create{T}(IQueryable{T}, Func{IQueryable{T}, CancellationToken, ValueTask{long}}, CursorOptions{T}?, PaginationStrategy)"/>
-	/// to count asynchronously.</para></remarks>
-	/// <typeparam name="T">The type of elements contained in the query and returned by the paged enumerable.</typeparam>
-	/// <param name="query">The source query to enumerate asynchronously in pages. Cannot be null.</param>
-	/// <param name="cursorOptions">Optional cursor pagination configuration applied when deriving continuation tokens.</param>
-	/// <param name="paginationFactory">An optional factory function that provides the pagination. If null, the
-	/// pagination is derived from the query.</param>
+	/// <remarks>Without <paramref name="cursorOptions"/> the page is the query's <c>Skip</c>/<c>Take</c> and the query is
+	/// enumerated as written; with them it is a keyset page (see <see cref="CursorOptions{TSource}"/>). The total is the
+	/// count of the query without its page: an in-memory query (<c>AsQueryable()</c>) is counted with <c>LongCount()</c>;
+	/// any other provider needs
+	/// <see cref="Create{T}(IQueryable{T}, Func{IQueryable{T}, CancellationToken, ValueTask{long}}, CursorOptions{T}?, PaginationOptions?, PaginationStrategy)"/>
+	/// or <see cref="PaginationOptions.SkipTotal"/>. The query is not executed until enumeration or the first pagination request.</remarks>
+	/// <typeparam name="T">The type of elements contained in the query.</typeparam>
+	/// <param name="query">The source query. Cannot be null.</param>
+	/// <param name="cursorOptions">The keyset cursor of the page, or <see langword="null"/> for an offset page.</param>
+	/// <param name="options">Whether the total is counted and how the continuation token is signed; <see langword="null"/>
+	/// for <see cref="PaginationOptions.Default"/>.</param>
 	/// <param name="strategy">The pagination strategy to apply.</param>
-	/// <returns>An asynchronous paged enumerable that yields elements of type T from the source query according to the specified
-	/// or default pagination.</returns>
+	/// <returns>An asynchronous paged enumerable over the page.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="query"/> is null.</exception>
+	/// <exception cref="InvalidOperationException">The query's provider is not in memory and
+	/// <see cref="PaginationOptions.SkipTotal"/> is not set.</exception>
 	public static IAsyncPagedEnumerable<T> Create<T>(
 		IQueryable<T> query,
 		CursorOptions<T>? cursorOptions = null,
-		Func<CancellationToken, ValueTask<Pagination>>? paginationFactory = default,
+		PaginationOptions? options = null,
 		PaginationStrategy strategy = PaginationStrategy.Manual) =>
-		new AsyncPagedEnumerable<T>(query, cursorOptions, paginationFactory, strategy);
+		new AsyncPagedEnumerable<T>(query, cursorOptions, options, strategy, totalCountAsync: null);
 
 	/// <summary>
-	/// Creates an asynchronous paged enumerable over the specified query whose total count is computed
-	/// asynchronously.
+	/// Creates an asynchronous paged enumerable over one page of a query whose total is counted asynchronously.
 	/// </summary>
-	/// <remarks><paramref name="totalCountAsync"/> receives the query with its <c>Skip</c>/<c>Take</c> removed, as
-	/// the synchronous path counts it, for example <c>(q, ct) =&gt; new ValueTask&lt;long&gt;(q.LongCountAsync(ct))</c>
-	/// with Entity Framework Core. It is called when the pagination is first requested, and again after a failed attempt,
-	/// until one succeeds, with a token that is cancelled when the returned sequence is disposed. The page size, current
-	/// page and continuation token are derived from the query as in
-	/// <see cref="Create{T}(IQueryable{T}, CursorOptions{T}?, Func{CancellationToken, ValueTask{Pagination}}?, PaginationStrategy)"/>.
-	/// </remarks>
-	/// <typeparam name="T">The type of elements contained in the query and returned by the paged enumerable.</typeparam>
-	/// <param name="query">The source query to enumerate asynchronously in pages. Cannot be null.</param>
-	/// <param name="totalCountAsync">Counts the elements of the query without its <c>Skip</c>/<c>Take</c>. Cannot be null.</param>
-	/// <param name="cursorOptions">Optional cursor pagination configuration applied when deriving continuation tokens.</param>
+	/// <remarks><paramref name="totalCountAsync"/> receives the query without its page, for example
+	/// <c>(q, ct) =&gt; new ValueTask&lt;long&gt;(q.LongCountAsync(ct))</c> with Entity Framework Core (whose
+	/// <c>ToAsyncPagedEnumerable</c> overloads in Xpandables.EntityFramework pass exactly that). It is called on the first
+	/// pagination request, and again after a failed attempt, with a token cancelled when the sequence is disposed; it is not
+	/// called when <see cref="PaginationOptions.SkipTotal"/> is set.</remarks>
+	/// <typeparam name="T">The type of elements contained in the query.</typeparam>
+	/// <param name="query">The source query. Cannot be null.</param>
+	/// <param name="totalCountAsync">Counts the query without its page. Cannot be null.</param>
+	/// <param name="cursorOptions">The keyset cursor of the page, or <see langword="null"/> for an offset page.</param>
+	/// <param name="options">Whether the total is counted and how the continuation token is signed.</param>
 	/// <param name="strategy">The pagination strategy to apply.</param>
-	/// <returns>An asynchronous paged enumerable that yields the elements of the query.</returns>
-	/// <exception cref="ArgumentNullException">Thrown when <paramref name="query"/> or
-	/// <paramref name="totalCountAsync"/> is null.</exception>
+	/// <returns>An asynchronous paged enumerable over the page.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="query"/> or <paramref name="totalCountAsync"/> is null.</exception>
 	public static IAsyncPagedEnumerable<T> Create<T>(
 		IQueryable<T> query,
 		Func<IQueryable<T>, CancellationToken, ValueTask<long>> totalCountAsync,
 		CursorOptions<T>? cursorOptions = null,
+		PaginationOptions? options = null,
 		PaginationStrategy strategy = PaginationStrategy.Manual)
 	{
 		ArgumentNullException.ThrowIfNull(query);
 		ArgumentNullException.ThrowIfNull(totalCountAsync);
 
-		return new AsyncPagedEnumerable<T>(query, cursorOptions, paginationFactory: null, strategy, totalCountAsync);
+		return new AsyncPagedEnumerable<T>(query, cursorOptions, options, strategy, totalCountAsync);
 	}
+
+	/// <summary>
+	/// Creates an asynchronous paged enumerable over a query enumerated as written, whose pagination a factory provides.
+	/// </summary>
+	/// <remarks>The factory is called on the first pagination request, and again after a failed attempt; nothing is
+	/// counted and the query's <c>Skip</c>/<c>Take</c> are not read.</remarks>
+	/// <typeparam name="T">The type of elements contained in the query.</typeparam>
+	/// <param name="query">The source query. Cannot be null.</param>
+	/// <param name="paginationFactory">Provides the pagination. Cannot be null.</param>
+	/// <param name="strategy">The pagination strategy to apply.</param>
+	/// <returns>An asynchronous paged enumerable over the query.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="query"/> or <paramref name="paginationFactory"/> is null.</exception>
+	public static IAsyncPagedEnumerable<T> Create<T>(
+		IQueryable<T> query,
+		Func<CancellationToken, ValueTask<Pagination>> paginationFactory,
+		PaginationStrategy strategy = PaginationStrategy.Manual) =>
+		new AsyncPagedEnumerable<T>(query, paginationFactory, strategy);
 
 	/// <summary>
 	/// Creates a new asynchronous paged enumerable using the specified factory and pagination strategy.

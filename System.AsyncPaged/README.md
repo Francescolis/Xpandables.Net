@@ -140,9 +140,9 @@ required on read, names read case-insensitively. The paged JSON APIs below do no
 | `source.ToAsyncPagedEnumerable(paginationFactory, strategy)` | The factory's result | `Manual` |
 | `source.ToAsyncPagedEnumerable(strategy)` | `Pagination.Empty`: an unknown total, the source streamed (see below) | `Manual` |
 | `AsyncPagedEnumerable.Create(source, paginationFactory?, strategy)` | The factory's result, or `Pagination.Empty` | `Manual` |
-| `AsyncPagedEnumerable.Create(query, cursorOptions?, paginationFactory?, strategy)` | The factory's result, or derived from the query ([IQueryable](#-iqueryable-integration)) | `Manual` |
-| `AsyncPagedEnumerable.Create(query, totalCountAsync, cursorOptions?, strategy)` | Derived from the query, counted asynchronously | `Manual` |
-| `query.ToAsyncPagedEnumerable(strategy, cursorOptions)` / `query.ToAsyncPagedEnumerable(paginationFactory, strategy, cursorOptions)` | As `AsyncPagedEnumerable.Create(query, …)` | `Manual` |
+| `AsyncPagedEnumerable.Create(query, cursorOptions?, options?, strategy)` / `query.ToAsyncPagedEnumerable(strategy?, cursorOptions?)` / `query.ToAsyncPagedEnumerable(cursorOptions, options, strategy?)` | Derived from the query ([IQueryable](#-iqueryable-integration)); counted synchronously only in memory | `Manual` |
+| `AsyncPagedEnumerable.Create(query, totalCountAsync, cursorOptions?, options?, strategy)` | Derived from the query, counted asynchronously | `Manual` |
+| `AsyncPagedEnumerable.Create(query, paginationFactory, strategy)` / `query.ToAsyncPagedEnumerable(paginationFactory, strategy)` | The factory's result | `Manual` |
 | `AsyncPagedEnumerable.Create(factory)` | The pagination of the sequence the factory returns | The strategy of the sequence the factory returns (see [Deferred sequences](#deferred-sequences)) |
 | `AsyncPagedEnumerable.Empty<T>(pagination?)` | The given value, or `Pagination.Empty` | `Manual` |
 
@@ -561,21 +561,33 @@ IAsyncPagedEnumerable<Order> page = query.Take(20).ToAsyncPagedEnumerable(cursor
 
 ## 📚 IQueryable Integration
 
-`AsyncPagedEnumerable.Create(query, …)` (and `query.ToAsyncPagedEnumerable(…)`) enumerates the query as written and
-derives the pagination from its `Skip`/`Take`:
+`query.ToAsyncPagedEnumerable(strategy?, cursorOptions?)`, `query.ToAsyncPagedEnumerable(cursorOptions, options, strategy?)` and `AsyncPagedEnumerable.Create(query, …)` read one
+page of a query. Without cursor options the page is the query's own `Skip`/`Take` (offset paging) and the query is
+enumerated as written; with cursor options it is a keyset page ([Cursor](#-cursor-pagination)).
 
 | Pagination | Value |
 | --- | --- |
 | `PageSize` | The `Take` count, or 0. |
 | `CurrentPage` | `skip / take + 1` (at most `int.MaxValue`) with a `Take`; 0 without one. |
-| `TotalCount` | The count of the query with `Skip`/`Take` removed (clamped to `int.MaxValue`; a negative count is unknown). |
-| `ContinuationToken` | `cursor:{FormatAppliedToken()}` when cursor options with an applied token are given; otherwise `ContinuationToken.ForOffset(skip + take).Format()` (a missing or negative `Skip` counts as 0) when `Take` is positive and a next page exists (the total is unknown or larger than that offset); otherwise `null`. |
+| `TotalCount` | The count of the query without its `Skip`/`Take` (clamped to `int.MaxValue`; a negative count is unknown), or `null` with `PaginationOptions.SkipTotal`. |
+| `ContinuationToken` | `cursor:{FormatAppliedToken()}` when cursor options with an applied token are given; otherwise `ContinuationToken.ForOffset(skip + take)` (a missing or negative `Skip` counts as 0), formatted with `PaginationOptions.Protector`, when `Take` is positive and a next page exists (the total is unknown or larger than that offset); otherwise `null`. |
 
-A pagination factory, when given, replaces this derivation entirely (cursor options are then not used).
+### Counting
 
-Pass an asynchronous count so the count does not block a thread on a database provider. It receives the query
-without `Skip`/`Take`, runs on the first pagination request (and again after a failed attempt), and its token is
-cancelled when the sequence is disposed:
+The total is counted once, on the first pagination request (again after a failed attempt), with a token cancelled when
+the sequence is disposed:
+
+- an in-memory query (`AsQueryable()`, provider `EnumerableQuery`) is counted with `LongCount()`;
+- any other provider is counted by the delegate of `AsyncPagedEnumerable.Create(query, totalCountAsync, …)`, which
+  receives the query without its page; the `ToAsyncPagedEnumerable` overloads of Xpandables.EntityFramework count with
+  `LongCountAsync`. Without a delegate, and without `SkipTotal`, the call throws `InvalidOperationException` when the
+  sequence is created, rather than block a thread on the database;
+- `PaginationOptions { SkipTotal = true }` leaves the total unknown and runs no count.
+
+| `PaginationOptions` | Default | Effect |
+| --- | --- | --- |
+| `SkipTotal` | `false` | No count; `TotalCount` is `null`. |
+| `Protector` | `null` | Signs the offset continuation token (`ICursorTokenProtector`). |
 
 ```csharp
 using System.Collections.Generic;
@@ -594,8 +606,8 @@ IAsyncPagedEnumerable<Order> page = AsyncPagedEnumerable.Create(
 Pagination pagination = await page.GetPaginationAsync(); // PageSize 20, CurrentPage 3, TotalCount = all active orders
 ```
 
-`AsyncPagedEnumerable.Create(query)` without the delegate counts with `LongCount()`, which blocks the calling thread
-on a database provider.
+A pagination factory (`AsyncPagedEnumerable.Create(query, paginationFactory, strategy)`) replaces this derivation:
+nothing is counted, the query's `Skip`/`Take` are not read and cursor options do not apply.
 
 ### `QueryPaginationNormalizer`
 
@@ -649,7 +661,7 @@ or required from, your project). An `IQueryable<T>` source runs through the call
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Collections.Generic` | `IAsyncPagedEnumerable<T>`, `IOrderedAsyncPagedEnumerable<T>`, `IAsyncPagedEnumerator<T>`, `AsyncPagedEnumerable` / `AsyncPagedEnumerable<T>`, `AsyncPagedFactoryEnumerable<T>`, `AsyncPagedEnumerator` / `AsyncPagedEnumerator<T>`, `Pagination`, `PaginationStrategy`, `PaginationJsonContext`, `CursorOptions` / `CursorOptions<T>`, `CursorOptionsBuilder<TSource>`, `CursorOptionsBuilder<TSource, TCursor>`, `CursorDirection`, `PaginationLimits`, `PageRequest`, `PageSizeOutOfRangeException`, `ContinuationToken`, `ContinuationTokenKind`, `CursorTokenException`, `ICursorTokenProtector`, `HmacCursorTokenProtector`, `QueryPaginationNormalizer`, `IAsyncEnumerableExtensions`, `IAsyncPagedEnumerableExtensions`, `IAsyncPagedEnumerableStrategyExtensions` |
+| `System.Collections.Generic` | `IAsyncPagedEnumerable<T>`, `IOrderedAsyncPagedEnumerable<T>`, `IAsyncPagedEnumerator<T>`, `AsyncPagedEnumerable` / `AsyncPagedEnumerable<T>`, `AsyncPagedFactoryEnumerable<T>`, `AsyncPagedEnumerator` / `AsyncPagedEnumerator<T>`, `Pagination`, `PaginationStrategy`, `PaginationJsonContext`, `CursorOptions` / `CursorOptions<T>`, `CursorOptionsBuilder<TSource>`, `CursorOptionsBuilder<TSource, TCursor>`, `CursorDirection`, `PaginationLimits`, `PageRequest`, `PaginationOptions`, `PageSizeOutOfRangeException`, `ContinuationToken`, `ContinuationTokenKind`, `CursorTokenException`, `ICursorTokenProtector`, `HmacCursorTokenProtector`, `QueryPaginationNormalizer`, `IAsyncEnumerableExtensions`, `IAsyncPagedEnumerableExtensions`, `IAsyncPagedEnumerableStrategyExtensions` |
 | `System.Linq` | `MaterializationExtensions`, `JoinExtensions`, `OuterJoinExtensions`, `GroupingExtensions`, `ProjectionExtensions`, `PaginationExtensions`, `OrderingExtensions`, `TransformationExtensions`, `SetExtensions`, `SetByExtensions`, `AggregationExtensions`, `WindowingExtensions` |
 | `System.Text.Json` | `JsonSerializerExtensions`, `JsonDeserializerExtensions` |
 | `System.Net.Http.Json` | `HttpContentExtensions` |

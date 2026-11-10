@@ -74,32 +74,46 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	}
 
 	/// <summary>
-	/// Initializes a new instance of the <see cref="AsyncPagedEnumerable{T}"/> class with a queryable source.
+	/// Initializes a new instance over one page of a query: its <c>Skip</c>/<c>Take</c>, or the keyset of
+	/// <paramref name="cursorOptions"/>.
 	/// </summary>
-	/// <remarks>
-	/// This constructor is designed for IQueryable sources where pagination metadata can be extracted from
-	/// the query expression or via a custom factory.
-	/// </remarks>
 	/// <param name="query">The queryable data source. Cannot be <see langword="null"/>.</param>
-	/// <param name="cursorOptions">Optional cursor metadata used to drive continuation token formatting.</param>
-	/// <param name="paginationFactory">A factory function that creates <see cref="Pagination"/> metadata.
-	/// If null, pagination will be inferred from the query.</param>
+	/// <param name="cursorOptions">The keyset cursor of the page, or <see langword="null"/> for an offset page.</param>
+	/// <param name="options">Whether the total is counted and how the continuation token is signed;
+	/// <see langword="null"/> for <see cref="PaginationOptions.Default"/>.</param>
 	/// <param name="strategy">The pagination strategy to apply.</param>
-	/// <param name="totalCountAsync">Counts the query with <c>Skip</c>/<c>Take</c> removed when
-	/// <paramref name="paginationFactory"/> is null. If null, the count is the synchronous <c>LongCount()</c>.</param>
+	/// <param name="totalCountAsync">Counts the query without its page; <see langword="null"/> counts an in-memory query with
+	/// <c>LongCount()</c>.</param>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="query"/> is null.</exception>
+	/// <exception cref="InvalidOperationException">The query's provider is not in memory, no asynchronous count is given and
+	/// <see cref="PaginationOptions.SkipTotal"/> is not set.</exception>
 	internal AsyncPagedEnumerable(
 		IQueryable<T> query,
-		CursorOptions<T>? cursorOptions = null,
-		Func<CancellationToken, ValueTask<Pagination>>? paginationFactory = default,
-		PaginationStrategy strategy = PaginationStrategy.Manual,
-		Func<IQueryable<T>, CancellationToken, ValueTask<long>>? totalCountAsync = null)
+		CursorOptions<T>? cursorOptions,
+		PaginationOptions? options,
+		PaginationStrategy strategy,
+		Func<IQueryable<T>, CancellationToken, ValueTask<long>>? totalCountAsync)
 	{
 		ArgumentNullException.ThrowIfNull(query);
 
-		Func<CancellationToken, ValueTask<Pagination>> factory =
-			paginationFactory ?? QueryablePaginationFactory(query, cursorOptions, totalCountAsync);
-		_core = new Core(null, query, factory, null, null);
+		options ??= PaginationOptions.Default;
+		_core = new Core(null, query, QueryablePaginationFactory(query, cursorOptions, options, Counter(query, totalCountAsync, options)), null, null);
+		_strategy = strategy;
+	}
+
+	/// <summary>
+	/// Initializes a new instance over a query enumerated as written, whose pagination a factory provides.
+	/// </summary>
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="query"/> or <paramref name="paginationFactory"/> is null.</exception>
+	internal AsyncPagedEnumerable(
+		IQueryable<T> query,
+		Func<CancellationToken, ValueTask<Pagination>> paginationFactory,
+		PaginationStrategy strategy)
+	{
+		ArgumentNullException.ThrowIfNull(query);
+		ArgumentNullException.ThrowIfNull(paginationFactory);
+
+		_core = new Core(null, query, paginationFactory, null, null);
 		_strategy = strategy;
 	}
 
@@ -202,26 +216,55 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// wait never ends either, so neither call ever does.</remarks>
 	public ValueTask DisposeAsync() => _core.DisposeAsync();
 
+	// The count of the query without its page: nothing when SkipTotal is set, the caller's asynchronous count, or the
+	// synchronous LongCount() of an in-memory query. Any other provider would block a thread on I/O: refused here, when
+	// the sequence is created, rather than on the first pagination request.
+	private static Func<IQueryable<T>, CancellationToken, ValueTask<long?>> Counter(
+		IQueryable<T> query,
+		Func<IQueryable<T>, CancellationToken, ValueTask<long>>? totalCountAsync,
+		PaginationOptions options)
+	{
+		if (options.SkipTotal)
+		{
+			return static (_, _) => new ValueTask<long?>((long?)null);
+		}
+
+		if (totalCountAsync is not null)
+		{
+			return async (counted, cancellationToken) => await totalCountAsync(counted, cancellationToken).ConfigureAwait(false);
+		}
+
+		if (query.Provider is EnumerableQuery)
+		{
+			return static (counted, _) => new ValueTask<long?>(counted.LongCount());
+		}
+
+		throw new InvalidOperationException(
+			$"The query's provider ({query.Provider.GetType().Name}) is not in memory: counting it with LongCount() would block a " +
+			"thread. Count it asynchronously (pass totalCountAsync; the ToAsyncPagedEnumerable overloads of Xpandables.EntityFramework " +
+			"count with CountAsync), or leave the total unknown (PaginationOptions.SkipTotal).");
+	}
+
+	// A count beyond int.MaxValue is clamped; a negative count is unknown.
+	private static int? Total(long? counted) => counted switch
+	{
+		null or < 0 => null,
+		> int.MaxValue => int.MaxValue,
+		{ } value => (int)value
+	};
+
 	private static Func<CancellationToken, ValueTask<Pagination>> QueryablePaginationFactory(
 		IQueryable<T> queryable,
 		CursorOptions<T>? cursorOptions,
-		Func<IQueryable<T>, CancellationToken, ValueTask<long>>? totalCountAsync)
+		PaginationOptions options,
+		Func<IQueryable<T>, CancellationToken, ValueTask<long?>> count)
 	{
 		(IQueryable<T>? normalizedQuery, int? skip, int? take) = QueryPaginationNormalizer.Normalize(queryable);
 		return async cancellationToken =>
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 
-			// The synchronous count blocks the calling thread on a database provider; totalCountAsync does not.
-			long totalCountLong = totalCountAsync is null
-				? normalizedQuery.LongCount()
-				: await totalCountAsync(normalizedQuery, cancellationToken).ConfigureAwait(false);
-			int? totalCount = totalCountLong switch
-			{
-				< 0 => null,
-				> int.MaxValue => int.MaxValue,
-				_ => (int)totalCountLong
-			};
+			int? totalCount = Total(await count(normalizedQuery, cancellationToken).ConfigureAwait(false));
 
 			int pageSize = take ?? 0;
 			string? cursorToken = cursorOptions?.FormatAppliedToken();
@@ -232,7 +275,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			string? continuationToken = !string.IsNullOrWhiteSpace(cursorToken)
 				? $"cursor:{cursorToken}"
 				: nextOffset > 0 && (totalCount is null || nextOffset < totalCount.Value)
-					? ContinuationToken.ForOffset(nextOffset).Format()
+					? ContinuationToken.ForOffset(nextOffset).Format(options.Protector)
 					: null;
 
 			int currentPage = (take, skip) switch
