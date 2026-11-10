@@ -100,6 +100,35 @@ public sealed class DataCommandHookTests
 	}
 
 	[Fact]
+	public void ThrowingHook_OnTheSavepointCommand_LeavesTheSavepointWaiting()
+	{
+		var failure = new InvalidOperationException("hook");
+		int calls = 0;
+		var connection = new FakeRepoConnection();
+		using var scope = new DataConnectionScope(connection, SqlDialect.PostgreSql, command =>
+		{
+			if (calls++ == 0)
+			{
+				throw failure;
+			}
+
+			Record(command);
+		});
+		using IDataTransaction transaction = scope.BeginTransaction();
+		IDataTransaction savepoint = scope.BeginSavepoint("sp");
+
+		Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => scope.CreateCommand()));
+		Assert.True(Assert.Single(connection.CreatedCommands).IsDisposed);
+
+		using DbCommand command = scope.CreateCommand();
+		savepoint.Commit();
+
+		Assert.Equal(2, _configured.Count);
+		Assert.Equal("SAVEPOINT sp; ", _configured[0].Command.CommandText);
+		Assert.Same(command, _configured[1].Command);
+	}
+
+	[Fact]
 	public void ScopeFactory_PassesItsHookToTheScopes()
 	{
 		var factory = new DataConnectionScopeFactory(new SingleConnectionFactory(), configureCommand: Record);
