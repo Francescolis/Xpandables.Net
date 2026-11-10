@@ -545,13 +545,19 @@ public sealed class ValidatorGeneratorTests
 			}
 
 			[RunsAfterFailedAttributes]
-			public sealed class Audit : Validator<Order>, IValidator<Line>
+			public sealed class Audit : IValidator<Order>, IValidator<Line>
 			{
-				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+				public int Order => 0;
+				public IReadOnlyCollection<ValidationResult> Validate(object instance) => [];
+				public IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
 				public IReadOnlyCollection<ValidationResult> Validate(Line instance) => [];
-				public ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(Line instance, System.Threading.CancellationToken cancellationToken = default) => new(Validate(instance));			}
+				public System.Threading.Tasks.ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(object instance, System.Threading.CancellationToken cancellationToken = default) => new(Validate(instance));
+				public System.Threading.Tasks.ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(Order instance, System.Threading.CancellationToken cancellationToken = default) => new(Validate(instance));
+				public System.Threading.Tasks.ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(Line instance, System.Threading.CancellationToken cancellationToken = default) => new(Validate(instance));
+			}
 			""", "App");
 
+		AssertClean(run);
 		Assert.Contains("protected override bool RunsAfterFailure(global::System.ComponentModel.DataAnnotations.IValidator<global::App.Order> validator) =>", run.Output, StringComparison.Ordinal);
 		Assert.Contains("protected override bool RunsAfterFailure(global::System.ComponentModel.DataAnnotations.IValidator<global::App.Line> validator) =>", run.Output, StringComparison.Ordinal);
 	}

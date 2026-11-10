@@ -141,7 +141,7 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 		if (failedAttributes is not null)
 		{
 			AttributeValidator<TArgument> failed = failedAttributes;
-			others = others.Where(validator => failed.RunsAfterFailure(validator));
+			others = others.Where(failed.RunsAfterFailure);
 		}
 
 		Task<IReadOnlyCollection<ValidationResult>>[] tasks = [.. others
