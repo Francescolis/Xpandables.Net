@@ -190,18 +190,12 @@ public sealed class RawSqlResultSetTests
 	public async Task Execute_Command_OfText_EmitsTheEntitySpan_WithoutAProcedureTag()
 	{
 		await using SqliteRepositoryFixture fixture = await SqliteRepositoryFixture.CreateAsync();
-		List<Diagnostics.Activity> stopped = [];
+		System.Collections.Concurrent.ConcurrentBag<Diagnostics.Activity> stopped = [];
 		using var listener = new Diagnostics.ActivityListener
 		{
 			ShouldListenTo = source => source.Name == "Xpandables.Data",
 			Sample = (ref Diagnostics.ActivityCreationOptions<Diagnostics.ActivityContext> _) => Diagnostics.ActivitySamplingResult.AllDataAndRecorded,
-			ActivityStopped = activity =>
-			{
-				lock (stopped)
-				{
-					stopped.Add(activity);
-				}
-			},
+			ActivityStopped = stopped.Add,
 		};
 		Diagnostics.ActivitySource.AddActivityListener(listener);
 
@@ -209,6 +203,30 @@ public sealed class RawSqlResultSetTests
 
 		Diagnostics.Activity span = Assert.Single(stopped, a => a.OperationName == $"NonQuery {nameof(Number)}");
 		Assert.Null(span.GetTagItem("db.stored_procedure.name"));
+	}
+
+	[Fact]
+	public async Task Execute_Command_IsObservedOnceAsANonQuery_WithItsRowsAffected()
+	{
+		RowsRecorder recorder = new();
+		await using SqliteRepositoryFixture fixture = await SqliteRepositoryFixture.CreateAsync(recorder);
+		_ = await fixture.Repository.ExecuteAsync("CREATE TABLE T (Id INTEGER)");
+		recorder.Observed.Clear();
+
+		_ = await fixture.Repository.ExecuteAsync(DataCommand.Text("INSERT INTO T (Id) VALUES (1), (2)"));
+
+		Assert.Equal([(DataCommandOperationType.NonQuery, (int?)2)], recorder.Observed);
+	}
+
+	private sealed class RowsRecorder : DataCommandInterceptor
+	{
+		public List<(DataCommandOperationType Operation, int? Rows)> Observed { get; } = [];
+
+		public override ValueTask CommandExecutedAsync(DataCommandContext context, TimeSpan duration, int? rowsAffected, CancellationToken cancellationToken = default)
+		{
+			Observed.Add((context.OperationType, rowsAffected));
+			return ValueTask.CompletedTask;
+		}
 	}
 
 	private sealed class FailureCounter : DataCommandInterceptor
