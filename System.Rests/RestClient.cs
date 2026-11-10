@@ -97,7 +97,6 @@ public partial class RestClient(
 				Attribute = attribute,
 				Message = new(),
 				Request = sendRequest,
-				IsAborted = false,
 				Services = _serviceProvider
 			};
 
@@ -105,18 +104,11 @@ public partial class RestClient(
 				.CreateRequestAsync(requestContext, timeoutCts.Token)
 				.ConfigureAwait(false);
 
-			if (requestContext.IsAborted)
+			if (restRequest.Response is { } intercepted)
 			{
-				// A deliberate client-side cancellation, not a timeout: 499 (client closed request), as System.Net maps an
-				// OperationCanceledException. Not a 408, which a retry policy keyed on 408 would treat as a transient
-				// timeout, and not logged as an error.
-				OperationCanceledException aborted = new("The request was aborted by a request interceptor.");
-				LogRequestAborted(_logger, request.Name);
-				return new RestResponse
-				{
-					Version = httpClient.DefaultRequestVersion,
-					Result = Result.Failure(aborted.GetHttpStatusCode()).WithException(aborted),
-				};
+				// A request interceptor answered in place of the server: nothing is sent.
+				LogRequestShortCircuited(_logger, request.Name);
+				return intercepted;
 			}
 
 			RestLoggingOptions logging = _options.Logging;
@@ -386,8 +378,8 @@ public partial class RestClient(
 	[LoggerMessage(EventId = 9, Level = LogLevel.Warning, Message = "Request {RequestName} timed out in the HTTP stack")]
 	private static partial void LogRequestTimedOut(ILogger logger, Exception exception, string requestName);
 
-	[LoggerMessage(EventId = 8, Level = LogLevel.Debug, Message = "Request {RequestName} was aborted by a request interceptor")]
-	private static partial void LogRequestAborted(ILogger logger, string requestName);
+	[LoggerMessage(EventId = 8, Level = LogLevel.Debug, Message = "Request {RequestName} was answered by a request interceptor")]
+	private static partial void LogRequestShortCircuited(ILogger logger, string requestName);
 
 	[LoggerMessage(EventId = 5, Level = LogLevel.Error, Message = "Request {RequestName} failed with exception")]
 	private static partial void LogRequestFailed(ILogger logger, Exception exception, string requestName);

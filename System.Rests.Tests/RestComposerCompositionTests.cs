@@ -34,7 +34,6 @@ public sealed class RestComposerCompositionTests
             Request = request,
             // The factory seeds RequestUri from the attribute path before running any composer.
             Message = new HttpRequestMessage { RequestUri = new Uri(path, UriKind.RelativeOrAbsolute) },
-            IsAborted = false
         };
     }
 

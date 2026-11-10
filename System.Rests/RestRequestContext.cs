@@ -18,7 +18,7 @@ namespace System.Rests;
 
 /// <summary>
 /// Encapsulates the context for building a REST request: its attribute, the request, the HTTP request message being
-/// built, the abort flag and the caller's services.
+/// built and the caller's services.
 /// </summary>
 public sealed class RestRequestContext
 {
@@ -30,14 +30,6 @@ public sealed class RestRequestContext
 
 	/// <summary>The HTTP request message being built.</summary>
 	public required HttpRequestMessage Message { get; set; }
-
-	/// <summary>
-	/// Gets or sets a value indicating whether the operation has been aborted.
-	/// </summary>
-	/// <remarks>A request interceptor sets it to <see langword="true"/> to stop the pipeline: no later interceptor and no
-	/// composer runs, nothing is sent, and <see cref="RestClient"/> returns a failure with status 499 and an
-	/// <see cref="OperationCanceledException"/>.</remarks>
-	public required bool IsAborted { get; set; }
 
 	/// <summary>
 	/// Gets the services of the caller: the scope that resolved the client, which <see cref="RestClient"/> sets.

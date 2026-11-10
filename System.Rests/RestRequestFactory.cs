@@ -26,12 +26,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace System.Rests;
 
 /// <summary>
-/// Builds the HTTP request message of a REST request: request interceptors, then the request composers, both resolved for
-/// each request from the caller's services (<see cref="RestRequestContext.Services"/>, the scope that resolved the
-/// <see cref="RestClient"/>). Nothing request-dependent is held by the factory, which is registered as a singleton.
+/// Builds the HTTP request message of a REST request: the request composers, then the request interceptors, both
+/// resolved for each request from the caller's services (<see cref="RestRequestContext.Services"/>, the scope that resolved
+/// the <see cref="RestClient"/>). Nothing request-dependent is held by the factory, which is registered as a singleton.
 /// </summary>
-/// <remarks>Interceptors can short-circuit the build by marking the context as aborted. A request with no part to
-/// compose (no parameters, no body) needs no composer.</remarks>
+/// <remarks>An interceptor sees the message as it is sent, and can answer in place of the server by returning a response.
+/// A request with no part to compose (no parameters, no body) needs no composer.</remarks>
 /// <param name="logger">An optional logger; a no-op logger when not specified.</param>
 public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logger = null) : IRestRequestFactory
 {
@@ -46,9 +46,9 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 
 	/// <inheritdoc />
 	/// <remarks>
-	/// <para>The message of the context is configured first (method, URI, Accept), so request interceptors write into the
-	/// message that is sent. Composers then fill it. If an interceptor or a composer fails, the message and any content
-	/// already attached to it are disposed.</para>
+	/// <para>The message of the context is configured first (method, URI, Accept), the composers fill it, it is completed
+	/// (content type, authorization flag), and the request interceptors then see it as it is sent. If a composer or an
+	/// interceptor fails, the message and any content already attached to it are disposed.</para>
 	/// </remarks>
 	/// <exception cref="ArgumentException">The context carries no <see cref="RestRequestContext.Services"/>, or a path
 	/// value is null, empty, "." or "..".</exception>
@@ -72,13 +72,6 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 		try
 		{
 			Configure(context.Message, PlanOf(context));
-
-			await ExecuteRequestInterceptorsAsync(context, services, cancellationToken).ConfigureAwait(false);
-			if (context.IsAborted)
-			{
-				// Owned by the returned request, which the caller disposes; never a shared instance.
-				return new RestRequest { HttpRequestMessage = context.Message };
-			}
 
 			// Resolved from the caller's services: a composer registered as scoped or transient is never shared. Each one is
 			// asked just before it would run, so it sees what the earlier composers wrote.
@@ -106,9 +99,16 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 					"register the composers with AddXRestRequestComposers().");
 			}
 
+			FinalizeHttpRequestMessage(context);
 			cancellationToken.ThrowIfCancellationRequested();
 
-			return new RestRequest { HttpRequestMessage = FinalizeHttpRequestMessage(context) };
+			// Last: an interceptor sees the message as it is sent, and a response it returns is the outcome.
+			RestResponse? response = await ExecuteRequestInterceptorsAsync(context, services, cancellationToken)
+				.ConfigureAwait(false);
+
+			// Owned by the returned request, which the caller disposes; never a shared instance. The context's message, which
+			// an interceptor may have replaced.
+			return new RestRequest { HttpRequestMessage = context.Message, Response = response };
 		}
 		catch
 		{
@@ -163,7 +163,7 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 		}
 	}
 
-	private static HttpRequestMessage FinalizeHttpRequestMessage(RestRequestContext context)
+	private static void FinalizeHttpRequestMessage(RestRequestContext context)
 	{
 		// A placeholder no value replaced would be sent as it is, to a resource the server does not have. Only the
 		// path is checked: a brace in the query or the fragment is data.
@@ -195,7 +195,7 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 		// flagged for RestAuthorizationHandler only when there is no Authorization header to keep.
 		if (!context.Attribute.IsSecured || context.Message.Headers.Authorization?.Parameter is { Length: > 0 })
 		{
-			return context.Message;
+			return;
 		}
 
 		// One boxed value for every secured request, read back by RestAuthorizationHandler (HttpRequestOptions.Set would box
@@ -203,8 +203,6 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 		((IDictionary<string, object?>)context.Message.Options)[RestAuthorizationHandler.IsSecuredKey.Key] = s_secured;
 
 		context.Message.Headers.Authorization ??= new AuthenticationHeaderValue(context.Attribute.Scheme);
-
-		return context.Message;
 	}
 
 	internal static HttpMethod ResolveHttpMethod(RestSettings.Method method) =>
@@ -222,7 +220,7 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 			_ => throw new ArgumentOutOfRangeException(nameof(method), method, "Unsupported HTTP method.")
 		};
 
-	private async ValueTask ExecuteRequestInterceptorsAsync(
+	private async ValueTask<RestResponse?> ExecuteRequestInterceptorsAsync(
 		 RestRequestContext context,
 		 IServiceProvider services,
 		 CancellationToken cancellationToken)
@@ -236,20 +234,18 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 
-			await interceptor
-				.InterceptAsync(context, cancellationToken)
-				.ConfigureAwait(false);
-
-			if (context.IsAborted)
+			if (await interceptor.InterceptAsync(context, cancellationToken).ConfigureAwait(false) is { } response)
 			{
-				// An abort stops the pipeline: no later interceptor runs, nothing is sent.
+				// A response stops the pipeline: no later interceptor runs, nothing is sent.
 				LogInterceptorShortCircuit(_logger, context.Request.Name, interceptor.GetType().Name);
-				break;
+				return response;
 			}
 		}
+
+		return null;
 	}
 
-	[LoggerMessage(EventId = 6, Level = LogLevel.Debug, Message = "Request {RequestName} short-circuited by interceptor {InterceptorType}")]
+	[LoggerMessage(EventId = 6, Level = LogLevel.Debug, Message = "Request {RequestName} answered by interceptor {InterceptorType}")]
 	private static partial void LogInterceptorShortCircuit(ILogger logger, string requestName, string interceptorType);
 
 	// A {placeholder} of a path: a name between braces, without a brace or a slash in it.

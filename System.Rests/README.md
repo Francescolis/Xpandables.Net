@@ -321,7 +321,7 @@ its connection. `IRestClient.HttpClient` exposes the underlying client, owned by
 | `204 No Content`, or an empty body | Success without a value (`GetObjectValue()` is `null`) |
 | A `2xx` whose body is not the declared result (`IRestRequestResult<T>`) | Failure, `502 Bad Gateway`, with the `JsonException` |
 | The server answered with an error status | Failure with that status; the body becomes the failure result (problem details are read) and the `HttpRequestException` message carries at most `Logging.MaxLoggedBodyLength` characters of it |
-| A request interceptor set `IsAborted` | Failure, `499`, with an `OperationCanceledException`; nothing is sent |
+| A request interceptor returned a response | That response; nothing is sent |
 | The client timeout (`RestClientOptions.Timeout`), the `HttpClient.Timeout` (100 s by default) or a handler's `ConnectTimeout`, whichever elapsed first | Failure, `408 Request Timeout`, with a `TimeoutException` naming that timeout |
 | The server could not be reached (DNS, connection, TLS, proxy) | Failure, `503 Service Unavailable`, with the `HttpRequestException` |
 | The exchange failed after the server was reached | Failure, `502 Bad Gateway`, with the `HttpRequestException` |
@@ -387,10 +387,10 @@ read from the network, readable until the response is disposed; a streamed or pa
 
 ## 🔧 Request Composer Pipeline
 
-`RestRequestFactory` builds the message: it sets the method, URI and `Accept` header from the attribute, runs the
-[request interceptors](#-interceptors), then every request composer whose `CanCompose` accepts the request, in
-ascending `Order` (registration order among equals). Each composer is asked just before it would run, so it sees what
-the earlier ones wrote.
+`RestRequestFactory` builds the message: it sets the method, URI and `Accept` header from the attribute, runs every
+request composer whose `CanCompose` accepts the request, in ascending `Order` (registration order among equals),
+completes the message (content type, authorization flag), and runs the [request interceptors](#-interceptors) last.
+Each composer is asked just before it would run, so it sees what the earlier ones wrote.
 
 | Composer | Order | Handles |
 |----------|-------|---------|
@@ -431,7 +431,7 @@ public sealed class TraceparentComposer : IRestRequestComposer
 builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, TraceparentComposer>());
 ```
 
-`RestRequestContext` carries the `Attribute`, the `Request`, the `Message` being built, `IsAborted` and the caller's
+`RestRequestContext` carries the `Attribute`, the `Request`, the `Message` being built and the caller's
 `Services`. An `IRestResponseComposer` has `CanCompose(RestResponseContext)` and `ComposeAsync`; the first registered
 response composer whose `CanCompose` accepts the response composes it, so a custom one registered before
 `AddXRestResponseComposers()` takes precedence. When no response composer accepts the response,
@@ -445,14 +445,14 @@ available to custom ones.
 ## 🪝 Interceptors
 
 ```csharp
-public sealed class CorrelationInterceptor(ICorrelation correlation) : IRestRequestInterceptor
+public sealed class TenantInterceptor(ITenant tenant) : IRestRequestInterceptor
 {
     public int Order => 0;
 
-    public ValueTask InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default)
+    public ValueTask<RestResponse?> InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default)
     {
-        context.Message.Headers.TryAddWithoutValidation("X-Correlation-Id", correlation.Id);
-        return ValueTask.CompletedTask;
+        context.Message.Headers.TryAddWithoutValidation("X-Tenant", tenant.Id);
+        return default;   // null: send the request
     }
 }
 
@@ -463,17 +463,17 @@ public sealed class AuditInterceptor : IRestResponseInterceptor
         => ValueTask.FromResult(response);   // inspect, or return another response
 }
 
-builder.Services.AddXRestRequestInterceptor<CorrelationInterceptor>();
+builder.Services.AddXRestRequestInterceptor<TenantInterceptor>();
 builder.Services.AddXRestResponseInterceptor<AuditInterceptor>();
 ```
 
-- **Request interceptors** run after the method, URI and `Accept` header are set and before the composers, in ascending
-  `Order` (registration order among equals); they write into the message that is sent. Setting
-  `context.IsAborted = true` stops the pipeline: no later interceptor runs, nothing is sent, and the client returns a
-  `499` failure with an `OperationCanceledException`.
+- **Request interceptors** run after the composers, in ascending `Order` (registration order among equals): they see
+  the message as it is sent (final URI, headers, content, the authorization flag) and write into it. Returning a
+  `RestResponse` short-circuits the send: no later interceptor runs, nothing is sent, and `SendAsync` returns that
+  response.
 - **Response interceptors** run after the response composer, in ascending `Order`; each receives the response the
-  previous one returned. They run for every response received from the server, not for a failure the client raises
-  itself (an aborted request, a timeout, a transport exception).
+  previous one returned. They run for every response received from the server, not for a response a request
+  interceptor returned nor for a failure the client raises itself (a timeout, a transport exception).
 - Interceptors are registered as transient and resolved for each request from the caller's services.
 
 `AddXRestAcceptLanguage()` registers `RestAcceptLanguageInterceptor`, which sends `CultureInfo.CurrentUICulture` as the
@@ -741,13 +741,13 @@ An open circuit surfaces as a `503` failure, a per-attempt timeout as a `504`, a
 | 6 / 7 | `Logging.LogLevel` | Request / response body (opt-in) |
 | 4 / 9 | Warning | Request timed out (the client's `Timeout` / the HTTP stack's timeout) |
 | 5 | Error | Request failed with an exception |
-| 8 | Debug | Request aborted by a request interceptor |
+| 8 | Debug | Request answered by a request interceptor |
 
 `Logging.EnableLogging = false` silences these entries. Bodies are logged only with `Logging.LogRequestBody`
 / `Logging.LogResponseBody`, only when the logger is enabled at that level, truncated to
 `Logging.MaxLoggedBodyLength`. A request body of unknown length (a non-seekable stream, for example) or that
 cannot be rewound, a streamed response and a binary response are never read for a log. `RestRequestFactory`
-logs, at `Debug`, the interceptor that short-circuited a request.
+logs, at `Debug`, the interceptor that answered a request.
 
 ---
 
@@ -777,7 +777,7 @@ builder.Services
     .AddXJsonSerializerContext()
     .AddXRestRequestComposers()
     .AddXRestResponseComposers()
-    .AddXRestRequestInterceptor<CorrelationInterceptor>()
+    .AddXRestRequestInterceptor<TenantInterceptor>()
     .AddXRestAcceptLanguage();
 
 // A typed client with its own interface, returning the IHttpClientBuilder for further configuration

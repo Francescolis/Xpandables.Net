@@ -478,7 +478,6 @@ internal static class Program
 				BodyFormat = RestSettings.BodyFormat.String
 			},
 			Message = new HttpRequestMessage(),
-			IsAborted = false
 		};
 
 		await new RestStringComposer(new ProbeSerializerContext())
@@ -495,7 +494,6 @@ internal static class Program
 			Request = patchRequest,
 			Attribute = new RestPatchAttribute("/probe"),
 			Message = new HttpRequestMessage(),
-			IsAborted = false
 		};
 
 		await new RestPatchComposer(new ProbeSerializerContext()).ComposeAsync(patchContext).ConfigureAwait(false);

@@ -170,11 +170,11 @@ public sealed class RestClientIsolationTests
 	/// </summary>
 	public sealed class UserHeaderInterceptor(CurrentUser user) : IRestRequestInterceptor
 	{
-		public ValueTask InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default)
+		public ValueTask<RestResponse?> InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default)
 		{
 			ArgumentNullException.ThrowIfNull(context);
 			context.Message.Headers.TryAddWithoutValidation("X-User", user.Id);
-			return ValueTask.CompletedTask;
+			return default;
 		}
 	}
 

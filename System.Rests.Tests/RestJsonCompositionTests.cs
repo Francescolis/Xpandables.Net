@@ -126,7 +126,6 @@ public sealed class RestJsonCompositionTests
             Request = request,
             Attribute = new RestPatchAttribute("/test"),
             Message = new HttpRequestMessage(),
-            IsAborted = false
         };
     }
 
@@ -140,7 +139,6 @@ public sealed class RestJsonCompositionTests
                 BodyFormat = RestSettings.BodyFormat.String
             },
             Message = new HttpRequestMessage(),
-            IsAborted = false
         };
 }
 

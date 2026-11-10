@@ -20,11 +20,10 @@ namespace System.Rests;
 /// Defines a contract for intercepting REST requests before they are sent.
 /// </summary>
 /// <remarks>
-/// Implement this interface to modify or inspect requests before they are sent to the server.
-/// Common use cases include adding headers, logging, modifying the request body, or short-circuiting requests.
-/// Interceptors run before the composers, in ascending <see cref="Order"/> (registration order among equals). Setting
-/// <see cref="RestRequestContext.IsAborted"/> stops the pipeline: no later interceptor runs, nothing is sent, and the
-/// client returns a failed response with status 499 and an <see cref="OperationCanceledException"/>.
+/// An interceptor runs after the request composers and after the request is flagged for authorization: it sees the
+/// message as it is sent (URI, headers, content). Interceptors run in ascending <see cref="Order"/> (registration order
+/// among equals). Returning a <see cref="RestResponse"/> short-circuits the send: no later interceptor runs, nothing is
+/// sent, and the client returns that response. Returning <see langword="null"/> lets the request go on.
 /// </remarks>
 public interface IRestRequestInterceptor
 {
@@ -39,8 +38,8 @@ public interface IRestRequestInterceptor
     /// </summary>
     /// <param name="context">The request context containing the HTTP request message and metadata.</param>
     /// <param name="cancellationToken">A cancellation token to observe.</param>
-    /// <returns>A task that completes when the interception is done.</returns>
-    ValueTask InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default);
+    /// <returns>A response to return instead of sending the request, or <see langword="null"/> to send it.</returns>
+    ValueTask<RestResponse?> InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default);
 }
 
 /// <summary>

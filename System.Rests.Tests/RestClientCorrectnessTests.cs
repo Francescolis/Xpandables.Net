@@ -436,7 +436,7 @@ public sealed partial class RestClientCorrectnessTests
 	{
 		public UnbuildableInterceptor() => throw new InvalidOperationException("The interceptor cannot be built here.");
 
-		public ValueTask InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+		public ValueTask<RestResponse?> InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default) => default;
 	}
 
 	[Fact] // two bodies cannot both be sent: the string body replaced the patch without a word
@@ -570,11 +570,11 @@ public sealed partial class RestClientCorrectnessTests
 
 	public sealed class MarkingInterceptor : IRestRequestInterceptor
 	{
-		public ValueTask InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default)
+		public ValueTask<RestResponse?> InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default)
 		{
 			ArgumentNullException.ThrowIfNull(context);
 			context.Message.Headers.TryAddWithoutValidation("X-Marked", "1");
-			return ValueTask.CompletedTask;
+			return default;
 		}
 	}
 

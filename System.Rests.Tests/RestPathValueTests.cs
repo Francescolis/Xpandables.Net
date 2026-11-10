@@ -130,7 +130,6 @@ public sealed class RestPathValueTests
 		Attribute = attribute,
 		Request = request,
 		Message = new HttpRequestMessage(),
-		IsAborted = false,
 		Services = services,
 	};
 

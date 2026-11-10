@@ -186,7 +186,7 @@ public sealed class RestRegistrationTests
 
 	private sealed class NoOpRequestInterceptor : IRestRequestInterceptor
 	{
-		public ValueTask InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default) => default;
+		public ValueTask<RestResponse?> InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default) => default;
 	}
 
 	private sealed class NoOpResponseInterceptor : IRestResponseInterceptor

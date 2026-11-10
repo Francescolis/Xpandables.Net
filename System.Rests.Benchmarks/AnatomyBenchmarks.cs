@@ -69,7 +69,6 @@ public class AnatomyBenchmarks
 			Attribute = _attributes.GetRestAttribute(_request, _provider),
 			Message = new(),
 			Request = _request,
-			IsAborted = false,
 			Services = _provider,
 		};
 		using RestRequest request = await _requests.CreateRequestAsync(context).ConfigureAwait(false);
