@@ -29,8 +29,9 @@ public sealed class PagedJsonReaderOptions
 
 	/// <summary>
 	/// Gets the largest header, in bytes, the reader accepts: everything before the <c>items</c> array (the pagination and any
-	/// other root property), or the whole body when it has no items. A longer header is a <see cref="JsonException"/>, raised
-	/// once that many bytes are read without the header ending. 1 MiB by default.
+	/// other root property), or the whole body when it has no items. It is counted from the start of the body (a UTF-8 byte
+	/// order mark excluded) to the start of the items array. A longer header is a <see cref="JsonException"/>, raised once
+	/// that many bytes are read without the header ending. 1 MiB by default.
 	/// </summary>
 	/// <exception cref="ArgumentOutOfRangeException">The value is zero or negative.</exception>
 	public int MaxHeaderBytes

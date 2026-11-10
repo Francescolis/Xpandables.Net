@@ -435,12 +435,13 @@ IAsyncPagedEnumerable<Order?> fromArray = JsonSerializer.DeserializeAsyncPagedEn
   example `HttpContext.Request.BodyReader`): the caller completes it.
 - **Format.** The body is the wire format above: `pagination` is optional and comes before `items`; `items` comes last.
   Other root properties before `items` are skipped, whatever their value; `pagination` and `items` are matched in any
-  casing. With `topLevelValues: true`, a root array is read as the items (pagination `Pagination.Empty`). A UTF-8 byte
-  order mark is skipped. The header — everything before the opening bracket of `items`, or the whole body without
-  items — is read once, under the sequence's creation token, by whichever consumer asks first, so requesting the
-  pagination never consumes the items; it is at most `PagedJsonReaderOptions.MaxHeaderBytes` long (1 MiB by default), a
-  longer one is a `JsonException` raised once that many bytes are read. The items array is then read by
-  `JsonSerializer.DeserializeAsyncEnumerable`, in one pass, with the options of the item metadata. The header and the
+  casing (an escaped name too). With `topLevelValues: true`, a root array is read as the items (pagination
+  `Pagination.Empty`). A UTF-8 byte order mark is skipped. The header — everything before the opening bracket of
+  `items`, or the whole body without items — is read once, under the sequence's creation token, by whichever consumer asks
+  first, so requesting the pagination never consumes the items; it is counted from the start of the body (a UTF-8 byte
+  order mark excluded) to the start of the items array, and is at most `PagedJsonReaderOptions.MaxHeaderBytes` long (1
+  MiB by default); a longer one is a `JsonException` raised once that many bytes are read. The items array is then read
+  by `JsonSerializer.DeserializeAsyncEnumerable`, in one pass, with the options of the item metadata. The header and the
   closing brace allow no comments.
 - **Single pass.** The items can be enumerated once (the input is a stream): a second enumeration throws
   `InvalidOperationException` (`MaterializeAsync` reads them into memory first), unless it reports the kept failure of
@@ -472,8 +473,8 @@ Pagination pagination = await orders.GetPaginationAsync();
 await foreach (Order? order in orders) { /* … */ }
 ```
 
-`ReadFromJsonAsAsyncPagedEnumerable(jsonTypeInfo | context, strategy, readerOptions, ct)` returns a deferred sequence: the content
-stream is opened on first use and shared by every `WithStrategy` view (pagination from one view, the items from
+`ReadFromJsonAsAsyncPagedEnumerable(jsonTypeInfo | context, strategy, readerOptions, ct)` returns a deferred sequence:
+the content stream is opened on first use and shared by every `WithStrategy` view (pagination from one view, the items from
 another), and the items can be enumerated once across them. A non-UTF-8 `charset` in `Content-Type` is transcoded to
 UTF-8; an unknown charset throws `InvalidOperationException` on first use (the first pagination request or
 enumeration), not when the method is called. Disposing the sequence (or any view) releases the response body.

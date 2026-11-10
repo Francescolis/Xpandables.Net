@@ -34,13 +34,13 @@ public sealed class PagedJsonReaderHardeningTests
 	[Theory] // the header is the bytes before the items array: exactly the limit is accepted, one more is refused
 	[InlineData(0, true)]
 	[InlineData(1, false)]
-	public async Task HeaderOfExactlyTheLimit_IsAccepted(int excess, bool accepted)
+	public async Task Header_AtTheLimit_IsAccepted_OneByteMore_IsRefused(int excess, bool accepted)
 	{
 		const string Prefix = "{\"meta\":\"";
 		const string Suffix = "\",\"items\":";
-		int limit = 200;
-		string body = Prefix + new string('x', limit - Prefix.Length - Suffix.Length + excess) + Suffix + "[1]}";
-		IAsyncPagedEnumerable<int> sut = Read(body, new PagedJsonReaderOptions { MaxHeaderBytes = limit });
+		const int Limit = 200;
+		string body = Prefix + new string('x', Limit - Prefix.Length - Suffix.Length + excess) + Suffix + "[1]}";
+		IAsyncPagedEnumerable<int> sut = Read(body, new PagedJsonReaderOptions { MaxHeaderBytes = Limit });
 
 		if (accepted)
 		{
@@ -78,7 +78,8 @@ public sealed class PagedJsonReaderHardeningTests
 	[Theory]
 	[InlineData("{\"Pagination\":{\"totalCount\":2},\"Items\":[1,2]}")]
 	[InlineData("{\"PAGINATION\":{\"totalCount\":2},\"ITEMS\":[1,2]}")]
-	[InlineData("{\"pagin\u0061tion\":{\"totalCount\":2},\"it\u0065ms\":[1,2]}")]
+	[InlineData("{\"pagin\\u0061tion\":{\"totalCount\":2},\"it\\u0065ms\":[1,2]}")]
+	[InlineData("{\"\\u0050agination\":{\"totalCount\":2},\"\\u0049TEMS\":[1,2]}")]
 	public async Task PaginationAndItems_AreMatchedInAnyCasing(string body)
 	{
 		IAsyncPagedEnumerable<int> sut = Read(body);
