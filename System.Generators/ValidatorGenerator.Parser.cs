@@ -137,7 +137,9 @@ public sealed partial class ValidatorGenerator
 				{
 					if (generic)
 					{
+						// XVA002 advises registering its closed forms by hand: the types it validates count for XVA004.
 						diagnostics.Add(DiagnosticInfo.Create(GenericNotRegistered, location, name));
+						validators.AddRange(Hand(type, contracts));
 					}
 					else if (notRegistered is not null)
 					{
@@ -197,20 +199,33 @@ public sealed partial class ValidatorGenerator
 				return null;
 			}
 
-			string implementation = type.ToDisplayString(NameFormat);
-			ValidatorClassModel[] validators = [.. type.AllInterfaces
+			// A composite is left out like on the main path: it does not validate a type by itself.
+			if (compilation.GetTypeByMetadataName(CompositeValidatorName) is { } compositeContract
+				&& type.AllInterfaces.Any(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, compositeContract)))
+			{
+				return null;
+			}
+
+			ValidatorClassModel[] validators = [.. Hand(type, [.. type.AllInterfaces
 				.Where(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, validatorContract)
-					&& contract.TypeArguments[0] is not ITypeParameterSymbol)
-				.Select(contract => new ValidatorClassModel(
-					contract.TypeArguments[0].ToDisplayString(NameFormat),
-					implementation,
-					default,
-					ReplacesAttributes: Replaces(type),
-					Registered: false))];
+					&& contract.TypeArguments[0] is not ITypeParameterSymbol)])];
 
 			return validators.Length == 0
 				? null
 				: new TypeModel(null, validators.ToEquatableArray(), default, null, null);
+		}
+
+		/// <summary>The models of a validator registered by hand, not by generated code: they only tell which types it validates.</summary>
+		private static IEnumerable<ValidatorClassModel> Hand(INamedTypeSymbol type, INamedTypeSymbol[] contracts)
+		{
+			string implementation = type.ToDisplayString(NameFormat);
+			bool replaces = Replaces(type);
+			return contracts.Select(contract => new ValidatorClassModel(
+				contract.TypeArguments[0].ToDisplayString(NameFormat),
+				implementation,
+				default,
+				ReplacesAttributes: replaces,
+				Registered: false));
 		}
 
 		private const string InaccessibleReason = "it is not accessible from generated code; make it internal or public";

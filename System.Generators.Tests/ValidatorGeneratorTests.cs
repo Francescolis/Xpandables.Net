@@ -503,6 +503,85 @@ public sealed class ValidatorGeneratorTests
 			""", "App");
 
 		Assert.Contains(run.Result.Diagnostics, d => d.Id == "XVA002" && d.GetMessage().Contains("AnyRule", StringComparison.Ordinal));
+		Assert.DoesNotContain(run.Result.Diagnostics, d => d.Id == "XVA004");
+	}
+
+	[Fact]
+	public void GenericValidatorWithAClosedContract_ReportsXVA002Only()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation;
+
+			public sealed class AnyRule<T> : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		Assert.Contains(run.Result.Diagnostics, d => d.Id == "XVA002");
+		Assert.DoesNotContain(run.Result.Diagnostics, d => d.Id == "XVA004");
+	}
+
+	[Fact]
+	public void ExcludedCompositeValidator_DoesNotCountAsValidating()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class ExcludeFromRegistrationAttribute : System.Attribute;
+
+			public sealed class Order : IRequiresValidation;
+
+			[ExcludeFromRegistration]
+			public sealed class Composite : ICompositeValidator<Order>
+			{
+				public IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		Assert.Single(run.Result.Diagnostics, d => d.Id == "XVA004");
+	}
+
+	[Fact]
+	public void RuleLessGenericType_DoesNotReportXVA004()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Box<T> : IRequiresValidation;
+			""", "App");
+
+		Assert.DoesNotContain(run.Result.Diagnostics, d => d.Id == "XVA004");
+	}
+
+	[Fact]
+	public void RuleLessPrivateNestedType_DoesNotReportXVA004()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public static class Holder
+			{
+				private sealed class Hidden : IRequiresValidation;
+			}
+			""", "App");
+
+		Assert.DoesNotContain(run.Result.Diagnostics, d => d.Id == "XVA004");
+	}
+
+	[Fact]
+	public void PositionalRecordParameterAttribute_ReportsXVA004WithThePropertyHint()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed record R([Required] string Name) : IRequiresValidation;
+			""", "App");
+
+		Diagnostic diagnostic = Assert.Single(run.Result.Diagnostics, d => d.Id == "XVA004");
+		Assert.Contains("[property:", diagnostic.GetMessage(), StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -773,6 +852,18 @@ public sealed class ValidatorGeneratorTests
 			public sealed class BareRule : Validator<Bare>
 			{
 				public override IReadOnlyCollection<ValidationResult> Validate(Bare instance) => [];
+			}
+
+			public sealed class Box<T> : IRequiresValidation;
+
+			public sealed class ExcludeFromRegistrationAttribute : System.Attribute;
+
+			public sealed class Plain : IRequiresValidation;
+
+			[ExcludeFromRegistration]
+			public sealed class PlainRules : Validator<Plain>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Plain instance) => [];
 			}
 			""", "App");
 		GeneratorDriver driver = CSharpGeneratorDriver.Create(
