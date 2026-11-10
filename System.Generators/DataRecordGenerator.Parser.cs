@@ -32,6 +32,7 @@ public sealed partial class DataRecordGenerator
 		private const string ConcurrencyCheckAttribute = "System.ComponentModel.DataAnnotations.ConcurrencyCheckAttribute";
 		private const string TableAttribute = "System.ComponentModel.DataAnnotations.Schema.TableAttribute";
 		private const string ColumnAttribute = "System.ComponentModel.DataAnnotations.Schema.ColumnAttribute";
+		private const string UnicodeAttribute = "Microsoft.EntityFrameworkCore.UnicodeAttribute";
 		private const string NotMappedAttribute = "System.ComponentModel.DataAnnotations.Schema.NotMappedAttribute";
 		private const string DatabaseGeneratedAttribute = "System.ComponentModel.DataAnnotations.Schema.DatabaseGeneratedAttribute";
 		private const string MaybeNullAttribute = "System.Diagnostics.CodeAnalysis.MaybeNullAttribute";
@@ -325,7 +326,10 @@ public sealed partial class DataRecordGenerator
 					IsVersion: isVersion,
 					Setter: setter,
 					DeclaringType: property.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					Value: value));
+					Value: value,
+					IsUnicode: !(FindAttribute(property, UnicodeAttribute) is { } unicode
+						&& unicode.ConstructorArguments.Length == 1
+						&& unicode.ConstructorArguments[0].Value is false)));
 			}
 
 			return columns;

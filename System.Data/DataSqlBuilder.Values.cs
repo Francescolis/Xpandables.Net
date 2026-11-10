@@ -81,7 +81,8 @@ public partial class DataSqlBuilder
 			Name = name,
 			Type = enumAsText ? typeof(string) : valueType,
 			ArgumentIndex = slot,
-			ArgumentTransform = transform
+			ArgumentTransform = transform,
+			DbType = targetColumn is { IsAnsi: true } && (enumAsText || valueType == typeof(string)) ? DbType.AnsiString : null,
 		});
 	}
 
@@ -124,7 +125,8 @@ public partial class DataSqlBuilder
 		{
 			Name = name,
 			Value = value,
-			Type = value?.GetType().IsEnum == true ? value.GetType() : null
+			Type = value?.GetType().IsEnum == true ? value.GetType() : null,
+			DbType = column is { IsAnsi: true } && value is string ? DbType.AnsiString : null,
 		};
 	}
 

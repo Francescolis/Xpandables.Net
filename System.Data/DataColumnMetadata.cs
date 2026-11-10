@@ -28,6 +28,7 @@ namespace System.Data;
 /// <param name="CanWrite">Whether a row reader can assign the property.</param>
 /// <param name="ValueType">The data value (<see cref="DataValueAttribute"/>) the property holds, stored as <paramref name="ClrType"/>;
 /// <see langword="null"/> for a scalar property.</param>
+/// <param name="IsUnicode">Whether a string column stores Unicode text: <see langword="false"/> for a property marked <c>[Unicode(false)]</c>.</param>
 public sealed record DataColumnMetadata(
 	string PropertyName,
 	string ColumnName,
@@ -38,7 +39,8 @@ public sealed record DataColumnMetadata(
 	DataColumnGeneration Generation,
 	bool IsConcurrencyToken,
 	bool CanWrite,
-	Type? ValueType = null);
+	Type? ValueType = null,
+	bool IsUnicode = true);
 
 /// <summary>How the database generates a column's value.</summary>
 public enum DataColumnGeneration

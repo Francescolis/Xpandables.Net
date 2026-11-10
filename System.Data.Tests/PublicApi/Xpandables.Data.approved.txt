@@ -322,7 +322,7 @@ namespace System.Data
     }
     public sealed class DataColumnMetadata : System.IEquatable<System.Data.DataColumnMetadata>
     {
-        public DataColumnMetadata(string PropertyName, string ColumnName, System.Type ClrType, string? SqlTypeName, bool IsNullable, bool IsKey, System.Data.DataColumnGeneration Generation, bool IsConcurrencyToken, bool CanWrite, System.Type? ValueType = null) { }
+        public DataColumnMetadata(string PropertyName, string ColumnName, System.Type ClrType, string? SqlTypeName, bool IsNullable, bool IsKey, System.Data.DataColumnGeneration Generation, bool IsConcurrencyToken, bool CanWrite, System.Type? ValueType = null, bool IsUnicode = true) { }
         public bool CanWrite { get; init; }
         public System.Type ClrType { get; init; }
         public string ColumnName { get; init; }
@@ -330,6 +330,7 @@ namespace System.Data
         public bool IsConcurrencyToken { get; init; }
         public bool IsKey { get; init; }
         public bool IsNullable { get; init; }
+        public bool IsUnicode { get; init; }
         public string PropertyName { get; init; }
         public string? SqlTypeName { get; init; }
         public System.Type? ValueType { get; init; }
@@ -1581,6 +1582,7 @@ namespace System.Data
         public System.Func<System.Collections.Generic.IReadOnlyList<object?>, object?>? ArgumentTransform { get; init; }
         public System.Action<System.Data.Common.DbParameter>? Configure { get; init; }
         public System.Action<System.Data.Common.DbParameter, string>? ConfigureTableValued { get; init; }
+        public System.Data.DbType? DbType { get; init; }
         public System.Data.ParameterDirection Direction { get; init; }
         public System.Type? ElementType { get; init; }
         public bool IsArgument { get; }

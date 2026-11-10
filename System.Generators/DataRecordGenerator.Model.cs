@@ -64,6 +64,7 @@ public sealed partial class DataRecordGenerator
 	/// <param name="Setter">How the reader assigns the property.</param>
 	/// <param name="DeclaringType">The type that declares the property, fully qualified (the target of an unsafe accessor).</param>
 	/// <param name="Value">The data value the property holds, or <see langword="null"/> for a scalar property.</param>
+	/// <param name="IsUnicode">False for a property marked <c>[Unicode(false)]</c>.</param>
 	private sealed record ColumnModel(
 		string PropertyName,
 		string ColumnName,
@@ -76,7 +77,8 @@ public sealed partial class DataRecordGenerator
 		bool IsVersion,
 		SetterKind Setter,
 		string DeclaringType,
-		ValueColumnModel? Value = null)
+		ValueColumnModel? Value = null,
+		bool IsUnicode = true)
 	{
 		/// <summary>The CLR type of the column: the property type, or the primitive of a data value.</summary>
 		public string ColumnTypeName => Value?.ColumnTypeName ?? TypeName;

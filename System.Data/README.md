@@ -517,6 +517,11 @@ public sealed class Account
 
 The SQL builder uses this metadata consistently for predicates, joins, inserts, updates, and `Contains` values.
 
+`DateOnly` binds as `date` and `TimeOnly` as `time` (Oracle: `DATE` and `INTERVAL DAY TO SECOND`). A string property whose
+`[Column(TypeName = …)]` starts with `varchar` or `char`, or marked `[Unicode(false)]`, binds as a single-byte string, so
+SQL Server compares it with its `varchar` index instead of converting every row. SQL Server string parameters have a
+fixed size (4000, 8000 single-byte, or max), so one plan serves every value length.
+
 A row maps to a scalar (primitives, enums, `string`, `decimal`, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`, `byte[]`, `Int128`, `UInt128`, `Half`, and their nullable forms) or to a data record whose constructor parameters and writable properties match the columns; a `NULL` column leaves the property's initial value. A result type that receives no column throws `InvalidOperationException`; a `NULL` for a non-nullable value-type constructor parameter, and any value that cannot be converted, throw `InvalidCastException`.
 
 ## Repository Operations

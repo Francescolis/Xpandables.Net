@@ -38,7 +38,8 @@ internal sealed record TableBinding(Type EntityType, string Alias, IReadOnlyDict
 /// <see cref="NullSemantics.CSharp"/>. Defaults to <see langword="true"/>, which over-expands
 /// comparisons rather than silently dropping rows.</param>
 /// <param name="ValueType">The data value the property holds, or <see langword="null"/>.</param>
-internal sealed record ColumnBinding(string Name, Type ClrType, string? SqlTypeName, bool IsNullable = true, Type? ValueType = null)
+/// <param name="IsAnsi">Whether a string column stores single-byte text: its values bind as <see cref="DbType.AnsiString"/>.</param>
+internal sealed record ColumnBinding(string Name, Type ClrType, string? SqlTypeName, bool IsNullable = true, Type? ValueType = null, bool IsAnsi = false)
 {
 	/// <summary>The column's type without its nullable wrapper.</summary>
 	public Type UnderlyingType { get; } = Nullable.GetUnderlyingType(ClrType) ?? ClrType;
@@ -87,11 +88,18 @@ public partial class DataSqlBuilder
 		var mappings = new Dictionary<string, ColumnBinding>();
 		foreach (DataColumnMetadata column in DataRecords.Get(type).Columns)
 		{
-			mappings[column.PropertyName] = new(column.ColumnName, column.ClrType, column.SqlTypeName, column.IsNullable, column.ValueType);
+			mappings[column.PropertyName] = new(column.ColumnName, column.ClrType, column.SqlTypeName, column.IsNullable, column.ValueType, IsAnsi(column));
 		}
 
 		return mappings;
 	}
+
+	/// <summary>A string column stored as single-byte text: <c>varchar</c>/<c>char</c> by its <c>[Column(TypeName)]</c>, or <c>[Unicode(false)]</c>.</summary>
+	private static bool IsAnsi(DataColumnMetadata column) =>
+		column.ClrType == typeof(string)
+		&& (!column.IsUnicode
+			|| (column.SqlTypeName?.TrimStart() is { } type
+				&& (type.StartsWith("varchar", StringComparison.OrdinalIgnoreCase) || type.StartsWith("char", StringComparison.OrdinalIgnoreCase))));
 
 	private static IReadOnlyDictionary<string, ColumnBinding> GetColumnBindingsForType(Type entityType)
 	{

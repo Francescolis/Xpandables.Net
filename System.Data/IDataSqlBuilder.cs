@@ -94,6 +94,13 @@ public readonly record struct SqlParameter
 	public Type? Type { get; init; }
 
 	/// <summary>
+	/// Gets the <see cref="System.Data.DbType"/> the parameter is bound with, before the one <see cref="Type"/> or the value
+	/// implies: <see cref="System.Data.DbType.AnsiString"/> for a <c>varchar</c> column, for instance. <see langword="null"/> (the
+	/// default) lets the type decide.
+	/// </summary>
+	public DbType? DbType { get; init; }
+
+	/// <summary>
 	/// Gets the parameter direction (Input, Output, InputOutput, or ReturnValue).
 	/// Defaults to <see cref="ParameterDirection.Input"/>.
 	/// </summary>
@@ -295,6 +302,8 @@ internal static class SqlParameterTypeMapperFactory
 		KeyValuePair.Create(typeof(DateTime), DbType.DateTime2),
 		KeyValuePair.Create(typeof(DateTimeOffset), DbType.DateTimeOffset),
 		KeyValuePair.Create(typeof(TimeSpan), DbType.Time),
+		KeyValuePair.Create(typeof(DateOnly), DbType.Date),
+		KeyValuePair.Create(typeof(TimeOnly), DbType.Time),
 	]));
 
 	/// <summary>PostgreSQL parameter type mapping.</summary>
@@ -319,6 +328,8 @@ internal static class SqlParameterTypeMapperFactory
 		KeyValuePair.Create(typeof(DateTime), DbType.DateTime),
 		KeyValuePair.Create(typeof(DateTimeOffset), DbType.DateTimeOffset),
 		KeyValuePair.Create(typeof(TimeSpan), DbType.Time),
+		KeyValuePair.Create(typeof(DateOnly), DbType.Date),
+		KeyValuePair.Create(typeof(TimeOnly), DbType.Time),
 	]));
 
 	/// <summary>MySQL parameter type mapping.</summary>
@@ -343,6 +354,8 @@ internal static class SqlParameterTypeMapperFactory
 		KeyValuePair.Create(typeof(DateTime), DbType.DateTime),
 		KeyValuePair.Create(typeof(DateTimeOffset), DbType.DateTime),
 		KeyValuePair.Create(typeof(TimeSpan), DbType.Time),
+		KeyValuePair.Create(typeof(DateOnly), DbType.Date),
+		KeyValuePair.Create(typeof(TimeOnly), DbType.Time),
 	]));
 
 	/// <summary>Oracle Database (PL/SQL) parameter type mapping.</summary>
@@ -366,7 +379,7 @@ internal static class SqlParameterTypeMapperFactory
 		KeyValuePair.Create(typeof(Guid), DbType.Binary),
 		KeyValuePair.Create(typeof(DateTime), DbType.DateTime),
 		KeyValuePair.Create(typeof(DateTimeOffset), DbType.DateTimeOffset),
-		KeyValuePair.Create(typeof(TimeSpan), DbType.Decimal),
+		KeyValuePair.Create(typeof(DateOnly), DbType.Date),
 	]));
 
 	/// <summary>SQLite parameter type mapping.</summary>
@@ -391,6 +404,8 @@ internal static class SqlParameterTypeMapperFactory
 		KeyValuePair.Create(typeof(DateTime), DbType.String),
 		KeyValuePair.Create(typeof(DateTimeOffset), DbType.String),
 		KeyValuePair.Create(typeof(TimeSpan), DbType.String),
+		KeyValuePair.Create(typeof(DateOnly), DbType.Date),
+		KeyValuePair.Create(typeof(TimeOnly), DbType.Time),
 	]));
 
 	/// <summary>

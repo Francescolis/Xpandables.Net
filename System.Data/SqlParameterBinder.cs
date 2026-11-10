@@ -139,18 +139,18 @@ internal static class SqlParameterBinder
 		// The value's type is read once: it decides the unwrapping and, without a declared type, the DbType.
 		object value = UnwrapValue(param.Value, out Type? valueType) ?? DBNull.Value;
 
-		// ODP.NET has no Guid (its Value setter rejects one): RAW(16) holds Guid.ToByteArray(), which the reader turns
-		// back into the Guid.
-		dbParam.Value = dialect == SqlDialect.Oracle && value is Guid guid ? guid.ToByteArray() : value;
+		dbParam.Value = dialect == SqlDialect.Oracle ? OracleValue(value) : value;
 
-		// Determine DbType
-		if (param.Type is not null)
+		// An explicit DbType first, then the declared type, then the value's. ODP.NET binds INTERVAL DAY TO SECOND from a
+		// TimeSpan only when no DbType is set: no DbType names it.
+		DbType? dbType = param.DbType
+			?? (dialect == SqlDialect.Oracle && dbParam.Value is TimeSpan ? null
+				: param.Type is not null ? typeMapper.MapClrTypeToDbType(param.Type)
+				: valueType is not null ? typeMapper.MapClrTypeToDbType(valueType)
+				: null);
+		if (dbType is DbType known)
 		{
-			dbParam.DbType = typeMapper.MapClrTypeToDbType(param.Type);
-		}
-		else if (valueType is not null)
-		{
-			dbParam.DbType = typeMapper.MapClrTypeToDbType(valueType);
+			dbParam.DbType = known;
 		}
 
 		// Npgsql maps DbType.DateTime to timestamptz, which accepts only UTC values, and DbType.DateTime2 to timestamp,
@@ -176,9 +176,30 @@ internal static class SqlParameterBinder
 			dbParam.Scale = param.Scale;
 		}
 
+		// SQL Server caches a plan per parameter size: a string gets its type's longest in-row size, 4000 (8000 single-byte),
+		// or -1 (max) beyond it, so the plans do not multiply with the lengths of the values.
+		if (dialect == SqlDialect.SqlServer && param.Size == 0 && dbParam.Value is string text)
+		{
+			int limit = dbParam.DbType is DbType.AnsiString or DbType.AnsiStringFixedLength ? 8000 : 4000;
+			dbParam.Size = text.Length <= limit ? limit : -1;
+		}
+
 		param.Configure?.Invoke(dbParam);
 		target.Add(dbParam);
 	}
+
+	/// <summary>
+	/// The value ODP.NET binds: it has no <see cref="Guid"/> (RAW(16) holds <see cref="Guid.ToByteArray()"/>, which the reader
+	/// turns back into the Guid), binds a <see cref="DateOnly"/> as the DATE at midnight, and a <see cref="TimeOnly"/> as the
+	/// INTERVAL DAY TO SECOND a <see cref="TimeSpan"/> binds to.
+	/// </summary>
+	private static object OracleValue(object value) => value switch
+	{
+		Guid guid => guid.ToByteArray(),
+		DateOnly date => date.ToDateTime(TimeOnly.MinValue),
+		TimeOnly time => time.ToTimeSpan(),
+		_ => value,
+	};
 
 	/// <summary>
 	/// Binds a set-valued parameter as a provider array or a table-valued parameter.
