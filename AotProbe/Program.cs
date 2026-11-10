@@ -866,6 +866,29 @@ internal static class Program
 		// (product.Price > 15) OR doc.Id = 1: both terms must survive the merge.
 		Require(joinedDocs is [{ Id: 1 }, { Id: 2, Title: "two" }], $"joined query ({string.Join(", ", joinedDocs.Select(doc => doc.Id))})");
 
+		// Several result sets of one raw command, read in order; then a command with its rows affected; SQLite has no procedures.
+		await using (DataResultSets sets = await docs.QueryMultipleAsync(DataCommand.Text("SELECT 1 AS Id; SELECT 2 AS Id")).ConfigureAwait(false))
+		{
+			Require((await sets.ReadAsync(reader => reader.GetInt64(0)).ConfigureAwait(false)).Single() == 1, "multiple: first set");
+			Require((await sets.ReadAsync(reader => reader.GetInt64(0)).ConfigureAwait(false)).Single() == 2, "multiple: second set");
+			_ = await sets.CompleteAsync().ConfigureAwait(false);
+		}
+
+		DataCommandResult executed = await docs.ExecuteAsync(DataCommand.Text("CREATE TABLE ProbeCommand (Id INTEGER)")).ConfigureAwait(false);
+		Require(executed.RowsAffected >= -1, "execute: data command");
+
+		bool procedureRefused = false;
+		try
+		{
+			_ = await docs.ExecuteProcedureAsync("probe").ConfigureAwait(false);
+		}
+		catch (NotSupportedException)
+		{
+			procedureRefused = true;
+		}
+
+		Require(procedureRefused, "procedure: not supported on SQLite");
+
 		// A joined transaction: a participant shares the outer transaction; a savepoint of the outer transaction, taken
 		// while the participant is open, rolls back its insert; the participant's commit does nothing and the outer
 		// commit keeps the rest.
