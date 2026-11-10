@@ -930,6 +930,20 @@ internal static class Program
 			}
 		}
 
+		// A row-locking read inside a transaction, filtered on the database's clock.
+		await using (IDataTransaction locking = await unitOfWork.BeginTransactionAsync().ConfigureAwait(false))
+		{
+			List<ProbeProduct> claimed = await products
+				.QueryAsync(DataQuery.For<ProbeProduct>()
+					.Where(product => product.Id == 1 && DataFunctions.UtcNow() > new DateTime(2000, 1, 1))
+					.ForUpdateSkipLocked()
+					.Build())
+				.ToListAsync()
+				.ConfigureAwait(false);
+			Require(claimed is [{ Id: 1 }], "row lock and database time");
+			await locking.CommitAsync().ConfigureAwait(false);
+		}
+
 		List<int> ids = await products
 			.QueryAsync(DataQuery.For<ProbeProduct>().OrderBy(product => product.Id).Select(product => product.Id))
 			.ToListAsync()

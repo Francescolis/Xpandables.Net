@@ -280,6 +280,33 @@ Set `UseCollectionParameters = false` to disable the automatic provider-binding 
 or `InArray` still binds one parameter. PostgreSQL binds both as an array; SQL Server has no array, so `InArray`
 throws `NotSupportedException` there unless the set reaches the threshold with a type registered in `TableTypeNames`.
 
+### Row locks and database time
+
+`ForUpdateSkipLocked()` locks the rows a query reads until the transaction ends and skips the rows another transaction
+holds: several workers claiming rows at once never take the same row. It runs inside a transaction only.
+
+| Database | SQL |
+|---|---|
+| SQL Server | `WITH (UPDLOCK, READPAST, ROWLOCK)` after the table |
+| PostgreSQL, MySQL 8, Oracle | `FOR UPDATE SKIP LOCKED` at the end (Oracle: no `Take`/`Top` with it) |
+| SQLite | nothing: one writer at a time |
+
+`DataFunctions.UtcNow()` is the database's UTC clock, in predicates and in updater values, so every instance compares
+times on one clock. On PostgreSQL it is `now()`, a `timestamptz`: the columns compared with it must be `timestamptz`
+(the event tables are); a `timestamp` column would be compared through the session's time zone.
+
+```csharp
+await using IDataTransaction transaction = await unitOfWork.BeginTransactionAsync();
+List<Job> due = await jobs.QueryAsync(DataQuery.For<Job>()
+    .Where(job => job.DueOn <= DataFunctions.UtcNow())
+    .OrderBy(job => job.Id).Take(20)
+    .ForUpdateSkipLocked().Build()).ToListAsync();
+int[] ids = [.. due.Select(job => job.Id)];
+await jobs.UpdateAsync(DataQuery.For<Job>().Where(job => ids.Contains(job.Id)).Build(),
+    DataUpdater.For<Job>().SetProperty(job => job.LeaseUntil, job => DataFunctions.UtcNow().AddSeconds(30)));
+await transaction.CommitAsync();
+```
+
 ### Compiled Queries
 
 Translating a query to SQL costs a few microseconds per call, and a client-side selector costs a `Compile()` per reader — hundreds of microseconds. On a hot path, compile the query once and bind its arguments at execution time:

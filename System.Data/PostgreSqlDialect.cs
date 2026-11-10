@@ -235,6 +235,15 @@ public class PostgreSqlDialect : SqlDialectDefinition
 	}
 
 	/// <inheritdoc/>
+	/// <remarks><c>now()</c> is a <c>timestamptz</c>, an absolute instant: compared with a <c>timestamptz</c> column it needs no
+	/// time zone. A <c>timestamp</c> (without time zone) column would be compared through the session's <c>TimeZone</c>.</remarks>
+	public override void WriteUtcNow(SqlWriter writer)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("now()");
+	}
+
+	/// <inheritdoc/>
 	/// <remarks>A case-insensitive comparison uses <c>ILIKE</c>.</remarks>
 	public override void WriteLike(SqlWriter writer, SqlLikeKind kind, StringComparison? comparison, SqlFragment operand, SqlFragment pattern, SqlFragment value)
 	{

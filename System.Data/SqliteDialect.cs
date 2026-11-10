@@ -243,6 +243,18 @@ public class SqliteDialect : SqlDialectDefinition
 	}
 
 	/// <inheritdoc/>
+	/// <remarks>SQLite has one writer at a time: a write transaction already excludes the others, so nothing is written.</remarks>
+	public override void WriteRowLock(SqlWriter writer, SqlRowLockPosition position) => ArgumentNullException.ThrowIfNull(writer);
+
+	/// <inheritdoc/>
+	/// <remarks>The text form Microsoft.Data.Sqlite stores a <see cref="DateTime"/> in, to the millisecond.</remarks>
+	public override void WriteUtcNow(SqlWriter writer)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("strftime('%Y-%m-%d %H:%M:%f', 'now')");
+	}
+
+	/// <inheritdoc/>
 	/// <remarks>
 	/// SQLite's <c>LIKE</c> ignores ASCII case, so it serves the case-insensitive tests only. The default collation is
 	/// binary, like <c>=</c>: the case-sensitive tests compare with <c>instr</c> and <c>substr</c> over the raw value.

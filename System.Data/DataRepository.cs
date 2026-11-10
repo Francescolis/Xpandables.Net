@@ -249,6 +249,7 @@ public class DataRepository<TData>(
 
 		public QueryRead(DataRepository<TData> owner, IDataQuery<TQueryData, TResult> query)
 		{
+			owner.ThrowIfLockedOutsideATransaction(query.IsForUpdateSkipLocked);
 			_owner = owner;
 			_query = query;
 			Sql = query is IBoundDataQuery<TQueryData, TResult> bound
@@ -298,10 +299,23 @@ public class DataRepository<TData>(
 	/// <summary>The command of a statement built for <paramref name="query"/>, and the row mapper of its reader.</summary>
 	private (DbCommand Command, DataCommandContext Context, Func<DbDataReader, Func<DbDataReader, TResult>> Mapper) PrepareRead<TResult>(
 		IDataQuery<TData, TResult> query,
-		SqlQueryResult queryResult) =>
-		(ConnectionScope.CreateCommand(queryResult),
+		SqlQueryResult queryResult)
+	{
+		ThrowIfLockedOutsideATransaction(query.IsForUpdateSkipLocked);
+		return (ConnectionScope.CreateCommand(queryResult),
 			new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Reader, _entityTypeName),
 			reader => _sqlMapper.CreateRowMapper(query, reader, queryResult.ProjectionLayout));
+	}
+
+	/// <summary>A row-locking read holds its locks until the transaction ends: outside one they would be released at once.</summary>
+	private void ThrowIfLockedOutsideATransaction(bool forUpdateSkipLocked)
+	{
+		if (forUpdateSkipLocked && !ConnectionScope.HasActiveTransaction)
+		{
+			throw new InvalidOperationException(
+				"ForUpdateSkipLocked locks the rows it reads until the transaction ends: run the query inside a transaction (BeginTransactionAsync).");
+		}
+	}
 
 	/// <summary>
 	/// The one read loop, and the only iterator a query goes through. When the enumeration starts it checks the repository
@@ -420,6 +434,7 @@ public class DataRepository<TData>(
 	{
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(query);
+		ThrowIfLockedOutsideATransaction(query.IsForUpdateSkipLocked);
 
 		// The page carries its total in a COUNT(*) OVER() column, read on the first row. DISTINCT and GROUP BY change
 		// what a row is, and a compiled query keeps its prepared SQL: those count separately, before the page is read.

@@ -71,6 +71,13 @@ public partial class DataSqlBuilder
 			return;
 		}
 
+		// DataFunctions markers: values the database computes when the statement runs.
+		if (methodCall.Method.DeclaringType == typeof(DataFunctions))
+		{
+			Definition.WriteUtcNow(w);
+			return;
+		}
+
 		// SqlFunctions markers: predicate constructs first, then the aggregates. None of these is named "Contains", so the
 		// collection-Contains dispatch above cannot claim them, and constant folding leaves them alone because their first
 		// argument is a column.

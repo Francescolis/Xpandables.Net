@@ -326,10 +326,11 @@ public partial class DataSqlBuilder
 
 			bool outer = _found;
 
-			// An argument slot of a compiled query is a value supplied at execution time, so any expression containing one
-			// is no more a constant than one containing a lambda parameter.
+			// An argument slot of a compiled query is a value supplied at execution time, and a DataFunctions marker one the
+			// database computes: an expression containing either is no more a constant than one containing a lambda parameter.
 			_found = node is ParameterExpression
-				|| (node is MemberExpression member && DataQueryArgs.TryGetSlot(member.Member, out _));
+				|| (node is MemberExpression member && DataQueryArgs.TryGetSlot(member.Member, out _))
+				|| (node is MethodCallExpression call && call.Method.DeclaringType == typeof(DataFunctions));
 			_ = base.Visit(node);
 
 			bool result = _found;

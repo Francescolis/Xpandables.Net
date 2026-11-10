@@ -268,6 +268,30 @@ public abstract class SqlDialectDefinition
 		writer.Write("LEN(").Write(operand).Write(')');
 	}
 
+	/// <summary>
+	/// Writes the lock of a read that takes its rows for update and skips the rows another transaction has locked
+	/// (<see cref="DataQueryBuilder{TData}.ForUpdateSkipLocked"/>). The builder calls the hook at both positions of a
+	/// locking SELECT. Default: <c>FOR UPDATE SKIP LOCKED</c> at the end (PostgreSQL, MySQL 8, Oracle).
+	/// </summary>
+	/// <param name="writer">The statement.</param>
+	/// <param name="position">Where the builder is writing.</param>
+	public virtual void WriteRowLock(SqlWriter writer, SqlRowLockPosition position)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		if (position == SqlRowLockPosition.End)
+		{
+			writer.Write("\nFOR UPDATE SKIP LOCKED");
+		}
+	}
+
+	/// <summary>Writes the database's current UTC time (<see cref="DataFunctions.UtcNow"/>). Default: SQL Server's <c>SYSUTCDATETIME()</c>.</summary>
+	/// <param name="writer">The statement.</param>
+	public virtual void WriteUtcNow(SqlWriter writer)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("SYSUTCDATETIME()");
+	}
+
 	/// <summary>Writes a substring. <paramref name="oneBasedStart"/> is already 1-based; a null <paramref name="length"/> means "to the end".</summary>
 	public virtual void WriteSubstring(SqlWriter writer, SqlFragment operand, SqlFragment oneBasedStart, SqlFragment? length)
 	{

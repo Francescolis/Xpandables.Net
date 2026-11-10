@@ -229,6 +229,13 @@ public class MySqlDialect : SqlDialectDefinition
 	}
 
 	/// <inheritdoc/>
+	public override void WriteUtcNow(SqlWriter writer)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("UTC_TIMESTAMP(6)");
+	}
+
+	/// <inheritdoc/>
 	/// <remarks>An ordinal comparison uses a binary collation: the column's own collation may ignore case or accents.</remarks>
 	public override void WriteLike(SqlWriter writer, SqlLikeKind kind, StringComparison? comparison, SqlFragment operand, SqlFragment pattern, SqlFragment value)
 	{

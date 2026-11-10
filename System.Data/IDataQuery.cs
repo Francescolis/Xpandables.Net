@@ -105,6 +105,12 @@ public interface IDataQuery<TData, TResult> : IDataQuery
 	bool IsDistinct { get; }
 
 	/// <summary>
+	/// Gets whether the read locks the rows it returns for update and skips the rows another transaction has locked
+	/// (<see cref="DataQueryBuilder{TData}.ForUpdateSkipLocked"/>).
+	/// </summary>
+	bool IsForUpdateSkipLocked { get; }
+
+	/// <summary>
 	/// Gets the <c>FROM</c> source replacing the table derived from <typeparamref name="TData"/>,
 	/// or <see langword="null"/> to read the entity's own table.
 	/// </summary>

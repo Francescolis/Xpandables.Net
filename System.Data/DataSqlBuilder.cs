@@ -591,6 +591,12 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 
 		w.Write("\nFROM ");
 		WriteFromSource(w, query.Source, GetTableName<TEntity>(), bindings[0].Alias);
+		bool locks = query.IsForUpdateSkipLocked && !forExists;
+		if (locks)
+		{
+			Definition.WriteRowLock(w, SqlRowLockPosition.AfterTable);
+		}
+
 		WriteJoins(w, query.Joins, bindings);
 		WriteWhere(w, query.Predicate, bindings);
 		WriteGroupBy(w, query.GroupBy, bindings);
@@ -616,6 +622,10 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		SqlFragment? skip = query.Skip is int s ? w.Literal(PagingText(w, s)) : null;
 		SqlFragment? fetch = !limitBeforeColumns && (take ?? top) is int f ? w.Literal(PagingText(w, f)) : null;
 		Definition.WritePaging(w, skip, fetch, hasOrderBy);
+		if (locks)
+		{
+			Definition.WriteRowLock(w, SqlRowLockPosition.End);
+		}
 	}
 
 	/// <summary>

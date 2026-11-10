@@ -74,6 +74,17 @@ public class SqlServerDialect : SqlDialectDefinition
 	}
 
 	/// <inheritdoc/>
+	/// <remarks>SQL Server locks with table hints: an update lock, skipping the locked rows, at row granularity.</remarks>
+	public override void WriteRowLock(SqlWriter writer, SqlRowLockPosition position)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		if (position == SqlRowLockPosition.AfterTable)
+		{
+			writer.Write(" WITH (UPDLOCK, READPAST, ROWLOCK)");
+		}
+	}
+
+	/// <inheritdoc/>
 	/// <remarks>An ordinal comparison uses a binary collation: the column's own collation may ignore case or accents.</remarks>
 	public override void WriteLike(SqlWriter writer, SqlLikeKind kind, StringComparison? comparison, SqlFragment operand, SqlFragment pattern, SqlFragment value)
 	{

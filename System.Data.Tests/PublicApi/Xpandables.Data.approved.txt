@@ -453,6 +453,10 @@ namespace System.Data
         public System.Collections.Generic.IReadOnlyList<int> ParameterColumns { get; init; }
         public System.Collections.Generic.IReadOnlyList<string> ParameterNames { get; init; }
     }
+    public static class DataFunctions
+    {
+        public static System.DateTime UtcNow() { }
+    }
     public sealed class DataLoggingCommandInterceptor : System.Data.DataCommandInterceptor
     {
         public DataLoggingCommandInterceptor(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Microsoft.Extensions.Options.IOptions<System.Data.DataCommandInterceptorOptions> options) { }
@@ -589,6 +593,7 @@ namespace System.Data
         public System.Data.DataQueryBuilder<TData> CrossJoin<TJoin>(string? tableAlias = null)
             where TJoin :  class { }
         public System.Data.DataQueryBuilder<TData> Distinct() { }
+        public System.Data.DataQueryBuilder<TData> ForUpdateSkipLocked() { }
         public System.Data.DataQueryBuilder<TData> FullJoin<TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> onExpression, string? tableAlias = null)
             where TJoin :  class { }
         public System.Data.DataQueryBuilder<TData> GroupBy<TKey>(System.Linq.Expressions.Expression<System.Func<TData, TKey>> keySelector) { }
@@ -712,6 +717,7 @@ namespace System.Data
         public System.Collections.Generic.IReadOnlyList<System.Linq.Expressions.LambdaExpression> GroupBy { get; }
         public System.Linq.Expressions.LambdaExpression? Having { get; }
         public bool IsDistinct { get; }
+        public bool IsForUpdateSkipLocked { get; }
         public System.Collections.Generic.IReadOnlyList<System.Data.IJoinClause> Joins { get; }
         public System.Collections.Generic.IReadOnlyList<System.Data.OrderClause> OrderBy { get; }
         public System.Linq.Expressions.LambdaExpression? Predicate { get; }
@@ -1145,6 +1151,7 @@ namespace System.Data
         System.Collections.Generic.IReadOnlyList<System.Linq.Expressions.LambdaExpression> GroupBy { get; }
         System.Linq.Expressions.LambdaExpression? Having { get; }
         bool IsDistinct { get; }
+        bool IsForUpdateSkipLocked { get; }
         System.Collections.Generic.IReadOnlyList<System.Data.IJoinClause> Joins { get; }
         System.Collections.Generic.IReadOnlyList<System.Data.OrderClause> OrderBy { get; }
         System.Linq.Expressions.LambdaExpression? Predicate { get; }
@@ -1333,6 +1340,7 @@ namespace System.Data
         public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
         public override void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
+        public override void WriteUtcNow(System.Data.SqlWriter writer) { }
     }
     public enum NullSemantics
     {
@@ -1375,6 +1383,7 @@ namespace System.Data
         public override void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
         public override void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
+        public override void WriteUtcNow(System.Data.SqlWriter writer) { }
     }
     public readonly struct OrderClause : System.IEquatable<System.Data.OrderClause>
     {
@@ -1415,6 +1424,7 @@ namespace System.Data
         public override void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
         public override void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
+        public override void WriteUtcNow(System.Data.SqlWriter writer) { }
     }
     public enum SelectorEvaluation
     {
@@ -1501,9 +1511,11 @@ namespace System.Data
         public virtual void WriteMathFunction(System.Data.SqlWriter writer, string methodName, System.Collections.Generic.IReadOnlyList<System.Data.SqlFragment> arguments) { }
         public virtual void WriteModulo(System.Data.SqlWriter writer, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
         public abstract void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy);
+        public virtual void WriteRowLock(System.Data.SqlWriter writer, System.Data.SqlRowLockPosition position) { }
         public virtual void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
         public virtual void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
         public virtual void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
+        public virtual void WriteUtcNow(System.Data.SqlWriter writer) { }
         protected static bool IsCaseInsensitive(System.StringComparison? comparison) { }
         protected static string Quote(string identifier, char open, char close) { }
         protected static void WriteReturnedColumns(System.Data.SqlWriter writer, System.Collections.Generic.IReadOnlyList<System.Data.SqlReturnedColumn> columns, string? prefix = null) { }
@@ -1603,6 +1615,11 @@ namespace System.Data
         public System.Type ClrType { get; init; }
         public string Name { get; init; }
     }
+    public enum SqlRowLockPosition
+    {
+        AfterTable = 0,
+        End = 1,
+    }
     public class SqlServerDialect : System.Data.SqlDialectDefinition
     {
         public SqlServerDialect() { }
@@ -1617,6 +1634,7 @@ namespace System.Data
         public override void WriteCollectionMembership(System.Data.SqlWriter writer, System.Data.SqlFragment column, System.Data.SqlValueSet values, System.Data.DataSqlBuilderOptions options) { }
         public override void WriteLike(System.Data.SqlWriter writer, System.Data.SqlLikeKind kind, System.StringComparison? comparison, System.Data.SqlFragment operand, System.Data.SqlFragment pattern, System.Data.SqlFragment value) { }
         public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
+        public override void WriteRowLock(System.Data.SqlWriter writer, System.Data.SqlRowLockPosition position) { }
     }
     public enum SqlTrimKind
     {
@@ -1677,9 +1695,11 @@ namespace System.Data
         public override void WriteLike(System.Data.SqlWriter writer, System.Data.SqlLikeKind kind, System.StringComparison? comparison, System.Data.SqlFragment operand, System.Data.SqlFragment pattern, System.Data.SqlFragment value) { }
         public override void WriteMathFunction(System.Data.SqlWriter writer, string methodName, System.Collections.Generic.IReadOnlyList<System.Data.SqlFragment> arguments) { }
         public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
+        public override void WriteRowLock(System.Data.SqlWriter writer, System.Data.SqlRowLockPosition position) { }
         public override void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
         public override void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
+        public override void WriteUtcNow(System.Data.SqlWriter writer) { }
     }
 }
 // Members hidden with [EditorBrowsable(EditorBrowsableState.Never)] (PublicApiGenerator omits the attribute):

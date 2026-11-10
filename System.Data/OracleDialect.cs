@@ -293,6 +293,13 @@ public class OracleDialect : SqlDialectDefinition
 	}
 
 	/// <inheritdoc/>
+	public override void WriteUtcNow(SqlWriter writer)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("SYS_EXTRACT_UTC(SYSTIMESTAMP)");
+	}
+
+	/// <inheritdoc/>
 	/// <remarks>Oracle has no default <c>LIKE</c> escape character: <c>ESCAPE '\'</c> is written; case is folded with <c>UPPER</c>.</remarks>
 	public override void WriteLike(SqlWriter writer, SqlLikeKind kind, StringComparison? comparison, SqlFragment operand, SqlFragment pattern, SqlFragment value)
 	{
