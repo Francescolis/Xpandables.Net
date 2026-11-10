@@ -742,8 +742,10 @@ A transition runs, in order: `CanTransitionTo` (a refusal throws `InvalidOperati
 compare-and-swap against the state the transition started from, made before any state exits: when a concurrent
 transition replaced it first, this one throws `InvalidOperationException` and exits nothing (its pre-swap callbacks may
 already have run). The comparison is by reference, so a state replaced and then restored with the same instance is not
-detected. A state entered with a context of the wrong type throws `InvalidOperationException`. `TransitionTime` comes
-from the context's `TimeProvider` (override the protected property; `TimeProvider.System` by default).
+detected. An exception thrown by the previous state's exit or by the new state's enter leaves the new state current
+(not entered after an exit failure); the post-transition callback and event do not run. A state entered with a context
+of the wrong type throws `InvalidOperationException`. `TransitionTime` comes from the context's `TimeProvider`
+(override the protected property; `TimeProvider.System` by default), read when the transition starts.
 
 ---
 

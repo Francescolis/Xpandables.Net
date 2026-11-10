@@ -102,7 +102,13 @@ public sealed class StateContextTests
 
 		public Action? OnExit { get; set; }
 
-		protected override void OnEnteringStateContext(TestContext context) => context.Write($"Enter {Name}");
+		public Action? OnEnter { get; set; }
+
+		protected override void OnEnteringStateContext(TestContext context)
+		{
+			context.Write($"Enter {Name}");
+			OnEnter?.Invoke();
+		}
 
 		protected override void OnExitingStateContext(TestContext context)
 		{
@@ -159,7 +165,7 @@ public sealed class StateContextTests
 		a.OnExit = () =>
 		{
 			_ = Interlocked.Increment(ref exits);
-			_ = exiting.SignalAndWait(TimeSpan.FromSeconds(1));
+			_ = exiting.SignalAndWait(TimeSpan.FromMilliseconds(200));
 		};
 		Exception?[] failures = new Exception?[2];
 		TestState[] targets = [new TestState("B"), new TestState("C")];
@@ -172,6 +178,44 @@ public sealed class StateContextTests
 		Assert.Equal(1, exits);
 		Assert.Single(failures, static failure => failure is InvalidOperationException);
 		Assert.Single(failures, static failure => failure is null);
+	}
+
+	[Fact]
+	public void ExitThrows_TheNewStateIsCurrentNotEntered_NoPostTransitionCallbackOrEvent()
+	{
+		var a = new TestState("A") { OnExit = () => throw new TimeoutException("exit") };
+		var b = new TestState("B");
+		var context = new TestContext(a);
+		bool transitioned = false;
+		context.StateTransitioned += (_, _) => transitioned = true;
+		context.Log.Clear();
+
+		var failure = Assert.Throws<TimeoutException>(() => context.TransitionToState(b));
+
+		Assert.Equal("exit", failure.Message);
+		Assert.Same(b, context.CurrentState);
+		Assert.DoesNotContain("Enter B", context.Log);
+		Assert.DoesNotContain(context.Log, static entry => entry.StartsWith("OnTransitioned", StringComparison.Ordinal));
+		Assert.False(transitioned);
+	}
+
+	[Fact]
+	public void EnterThrows_TheNewStateIsCurrent_NoPostTransitionCallbackOrEvent()
+	{
+		var a = new TestState("A");
+		var b = new TestState("B") { OnEnter = () => throw new TimeoutException("enter") };
+		var context = new TestContext(a);
+		bool transitioned = false;
+		context.StateTransitioned += (_, _) => transitioned = true;
+		context.Log.Clear();
+
+		var failure = Assert.Throws<TimeoutException>(() => context.TransitionToState(b));
+
+		Assert.Equal("enter", failure.Message);
+		Assert.Same(b, context.CurrentState);
+		Assert.Contains("Exit A", context.Log);
+		Assert.DoesNotContain(context.Log, static entry => entry.StartsWith("OnTransitioned", StringComparison.Ordinal));
+		Assert.False(transitioned);
 	}
 
 	[Fact] // the transition time comes from the context's clock, never DateTimeOffset.UtcNow

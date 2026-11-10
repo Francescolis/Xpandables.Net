@@ -29,7 +29,9 @@ namespace System.States;
 /// only its pre-swap callbacks (<see cref="CanTransitionTo"/>, <see cref="OnStateTransitioning"/>,
 /// <see cref="StateTransitioning"/>); the previous state's <see cref="IState.ExitStateContext"/> runs for the winner
 /// only. Another thread can observe the new state before the previous state's exit and the new state's enter have
-/// completed. A transition refused by <see cref="CanTransitionTo"/> runs none of the others and raises no event.
+/// completed. A transition refused by <see cref="CanTransitionTo"/> runs none of the others and raises no event. An
+/// exception thrown by the previous state's exit or by the new state's enter leaves the new state current; the
+/// post-transition callback and event do not run.
 /// <para>The swap compares references, so it does not detect a state that was replaced and then restored in the
 /// meantime (A to B to A, with the same A instance): the transition then applies over the restored state, its
 /// callbacks having seen the state before the round trip.</para>
@@ -94,7 +96,8 @@ public abstract class StateContext<TState> : IStateContext<TState>
 	/// <see cref="StateTransitioning"/>, the swap, exit of the previous state, enter of the new state,
 	/// <see cref="OnStateTransitioned"/>, <see cref="StateTransitioned"/>. An exception thrown before the swap
 	/// leaves the current state unchanged; one thrown by the previous state's exit leaves the new state current, not
-	/// entered.</remarks>
+	/// entered; one thrown by the new state's enter leaves it current. After either, the post-transition callback and
+	/// event do not run.</remarks>
 	/// <param name="state">The state to transition to.</param>
 	/// <exception cref="ArgumentNullException">Thrown when the state is null.</exception>
 	/// <exception cref="InvalidOperationException">Thrown when transition is not allowed, or when the current
@@ -154,6 +157,7 @@ public abstract class StateContext<TState> : IStateContext<TState>
 	/// The clock of <see cref="StateTransitionEventArgs.TransitionTime"/>: <see cref="TimeProvider.System"/> unless a
 	/// derived context overrides it with the application's <see cref="System.TimeProvider"/> (or a fake one in a test).
 	/// </summary>
+	/// <remarks>The time is read when the transition starts, before the swap: both events of a transition carry it.</remarks>
 	protected virtual TimeProvider TimeProvider => TimeProvider.System;
 
 	private static InvalidOperationException CreateConcurrentTransitionException(
