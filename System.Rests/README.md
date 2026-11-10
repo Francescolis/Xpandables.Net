@@ -24,7 +24,7 @@ interfaces that provide its values (path, query string, headers, cookies, body).
 - JSON bodies and results through your source-generated `JsonSerializerContext` (`IJsonSerializerContext`).
 - JSON Patch (RFC 6902), byte array, stream, form URL-encoded and multipart bodies.
 - Streamed (`IAsyncEnumerable<T>`) and paged (`IAsyncPagedEnumerable<T>`) responses.
-- Request and response interceptors; token providers for secured requests.
+- Request and response interceptors; token providers for secured requests; correlation headers on every request.
 - Retry (idempotent methods only, `Retry-After` honoured), circuit breaker, and a per-attempt timeout for retried methods.
 - Failures as results with meaningful statuses; configuration errors as `RestConfigurationException`.
 
@@ -425,20 +425,20 @@ attached to it are disposed.
 ### Custom composers
 
 ```csharp
-public sealed class TraceparentComposer : IRestRequestComposer
+public sealed class ApiVersionComposer : IRestRequestComposer
 {
     public int Order => 120;   // after the headers
 
-    public bool CanCompose(RestRequestContext context) => Activity.Current is not null;
+    public bool CanCompose(RestRequestContext context) => true;
 
     public ValueTask ComposeAsync(RestRequestContext context, CancellationToken cancellationToken = default)
     {
-        context.Message.Headers.TryAddWithoutValidation("traceparent", Activity.Current!.Id);
+        context.Message.Headers.TryAddWithoutValidation("X-Api-Version", "2");
         return ValueTask.CompletedTask;
     }
 }
 
-builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, TraceparentComposer>());
+builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, ApiVersionComposer>());
 ```
 
 `RestRequestContext` carries the `Attribute`, the `Request`, the `Message` being built, the sending client's `Options` and the caller's
@@ -489,6 +489,13 @@ builder.Services.AddXRestResponseInterceptor<AuditInterceptor>();
 `AddXRestAcceptLanguage()` registers `RestAcceptLanguageInterceptor`, which sends `CultureInfo.CurrentUICulture` as the
 `Accept-Language` header of every request that does not set one (none for the invariant culture). No `Accept-Language`
 is sent otherwise.
+
+### Correlation
+
+Every client registered by `AddXRestClient*` sends the caller's correlation context: `X-Correlation-Id` and
+`X-Causation-Id`, each when the context holds it and the request does not carry the header already. The context is
+read from the registered `ICorrelationContextAccessor`, or from the ambient scope (`AsyncLocalCorrelationContextAccessor`)
+when none is registered. The W3C trace context (`traceparent`) is propagated by `HttpClient` itself.
 
 ---
 

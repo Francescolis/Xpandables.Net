@@ -70,6 +70,13 @@ public static class IRestsExtensions
 		return builder;
 	}
 
+	// Every REST client sends the caller's correlation context (RestCorrelationHandler), read from the registered accessor
+	// or, without one, from the ambient scope. Added first, it is outside the resilience handler and the token handler:
+	// the headers are set once on the request, which every attempt re-sends.
+	private static IHttpClientBuilder WithCorrelation(IHttpClientBuilder builder) =>
+		builder.AddHttpMessageHandler(provider => new RestCorrelationHandler(
+			provider.GetService<ICorrelationContextAccessor>() ?? new AsyncLocalCorrelationContextAccessor()));
+
 	// Marks the clients that have the resilience handler: a second call would nest a pipeline in the first.
 	private sealed class RestResilienceRegistered;
 
@@ -457,7 +464,7 @@ public static class IRestsExtensions
 		this IServiceCollection services,
 		Action<IServiceProvider, HttpClient> configureClient)
 		where TRestClient : class, IRestClient =>
-		services.AddXRestDefaults().AddHttpClient<IRestClient, TRestClient>(configureClient);
+		WithCorrelation(services.AddXRestDefaults().AddHttpClient<IRestClient, TRestClient>(configureClient));
 
 	/// <summary>
 	/// Adds a named REST client of the specified type to the dependency injection container and configures the
@@ -478,7 +485,7 @@ public static class IRestsExtensions
 		string name,
 		Action<IServiceProvider, HttpClient> configureClient)
 		where TRestClient : class, IRestClient =>
-		AddNamedClient<IRestClient, TRestClient>(services.AddXRestDefaults().AddHttpClient(name, configureClient));
+		AddNamedClient<IRestClient, TRestClient>(WithCorrelation(services.AddXRestDefaults().AddHttpClient(name, configureClient)));
 
 	/// <summary>
 	/// Adds a typed REST client with a custom service type to the dependency injection container and configures the
@@ -501,7 +508,7 @@ public static class IRestsExtensions
 		Action<IServiceProvider, HttpClient> configureClient)
 		where TRestClientService : class, IRestClient
 		where TRestClient : class, TRestClientService =>
-		services.AddXRestDefaults().AddHttpClient<TRestClientService, TRestClient>(configureClient);
+		WithCorrelation(services.AddXRestDefaults().AddHttpClient<TRestClientService, TRestClient>(configureClient));
 
 	/// <summary>
 	/// Adds a named and typed REST client with a custom service type to the dependency injection container and
@@ -526,7 +533,7 @@ public static class IRestsExtensions
 		Action<IServiceProvider, HttpClient> configureClient)
 		where TRestClientService : class, IRestClient
 		where TRestClient : class, TRestClientService =>
-		AddNamedClient<TRestClientService, TRestClient>(services.AddXRestDefaults().AddHttpClient(name, configureClient));
+		AddNamedClient<TRestClientService, TRestClient>(WithCorrelation(services.AddXRestDefaults().AddHttpClient(name, configureClient)));
 
 	/// <summary>
 	/// Adds and configures an XRest HTTP client for dependency injection using the specified client configuration
