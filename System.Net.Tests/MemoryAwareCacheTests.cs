@@ -289,6 +289,80 @@ public sealed class MemoryAwareCacheTests
 		Assert.All(seen, value => Assert.Same(seen[0], value));
 	}
 
+	[Fact] // defect: a throwing factory left no trace, the next call ran it again but not under the key's gate
+	public void GetOrAdd_FactoryThrows_PropagatesAndTheNextCallRunsTheFactoryAgain()
+	{
+		using var cache = new MemoryAwareCache<string, object>();
+
+		Assert.Throws<InvalidOperationException>(() => cache.GetOrAdd("key", static _ => throw new InvalidOperationException()));
+
+		object built = cache.GetOrAdd("key", static _ => new object());
+		Assert.Same(built, cache.GetOrAdd("key", static _ => throw new InvalidOperationException("must not run")));
+	}
+
+	[Fact] // defect: the gate was dropped when the factory threw, so a waiter and a newcomer built the key at once
+	public void GetOrAdd_AfterAFactoryThrew_BuildsStaySerialized()
+	{
+		using var cache = new MemoryAwareCache<string, object>();
+		using var firstStarted = new ManualResetEventSlim();
+		using var firstRelease = new ManualResetEventSlim();
+		using var waiterStarted = new ManualResetEventSlim();
+		using var waiterRelease = new ManualResetEventSlim();
+		int concurrent = 0;
+		int maxConcurrent = 0;
+
+		void Enter()
+		{
+			int now = Interlocked.Increment(ref concurrent);
+			int seen;
+			while (now > (seen = Volatile.Read(ref maxConcurrent)) && Interlocked.CompareExchange(ref maxConcurrent, now, seen) != seen)
+			{
+			}
+		}
+
+		var first = new Thread(() => Assert.Throws<InvalidOperationException>(() => cache.GetOrAdd("key", key =>
+		{
+			Enter();
+			firstStarted.Set();
+			firstRelease.Wait();
+			_ = Interlocked.Decrement(ref concurrent);
+			throw new InvalidOperationException();
+		})));
+		first.Start();
+		firstStarted.Wait();
+
+		object? waiterValue = null;
+		var waiter = new Thread(() => waiterValue = cache.GetOrAdd("key", key =>
+		{
+			Enter();
+			waiterStarted.Set();
+			waiterRelease.Wait();
+			_ = Interlocked.Decrement(ref concurrent);
+			return new object();
+		}));
+		waiter.Start();
+		Thread.Sleep(100); // lets the waiter reach the gate; the outcome does not depend on it
+		firstRelease.Set();
+		waiterStarted.Wait();
+
+		object? newcomerValue = null;
+		var newcomer = new Thread(() => newcomerValue = cache.GetOrAdd("key", key =>
+		{
+			Enter();
+			_ = Interlocked.Decrement(ref concurrent);
+			return new object();
+		}));
+		newcomer.Start();
+		Thread.Sleep(100);
+		waiterRelease.Set();
+		first.Join();
+		waiter.Join();
+		newcomer.Join();
+
+		Assert.Equal(1, maxConcurrent);
+		Assert.Same(waiterValue, newcomerValue);
+	}
+
 	// Reference-identity key that runs a one-shot callback the next time it is hashed.
 	private sealed class HookedKey
 	{

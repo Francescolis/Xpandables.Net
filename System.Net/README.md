@@ -766,7 +766,8 @@ other code references can be garbage collected. The parameterless cache sweeps c
 `cleanupInterval` and `maxAge`, the sweep runs every `cleanupInterval` (`TimeSpan.Zero` or less: no sweep) and removes
 collected entries and entries older than `maxAge`; a read never returns an entry older than `maxAge` (measured from
 insertion), sweep or not. Sweeps never overlap. The cache is safe for concurrent use; `GetOrAdd` runs the factory once
-per key under concurrent misses (the others wait for its value).
+per key under concurrent misses (the others wait for its value); a factory that throws stores nothing and the next call
+runs it again.
 
 ```csharp
 using var cache = new MemoryAwareCache<string, Template>(

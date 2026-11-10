@@ -112,7 +112,10 @@ public sealed class MemoryAwareCache<TKey, TValue> : IDisposable
 	/// exist, its value was collected or it is older than the maximum age.
 	/// </summary>
 	/// <remarks>Concurrent misses of the same key run <paramref name="factory"/> once: the others wait for it and return
-	/// its value. The factory runs under the key's lock: it must not wait on another thread's call for the same key.</remarks>
+	/// its value. When the factory throws, the exception reaches its caller, nothing is stored and the next call runs the
+	/// factory again. The factory runs under the key's lock (reentrant): it must not wait on another thread's call for the
+	/// same key nor call <see cref="GetOrAdd"/> for the same key. <see cref="AddOrUpdate"/> is not coordinated with a running
+	/// factory: the factory's value overwrites a value stored meanwhile.</remarks>
 	/// <param name="key">The key of the value to retrieve or add.</param>
 	/// <param name="factory">A function that generates a new value to add to the cache if the key does not exist. The function takes the key
 	/// as a parameter and returns the value to be added.</param>
@@ -131,25 +134,22 @@ public sealed class MemoryAwareCache<TKey, TValue> : IDisposable
 
 		// One factory run per key: a concurrent miss of the same key waits for it, then reads its value.
 		Lock gate = _gates.GetOrAdd(key, static _ => new Lock());
-		try
+		lock (gate)
 		{
-			lock (gate)
+			if (TryGetLive(key, out value))
 			{
-				if (TryGetLive(key, out value))
-				{
-					return value;
-				}
-
-				value = factory(key);
-
-				// An unconditional write, not TryAdd: a collected or expired entry still occupies the key.
-				_cache[key] = CreateEntry(value);
 				return value;
 			}
-		}
-		finally
-		{
+
+			value = factory(key);
+
+			// An unconditional write, not TryAdd: a collected or expired entry still occupies the key.
+			_cache[key] = CreateEntry(value);
+
+			// The gate goes only after a successful store: when the factory throws it stays, so the next callers share
+			// it and their builds stay serialized.
 			_ = _gates.TryRemove(new KeyValuePair<TKey, Lock>(key, gate));
+			return value;
 		}
 	}
 
@@ -193,7 +193,7 @@ public sealed class MemoryAwareCache<TKey, TValue> : IDisposable
 	private bool TryGetLive(TKey key, [NotNullWhen(true)] out TValue? value)
 	{
 		if (_cache.TryGetValue(key, out WeakCacheEntry<TValue> entry)
-			&& !entry.IsExpired(_maxAge, _timeProvider.GetUtcNow().UtcDateTime)
+			&& (_maxAge <= TimeSpan.Zero || !entry.IsExpired(_maxAge, _timeProvider.GetUtcNow().UtcDateTime))
 			&& entry.TryGetValue(out value))
 		{
 			return value is not null;
@@ -216,6 +216,7 @@ public sealed class MemoryAwareCache<TKey, TValue> : IDisposable
 		}
 
 		_cache.Clear();
+		_gates.Clear();
 	}
 
 	private void Cleanup(object? state)
@@ -276,6 +277,7 @@ public sealed class MemoryAwareCache<TKey, TValue> : IDisposable
 
 		_cleanupTimer?.Dispose();
 		_cache.Clear();
+		_gates.Clear();
 	}
 
 	private bool IsDisposed => Volatile.Read(ref _disposed) == 1;
