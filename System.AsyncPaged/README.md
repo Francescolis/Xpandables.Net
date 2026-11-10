@@ -485,8 +485,8 @@ and reads it.
 | --- | --- |
 | `ContinuationToken.ForOffset(offset)` | The offset of the next page (zero or greater). |
 | `ContinuationToken.ForCursor(key, tieBreaker)` | The key of the last row read and its tie-breaker (`null` for a unique key), as invariant strings. |
-| `Format(protector)` | The token's text; with an `ICursorTokenProtector`, the text of the protected bytes. |
-| `ContinuationToken.Parse(text, protector)` | Reads what `Format` writes. A token that is empty, longer than `ContinuationToken.MaxLength` (4096) characters, not base64url, of another version or an unknown kind (`ContinuationTokenKind.None` is never written), truncated, followed by other bytes, or whose signature does not verify throws `CursorTokenException` (a `FormatException`). |
+| `Format(protector)` | The token's text; with an `ICursorTokenProtector`, the text of the protected bytes. Throws `InvalidOperationException` when that text would exceed `ContinuationToken.MaxLength`, which `Parse` would refuse (about 3,000 UTF-8 bytes of key and tie-breaker). `ForCursor` throws `ArgumentException` for a key or tie-breaker with a lone surrogate. |
+| `ContinuationToken.Parse(text, protector)` | Reads what `Format` writes. A token that is empty, longer than `ContinuationToken.MaxLength` (4096) characters, not base64url, of another version or an unknown kind (`ContinuationTokenKind.None` is never written), truncated, a varint not in its shortest form, followed by other bytes, or whose signature does not verify throws `CursorTokenException` (a `FormatException`). |
 | `Kind`, `Offset`, `Key`, `TieBreaker` | The position the token resumes from. |
 
 `ICursorTokenProtector` (`Protect`/`Unprotect` over the token's bytes) authenticates a token, so a client cannot present

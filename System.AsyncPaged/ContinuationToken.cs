@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -94,16 +94,29 @@ public readonly record struct ContinuationToken
 	/// <param name="tieBreaker">Its tie-breaker, formatted invariantly, or <see langword="null"/> for a unique key.</param>
 	/// <returns>A cursor token.</returns>
 	/// <exception cref="ArgumentNullException"><paramref name="key"/> is null.</exception>
+	/// <exception cref="ArgumentException"><paramref name="key"/> or <paramref name="tieBreaker"/> is not valid UTF-16
+	/// (it holds a lone surrogate).</exception>
 	public static ContinuationToken ForCursor(string key, string? tieBreaker = null)
 	{
 		ArgumentNullException.ThrowIfNull(key);
+		if (!IsValidUtf16(key))
+		{
+			throw new ArgumentException("The key is not valid UTF-16.", nameof(key));
+		}
+
+		if (tieBreaker is not null && !IsValidUtf16(tieBreaker))
+		{
+			throw new ArgumentException("The tie-breaker is not valid UTF-16.", nameof(tieBreaker));
+		}
+
 		return new(ContinuationTokenKind.Cursor, 0, key, tieBreaker);
 	}
 
 	/// <summary>Writes the token as text.</summary>
 	/// <param name="protector">Signs the token; <see langword="null"/> writes it unsigned.</param>
 	/// <returns>The base64url text of the token.</returns>
-	/// <exception cref="InvalidOperationException">The token is <see langword="default"/>: it has no position.</exception>
+	/// <exception cref="InvalidOperationException">The token is <see langword="default"/>: it has no position; or its text
+	/// would be longer than <see cref="MaxLength"/> characters, which <see cref="Parse"/> would refuse.</exception>
 	public string Format(ICursorTokenProtector? protector = null)
 	{
 		ArrayBufferWriter<byte> buffer = new(64);
@@ -131,7 +144,25 @@ public readonly record struct ContinuationToken
 		}
 
 		ReadOnlySpan<byte> token = buffer.WrittenSpan;
-		return Base64Url.EncodeToString(protector is null ? token : protector.Protect(token));
+		byte[] bytes = protector is null ? token.ToArray() : protector.Protect(token);
+		return Base64Url.GetEncodedLength(bytes.Length) > MaxLength
+			? throw new InvalidOperationException($"The cursor is too long for a continuation token: a token has at most {MaxLength} characters.")
+			: Base64Url.EncodeToString(bytes);
+	}
+
+	private static bool IsValidUtf16(string value)
+	{
+		for (int index = 0; index < value.Length;)
+		{
+			if (!Rune.TryGetRuneAt(value, index, out Rune rune))
+			{
+				return false;
+			}
+
+			index += rune.Utf16SequenceLength;
+		}
+
+		return true;
 	}
 
 	/// <summary>Reads a token written by <see cref="Format"/>.</summary>
@@ -228,6 +259,11 @@ public readonly record struct ContinuationToken
 		for (int index = 0, shift = 0; index < payload.Length && shift < 64; index++, shift += 7)
 		{
 			byte current = payload[index];
+			if ((index > 0 && current == 0) || (shift == 63 && current > 1))
+			{
+				throw Malformed("a length or an offset is not in its shortest form");
+			}
+
 			value |= (ulong)(current & 0x7F) << shift;
 			if ((current & 0x80) == 0)
 			{
@@ -241,9 +277,9 @@ public readonly record struct ContinuationToken
 
 	private static void WriteString(ArrayBufferWriter<byte> buffer, string value)
 	{
-		int length = Encoding.UTF8.GetByteCount(value);
+		int length = s_strictUtf8.GetByteCount(value);
 		WriteVarInt(buffer, (ulong)length);
-		buffer.Advance(Encoding.UTF8.GetBytes(value, buffer.GetSpan(length)));
+		buffer.Advance(s_strictUtf8.GetBytes(value, buffer.GetSpan(length)));
 	}
 
 	private static string ReadString(ref ReadOnlySpan<byte> payload)

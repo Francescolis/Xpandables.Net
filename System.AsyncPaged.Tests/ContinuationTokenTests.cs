@@ -1,4 +1,4 @@
-using System.Buffers.Text;
+﻿using System.Buffers.Text;
 
 namespace System.AsyncPaged.Tests;
 
@@ -57,6 +57,10 @@ public sealed class ContinuationTokenTests
 	[InlineData("AQGA")]      // 01 01 80: a truncated varint
 	[InlineData("AQIDAWE")]   // 01 02 03 01 61: three strings in a cursor
 	[InlineData("AQAF")]      // 01 00 05: kind None
+	[InlineData("AQGFAA")]    // 01 01 85 00: an overlong varint
+	[InlineData("AQH___________8B")] // 01 01, nine FF, 01: an offset above long.MaxValue
+	[InlineData("AQIBBWE")]   // 01 02 01 05 61: a string longer than the bytes left
+	[InlineData("AQIBAf8")]   // 01 02 01 01 FF: a string that is not UTF-8
 	public void Malformed_IsACursorTokenException(string text) =>
 		Assert.Throws<CursorTokenException>(() => ContinuationToken.Parse(text));
 
@@ -105,6 +109,26 @@ public sealed class ContinuationTokenTests
 		Assert.Throws<ArgumentNullException>(() => ContinuationToken.ForCursor(null!));
 		Assert.Throws<ArgumentNullException>(() => ContinuationToken.Parse(null!));
 		Assert.Throws<InvalidOperationException>(() => default(ContinuationToken).Format());
+	}
+
+	[Fact]
+	public void LoneSurrogate_IsRejected()
+	{
+		Assert.Throws<ArgumentException>(() => ContinuationToken.ForCursor("\uD800"));
+		Assert.Throws<ArgumentException>(() => ContinuationToken.ForCursor("a", "\uDC00x"));
+		Assert.Equal("😀", ContinuationToken.Parse(ContinuationToken.ForCursor("😀").Format()).Key);
+	}
+
+	[Fact] // Format never writes a token that Parse refuses
+	public void TooLongForAToken_FormatThrows_AtTheBoundary()
+	{
+		var protector = new HmacCursorTokenProtector(s_key);
+
+		Assert.Equal(3067, ContinuationToken.Parse(ContinuationToken.ForCursor(new string('a', 3067)).Format()).Key!.Length);
+		Assert.Throws<InvalidOperationException>(() => ContinuationToken.ForCursor(new string('a', 3068)).Format());
+		Assert.Throws<InvalidOperationException>(() => ContinuationToken.ForCursor(new string('a', 3100)).Format());
+		Assert.Equal(3035, ContinuationToken.Parse(ContinuationToken.ForCursor(new string('a', 3035)).Format(protector), protector).Key!.Length);
+		Assert.Throws<InvalidOperationException>(() => ContinuationToken.ForCursor(new string('a', 3036)).Format(protector));
 	}
 
 	[Fact] // the offset token of a query is read back
