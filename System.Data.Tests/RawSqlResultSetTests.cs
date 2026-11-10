@@ -370,6 +370,49 @@ public sealed class RawSqlResultSetTests
 		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => complete);
 	}
 
+	private static (DataRepository<Number> Repository, FakeRepoConnection Connection) FailingCloseRepository(FailureCounter counter)
+	{
+		var table = new DataTable();
+		_ = table.Columns.Add("Value", typeof(long));
+		_ = table.Rows.Add(1L);
+		var connection = new FakeRepoConnection();
+		connection.SetNextReader(new DataEdgeCaseTests.ThrowingOnCloseReader(table.CreateDataReader()));
+		var repository = new DataRepository<Number>(
+			new DataConnectionScope(connection, SqlDialect.SqlServer),
+			new DataSqlServiceAccessor(new LiteDataSqlBuilder(), new DataSqlMapper()),
+			counter);
+		return (repository, connection);
+	}
+
+	[Fact]
+	public async Task Dispose_WhenTheReaderFailsToClose_StillDisposesTheCommand_AndRethrows()
+	{
+		FailureCounter counter = new();
+		(DataRepository<Number> repository, FakeRepoConnection connection) = FailingCloseRepository(counter);
+		DataResultSets sets = await repository.QueryMultipleAsync(DataCommand.Text("SELECT 1"));
+
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => sets.DisposeAsync().AsTask());
+
+		Assert.True(connection.CreatedCommands[^1].IsDisposed);
+		Assert.Equal(1, counter.Failed);
+		Assert.Equal(0, counter.Executed);
+	}
+
+	[Fact]
+	public async Task FailedRead_WhenTheReaderFailsToClose_SurfacesTheReadFailure_AndDisposesTheCommand()
+	{
+		FailureCounter counter = new();
+		(DataRepository<Number> repository, FakeRepoConnection connection) = FailingCloseRepository(counter);
+		DataResultSets sets = await repository.QueryMultipleAsync(DataCommand.Text("SELECT 1"));
+
+		_ = await Assert.ThrowsAsync<FormatException>(() => sets.ReadAsync<long>(static _ => throw new FormatException()));
+		await sets.DisposeAsync();
+
+		Assert.True(connection.CreatedCommands[^1].IsDisposed);
+		Assert.Equal(1, counter.Failed);
+		Assert.Equal(0, counter.Executed);
+	}
+
 	private sealed class RowsRecorder : DataCommandInterceptor
 	{
 		public List<(DataCommandOperationType Operation, int? Rows)> Observed { get; } = [];

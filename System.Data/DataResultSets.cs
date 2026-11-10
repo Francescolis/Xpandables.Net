@@ -30,8 +30,10 @@ namespace System.Data;
 /// be lost — closes the reader and gives back the output parameters, which a provider fills only then.</para>
 /// <para>The connection is busy until it is disposed: another command on the same connection fails on a provider without
 /// multiple active result sets. Dispose it (<c>await using</c>); without <see cref="CompleteAsync"/> nothing is checked.</para>
-/// <para>A read that fails or is cancelled closes the result sets — the command's observation reports the failure — and a
-/// later call throws <see cref="ObjectDisposedException"/>. The type is not thread-safe: one call at a time.</para>
+/// <para>A failure of the command or of the mapper, or a cancellation, closes the result sets — the command's observation
+/// reports the failure — and a later call throws <see cref="ObjectDisposedException"/>. The caller's mistakes
+/// (<see cref="InvalidOperationException"/>: no result set left, a result set not read) do not close them. The type is not
+/// thread-safe: one call at a time.</para>
 /// </remarks>
 public sealed class DataResultSets : IAsyncDisposable
 {
