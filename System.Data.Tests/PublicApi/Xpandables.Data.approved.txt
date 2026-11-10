@@ -333,6 +333,14 @@ namespace System.Data
         public string? SqlTypeName { get; init; }
         public System.Type? ValueType { get; init; }
     }
+    public sealed class DataCommand
+    {
+        public string CommandText { get; }
+        public System.Data.CommandType CommandType { get; }
+        public System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters { get; }
+        public static System.Data.DataCommand Procedure(string name, [System.Runtime.CompilerServices.ParamCollection] System.Collections.Generic.IEnumerable<System.Data.SqlParameter> parameters) { }
+        public static System.Data.DataCommand Text(string sql, [System.Runtime.CompilerServices.ParamCollection] System.Collections.Generic.IEnumerable<System.Data.SqlParameter> parameters) { }
+    }
     public readonly struct DataCommandContext : System.IEquatable<System.Data.DataCommandContext>
     {
         public DataCommandContext(string CommandText, System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters, System.Data.DataCommandOperationType OperationType, string? EntityTypeName = null) { }
