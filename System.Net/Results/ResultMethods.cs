@@ -34,7 +34,7 @@ public partial class Result
 	/// Creates a successful <see cref="Result{TValue}"/> with the specified value and an HTTP status code of OK (200).
 	/// </summary>
 	/// <param name="value">The value to include in the successful result. A <see langword="null"/> value gives a success
-	/// without a value; a missing value converted implicitly is <see cref="NotFound{TValue}()"/>.</param>
+	/// without a value (a <see langword="null"/> converted implicitly to a result is <see cref="NotFound{TValue}()"/>).</param>
 	/// <param name="statusCode">The HTTP status code to associate with the successful result. Defaults to OK (200) if not specified.</param>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <typeparam name="TValue">The type of the value to include in the result.</typeparam>

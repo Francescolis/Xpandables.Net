@@ -556,7 +556,7 @@ public partial class Result : IEquatable<Result>
 public class Result<TValue> : Result, IEquatable<Result<TValue>>
 {
     [MaybeNull, AllowNull] public new TValue Value { get; init; }
-    public static implicit operator Result<TValue>(TValue? value) => Result.Success(value);
+    public static implicit operator Result<TValue>(TValue? value) => value is null ? Result.NotFound<TValue>() : Result.Success(value);
 }
 ```
 

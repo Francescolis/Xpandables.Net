@@ -70,7 +70,7 @@ Result fromException = exception.ToResult();
 ```
 
 The only implicit conversion into a result is from a value: `Result<Product> ok = product;` is
-`Result.Success(product)`.
+`Result.Success(product)`, and a `null` value is `Result.NotFound<TValue>()` (404).
 
 **Benefits:**
 - Code intent is visible at call site
@@ -180,7 +180,7 @@ public partial class Result : IEquatable<Result>
 public class Result<TValue> : Result, IEquatable<Result<TValue>>
 {
 	public new TValue Value { get; init; }
-	public static implicit operator Result<TValue>(TValue? value); // Result.Success(value)
+	public static implicit operator Result<TValue>(TValue? value); // a value: Result.Success(value); null: Result.NotFound<TValue>()
 }
 ```
 
