@@ -7,7 +7,7 @@
 
 **Asynchronous paginated enumeration with offset-based and cursor-based pagination, BCL-aligned LINQ operators, and JSON streaming**
 
-[Overview](#-overview) • [Getting Started](#-getting-started) • [Core Types](#-core-types) • [Creating Sequences](#-creating-paged-sequences) • [Strategies](#-pagination-strategies) • [LINQ](#-linq-extensions) • [JSON](#-json-serialization) • [Cursor](#-cursor-pagination) • [IQueryable](#-iqueryable-integration) • [Disposal](#-disposal-and-thread-safety) • [AOT](#-native-aot)
+[Overview](#-overview) • [Getting Started](#-getting-started) • [Core Types](#-core-types) • [Creating Sequences](#-creating-paged-sequences) • [Strategies](#-pagination-strategies) • [LINQ](#-linq-extensions) • [JSON](#-json-serialization) • [Tokens](#-continuation-tokens) • [Cursor](#-cursor-pagination) • [IQueryable](#-iqueryable-integration) • [Disposal](#-disposal-and-thread-safety) • [AOT](#-native-aot)
 
 ---
 
@@ -476,6 +476,33 @@ observes its own token only.
 
 ---
 
+## 🎫 Continuation Tokens
+
+A continuation token is opaque: base64url, without padding, of `version | kind | payload`. `ContinuationToken` writes
+and reads it.
+
+| Member | Description |
+| --- | --- |
+| `ContinuationToken.ForOffset(offset)` | The offset of the next page (zero or greater). |
+| `ContinuationToken.ForCursor(key, tieBreaker)` | The key of the last row read and its tie-breaker (`null` for a unique key), as invariant strings. |
+| `Format(protector)` | The token's text; with an `ICursorTokenProtector`, the text of the protected bytes. |
+| `ContinuationToken.Parse(text, protector)` | Reads what `Format` writes. A token that is empty, longer than `ContinuationToken.MaxLength` (4096) characters, not base64url, of another version or an unknown kind (`ContinuationTokenKind.None` is never written), truncated, followed by other bytes, or whose signature does not verify throws `CursorTokenException` (a `FormatException`). |
+| `Kind`, `Offset`, `Key`, `TieBreaker` | The position the token resumes from. |
+
+`ICursorTokenProtector` (`Protect`/`Unprotect` over the token's bytes) authenticates a token, so a client cannot present
+a position the server did not issue. Tokens are unsigned by default. `HmacCursorTokenProtector(key)` appends a 32-byte
+HMAC-SHA256 of the token (the key has at least 32 bytes) and verifies it in constant time; Xpandables.AspNetCore.AsyncPaged
+registers a protector over ASP.NET Core Data Protection.
+
+```csharp
+var protector = new HmacCursorTokenProtector(signingKey);
+
+string token = ContinuationToken.ForOffset(40).Format(protector);
+ContinuationToken read = ContinuationToken.Parse(token, protector); // read.Offset == 40
+```
+
+---
+
 ## 🎯 Cursor Pagination
 
 `CursorOptions<TSource>` describes a keyset cursor: the key (`KeySelector`, `CursorType`), its `Direction`
@@ -537,7 +564,7 @@ derives the pagination from its `Skip`/`Take`:
 | `PageSize` | The `Take` count, or 0. |
 | `CurrentPage` | `skip / take + 1` (at most `int.MaxValue`) with a `Take`; 0 without one. |
 | `TotalCount` | The count of the query with `Skip`/`Take` removed (clamped to `int.MaxValue`; a negative count is unknown). |
-| `ContinuationToken` | `cursor:{FormatAppliedToken()}` when cursor options with an applied token are given; otherwise `offset:{skip + take}` (a missing or negative `Skip` counts as 0) when `Take` is positive and a next page exists (the total is unknown or larger than that offset); otherwise `null`. |
+| `ContinuationToken` | `cursor:{FormatAppliedToken()}` when cursor options with an applied token are given; otherwise `ContinuationToken.ForOffset(skip + take).Format()` (a missing or negative `Skip` counts as 0) when `Take` is positive and a next page exists (the total is unknown or larger than that offset); otherwise `null`. |
 
 A pagination factory, when given, replaces this derivation entirely (cursor options are then not used).
 
@@ -617,7 +644,7 @@ or required from, your project). An `IQueryable<T>` source runs through the call
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Collections.Generic` | `IAsyncPagedEnumerable<T>`, `IOrderedAsyncPagedEnumerable<T>`, `IAsyncPagedEnumerator<T>`, `AsyncPagedEnumerable` / `AsyncPagedEnumerable<T>`, `AsyncPagedFactoryEnumerable<T>`, `AsyncPagedEnumerator` / `AsyncPagedEnumerator<T>`, `Pagination`, `PaginationStrategy`, `PaginationJsonContext`, `CursorOptions` / `CursorOptions<T>`, `CursorOptionsBuilder<TSource>`, `CursorOptionsBuilder<TSource, TCursor>`, `CursorDirection`, `QueryPaginationNormalizer`, `IAsyncEnumerableExtensions`, `IAsyncPagedEnumerableExtensions`, `IAsyncPagedEnumerableStrategyExtensions` |
+| `System.Collections.Generic` | `IAsyncPagedEnumerable<T>`, `IOrderedAsyncPagedEnumerable<T>`, `IAsyncPagedEnumerator<T>`, `AsyncPagedEnumerable` / `AsyncPagedEnumerable<T>`, `AsyncPagedFactoryEnumerable<T>`, `AsyncPagedEnumerator` / `AsyncPagedEnumerator<T>`, `Pagination`, `PaginationStrategy`, `PaginationJsonContext`, `CursorOptions` / `CursorOptions<T>`, `CursorOptionsBuilder<TSource>`, `CursorOptionsBuilder<TSource, TCursor>`, `CursorDirection`, `ContinuationToken`, `ContinuationTokenKind`, `CursorTokenException`, `ICursorTokenProtector`, `HmacCursorTokenProtector`, `QueryPaginationNormalizer`, `IAsyncEnumerableExtensions`, `IAsyncPagedEnumerableExtensions`, `IAsyncPagedEnumerableStrategyExtensions` |
 | `System.Linq` | `MaterializationExtensions`, `JoinExtensions`, `OuterJoinExtensions`, `GroupingExtensions`, `ProjectionExtensions`, `PaginationExtensions`, `OrderingExtensions`, `TransformationExtensions`, `SetExtensions`, `SetByExtensions`, `AggregationExtensions`, `WindowingExtensions` |
 | `System.Text.Json` | `JsonSerializerExtensions`, `JsonDeserializerExtensions` |
 | `System.Net.Http.Json` | `HttpContentExtensions` |

@@ -125,8 +125,8 @@ public sealed class PagedEdgeCaseTests
 	{
 		IQueryable<int> source = Enumerable.Range(1, 50).AsQueryable();
 
-		Assert.Equal("offset:20", (await source.Take(20).ToAsyncPagedEnumerable().GetPaginationAsync()).ContinuationToken);
-		Assert.Equal("offset:40", (await source.Skip(20).Take(20).ToAsyncPagedEnumerable().GetPaginationAsync()).ContinuationToken);
+		Assert.Equal(ContinuationToken.ForOffset(20).Format(), (await source.Take(20).ToAsyncPagedEnumerable().GetPaginationAsync()).ContinuationToken);
+		Assert.Equal(ContinuationToken.ForOffset(40).Format(), (await source.Skip(20).Take(20).ToAsyncPagedEnumerable().GetPaginationAsync()).ContinuationToken);
 		Assert.Null((await source.Skip(40).Take(20).ToAsyncPagedEnumerable().GetPaginationAsync()).ContinuationToken);
 	}
 
@@ -210,7 +210,7 @@ public sealed class PagedEdgeCaseTests
 	{
 		Pagination pagination = await Enumerable.Range(1, 50).AsQueryable().Skip(-5).Take(20).ToAsyncPagedEnumerable().GetPaginationAsync();
 
-		Assert.Equal(("offset:20", 1), (pagination.ContinuationToken, pagination.CurrentPage));
+		Assert.Equal((ContinuationToken.ForOffset(20).Format(), 1), (pagination.ContinuationToken, pagination.CurrentPage));
 	}
 
 	[Fact] // a ThenBy view starts from the pagination its parent computed

@@ -91,7 +91,7 @@ public sealed class AsyncPagedEnumerableTests
 		Assert.Equal(10, pagination.TotalCount);
 		Assert.Equal(3, pagination.PageSize);
 		Assert.Equal(1, pagination.CurrentPage);
-		Assert.Equal("offset:5", pagination.ContinuationToken);
+		Assert.Equal(ContinuationToken.ForOffset(5).Format(), pagination.ContinuationToken);
 	}
 
 	[Fact]

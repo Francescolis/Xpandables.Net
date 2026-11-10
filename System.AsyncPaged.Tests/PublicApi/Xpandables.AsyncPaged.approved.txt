@@ -37,6 +37,24 @@
         public System.Threading.Tasks.Task<System.Collections.Generic.Pagination> GetPaginationAsync(System.Threading.CancellationToken cancellationToken = default) { }
         public System.Collections.Generic.IAsyncPagedEnumerable<T> WithStrategy(System.Collections.Generic.PaginationStrategy strategy) { }
     }
+    public readonly struct ContinuationToken : System.IEquatable<System.Collections.Generic.ContinuationToken>
+    {
+        public const int MaxLength = 4096;
+        public string? Key { get; }
+        public System.Collections.Generic.ContinuationTokenKind Kind { get; }
+        public long Offset { get; }
+        public string? TieBreaker { get; }
+        public string Format(System.Collections.Generic.ICursorTokenProtector? protector = null) { }
+        public static System.Collections.Generic.ContinuationToken ForCursor(string key, string? tieBreaker = null) { }
+        public static System.Collections.Generic.ContinuationToken ForOffset(long offset) { }
+        public static System.Collections.Generic.ContinuationToken Parse(string token, System.Collections.Generic.ICursorTokenProtector? protector = null) { }
+    }
+    public enum ContinuationTokenKind
+    {
+        None = 0,
+        Offset = 1,
+        Cursor = 2,
+    }
     public enum CursorDirection
     {
         Forward = 0,
@@ -78,6 +96,19 @@
         public string? FormatToken(object? token) { }
         public object? ParseToken(string? token) { }
     }
+    public sealed class CursorTokenException : System.FormatException
+    {
+        public CursorTokenException() { }
+        public CursorTokenException(string message) { }
+        public CursorTokenException(string message, System.Exception innerException) { }
+    }
+    public sealed class HmacCursorTokenProtector : System.Collections.Generic.ICursorTokenProtector
+    {
+        public const int SignatureLength = 32;
+        public HmacCursorTokenProtector(System.ReadOnlySpan<byte> key) { }
+        public byte[] Protect(System.ReadOnlySpan<byte> token) { }
+        public byte[]? Unprotect(System.ReadOnlySpan<byte> protectedToken) { }
+    }
     public static class IAsyncEnumerableExtensions
     {
         public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this System.Collections.Generic.IAsyncEnumerable<TSource> source, System.Collections.Generic.Pagination pagination) { }
@@ -112,6 +143,11 @@
     {
         System.Collections.Generic.Pagination& Pagination { get; }
         System.Collections.Generic.PaginationStrategy Strategy { get; }
+    }
+    public interface ICursorTokenProtector
+    {
+        byte[] Protect(System.ReadOnlySpan<byte> token);
+        byte[]? Unprotect(System.ReadOnlySpan<byte> protectedToken);
     }
     public interface IOrderedAsyncPagedEnumerable<out TElement> : System.Collections.Generic.IAsyncEnumerable<TElement>, System.Collections.Generic.IAsyncPagedEnumerable<TElement>, System.IAsyncDisposable
     {

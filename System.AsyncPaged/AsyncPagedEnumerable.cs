@@ -253,7 +253,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			string? continuationToken = !string.IsNullOrWhiteSpace(cursorToken)
 				? $"cursor:{cursorToken}"
 				: nextOffset > 0 && (totalCount is null || nextOffset < totalCount.Value)
-					? $"offset:{nextOffset}"
+					? ContinuationToken.ForOffset(nextOffset).Format()
 					: null;
 
 			int currentPage = (take, skip) switch
