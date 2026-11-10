@@ -339,22 +339,19 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			command.Transaction = _currentTransaction.DbTransaction;
 		}
 
-		if (_options.CommandTimeout is { } timeout)
+		try
 		{
-			command.CommandTimeout = DataConnectionScopeOptions.Seconds(timeout);
-		}
+			if (_options.CommandTimeout is { } timeout)
+			{
+				command.CommandTimeout = DataConnectionScopeOptions.Seconds(timeout);
+			}
 
-		if (_options.ConfigureCommand is { } configure)
+			_options.ConfigureCommand?.Invoke(command);
+		}
+		catch
 		{
-			try
-			{
-				configure(command);
-			}
-			catch
-			{
-				command.Dispose();
-				throw;
-			}
+			command.Dispose();
+			throw;
 		}
 
 		return command;
@@ -373,9 +370,17 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			batch.Transaction = _currentTransaction.DbTransaction;
 		}
 
-		if (_options.CommandTimeout is { } timeout)
+		try
 		{
-			batch.Timeout = DataConnectionScopeOptions.Seconds(timeout);
+			if (_options.CommandTimeout is { } timeout)
+			{
+				batch.Timeout = DataConnectionScopeOptions.Seconds(timeout);
+			}
+		}
+		catch
+		{
+			batch.Dispose();
+			throw;
 		}
 
 		return batch;

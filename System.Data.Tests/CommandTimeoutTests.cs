@@ -1,6 +1,8 @@
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 
+using System.ComponentModel.DataAnnotations.Schema;
+
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -77,6 +79,68 @@ public sealed class CommandTimeoutTests
 		using DbCommand command = scope.CreateCommand();
 
 		Assert.Equal(5, command.CommandTimeout);
+	}
+
+	[Theory]
+	[InlineData(0, 0)]
+	[InlineData(long.MaxValue, int.MaxValue)]
+	public void Timeout_ZeroWaitsWithoutLimit_AndHugeValuesSaturate(long ticks, int expected)
+	{
+		using var scope = new DataConnectionScope(new SqliteConnection("Data Source=:memory:"), SqlDialect.SQLite,
+			new DataConnectionScopeOptions { CommandTimeout = ticks == 0 ? TimeSpan.Zero : TimeSpan.MaxValue });
+
+		using DbCommand command = scope.CreateCommand();
+
+		Assert.Equal(expected, command.CommandTimeout);
+	}
+
+	[Fact]
+	public void KeyedDatabase_TakesItsOwnTimeout()
+	{
+		using var database = new SharedSqliteDatabase();
+		var services = new ServiceCollection();
+		services.AddXData("other", data => data.UseSqlite(database.ConnectionString).CommandTimeout(TimeSpan.FromSeconds(6)));
+		using ServiceProvider provider = services.BuildServiceProvider();
+		using IServiceScope serviceScope = provider.CreateScope();
+
+		using DbCommand command = serviceScope.ServiceProvider.GetRequiredKeyedService<IDataConnectionScope>("other").CreateCommand();
+
+		Assert.Equal(6, command.CommandTimeout);
+	}
+
+	[Fact]
+	public void ProviderInvariantNameOverload_TakesTheTimeout()
+	{
+		using var database = new SharedSqliteDatabase();
+		IConfiguration configuration = new ConfigurationBuilder()
+			.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Db"] = database.ConnectionString })
+			.Build();
+		var services = new ServiceCollection();
+		services.AddSingleton(configuration);
+		services.AddXDataConnectionScopeFactoryProvider();
+		services.AddXData(data => data.UseConnectionStringName("Db").CommandTimeout(TimeSpan.FromSeconds(4)));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		using IDataConnectionScope scope = provider.GetRequiredService<IDataConnectionScopeFactoryProvider>()
+			.GetScopeFactory("Db", "Microsoft.Data.Sqlite").CreateScope();
+		using DbCommand command = scope.CreateCommand();
+
+		Assert.Equal(4, command.CommandTimeout);
+	}
+
+	[Fact]
+	public async Task RepositoryCommand_TakesTheTimeout_BeforeTheHook()
+	{
+		await using SqliteDb db = await SqliteDb.CreateAsync("CREATE TABLE TimedRows (Id INTEGER PRIMARY KEY)");
+		var seen = new List<int>();
+		using var scope = new DataConnectionScope(db.Connection, SqlDialect.SQLite,
+			new DataConnectionScopeOptions { CommandTimeout = TimeSpan.FromSeconds(3), ConfigureCommand = command => seen.Add(command.CommandTimeout) });
+		using var rows = new DataRepository<TimedRow>(scope, db.Accessor);
+
+		_ = await rows.QueryAsync(DataQuery.For<TimedRow>().Build()).ToListAsync();
+
+		Assert.NotEmpty(seen);
+		Assert.All(seen, seconds => Assert.Equal(3, seconds));
 	}
 
 	/// <summary>A connection whose batches record their timeout and fail when executed.</summary>
@@ -194,4 +258,11 @@ public sealed class CommandTimeoutTests
 			protected override void SetBatchCommand(int index, DbBatchCommand batchCommand) => _items[index] = batchCommand;
 		}
 	}
+}
+
+[Table("TimedRows")]
+[DataRecord]
+public sealed class TimedRow
+{
+	public int Id { get; set; }
 }

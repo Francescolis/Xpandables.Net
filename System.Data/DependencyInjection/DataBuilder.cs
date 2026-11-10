@@ -126,6 +126,8 @@ public sealed class DataBuilder
 	/// </summary>
 	/// <param name="name">The connection string name.</param>
 	/// <returns>The builder.</returns>
+	/// <remarks>One connection string name has one set of scope options: two databases that use the same name configure the
+	/// same options, and the last one registered wins.</remarks>
 	public DataBuilder UseConnectionStringName(string name)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(name);
