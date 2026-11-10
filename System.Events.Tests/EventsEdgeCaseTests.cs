@@ -16,6 +16,19 @@ public sealed class EventsEdgeCaseTests : IDisposable
 
 	public void Dispose() => _database.Dispose();
 
+	[Fact]
+	public void SetStatus_Deleted_StampsTheGivenTime()
+	{
+		var row = new DataEventOutbox { KeyId = Guid.NewGuid(), EventName = "E", EventData = "{}" };
+		var now = new DateTime(2026, 11, 9, 12, 0, 0, DateTimeKind.Utc);
+
+		row.SetStatus(nameof(EventStatus.DELETED), now);
+
+		Assert.Equal(now, row.DeletedOn);
+		row.SetStatus(nameof(EventStatus.PENDING), now);
+		Assert.Null(row.DeletedOn);
+	}
+
 	[Fact] // a cancelled batch publish is a cancellation, not a failure
 	public async Task PublishMany_Cancelled_ThrowsTheCancellation()
 	{

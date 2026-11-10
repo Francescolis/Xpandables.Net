@@ -51,6 +51,7 @@ public sealed class FactoryViewTests
 			.WithStrategy(PaginationStrategy.ItemAware);
 
 		await using IAsyncPagedEnumerator<int> enumerator = view.GetAsyncEnumerator();
+		Assert.Equal(PaginationStrategy.ItemAware, enumerator.Strategy);
 		Assert.True(await enumerator.MoveNextAsync());
 
 		Assert.Equal(PaginationStrategy.ItemAware, enumerator.Strategy);
