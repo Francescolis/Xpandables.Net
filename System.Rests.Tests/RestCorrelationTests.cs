@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using System.Text.Json;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -79,6 +80,86 @@ public sealed class RestCorrelationTests
 		}
 
 		Assert.Equal(["corr-1", "corr-1"], seen);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("   ")]
+	[InlineData("a\r\nX-Injected: 1")]
+	[InlineData("has space")]
+	[InlineData("café")]
+	public async Task UnsafeId_IsNotSent(string id)
+	{
+		HttpRequestMessage? sent = null;
+		IRestClient client = RestClientBehaviourTests.Client(Capture(request => sent = request));
+
+		using (new AsyncLocalCorrelationContextAccessor().BeginScope(new CorrelationContext { CorrelationId = id, CausationId = id }))
+		{
+			using RestResponse response = await client.SendAsync(new PingByIdRequest());
+		}
+
+		Assert.False(sent!.Headers.Contains("X-Correlation-Id"));
+		Assert.False(sent.Headers.Contains("X-Causation-Id"));
+	}
+
+	[Fact]
+	public async Task UnsafeCorrelationId_DoesNotHideTheCausationId()
+	{
+		HttpRequestMessage? sent = null;
+		IRestClient client = RestClientBehaviourTests.Client(Capture(request => sent = request));
+
+		using (new AsyncLocalCorrelationContextAccessor().BeginScope(new CorrelationContext { CorrelationId = "a\r\nb", CausationId = "cause-1" }))
+		{
+			using RestResponse response = await client.SendAsync(new PingByIdRequest());
+		}
+
+		Assert.False(sent!.Headers.Contains("X-Correlation-Id"));
+		Assert.Equal("cause-1", Assert.Single(sent.Headers.GetValues("X-Causation-Id")));
+	}
+
+	[Fact]
+	public async Task NamedClient_SendsTheHeaders()
+	{
+		HttpRequestMessage? sent = null;
+		var services = new ServiceCollection();
+		services.AddXRestAttributeProvider().AddXRestRequestFactory().AddXRestResponseFactory().AddXRestResponseComposers().AddXRestRequestComposers();
+		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
+			new JsonSerializerOptions { TypeInfoResolver = RestClientTestsJsonContext.Default }));
+		services.AddXRestClient("billing", (_, http) => http.BaseAddress = new Uri("http://stub/"))
+			.ConfigurePrimaryHttpMessageHandler(() => Capture(request => sent = request));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		using (new AsyncLocalCorrelationContextAccessor().BeginScope(new CorrelationContext { CorrelationId = "corr-1" }))
+		{
+			using RestResponse response = await provider.GetRequiredKeyedService<IRestClient>("billing").SendAsync(new PingByIdRequest());
+		}
+
+		Assert.Equal("corr-1", Assert.Single(sent!.Headers.GetValues("X-Correlation-Id")));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task CustomServiceClient_SendsTheHeaders(bool named)
+	{
+		HttpRequestMessage? sent = null;
+		var services = new ServiceCollection();
+		services.AddXRestAttributeProvider().AddXRestRequestFactory().AddXRestResponseFactory().AddXRestResponseComposers().AddXRestRequestComposers();
+		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
+			new JsonSerializerOptions { TypeInfoResolver = RestClientTestsJsonContext.Default }));
+		IHttpClientBuilder builder = named
+			? services.AddXRestClient<IRestClient, RestClient>("billing", (_, http) => http.BaseAddress = new Uri("http://stub/"))
+			: services.AddXRestClient<IRestClient, RestClient>((_, http) => http.BaseAddress = new Uri("http://stub/"));
+		builder.ConfigurePrimaryHttpMessageHandler(() => Capture(request => sent = request));
+		using ServiceProvider provider = services.BuildServiceProvider();
+		IRestClient client = named ? provider.GetRequiredKeyedService<IRestClient>("billing") : provider.GetRequiredService<IRestClient>();
+
+		using (new AsyncLocalCorrelationContextAccessor().BeginScope(new CorrelationContext { CorrelationId = "corr-1" }))
+		{
+			using RestResponse response = await client.SendAsync(new PingByIdRequest());
+		}
+
+		Assert.Equal("corr-1", Assert.Single(sent!.Headers.GetValues("X-Correlation-Id")));
 	}
 
 	private static RestClientBehaviourTests.StubHandler Capture(Action<HttpRequestMessage> see) => new((request, _) =>

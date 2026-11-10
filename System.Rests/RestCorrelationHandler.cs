@@ -18,7 +18,7 @@ namespace System.Rests;
 
 /// <summary>
 /// Sends the correlation context of the caller with every request: <c>X-Correlation-Id</c> and <c>X-Causation-Id</c>,
-/// each when the context holds it and the request does not carry the header already.
+/// each when the context holds it as printable ASCII (no whitespace or control character) and the request does not carry the header already.
 /// </summary>
 /// <remarks>Added to every client by <c>AddXRestClient*</c>. The context is read from the registered
 /// <see cref="ICorrelationContextAccessor"/>, or from the ambient scope (<see cref="AsyncLocalCorrelationContextAccessor"/>)
@@ -45,7 +45,7 @@ internal sealed class RestCorrelationHandler(ICorrelationContextAccessor accesso
 
 	private static void Add(HttpRequestMessage request, string name, string? value)
 	{
-		if (!string.IsNullOrEmpty(value) && !request.Headers.NonValidated.Contains(name))
+		if (!string.IsNullOrWhiteSpace(value) && !value.AsSpan().ContainsAnyExceptInRange('!', '~') && !request.Headers.NonValidated.Contains(name))
 		{
 			_ = request.Headers.TryAddWithoutValidation(name, value);
 		}

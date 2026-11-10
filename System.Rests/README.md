@@ -493,7 +493,8 @@ is sent otherwise.
 ### Correlation
 
 Every client registered by `AddXRestClient*` sends the caller's correlation context: `X-Correlation-Id` and
-`X-Causation-Id`, each when the context holds it and the request does not carry the header already. The context is
+`X-Causation-Id`, each when the context holds it as printable ASCII (no whitespace or control character) and the request does not carry
+the header already. The context is
 read from the registered `ICorrelationContextAccessor`, or from the ambient scope (`AsyncLocalCorrelationContextAccessor`)
 when none is registered. The W3C trace context (`traceparent`) is propagated by `HttpClient` itself.
 
