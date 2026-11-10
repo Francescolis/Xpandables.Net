@@ -1,3 +1,5 @@
+#pragma warning disable XEC001 // the private nested consumer fixtures are registered by hand, not by the generator
+
 using System.Events.Data;
 using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
