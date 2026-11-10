@@ -115,6 +115,30 @@ public sealed class DataRepositoryTests
 	}
 
 	[Fact]
+	public async Task QueryMultipleAsync_SkipsResultSetsWithoutColumns()
+	{
+		// A set without columns before, and a status set after (as MySQL sends): neither is a result set to read.
+		var data = new DataSet();
+		_ = data.Tables.Add("lead");
+		DataTable values = data.Tables.Add("values");
+		_ = values.Columns.Add("Value", typeof(long));
+		_ = values.Rows.Add(7L);
+		_ = values.Rows.Add(8L);
+		_ = data.Tables.Add("status");
+
+		var connection = new FakeRepoConnection();
+		connection.SetNextReader(data.CreateDataReader());
+		var repo = new DataRepository<RepoEntity>(new DataConnectionScope(connection, SqlDialect.SqlServer), CreateSqlServiceAccessor());
+
+		await using DataResultSets sets = await repo.QueryMultipleAsync(DataCommand.Text("EXEC x"));
+
+		Assert.Equal([7L, 8L], await sets.ReadAsync(static reader => reader.GetInt64(0)));
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => sets.ReadAsync(static reader => reader.GetInt64(0)));
+		DataCommandResult result = await sets.CompleteAsync();
+		Assert.NotNull(result);
+	}
+
+	[Fact]
 	public async Task ExecuteAsync_Command_ReadsOutputsByIndex_AndDbNullAsNull()
 	{
 		var connection = new FakeRepoConnection();

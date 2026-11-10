@@ -304,6 +304,72 @@ public sealed class RawSqlResultSetTests
 		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => sets.CompleteAsync());
 	}
 
+	[Fact]
+	public async Task Complete_ObservesOneSuccess()
+	{
+		FailureCounter counter = new();
+		await using SqliteRepositoryFixture fixture = await SqliteRepositoryFixture.CreateAsync(counter);
+
+		await using DataResultSets sets = await fixture.Repository.QueryMultipleAsync(DataCommand.Text("SELECT 1 AS Value; SELECT 2 AS Value"));
+		_ = await sets.ReadAsync<Number>();
+		_ = await sets.ReadAsync<Number>();
+		_ = await sets.CompleteAsync();
+
+		Assert.Equal(1, counter.Executed);
+		Assert.Equal(0, counter.Failed);
+	}
+
+	[Fact]
+	public async Task Dispose_WithoutComplete_ObservesOneSuccess()
+	{
+		FailureCounter counter = new();
+		await using SqliteRepositoryFixture fixture = await SqliteRepositoryFixture.CreateAsync(counter);
+
+		DataResultSets sets = await fixture.Repository.QueryMultipleAsync(DataCommand.Text("SELECT 1 AS Value; SELECT 2 AS Value"));
+		await sets.DisposeAsync();
+		await sets.DisposeAsync();
+
+		Assert.Equal(1, counter.Executed);
+		Assert.Equal(0, counter.Failed);
+	}
+
+	[Fact]
+	public async Task FromMemory_FailuresFaultTheTask_NotTheCall()
+	{
+		await using DataResultSets sets = DataResultSets.FromMemory(new DataCommandResult(0), new[] { new Number(1) });
+
+		Task<IReadOnlyList<string>> wrongType = sets.ReadAsync<string>();
+		Assert.True(wrongType.IsFaulted);
+		_ = await Assert.ThrowsAsync<InvalidCastException>(() => wrongType);
+
+		using CancellationTokenSource cancelled = new();
+		await cancelled.CancelAsync();
+		Task<IReadOnlyList<Number>> read = sets.ReadAsync<Number>(cancelled.Token);
+		Assert.True(read.IsCanceled);
+		Assert.True(sets.CompleteAsync(cancelled.Token).IsCanceled);
+
+		_ = await sets.ReadAsync<Number>();
+		Task<IReadOnlyList<Number>> noneLeft = sets.ReadAsync<Number>();
+		Assert.True(noneLeft.IsFaulted);
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => noneLeft);
+
+		_ = await sets.CompleteAsync();
+		Task<IReadOnlyList<Number>> disposed = sets.ReadAsync<Number>();
+		Assert.True(disposed.IsFaulted);
+		_ = await Assert.ThrowsAsync<ObjectDisposedException>(() => disposed);
+	}
+
+	[Fact]
+	public async Task FromMemory_UnreadSet_FaultsCompleteWithoutThrowing()
+	{
+		await using DataResultSets sets = DataResultSets.FromMemory(new DataCommandResult(0), new[] { new Number(1) });
+
+		Task<DataCommandResult> complete = sets.CompleteAsync();
+
+		Assert.True(complete.IsFaulted);
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => complete);
+	}
+
 	private sealed class RowsRecorder : DataCommandInterceptor
 	{
 		public List<(DataCommandOperationType Operation, int? Rows)> Observed { get; } = [];

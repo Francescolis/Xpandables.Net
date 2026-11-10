@@ -30,6 +30,8 @@ namespace System.Data;
 /// be lost — closes the reader and gives back the output parameters, which a provider fills only then.</para>
 /// <para>The connection is busy until it is disposed: another command on the same connection fails on a provider without
 /// multiple active result sets. Dispose it (<c>await using</c>); without <see cref="CompleteAsync"/> nothing is checked.</para>
+/// <para>A read that fails or is cancelled closes the result sets — the command's observation reports the failure — and a
+/// later call throws <see cref="ObjectDisposedException"/>. The type is not thread-safe: one call at a time.</para>
 /// </remarks>
 public sealed class DataResultSets : IAsyncDisposable
 {
@@ -47,6 +49,7 @@ public sealed class DataResultSets : IAsyncDisposable
 	private int _read;
 	private bool _onUnreadSet = true; // the reader starts on the first result set
 	private bool _closed;
+	private bool _readerClosed;
 
 	internal DataResultSets(DbCommand command, DbDataReader reader, IReadOnlyList<SqlParameter> parameters, IDataSqlMapper mapper, Func<Exception?, ValueTask> end)
 	{
@@ -67,7 +70,8 @@ public sealed class DataResultSets : IAsyncDisposable
 	/// Result sets held in memory, for a test double of <see cref="IDataRepository{TData}"/>: each
 	/// <see cref="ReadAsync{T}(CancellationToken)"/> gives back the next set's rows, each one already a <c>T</c> (the mapper of
 	/// <see cref="ReadAsync{T}(Func{DbDataReader, T}, CancellationToken)"/> is not called), and <see cref="CompleteAsync"/>
-	/// gives back <paramref name="result"/> once every set was read.
+	/// gives back <paramref name="result"/> once every set was read. A row that is not a <c>T</c> faults the read with
+	/// <see cref="InvalidCastException"/>; a failure comes back as a faulted task, as it does for a command's result sets.
 	/// </summary>
 	/// <param name="result">The rows affected and the output parameters <see cref="CompleteAsync"/> gives back.</param>
 	/// <param name="resultSets">The rows of each result set, in order.</param>
@@ -93,7 +97,7 @@ public sealed class DataResultSets : IAsyncDisposable
 	/// <exception cref="InvalidOperationException">No result set is left.</exception>
 	/// <exception cref="ObjectDisposedException">The result sets are disposed or completed.</exception>
 	public Task<IReadOnlyList<T>> ReadAsync<T>(CancellationToken cancellationToken = default) =>
-		_memory is not null ? ReadMemory<T>() : ReadSetAsync(_mapper!.CreateRowMapper<T>, cancellationToken);
+		_memory is not null ? ReadMemory<T>(cancellationToken) : ReadSetAsync(_mapper!.CreateRowMapper<T>, cancellationToken);
 
 	/// <summary>Reads the next result set, each row mapped by <paramref name="map"/>, which gets the reader on the row and must
 	/// not keep it.</summary>
@@ -107,7 +111,7 @@ public sealed class DataResultSets : IAsyncDisposable
 	public Task<IReadOnlyList<T>> ReadAsync<T>(Func<DbDataReader, T> map, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(map);
-		return _memory is not null ? ReadMemory<T>() : ReadSetAsync(_ => map, cancellationToken);
+		return _memory is not null ? ReadMemory<T>(cancellationToken) : ReadSetAsync(_ => map, cancellationToken);
 	}
 
 	/// <summary>Checks that every result set was read, closes the reader and gives back the rows affected and the output
@@ -116,21 +120,34 @@ public sealed class DataResultSets : IAsyncDisposable
 	/// <returns>The rows affected and the output parameters.</returns>
 	/// <exception cref="InvalidOperationException">A result set with columns was not read.</exception>
 	/// <exception cref="ObjectDisposedException">The result sets are disposed or completed.</exception>
-	public async Task<DataCommandResult> CompleteAsync(CancellationToken cancellationToken = default)
+	public Task<DataCommandResult> CompleteAsync(CancellationToken cancellationToken = default) =>
+		_memory is not null ? CompleteMemory(cancellationToken) : CompleteReaderAsync(cancellationToken);
+
+	private Task<DataCommandResult> CompleteMemory(CancellationToken cancellationToken)
+	{
+		if (cancellationToken.IsCancellationRequested)
+		{
+			return Task.FromCanceled<DataCommandResult>(cancellationToken);
+		}
+
+		if (_closed)
+		{
+			return Task.FromException<DataCommandResult>(new ObjectDisposedException(GetType().FullName));
+		}
+
+		if (_read < _memory!.Length)
+		{
+			return Task.FromException<DataCommandResult>(new InvalidOperationException(
+				$"Result set {_read + 1} was not read: read it with ReadAsync, or its rows are lost."));
+		}
+
+		_closed = true;
+		return Task.FromResult(_memoryResult!);
+	}
+
+	private async Task<DataCommandResult> CompleteReaderAsync(CancellationToken cancellationToken)
 	{
 		ObjectDisposedException.ThrowIf(_closed, this);
-
-		if (_memory is not null)
-		{
-			if (_read < _memory.Length)
-			{
-				throw new InvalidOperationException(
-					$"The command returned a result set after the {_read} read: read it with ReadAsync, or its rows are lost.");
-			}
-
-			_closed = true;
-			return _memoryResult!;
-		}
 
 		bool unread;
 		try
@@ -147,13 +164,14 @@ public sealed class DataResultSets : IAsyncDisposable
 		if (unread)
 		{
 			throw new InvalidOperationException(
-				$"The command returned a result set after the {_read} read: read it with ReadAsync, or its rows are lost.");
+				$"Result set {_read + 1} was not read: read it with ReadAsync, or its rows are lost.");
 		}
 
 		DataCommandResult result;
 		try
 		{
 			int affected = _reader!.RecordsAffected;
+			_readerClosed = true;
 			await _reader.DisposeAsync().ConfigureAwait(false);
 			result = DataCommandResult.Read(_command!, _parameters, affected);
 		}
@@ -180,18 +198,41 @@ public sealed class DataResultSets : IAsyncDisposable
 	}
 
 	// The next in-memory set: its rows, each a T.
-	private Task<IReadOnlyList<T>> ReadMemory<T>()
+	// Failures come back as a faulted task, as the reader path's do.
+	private Task<IReadOnlyList<T>> ReadMemory<T>(CancellationToken cancellationToken)
 	{
-		ObjectDisposedException.ThrowIf(_closed, this);
+		if (cancellationToken.IsCancellationRequested)
+		{
+			return Task.FromCanceled<IReadOnlyList<T>>(cancellationToken);
+		}
+
+		if (_closed)
+		{
+			return Task.FromException<IReadOnlyList<T>>(new ObjectDisposedException(GetType().FullName));
+		}
+
 		if (_read >= _memory!.Length)
 		{
-			throw new InvalidOperationException($"The command returned {_read} result set(s): there is no result set {_read + 1}.");
+			return Task.FromException<IReadOnlyList<T>>(
+				new InvalidOperationException($"The command returned {_read} result set(s): there is no result set {_read + 1}."));
 		}
 
 		List<T> rows = [];
 		foreach (object? row in _memory[_read])
 		{
-			rows.Add((T)row!);
+			if (row is T typed)
+			{
+				rows.Add(typed);
+			}
+			else if (row is null && default(T) is null)
+			{
+				rows.Add(default!);
+			}
+			else
+			{
+				return Task.FromException<IReadOnlyList<T>>(new InvalidCastException(
+					$"A row of result set {_read + 1} is {row?.GetType().FullName ?? "null"}, not {typeof(T).FullName}."));
+			}
 		}
 
 		_read++;
@@ -267,12 +308,25 @@ public sealed class DataResultSets : IAsyncDisposable
 		Exception? closing = null;
 		try
 		{
-			await _reader!.DisposeAsync().ConfigureAwait(false);
-			await _command!.DisposeAsync().ConfigureAwait(false);
+			if (!_readerClosed)
+			{
+				_readerClosed = true;
+				await _reader!.DisposeAsync().ConfigureAwait(false);
+			}
 		}
 		catch (Exception exception)
 		{
 			closing = exception;
+		}
+
+		// The command is released even when the reader failed to close; the first closing failure is the one reported.
+		try
+		{
+			await _command!.DisposeAsync().ConfigureAwait(false);
+		}
+		catch (Exception exception)
+		{
+			closing ??= exception;
 		}
 
 		await _end!(failure ?? closing).ConfigureAwait(false);
