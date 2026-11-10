@@ -50,6 +50,35 @@ internal static class HttpResultContext
 	/// cancellation.</summary>
 	internal const HttpStatusCode ClientClosedRequest = (HttpStatusCode)499;
 
+	/// <summary>A 499 the request did not cause, as the server failure (500) it is: the registered 500 texts, and the
+	/// result's errors, headers, extensions and exception.</summary>
+	/// <remarks>Shared with the MVC result filter (Xpandables.AspNetCore.Mvc).</remarks>
+	internal static Result AsServerFailure(Result result, HttpContext context)
+	{
+		IHttpStatusCodeExtension statusTexts = StatusCodeExtension(context);
+		Result failure = Result.Failure(HttpStatusCode.InternalServerError)
+			.WithTitle(statusTexts.GetTitle(HttpStatusCode.InternalServerError))
+			.WithDetail(statusTexts.GetDetail(HttpStatusCode.InternalServerError));
+
+		// Read through the flags: a collection the source does not hold is created on neither result.
+		if (result.HasErrors)
+		{
+			failure = failure.WithErrors(result.Errors);
+		}
+
+		if (result.HasHeaders)
+		{
+			failure = failure.WithHeaders(result.Headers);
+		}
+
+		if (result.HasExtensions)
+		{
+			failure = failure.WithExtensions(result.Extensions);
+		}
+
+		return result.Exception is { } exception ? failure.WithException(exception) : failure;
+	}
+
 	/// <summary>The failure <paramref name="exception"/> becomes, with the registered status texts; its message (as
 	/// title) only in development.</summary>
 	/// <remarks>The registered <see cref="IExceptionStatusMapper"/> is consulted first, for every exception.</remarks>

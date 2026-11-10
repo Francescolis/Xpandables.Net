@@ -176,6 +176,7 @@ written as JSON.
   its status carries a body (a 2xx other than 204); a redirect, a 304, a 204 and a result without a value are answered
   with their status and no body;
 - a failure is written as above, and the filter returns `Results.Empty`;
+- a 499 (client closed request) on a request that was not aborted is written as a 500, as the middleware answers it;
 - any other return value passes through unchanged.
 
 A content type is set only for a response with a body (a 2xx other than 204, with a value): the one the endpoint

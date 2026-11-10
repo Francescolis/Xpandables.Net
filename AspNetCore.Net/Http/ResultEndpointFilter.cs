@@ -26,7 +26,7 @@ namespace Microsoft.AspNetCore.Http;
 /// <remarks>A failure (4xx, 5xx) is written as problem details and <see cref="Results.Empty"/> is returned; any other result
 /// has its status, location and headers written, then its value is returned when its status carries a body (a 2xx other
 /// than 204), else <see cref="Results.Empty"/>: a redirect, a 304 and a 204 have no body. Any other return value passes
-/// through unchanged. Added by <c>WithXResultSupport()</c>.</remarks>
+/// through unchanged. A 499 result on a request that was not aborted is written as 500. Added by <c>WithXResultSupport()</c>.</remarks>
 public sealed class ResultEndpointFilter : IEndpointFilter
 {
 	private readonly ILogger _logger;
@@ -78,6 +78,13 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 		if (objectResult is not Result result)
 		{
 			return new ValueTask<object?>(objectResult);
+		}
+
+		// A 499 the request did not cause (an application token cancelled the work) is a server failure, as the result
+		// middleware answers it; to an aborted request it is kept, though no one reads it.
+		if (result.StatusCode == HttpResultContext.ClientClosedRequest && !httpContext.RequestAborted.IsCancellationRequested)
+		{
+			result = HttpResultContext.AsServerFailure(result, httpContext);
 		}
 
 		if (result.IsFailure)

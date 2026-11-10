@@ -172,6 +172,28 @@ public sealed class ResultHardeningTests
 		Assert.Equal(HttpStatusCode.NotFound, carried.StatusCode);
 	}
 
+	[Fact] // defect: the filter wrote 499 to a client that was still there
+	public async Task Filter_ClientClosedRequestOnALiveRequest_IsA500()
+	{
+		DefaultHttpContext context = Context();
+
+		_ = await FilterAsync(context, _ => new OperationCanceledException().ToResult());
+
+		Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
+		Assert.Contains($"\"title\":\"{HttpStatusCode.InternalServerError.Title}\"", await BodyAsync(context), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task Filter_ClientClosedRequestOnAnAbortedRequest_StaysA499()
+	{
+		DefaultHttpContext context = Context();
+		context.RequestAborted = new CancellationToken(canceled: true);
+
+		_ = await FilterAsync(context, _ => new OperationCanceledException().ToResult());
+
+		Assert.Equal(499, context.Response.StatusCode);
+	}
+
 	private sealed class FixedMapper(HttpStatusCode statusCode) : IExceptionStatusMapper
 	{
 		public bool TryGetStatusCode(Exception exception, out HttpStatusCode mapped)
