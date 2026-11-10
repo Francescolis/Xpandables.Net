@@ -89,7 +89,6 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 		return ValueTask.CompletedTask;
 	}
 
-#pragma warning disable CA1873 // Text(context) allocates only for a procedure; the message carries it
 	/// <inheritdoc />
 	public override ValueTask CommandExecutedAsync(
 		DataCommandContext context,
@@ -97,27 +96,35 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 		int? rowsAffected,
 		CancellationToken cancellationToken = default)
 	{
-		if (_options.SlowCommandThreshold.HasValue &&
-			duration > _options.SlowCommandThreshold.Value)
+		TimeSpan? threshold = _options.SlowCommandThreshold;
+		bool slow = threshold.HasValue && duration > threshold.GetValueOrDefault();
+		if (slow)
 		{
-			LogCommandExecutedSlow(
-				_logger,
-				context.OperationType,
-				context.EntityTypeName,
-				duration.TotalMilliseconds,
-				rowsAffected,
-				_options.SlowCommandThreshold.Value.TotalMilliseconds,
-				Text(context));
+			if (_logger.IsEnabled(LogLevel.Warning))
+			{
+				LogCommandExecutedSlow(
+					_logger,
+					context.OperationType,
+					context.EntityTypeName,
+					duration.TotalMilliseconds,
+					rowsAffected,
+					threshold.GetValueOrDefault().TotalMilliseconds,
+					Text(context));
+			}
+
+			return ValueTask.CompletedTask;
 		}
-		else
+
+		if (_logger.IsEnabled(LogLevel.Information))
 		{
+			string text = Text(context);
 			LogCommandExecuted(
 				_logger,
 				context.OperationType,
 				context.EntityTypeName,
 				duration.TotalMilliseconds,
 				rowsAffected,
-				Text(context));
+				text);
 		}
 
 		return ValueTask.CompletedTask;
@@ -130,17 +137,19 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 		Exception exception,
 		CancellationToken cancellationToken = default)
 	{
-		LogCommandFailed(
-			_logger,
-			context.OperationType,
-			context.EntityTypeName,
-			duration.TotalMilliseconds,
-			Text(context),
-			exception);
+		if (_logger.IsEnabled(LogLevel.Error))
+		{
+			LogCommandFailed(
+				_logger,
+				context.OperationType,
+				context.EntityTypeName,
+				duration.TotalMilliseconds,
+				Text(context),
+				exception);
+		}
 
 		return ValueTask.CompletedTask;
 	}
-#pragma warning restore CA1873
 
 	// A procedure is named as such; SQL text is logged as is (no allocation).
 	private static string Text(in DataCommandContext context) =>

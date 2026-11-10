@@ -67,17 +67,18 @@ internal static class DataTelemetry
 				["db.operation.name"] = context.OperationType.ToString(),
 				["db.collection.name"] = context.EntityTypeName,
 			};
-			if (context.CommandType is CommandType.StoredProcedure)
+			bool procedure = context.CommandType is CommandType.StoredProcedure;
+			if (procedure)
 			{
 				tags["db.stored_procedure.name"] = context.CommandText;
 			}
-
-			if (recordCommandText)
+			else if (recordCommandText)
 			{
 				tags["db.query.text"] = context.CommandText;
 			}
 
-			return Source.StartActivity(ActivityKind.Client, tags: tags, name: $"{context.OperationType} {context.EntityTypeName}");
+			return Source.StartActivity(ActivityKind.Client, tags: tags,
+				name: $"{context.OperationType} {(procedure ? context.CommandText : context.EntityTypeName)}");
 		}
 		catch (Exception exception)
 		{

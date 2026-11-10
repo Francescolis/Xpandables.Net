@@ -148,6 +148,40 @@ public sealed class DataRepositoryInterceptionTests
 	}
 
 	[Fact]
+	public async Task LoggingInterceptor_NamesAProcedure_WhenSlowOrFailed()
+	{
+		var provider = new CapturingLoggerProvider();
+		using var factory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(provider));
+		var options = new DataCommandInterceptorOptions { SlowCommandThreshold = TimeSpan.FromMilliseconds(1) };
+		var interceptor = new DataLoggingCommandInterceptor(factory, Options.Create(options));
+		var context = new DataCommandContext("dbo.GetOrders", [], DataCommandOperationType.Reader, "Order", CommandType.StoredProcedure);
+
+		await interceptor.CommandExecutedAsync(context, TimeSpan.FromMilliseconds(50), 1);
+		await interceptor.CommandFailedAsync(context, TimeSpan.FromMilliseconds(5), new InvalidOperationException("boom"));
+
+		Assert.Equal(2, provider.Messages.Count);
+		Assert.StartsWith("Slow command", provider.Messages[0], StringComparison.Ordinal);
+		Assert.All(provider.Messages, message => Assert.Contains("StoredProcedure dbo.GetOrders", message, StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public async Task LoggingInterceptor_LogsNothing_WhenLevelsAreDisabled()
+	{
+		var provider = new CapturingLoggerProvider();
+		using var factory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.None).AddProvider(provider));
+		var options = new DataCommandInterceptorOptions { SlowCommandThreshold = TimeSpan.FromMilliseconds(1) };
+		var interceptor = new DataLoggingCommandInterceptor(factory, Options.Create(options));
+		var context = new DataCommandContext("dbo.GetOrders", [], DataCommandOperationType.Reader, "Order", CommandType.StoredProcedure);
+
+		await interceptor.CommandExecutingAsync(context);
+		await interceptor.CommandExecutedAsync(context, TimeSpan.FromMilliseconds(50), 1);
+		await interceptor.CommandExecutedAsync(context, TimeSpan.Zero, 1);
+		await interceptor.CommandFailedAsync(context, TimeSpan.Zero, new InvalidOperationException("boom"));
+
+		Assert.Empty(provider.Messages);
+	}
+
+	[Fact]
 	public void SourceFiles_AreValidUtf8()
 	{
 		string testsDir = typeof(DataRepositoryInterceptionTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
