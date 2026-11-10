@@ -44,6 +44,15 @@ public sealed class PagedTotalTests
 		Assert.Equal(3, pagination.TotalCount);
 	}
 
+	[Fact]
+	public async Task UnorderedPagedQuery_Throws()
+	{
+		await using SqliteDb db = await NotesAsync();
+		DataRepository<Note> repository = db.Repository<Note>();
+
+		Assert.Throws<InvalidOperationException>(() => repository.QueryPagedAsync(DataQuery.For<Note>().Skip(0).Take(1).Build()));
+	}
+
 	[Fact] // a second enumeration must not steal the first one's settlement
 	public async Task Pagination_WaitingOnAPage_WhileASecondEnumerationRuns_Completes()
 	{

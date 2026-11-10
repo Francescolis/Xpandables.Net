@@ -34,4 +34,13 @@ public sealed class UnorderedPagingTests
 	public void AllowUnorderedPaging_RestoresIt() =>
 		Assert.Contains("OFFSET", new MsDataSqlBuilder(new DataSqlBuilderOptions { AllowUnorderedPaging = true })
 			.BuildSelect(DataQuery.For<GoldenOrder>().Skip(20).Build()).Sql, StringComparison.Ordinal);
+
+	[Fact]
+	public void UnorderedTakeInsideSubquerySource_Throws()
+	{
+		IDataQuery<GoldenOrder, GoldenOrder> inner = DataQuery.For<GoldenOrder>().Take(5).Build();
+		IDataQuery<GoldenOrder, GoldenOrder> outer = DataQuery.For<GoldenOrder>(DataQuerySource.Subquery(inner)).Build();
+
+		Assert.Throws<InvalidOperationException>(() => new MsDataSqlBuilder().BuildSelect(outer));
+	}
 }
