@@ -23,9 +23,10 @@ namespace Microsoft.AspNetCore.Http;
 /// <summary>
 /// Provides an endpoint filter that writes a <see cref="Result"/> returned by a minimal API endpoint.
 /// </summary>
-/// <remarks>A success has its status, location and headers written, then its value is returned (or
-/// <see cref="Results.Empty"/> when it has none); a failure is written as problem details and <see cref="Results.Empty"/>
-/// is returned. Any other return value passes through unchanged. Added by <c>WithXResultSupport()</c>.</remarks>
+/// <remarks>A failure (4xx, 5xx) is written as problem details and <see cref="Results.Empty"/> is returned; any other result
+/// has its status, location and headers written, then its value is returned when its status carries a body (a 2xx other
+/// than 204), else <see cref="Results.Empty"/>: a redirect, a 304 and a 204 have no body. Any other return value passes
+/// through unchanged. Added by <c>WithXResultSupport()</c>.</remarks>
 public sealed class ResultEndpointFilter : IEndpointFilter
 {
 	private readonly ILogger _logger;
@@ -79,7 +80,7 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 			return new ValueTask<object?>(objectResult);
 		}
 
-		if (!result.IsSuccess)
+		if (result.IsFailure)
 		{
 			ResultLog.Failure(_logger, httpContext, result);
 
@@ -108,7 +109,7 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 				result.StatusCode);
 		}
 
-		return result.GetObjectValue() ?? Results.Empty;
+		return ResultHeaderWriter.CarriesBody(result) && result.GetObjectValue() is { } value ? value : Results.Empty;
 	}
 
 	private async ValueTask<object?> AwaitSuccessAsync(Task headers, HttpContext httpContext, Result result)

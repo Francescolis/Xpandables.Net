@@ -40,10 +40,11 @@ public static class HttpStatusCodeExtensions
 		public bool IsSuccess => (int)statusCode is >= 200 and <= 299;
 
 		/// <summary>
-		/// Determines whether the current status code represents a failure condition.
+		/// Determines whether the current status code represents a failure: a client error (4xx) or a server error (5xx).
 		/// </summary>
-		/// <returns><see langword="true"/> if the status code is neither 2xx nor 1xx; otherwise, <see langword="false"/>.</returns>
-		public bool IsFailure => !statusCode.IsSuccess && !statusCode.IsInformational;
+		/// <returns><see langword="true"/> if the status code is in the range 400-599; otherwise (1xx, 2xx, 3xx),
+		/// <see langword="false"/>.</returns>
+		public bool IsFailure => (int)statusCode is >= 400 and <= 599;
 
 		/// <summary>
 		/// Determines whether the specified HTTP status code is OK (200).
@@ -287,21 +288,21 @@ public static class HttpStatusCodeExtensions
 		}
 
 		/// <summary>
-		/// Throws an exception if the HTTP status code represents a successful or an informational response.
+		/// Throws an exception unless the HTTP status code represents a failure (4xx or 5xx).
 		/// </summary>
-		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code is 2xx or 1xx.</exception>
+		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code is 1xx, 2xx or 3xx.</exception>
 		public void EnsureFailure()
 		{
-			if (statusCode.IsSuccess || statusCode.IsInformational)
+			if (!statusCode.IsFailure)
 			{
-				throw new InvalidOperationException($"The HTTP status code '{statusCode}' indicates a success.");
+				throw new InvalidOperationException($"The HTTP status code '{statusCode}' does not indicate a failure.");
 			}
 		}
 
 		/// <summary>
 		/// Returns the HTTP status code unless it represents a successful response.
 		/// </summary>
-		/// <remarks>Only a 2xx code throws: an informational (1xx) code is returned, unlike <c>EnsureFailure()</c>.</remarks>
+		/// <remarks>Only a 2xx code throws: a 1xx or a 3xx code is returned, unlike <c>EnsureFailure()</c>.</remarks>
 		/// <returns>The HTTP status code.</returns>
 		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code is 2xx.</exception>
 		public HttpStatusCode Failure()

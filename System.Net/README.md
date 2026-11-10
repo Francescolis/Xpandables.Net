@@ -197,7 +197,8 @@ services.AddTransient(typeof(Lazy<>), typeof(LazyResolved<>));
 ## ✅ Result Pattern
 
 A `Result` represents the outcome of an operation with an HTTP status code. Errors are captured as values rather than
-thrown. `IsSuccess` is true for 2xx, `IsInformational` for 1xx, and `IsFailure` for everything else.
+thrown. `IsSuccess` is true for 2xx, `IsInformational` for 1xx, and `IsFailure` for 4xx and 5xx;
+a redirect (3xx) is neither a success nor a failure.
 
 | Member | Description |
 |--------|-------------|
@@ -589,13 +590,13 @@ using System.Net;
 HttpStatusCode code = HttpStatusCode.NotFound;
 
 bool isSuccess = code.IsSuccess;           // false (2xx)
-bool isFailure = code.IsFailure;           // true  (not 2xx, not 1xx)
+bool isFailure = code.IsFailure;           // true  (4xx or 5xx)
 bool isClientError = code.IsClientError;   // true  (4xx); also IsServerError, IsRedirect, IsInformational, IsValidationProblem
 bool isNotFound = code.IsNotFound;         // one predicate per common code: IsOk, IsCreated, IsConflict, IsTooManyRequests, …
 string title = code.Title;                 // "Not Found" ("Success" for 200, "Unknown" for an unlisted code)
 string detail = code.Detail;               // "The request could not be processed." (a 401 and a 5xx have their own)
 
-code.EnsureFailure();                      // InvalidOperationException for a success or informational code
+code.EnsureFailure();                      // InvalidOperationException unless 4xx or 5xx
 HttpStatusCode failure = code.Failure();   // returns the code, throws for a success code
 // code.EnsureSuccess() / code.Success()   // throw InvalidOperationException for a failure code
 

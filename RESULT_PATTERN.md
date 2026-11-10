@@ -31,7 +31,7 @@ Non-generic result type for operations that don't return a specific value.
 public partial class Result : IEquatable<Result>
 {
 	public bool IsSuccess { get; }         // 2xx
-	public bool IsFailure { get; }         // neither 1xx nor 2xx (3xx included)
+	public bool IsFailure { get; }         // 4xx and 5xx (a 3xx is not a failure)
 	public bool IsInformational { get; }   // 1xx
 
 	public HttpStatusCode StatusCode { get; init; }  // HttpStatusCode.OK by default
@@ -264,7 +264,7 @@ if (result.IsSuccess)        // 200-299
 	// Process successful result
 }
 
-if (result.IsFailure)        // any code outside 100-299, redirects (3xx) included
+if (result.IsFailure)        // 400-599
 {
 	// Handle error
 }

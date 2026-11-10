@@ -76,7 +76,7 @@ public partial class Result : IEquatable<Result>
 	public bool IsInformational => StatusCode.IsInformational;
 
 	/// <summary>
-	/// Indicates whether the operation failed based on the HTTP status code.
+	/// Indicates whether the operation failed: a client error (4xx) or a server error (5xx). A redirect (3xx) is not a failure.
 	/// </summary>
 	/// <remarks>Derived from <see cref="StatusCode"/>: not serialized.</remarks>
 	[JsonIgnore]
@@ -252,8 +252,7 @@ public partial class Result : IEquatable<Result>
 
 		// The failure wins, then the higher failure; on equal footing the receiver's status is kept. The title and detail
 		// come with the status kept: from the result that holds it, the other's non-empty ones first when both hold it.
-		static bool Fails(HttpStatusCode status) => (int)status is >= 400 and <= 599;
-		bool otherWins = Fails(other.StatusCode) && (!Fails(StatusCode) || other.StatusCode > StatusCode);
+		bool otherWins = other.IsFailure && (!IsFailure || other.StatusCode > StatusCode);
 		bool sameStatus = other.StatusCode == StatusCode;
 		Result owner = otherWins ? other : this;
 

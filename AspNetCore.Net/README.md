@@ -174,12 +174,14 @@ written as JSON.
 
 `WithXResultSupport()` adds `ResultEndpointFilter` to an endpoint (or a route group):
 
-- a successful `Result` is written with its status, `Location` and headers, then its value; a `Result` without a value
-  is answered with its status and no body;
+- a `Result` that is not a failure is written with its status, `Location` (a 201 or a 3xx) and headers, then its value when
+  its status carries a body (a 2xx other than 204); a redirect, a 304, a 204 and a result without a value are answered
+  with their status and no body;
 - a failure is written as above, and the filter returns `Results.Empty`;
 - any other return value passes through unchanged.
 
-A content type is set only for a success with a value: the one the endpoint declares for that status (`Produces…`),
+A content type is set only for a response with a body (a 2xx other than 204, with a value): the one the endpoint
+declares for that status (`Produces…`),
 else the framework default. A `string` value is written as text (`text/plain; charset=utf-8`, unless a non-JSON type is
 declared; a declared `text/*` type without charset gets `charset=utf-8`), as minimal APIs write strings.
 
@@ -197,9 +199,9 @@ builder.Services.AddXResultHeaderWriter<CustomHeaderWriter>(); // Replace (scope
 `ResultHeaderWriter` (stateless) writes:
 
 - the status;
-- for a success with a value, the content type described above;
-- for a success, the `Location`: escaped, non-ASCII characters percent-encoded as UTF-8, an absolute URI's host in IDN
-  form; a failure's location is not written;
+- for a response with a body, the content type described above;
+- for a 201 or a redirect (3xx), the `Location`: escaped, non-ASCII characters percent-encoded as UTF-8, an absolute
+  URI's host in IDN form; no other status carries one;
 - the result's headers. A header whose name is not an RFC 9110 token, or whose value holds anything but visible ASCII,
   space and tab, is dropped: Kestrel rejects it, and a CR/LF would split the response.
 

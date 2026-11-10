@@ -1,0 +1,101 @@
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+
+namespace AspNetCore.Net.Tests;
+
+using System.Net;
+using System.Results;
+using System.Text;
+
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+
+/// <summary>What the endpoint filter, the middleware and the writers answer.</summary>
+public sealed class ResultHardeningTests
+{
+	private static DefaultHttpContext Context(Action<IServiceCollection>? configure = null, string environment = "Production")
+	{
+		ServiceCollection services = new();
+		services.AddLogging();
+		services.AddProblemDetails();
+		services.AddSingleton<IWebHostEnvironment>(new AspNetCoreCorrectnessTests.TestEnvironment(environment));
+		configure?.Invoke(services);
+
+		DefaultHttpContext context = new() { RequestServices = services.BuildServiceProvider() };
+		context.Response.Body = new MemoryStream();
+		return context;
+	}
+
+	private static Task<object?> FilterAsync(HttpContext context, Func<HttpContext, object?> endpoint) =>
+		new ResultEndpointFilter(NullLoggerFactory.Instance)
+			.InvokeAsync(new DefaultEndpointFilterInvocationContext(context), invocation => ValueTask.FromResult(endpoint(invocation.HttpContext)))
+			.AsTask();
+
+	private static Task MiddlewareAsync(HttpContext context, RequestDelegate next) =>
+		new ResultMiddleware(NullLoggerFactory.Instance).InvokeAsync(context, next);
+
+	private static async Task<string> BodyAsync(HttpContext context)
+	{
+		context.Response.Body.Position = 0;
+		using StreamReader reader = new(context.Response.Body, Encoding.UTF8, leaveOpen: true);
+		return await reader.ReadToEndAsync();
+	}
+
+	[Fact] // defect: a 3xx was written as problem details, without its Location
+	public async Task Filter_Redirect_IsAnEmptyBodyWithItsLocation()
+	{
+		DefaultHttpContext context = Context();
+
+		object? returned = await FilterAsync(context, _ => Result.Success(HttpStatusCode.Found).WithLocation(new Uri("/orders/42", UriKind.Relative)));
+
+		Assert.Same(Results.Empty, returned);
+		Assert.Equal(StatusCodes.Status302Found, context.Response.StatusCode);
+		Assert.Equal("/orders/42", context.Response.Headers.Location);
+		Assert.Null(context.Response.ContentType);
+		Assert.Equal(string.Empty, await BodyAsync(context));
+	}
+
+	[Theory] // a 204 and a 304 never carry a body, even when the result holds a value
+	[InlineData(HttpStatusCode.NoContent)]
+	[InlineData(HttpStatusCode.NotModified)]
+	public async Task Filter_BodilessStatusWithAValue_IsAnEmptyBody(HttpStatusCode status)
+	{
+		DefaultHttpContext context = Context();
+
+		object? returned = await FilterAsync(context, _ => Result.Success("ignored", status));
+
+		Assert.Same(Results.Empty, returned);
+		Assert.Equal((int)status, context.Response.StatusCode);
+		Assert.Null(context.Response.ContentType);
+	}
+
+	[Theory] // Location is written for a 201 and a redirect only
+	[InlineData(HttpStatusCode.Created, true)]
+	[InlineData(HttpStatusCode.MovedPermanently, true)]
+	[InlineData(HttpStatusCode.OK, false)]
+	[InlineData(HttpStatusCode.Accepted, false)]
+	public async Task HeaderWriter_Location_OnlyFor201And3xx(HttpStatusCode status, bool written)
+	{
+		DefaultHttpContext context = Context();
+
+		await new ResultHeaderWriter().WriteAsync(context, Result.Success(status).WithLocation(new Uri("/x", UriKind.Relative)));
+
+		Assert.Equal(written, context.Response.Headers.Location.Count == 1);
+	}
+}
