@@ -125,6 +125,8 @@ A failure is written the same way from the middleware, the endpoint filter and t
 response has not started (an exception thrown after that goes back to the host). The exception is logged first. The
 registered `IExceptionStatusMapper` (System.Net) is consulted first, for every exception, and the status it gives wins
 (`services.AddSingleton<IExceptionStatusMapper, MyMapper>();`).
+Before an error is written, the response is cleared when it has not started: headers the endpoint set, its status
+and its buffered body are dropped.
 
 | Exception | Answer |
 |-----------|--------|
@@ -175,7 +177,8 @@ written as JSON.
 - a `Result` that is not a failure is written with its status, `Location` (a 201 or a 3xx) and headers, then its value when
   its status carries a body (a 2xx other than 204); a redirect, a 304, a 204 and a result without a value are answered
   with their status and no body;
-- a failure is written as above, and the filter returns `Results.Empty`;
+- a failure is written as above, and the filter returns `Results.Empty`; before an error is written, the response is
+  cleared when it has not started: headers the endpoint set, its status and its buffered body are dropped;
 - a 499 (client closed request) on a request that was not aborted is written as a 500, as the middleware answers it;
 - any other return value passes through unchanged.
 

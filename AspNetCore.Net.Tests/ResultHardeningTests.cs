@@ -194,6 +194,41 @@ public sealed class ResultHardeningTests
 		Assert.Equal(499, context.Response.StatusCode);
 	}
 
+	[Fact] // defect: what the endpoint set before failing went out with the failure
+	public async Task Filter_Failure_DropsWhatTheEndpointSetBefore()
+	{
+		DefaultHttpContext context = Context();
+
+		_ = await FilterAsync(context, http =>
+		{
+			http.Response.Headers["X-Partial"] = "1";
+			http.Response.StatusCode = StatusCodes.Status201Created;
+			return Result.Failure(HttpStatusCode.Conflict);
+		});
+
+		Assert.Equal(StatusCodes.Status409Conflict, context.Response.StatusCode);
+		Assert.False(context.Response.Headers.ContainsKey("X-Partial"));
+	}
+
+	[Fact] // defect: the partial body and content type of the endpoint went out with the failure
+	public async Task Middleware_Exception_DropsWhatTheEndpointSetBefore()
+	{
+		DefaultHttpContext context = Context();
+
+		await MiddlewareAsync(context, async http =>
+		{
+			http.Response.Headers["X-Partial"] = "1";
+			http.Response.ContentType = "text/csv";
+			await http.Response.Body.WriteAsync("partial,"u8.ToArray());
+			throw new InvalidOperationException("boom");
+		});
+
+		Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
+		Assert.False(context.Response.Headers.ContainsKey("X-Partial"));
+		Assert.StartsWith("application/problem+json", context.Response.ContentType, StringComparison.Ordinal);
+		Assert.StartsWith("{", await BodyAsync(context), StringComparison.Ordinal);
+	}
+
 	private sealed class FixedMapper(HttpStatusCode statusCode) : IExceptionStatusMapper
 	{
 		public bool TryGetStatusCode(Exception exception, out HttpStatusCode mapped)

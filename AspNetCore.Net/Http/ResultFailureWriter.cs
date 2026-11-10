@@ -24,6 +24,9 @@ namespace Microsoft.AspNetCore.Http;
 /// Writes a failed <see cref="Result"/> as an HTTP response: its status and headers, then a problem details body.
 /// </summary>
 /// <remarks>
+/// <para>Before writing, the response is cleared (<c>HttpResponse.Clear()</c>) when it has not started: the
+/// headers the endpoint set, its status and its buffered body do not go out with the failure. Headers set again when
+/// the response starts (<see cref="HttpResponse.OnStarting(Func{Task})"/>, as the correlation header is) are kept.</para>
 /// <para>Shared by the result endpoint filter, the result middleware and the endpoint validator, so a failure is
 /// rendered the same way wherever it is produced.</para>
 /// <para>The header writer is resolved from the request, and falls back to <see cref="ResultHeaderWriter"/> when
@@ -48,6 +51,12 @@ internal static class ResultFailureWriter
 		Exception? exception,
 		IProblemDetailsService? problemDetailsService = null)
 	{
+		// Nothing the endpoint set before failing goes out with the failure: its headers, its status, its buffered body.
+		if (!context.Response.HasStarted)
+		{
+			context.Response.Clear();
+		}
+
 		await HeaderWriter(context).WriteAsync(context, result).ConfigureAwait(false);
 
 		// Started, nothing more can be written; a status that is not a failure (an application mapping can answer an
