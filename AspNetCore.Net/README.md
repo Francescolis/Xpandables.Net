@@ -387,13 +387,14 @@ app.MapPost("/api/orders", (ICorrelationContextAccessor context) =>
 For each request, `EventContextMiddleware` opens an `ICorrelationContextAccessor` scope holding:
 
 - the **correlation** identifier: the first value of the correlation header, else the trace id of `Activity.Current`
-  (32 hex digits, W3C id format), else a new GUID (`N` format) - never the `traceparent` trace context, which tracing
-  keeps separately; it is always echoed in the response under the same header name;
+  (32 hex digits; only a W3C-format activity has one, any other format gives a new GUID), else a new GUID (`N`
+  format) - never the `traceparent` trace context, which tracing keeps separately; it is always echoed in the
+  response under the same header name;
 - the **causation** identifier: the first value of the causation header, else `null`; it is not echoed.
 
 The identifiers are written to the event tables, whose columns hold 100 characters: a value longer than that, or with
-characters outside visible ASCII (spaces included), is ignored — the correlation falls back to the activity's trace id or a new GUID,
-the causation is `null` — and is not echoed back.
+characters outside visible ASCII (spaces included), is ignored — the correlation falls back to the W3C activity's trace id or a new
+GUID, the causation is `null` — and is not echoed back.
 
 `UseXEventContextMiddleware()` / `UseXEventContextMiddleware<T>()` throw `InvalidOperationException` when the
 middleware is not registered. Register the middleware early in the pipeline, so downstream components see the context.

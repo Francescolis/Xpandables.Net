@@ -1,6 +1,8 @@
 namespace AspNetCore.Net.Tests;
 
 using Microsoft.AspNetCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 public sealed class EventContextOptionsTests
 {
@@ -16,8 +18,21 @@ public sealed class EventContextOptionsTests
     [InlineData("traceparent")]
     [InlineData("TraceParent")]
     [InlineData(" ")]
-    public void CorrelationIdHeaderName_TraceParentOrBlank_IsRefused(string name) =>
-        Assert.ThrowsAny<ArgumentException>(() => new EventContextOptions { CorrelationIdHeaderName = name });
+    [InlineData(null)]
+    public void CorrelationIdHeaderName_TraceParentOrBlank_IsRefused(string? name) =>
+        Assert.ThrowsAny<ArgumentException>(() => new EventContextOptions { CorrelationIdHeaderName = name! });
+
+    [Fact] // the options route (Configure) refuses it too, when the options are resolved
+    public void ConfiguredTraceParent_IsRefusedWhenTheOptionsAreResolved()
+    {
+        ServiceProvider provider = new ServiceCollection()
+            .Configure<EventContextOptions>(options => options.CorrelationIdHeaderName = "traceparent")
+            .BuildServiceProvider();
+
+        IOptions<EventContextOptions> options = provider.GetRequiredService<IOptions<EventContextOptions>>();
+
+        Assert.Throws<ArgumentException>(() => options.Value);
+    }
 
     [Fact]
     public void DefaultCausationIdHeaderName_IsXCausationId()

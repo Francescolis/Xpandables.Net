@@ -21,6 +21,7 @@ public sealed class EventContextMiddlewareTests
 		(CorrelationContext seen, HttpContext context) = await InvokeAsync(new() { ["X-Correlation-Id"] = value });
 
 		Assert.Equal(kept, seen.CorrelationId == value);
+		Assert.Equal(kept ? length : 32, seen.CorrelationId!.Length);
 		Assert.Equal(seen.CorrelationId, context.Response.Headers["X-Correlation-Id"]);
 	}
 
@@ -111,6 +112,26 @@ public sealed class EventContextMiddlewareTests
 	[Fact] // no header and no activity: a new identifier, never none
 	public async Task NoHeaderNoActivity_IsANewGuid()
 	{
+		Activity? previous = Activity.Current;
+		Activity.Current = null;
+		try
+		{
+			(CorrelationContext seen, HttpContext context) = await InvokeAsync(new());
+
+			Assert.True(Guid.TryParseExact(seen.CorrelationId, "N", out _), seen.CorrelationId);
+			Assert.Equal(seen.CorrelationId, context.Response.Headers["X-Correlation-Id"]);
+		}
+		finally
+		{
+			Activity.Current = previous;
+		}
+	}
+
+	[Fact] // only a W3C activity has a trace id; any other id format gives a new identifier
+	public async Task NoHeaderHierarchicalActivity_IsANewGuid()
+	{
+		using Activity activity = new Activity("hierarchical").SetIdFormat(ActivityIdFormat.Hierarchical).Start();
+
 		(CorrelationContext seen, HttpContext context) = await InvokeAsync(new());
 
 		Assert.True(Guid.TryParseExact(seen.CorrelationId, "N", out _), seen.CorrelationId);
