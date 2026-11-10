@@ -550,6 +550,84 @@ public sealed class ValidatorGeneratorTests
 	}
 
 	[Fact]
+	public void JsonNamedProperty_OfAValidatableObjectWithoutAttributes_IsRenamed()
+	{
+		GeneratorRun run = Run(Usings + """
+			using System.Text.Json.Serialization;
+
+			namespace App;
+
+			public sealed class Order : IRequiresValidation, IValidatableObject
+			{
+				[JsonPropertyName("order_reference")] public string? Reference { get; set; }
+				public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) => [];
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.Contains("\"Reference\" => \"$.order_reference\",", run.Output, StringComparison.Ordinal);
+		Assert.Contains("GeneratedValidation.Rename(errors, MemberName)", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void InheritedJsonNamedProperty_IsRenamed()
+	{
+		GeneratorRun run = Run(Usings + """
+			using System.Text.Json.Serialization;
+
+			namespace App;
+
+			public abstract class Base
+			{
+				[Required, JsonPropertyName("base_ref")] public string? Reference { get; set; }
+			}
+
+			public sealed class Order : Base, IRequiresValidation
+			{
+				[Required] public string? Customer { get; set; }
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.Contains("\"Reference\" => \"$.base_ref\",", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void JsonNameNeedingEscaping_IsEmittedAsAValidLiteral()
+	{
+		GeneratorRun run = Run(Usings + """
+			using System.Text.Json.Serialization;
+
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required, JsonPropertyName("a\"b\\c")] public string? Reference { get; set; }
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.Contains("\"Reference\" => \"$.a\\\"b\\\\c\",", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void WithoutJsonPropertyName_NoRenameIsEmitted()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required] public string? Customer { get; set; }
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.DoesNotContain("Rename(", run.Output, StringComparison.Ordinal);
+		Assert.DoesNotContain("MemberName", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void OneMarkedValidatorOfTwoTypes_IsRecognizedByEachAttributeValidator()
 	{
 		GeneratorRun run = Run(Usings + """

@@ -98,7 +98,7 @@ public static partial class ResultExtensions
 	/// </summary>
 	/// <remarks>The exception message never reaches the result by itself: pass it as <paramref name="reason"/> when the
 	/// audience may see it (Xpandables.AspNetCore.Net does so in development only). The exception is kept on the
-	/// result, and its errors come from <see cref="ExceptionExtensions.GetElementEntries(Exception)"/>.
+	/// result, and its errors come from <see cref="ExceptionExtensions.GetElementEntries(Exception, JsonNamingPolicy)"/>.
 	/// <para>Two exceptions are converted differently, ignoring <paramref name="statusCode"/> and
 	/// <paramref name="reason"/> and without attaching the exception: a <see cref="ResultException"/> becomes a failure
 	/// with its result's status code, that code's title and detail, and its result's errors, extensions and headers; a
@@ -108,12 +108,15 @@ public static partial class ResultExtensions
 	/// <param name="statusCode">The HTTP status code to associate with the operation result. If <see langword="null"/>, the status code is
 	/// determined from the exception.</param>
 	/// <param name="reason">The title of the result. If <see langword="null"/>, the title of the status code is used.</param>
+	/// <param name="namingPolicy">The policy of the validation error keys (those of a <see cref="ValidationException"/>, also
+	/// nested in the exception); <see langword="null"/> applies <see cref="JsonNamingPolicy.CamelCase"/>.</param>
 	/// <returns>A <see cref="Result"/> describing the failure, including status code, error details, and exception
 	/// information.</returns>
 	public static Result ToResult(
 		this Exception exception,
 		HttpStatusCode? statusCode = null,
-		string? reason = default)
+		string? reason = default,
+		JsonNamingPolicy? namingPolicy = null)
 	{
 		ArgumentNullException.ThrowIfNull(exception);
 
@@ -141,7 +144,7 @@ public static partial class ResultExtensions
 
 		if (exception is ValidationException validationException)
 		{
-			return validationException.ToResult();
+			return validationException.ToResult(namingPolicy);
 		}
 
 		statusCode ??= exception.GetHttpStatusCode();
@@ -152,7 +155,7 @@ public static partial class ResultExtensions
 			.WithException(exception);
 
 		// Errors only when the exception carries some: an empty collection is not created.
-		return ExceptionExtensions.ElementEntriesOrNull(exception) is { } errors ? failure.WithErrors(errors) : failure;
+		return ExceptionExtensions.ElementEntriesOrNull(exception, namingPolicy) is { } errors ? failure.WithErrors(errors) : failure;
 	}
 
 

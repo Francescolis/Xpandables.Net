@@ -72,7 +72,9 @@ public static class GeneratedValidation
 	}
 
 	/// <summary>The results with each member name passed through <paramref name="memberName"/>: the generated validator of a
-	/// type with <c>[JsonPropertyName]</c> properties names them by their JSON path (<c>$.json_name</c>).</summary>
+	/// type with <c>[JsonPropertyName]</c> properties names them by their JSON path (<c>$.json_name</c>).
+	/// A result whose names are all unchanged is kept as is (a subclass stays intact); a renamed one is rebuilt as its
+	/// message and member names.</summary>
 	/// <param name="errors">The failures, or <see langword="null"/> when there are none.</param>
 	/// <param name="memberName">The conversion of a member name.</param>
 	/// <returns>The renamed results; empty when there are no failures.</returns>
@@ -88,7 +90,8 @@ public static class GeneratedValidation
 		List<ValidationResult> renamed = new(errors.Count);
 		foreach (ValidationResult error in errors)
 		{
-			renamed.Add(new ValidationResult(error.ErrorMessage, [.. error.MemberNames.Select(memberName)]));
+			string[] names = [.. error.MemberNames.Select(memberName)];
+			renamed.Add(names.SequenceEqual(error.MemberNames) ? error : new ValidationResult(error.ErrorMessage, names));
 		}
 
 		return renamed;

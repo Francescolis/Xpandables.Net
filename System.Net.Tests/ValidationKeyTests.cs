@@ -32,6 +32,14 @@ public sealed class ValidationKeyTests
 	[InlineData("Lines[0][1]", "lines[0][1]")]
 	[InlineData("$.order_reference", "order_reference")]
 	[InlineData("$", "$")]
+	[InlineData(".Name", ".name")]
+	[InlineData("Name.", "name.")]
+	[InlineData("a..b", "a..b")]
+	[InlineData("Lines[", "lines[")]
+	[InlineData("Lines[0", "lines[0")]
+	[InlineData("Lines[0]Q", "lines[0]q")]
+	[InlineData("$[0]", "$[0]")]
+	[InlineData("$.", "$.")]
 	public void Keys_AreJsonNames_CamelCaseByDefault(string member, string key)
 	{
 		ElementEntry entry = Assert.Single(new ValidationResult("invalid", [member]).ToElementCollection());

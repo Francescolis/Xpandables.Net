@@ -352,7 +352,7 @@ Wire shape (`Content-Type: application/problem+json`, `Cache-Control: no-cache, 
 }
 ```
 
-Error keys are the `ValidationResult` member names as written (PascalCase), `$` for object-level errors. Any 4xx
+Error keys are the JSON names of the members (camelCase by default; a `[JsonPropertyName]` wins), `$` for object-level errors. Any 4xx
 `Result` carrying errors becomes `HttpValidationProblemDetails` (with `errors`); a 4xx without errors or a 5xx is plain
 `ProblemDetails`. `instance` = request path (no query), `type` = `https://httpstatuses.io/{status}`. In Development a
 4xx's exception is listed under `errors.exception`.

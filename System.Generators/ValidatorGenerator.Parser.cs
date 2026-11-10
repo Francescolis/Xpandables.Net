@@ -76,7 +76,8 @@ public sealed partial class ValidatorGenerator
 			Known known = new(
 				validationAttribute,
 				compilation.GetTypeByMetadataName(ValidatableObjectName),
-				compilation.GetTypeByMetadataName(DisplayAttributeName));
+				compilation.GetTypeByMetadataName(DisplayAttributeName),
+				compilation.GetTypeByMetadataName(JsonPropertyNameAttributeName));
 
 			ImmutableArray<DiagnosticInfo>.Builder diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
 			Location? location = type.Locations.FirstOrDefault();
@@ -288,7 +289,7 @@ public sealed partial class ValidatorGenerator
 					}
 
 					List<AttributeData> attributes = PropertyAttributes(property);
-					if (JsonName(attributes) is { } jsonName)
+					if (JsonName(attributes, known) is { } jsonName)
 					{
 						jsonNames.Add(new JsonNameModel(property.Name, jsonName));
 					}
@@ -353,9 +354,11 @@ public sealed partial class ValidatorGenerator
 		}
 
 		/// <summary>The JSON name of a property's <c>[JsonPropertyName]</c>, if it has one.</summary>
-		private static string? JsonName(List<AttributeData> attributes)
+		private static string? JsonName(List<AttributeData> attributes, Known known)
 		{
-			AttributeData? attribute = attributes.FirstOrDefault(static attribute => attribute.AttributeClass?.ToDisplayString() == JsonPropertyNameAttributeName);
+			AttributeData? attribute = known.JsonPropertyNameAttribute is null
+				? null
+				: attributes.FirstOrDefault(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, known.JsonPropertyNameAttribute));
 
 			return attribute is { ConstructorArguments.Length: 1 } && attribute.ConstructorArguments[0].Value is string { Length: > 0 } name
 				? name
@@ -455,6 +458,7 @@ public sealed partial class ValidatorGenerator
 		private sealed record Known(
 			INamedTypeSymbol ValidationAttribute,
 			INamedTypeSymbol? ValidatableObject,
-			INamedTypeSymbol? DisplayAttribute);
+			INamedTypeSymbol? DisplayAttribute,
+			INamedTypeSymbol? JsonPropertyNameAttribute);
 	}
 }

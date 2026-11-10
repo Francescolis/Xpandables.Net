@@ -109,7 +109,8 @@ public static class ValidationResultExtensions
 	/// <summary>The key of <paramref name="member"/>: see the remarks of the class.</summary>
 	private static string Key(string member, JsonNamingPolicy namingPolicy)
 	{
-		if (member.StartsWith("$.", StringComparison.Ordinal))
+		// "$." alone names no member: kept as written (an entry key cannot be empty).
+		if (member.Length > 2 && member.StartsWith("$.", StringComparison.Ordinal))
 		{
 			return member[2..];
 		}

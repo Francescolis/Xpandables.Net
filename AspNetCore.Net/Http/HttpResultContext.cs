@@ -157,7 +157,7 @@ internal static class HttpResultContext
 		}
 
 		return exception
-			.ToResult(statusCode, title)
+			.ToResult(statusCode, title, NamingPolicy(context))
 			.WithDetail(statusTexts.GetDetail(statusCode));
 	}
 }

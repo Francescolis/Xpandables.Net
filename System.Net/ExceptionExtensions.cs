@@ -22,6 +22,7 @@ using System.Results;
 using System.Security;
 using System.Security.Authentication;
 using System.Text;
+using System.Text.Json;
 
 namespace System;
 
@@ -63,20 +64,22 @@ public static class ExceptionExtensions
 	/// including validation and JSON-based error details.
 	/// </summary>
 	/// <param name="exception">The exception from which to extract element entries.</param>
+	/// <param name="namingPolicy">The policy of the validation error keys; <see langword="null"/> applies
+	/// <see cref="JsonNamingPolicy.CamelCase"/>.</param>
 	/// <remarks>This method traverses the exception tree, including aggregate and inner exceptions,
 	/// to collect validation errors and errors represented in JSON format. The returned collection may include
 	/// entries from multiple sources within the exception hierarchy. </remarks>
 	/// <returns>An <see cref="ElementCollection"/> containing all element entries found within the exception hierarchy.
 	/// Returns an empty collection if no entries are found.</returns>
-	public static ElementCollection GetElementEntries(this Exception exception)
+	public static ElementCollection GetElementEntries(this Exception exception, JsonNamingPolicy? namingPolicy = null)
 	{
 		ArgumentNullException.ThrowIfNull(exception);
-		return ElementEntriesOrNull(exception) ?? [];
+		return ElementEntriesOrNull(exception, namingPolicy) ?? [];
 	}
 
 	/// <summary>The entries of <see cref="GetElementEntries"/>, or <see langword="null"/> when there are none: nothing is
 	/// created for an exception that carries none.</summary>
-	internal static ElementCollection? ElementEntriesOrNull(Exception exception)
+	internal static ElementCollection? ElementEntriesOrNull(Exception exception, JsonNamingPolicy? namingPolicy = null)
 	{
 		// The usual exception, alone: its message is the only place to look.
 		if (exception.InnerException is null && exception is not (AggregateException or ValidationException))
@@ -111,8 +114,8 @@ public static class ExceptionExtensions
 			if (current is ValidationException validationException)
 			{
 				buffer.AddRange(validationException is MultipleValidationException multiple
-					? multiple.ValidationResults.ToElementCollection()
-					: validationException.ValidationResult.ToElementCollection());
+					? multiple.ValidationResults.ToElementCollection(namingPolicy)
+					: validationException.ValidationResult.ToElementCollection(namingPolicy));
 			}
 			else if (ResultExtensions.ErrorsOrNull(current.Message) is { } errors)
 			{

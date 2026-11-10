@@ -318,7 +318,26 @@ public sealed class ResultHardeningTests
 		Assert.Contains($"\"{key}\":[", await BodyAsync(context), StringComparison.Ordinal);
 	}
 
-	public sealed record JsonNamedOrder : IRequiresValidation
+	[Theory] // a ValidationException wrapped in an AggregateException (a mapped 4xx) gets the same keys as a bare one
+	[InlineData(true, "customerName")]
+	[InlineData(false, "CustomerName")]
+	public async Task Middleware_WrappedValidationException_KeysFollowTheJsonOptions(bool camelCase, string key)
+	{
+		DefaultHttpContext context = Context(services => services.AddSingleton<IExceptionStatusMapper>(new FixedMapper(HttpStatusCode.BadRequest)).Configure<Microsoft.AspNetCore.Http.Json.JsonOptions>(options =>
+		{
+			if (!camelCase)
+			{
+				options.SerializerOptions.PropertyNamingPolicy = null;
+			}
+		}));
+
+		await MiddlewareAsync(context, _ => throw new AggregateException(
+			new ValidationException(new ValidationResult("required", ["CustomerName"]), null, null)));
+
+		Assert.Contains($"\"{key}\":[", await BodyAsync(context), StringComparison.Ordinal);
+	}
+
+	public sealed record JsonNamedOrder: IRequiresValidation
 	{
 		[Required, JsonPropertyName("order_reference")] public string? Reference { get; init; }
 
