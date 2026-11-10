@@ -200,7 +200,8 @@ public static class TextCryptography
 	/// already stored keep verifying. Each verification costs as much as the hashing: a lower count serves a workload that
 	/// hashes often, at the price of a cheaper brute force.</remarks>
 	/// <param name="password">The password to hash. Cannot be empty.</param>
-	/// <param name="iterations">The PBKDF2 iteration count, from 100 000 (<see cref="MinPasswordIterations"/>) to 10 000 000. Defaults to
+	/// <param name="iterations">The PBKDF2 iteration count, from 100 000 (<see cref="MinPasswordIterations"/>) to
+	/// 10 000 000. Defaults to
 	/// <see cref="DefaultPasswordIterations"/>.</param>
 	/// <returns>The hash, <c>pbkdf2-sha256$&lt;iterations&gt;$&lt;salt&gt;$&lt;hash&gt;</c> (salt and hash in base64),
 	/// to pass to <see cref="VerifyPassword(string, string)"/>.</returns>

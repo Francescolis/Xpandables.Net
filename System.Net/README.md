@@ -808,13 +808,15 @@ string salt = TextCryptography.GenerateSalt(32);                         // base
   `Value` (base64 of the format version byte, the nonce, the cipher text and the 16-byte authentication tag) and the
   `Salt`; the passphrase is never part of it. The format version fixes the algorithm and the iteration count, so values
   stay decryptable. Each call derives the key (a fraction of a second): encrypt a few secrets, not every row. A text
-  with a lone surrogate throws `ArgumentException`. `Decrypt` throws `CryptographicException` when the passphrase is wrong or the value or salt was
-  altered or malformed, and `ArgumentException` for a default `EncryptedValue`. A value or salt `Encrypt` cannot have written (too short, another version, a salt that is not 16 bytes) fails before the key derivation. The platform must support AES-GCM
-  (`AesGcm.IsSupported`).
+  with a lone surrogate throws `ArgumentException`. `Decrypt` throws `CryptographicException` when the passphrase is
+  wrong or the value or salt was altered or malformed, and `ArgumentException` for a default `EncryptedValue`. A value
+  or salt `Encrypt` cannot have written (too short, another version, a salt that is not 16 bytes) fails before the key
+  derivation. The platform must support AES-GCM (`AesGcm.IsSupported`).
 - **Passwords** are hashed, not encrypted. `HashPassword` returns `pbkdf2-sha256$<iterations>$<salt>$<hash>` (a random
   16-byte salt, a 32-byte hash) with `DefaultPasswordIterations` (600 000, the OWASP recommendation) or the count passed
-  as `iterations` (`MinPasswordIterations`, 100 000, to 10 000 000); an empty password throws `ArgumentException`. Each verification costs as much as the hashing, so a workload that hashes often
-  trades some brute-force resistance for throughput. `VerifyPassword` reads the iteration count from the stored hash
+  as `iterations` (`MinPasswordIterations`, 100 000, to 10 000 000); an empty password throws `ArgumentException`.
+  Each verification costs as much as the hashing, so a workload that hashes often trades some brute-force resistance
+  for throughput. `VerifyPassword` reads the iteration count from the stored hash
   (so changing the count of new hashes keeps old ones valid) and compares in constant time; a value that is not such a
   hash (salt under 16 bytes, count above 10 000 000) throws `FormatException`. The hash must come from trusted
   storage.

@@ -1,4 +1,5 @@
-﻿using System.Security.Cryptography;
+﻿using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace System.Tests;
@@ -170,10 +171,15 @@ public sealed class TextCryptographyTests
 		EncryptedValue encrypted = TextCryptography.Encrypt("data", Key);
 		EncryptedValue altered = encrypted with { Salt = Convert.ToBase64String(new byte[saltLength]) };
 
-		// One successful Decrypt costs one key derivation: a yardstick that scales with the machine's load.
-		var watch = System.Diagnostics.Stopwatch.StartNew();
+		// A valid Decrypt costs one key derivation: a yardstick that scales with the machine's load. The first call
+		// warms up the JIT and the crypto provider; the yardstick is the faster of the next two.
+		Assert.Equal("data", TextCryptography.Decrypt(encrypted, Key));
+		var watch = Stopwatch.StartNew();
 		Assert.Equal("data", TextCryptography.Decrypt(encrypted, Key));
 		TimeSpan oneDerivation = watch.Elapsed;
+		watch.Restart();
+		Assert.Equal("data", TextCryptography.Decrypt(encrypted, Key));
+		oneDerivation = TimeSpan.FromTicks(Math.Min(oneDerivation.Ticks, watch.Elapsed.Ticks));
 
 		watch.Restart();
 		for (int round = 0; round < 10; round++)
