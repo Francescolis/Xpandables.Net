@@ -1,5 +1,4 @@
 ﻿/*******************************************************************************
-#pragma warning restore CA1873
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
