@@ -301,6 +301,11 @@ internal static class Program
 		Require(Throws<CursorTokenException>(() => ContinuationToken.Parse(ContinuationToken.ForOffset(40).Format(), protector)), "unsigned token refused");
 		Require(byNameThenId.ParseToken(byNameThenId.FormatToken(row, protector), protector) is { Key: "abc", TieBreaker: "42" }, "signed cursor");
 
+		string signedToken = ContinuationToken.ForOffset(40).Format(protector);
+		string tamperedToken = (signedToken[0] == 'A' ? 'B' : 'A') + signedToken[1..];
+		Require(Throws<CursorTokenException>(() => ContinuationToken.Parse(tamperedToken, protector)), "tampered token refused");
+		Require(Throws<CursorTokenException>(() => byNameThenId.ParseToken(byNameThenId.FormatToken(row), protector)), "unsigned cursor refused");
+
 		// Page requests: the size clamped to the limits, the token read, zero refused.
 		PageRequest page = Pagination.FromRequest(5000, ContinuationToken.ForOffset(40).Format(), new PaginationLimits());
 		Require(page.PageSize == 1000 && page.GetOffset() == 40, "page request");
@@ -1013,9 +1018,9 @@ internal static class Program
 		}
 	}
 
-	// An in-memory IQueryable is how the library pages a collection in memory. The probe is where that is proved to work published AOT.
-	[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The probe runs the query it builds; a failure fails the probe.")]
-	[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The probe runs the query it builds; a failure fails the probe.")]
+	// The warning is the BCL's, not the library's: Queryable.AsQueryable is annotated in .NET. An in-memory IQueryable is how a collection is paged in memory.
+	[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Queryable.AsQueryable is annotated RequiresDynamicCode/RequiresUnreferencedCode in the BCL; EnumerableQuery runs through the expression interpreter; the probe proves it works under Native AOT because the exercise runs in the published binary.")]
+	[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Queryable.AsQueryable is annotated RequiresDynamicCode/RequiresUnreferencedCode in the BCL; EnumerableQuery runs through the expression interpreter; the probe proves it works under Native AOT because the exercise runs in the published binary.")]
 	private static IQueryable<ProbeItem> Query(List<ProbeItem> rows) => rows.AsQueryable();
 
 	private static bool Throws<TException>(Action action)

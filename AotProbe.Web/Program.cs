@@ -122,9 +122,36 @@ using (HttpResponseMessage first = await http.GetAsync(new Uri("/paged-page?page
 	next = link.Length > 2 ? link[1..link.IndexOf('>', StringComparison.Ordinal)] : null;
 }
 
+// The Link token is signed: it does not parse without the protector.
+string linkedToken = next is null ? string.Empty : next[(next.IndexOf("continuationToken=", StringComparison.Ordinal) + "continuationToken=".Length)..];
+bool unsignedParse = false;
+try
+{
+	_ = ContinuationToken.Parse(Uri.UnescapeDataString(linkedToken));
+}
+catch (CursorTokenException)
+{
+	unsignedParse = true;
+}
+
+Check(unsignedParse, "the linked token is signed");
+
 using (HttpResponseMessage second = await http.GetAsync(new Uri(next ?? "/missing-link", UriKind.RelativeOrAbsolute)).ConfigureAwait(false))
 {
 	Expect(second, HttpStatusCode.OK, "application/json", "linked page");
+	string secondBody = await second.Content.ReadAsStringAsync().ConfigureAwait(false);
+	Check(secondBody.Contains("\"Grace\"", StringComparison.Ordinal) && !secondBody.Contains("\"Ada\"", StringComparison.Ordinal), $"linked page rows '{secondBody}'");
+	Check(!second.Headers.Contains("Link"), "the last page has no Link");
+}
+
+using (HttpResponseMessage garbage = await http.GetAsync(new Uri("/paged-page?continuationToken=not-a-token", UriKind.Relative)).ConfigureAwait(false))
+{
+	Expect(garbage, HttpStatusCode.BadRequest, "application/problem+json", "garbage token");
+}
+
+using (HttpResponseMessage tampered = await http.GetAsync(new Uri("/paged-page?continuationToken=" + Uri.EscapeDataString(Tamper(Uri.UnescapeDataString(linkedToken))), UriKind.Relative)).ConfigureAwait(false))
+{
+	Expect(tampered, HttpStatusCode.BadRequest, "application/problem+json", "tampered token");
 }
 
 using (HttpResponseMessage forged = await http.GetAsync(new Uri("/paged-page?continuationToken=" + ContinuationToken.ForOffset(1).Format(), UriKind.Relative)).ConfigureAwait(false))
@@ -165,6 +192,8 @@ void Expect(HttpResponseMessage response, HttpStatusCode status, string mediaTyp
 	Check(response.StatusCode == status && actual == mediaType, $"{what}: {(int)response.StatusCode} {actual}, expected {(int)status} {mediaType}");
 }
 
+static string Tamper(string token) => (token[0] == 'A' ? 'B' : 'A') + token[1..];
+
 void Check(bool condition, string what)
 {
 	if (!condition)
@@ -199,9 +228,21 @@ internal sealed class ProbeRoutes(Greeter greeter) : IMinimalEndpointRoute
 		app.MapGet("/paged-page", (int? pageSize, string? continuationToken, IOptions<PaginationLimits> limits, ICursorTokenProtector protector) =>
 		{
 			PageRequest page = Pagination.FromRequest(pageSize, continuationToken, limits.Value, protector);
-			string next = ContinuationToken.ForOffset(page.GetOffset() + page.PageSize).Format(protector);
-			return Orders().ToAsyncPagedEnumerable(Pagination.Create(page.PageSize, 1, next));
+			int offset = page.GetOffset();
+			string? next = offset + page.PageSize < Rows.Length ? ContinuationToken.ForOffset(offset + page.PageSize).Format(protector) : null;
+			return Slice(offset, page.PageSize).ToAsyncPagedEnumerable(Pagination.Create(page.PageSize, 1, next));
 		}).WithXAsyncPagedSupport<Order>();
+	}
+
+	private static readonly Order[] Rows = [new("Ada"), new("Grace")];
+
+	private static async IAsyncEnumerable<Order> Slice(int offset, int count)
+	{
+		await Task.Yield();
+		for (int index = offset; index < Math.Min(Rows.Length, (long)offset + count); index++)
+		{
+			yield return Rows[index];
+		}
 	}
 
 	private static async IAsyncEnumerable<Order> Orders()
