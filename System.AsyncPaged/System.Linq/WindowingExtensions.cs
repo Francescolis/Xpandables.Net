@@ -618,8 +618,7 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or func is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
-	/// <para>The seed is emitted first, so a source of n elements yields n + 1 values, one more than the forwarded
-	/// total count (Rx <c>Scan</c>, by contrast, does not emit the seed).</para>
+	/// <para>The seed is emitted first, so a source of n elements yields n + 1 values (Rx <c>Scan</c>, by contrast, does not emit the seed).</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<TAccumulate> Scan<TSource, TAccumulate>(this IAsyncPagedEnumerable<TSource> source, TAccumulate seed, Func<TAccumulate, TSource, TAccumulate> func)
 	{

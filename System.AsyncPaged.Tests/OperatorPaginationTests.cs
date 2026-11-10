@@ -26,7 +26,7 @@ public sealed class OperatorPaginationTests
 	private static readonly Pagination s_source = Pagination.Create(pageSize: 6, currentPage: 2, continuationToken: "next", totalCount: 60);
 	private static readonly Pagination s_reshaped = Pagination.Create(pageSize: 6, currentPage: 2);
 
-	public static TheoryData<string> Projections => ["Select", "SelectAsync", "SelectIndexed", "Cast", "Index", "Scan"];
+	public static TheoryData<string> Projections => ["Select", "SelectAsync", "SelectIndexed", "Cast", "Index", "Scan", "GroupJoin"];
 
 	public static TheoryData<string> Reshapers =>
 	[
@@ -77,6 +77,7 @@ public sealed class OperatorPaginationTests
 		"Cast" => Source().Select(x => (object)x).Cast<int>().GetPaginationAsync(),
 		"Index" => Source().Index().GetPaginationAsync(),
 		"Scan" => Source().Scan((a, b) => a + b).GetPaginationAsync(),
+		"GroupJoin" => Source().GroupJoin(AsyncEnumerable.Range(1, 3), x => x, y => y, (x, ys) => x).GetPaginationAsync(),
 		"Where" => Source().Where(x => x > 2).GetPaginationAsync(),
 		"Take" => Source().Take(2).GetPaginationAsync(),
 		"Skip" => Source().Skip(2).GetPaginationAsync(),

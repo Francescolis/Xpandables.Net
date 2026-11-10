@@ -318,8 +318,8 @@ Operators never recompute pagination; they report only what is still true of the
 
 | Family | Operators | Pagination of the result |
 | --- | --- | --- |
-| Projections (1:1, same order) | `Select`, `Cast`, `Index`, `Scan(func)` | The source's, unchanged: total and continuation token included. |
-| Everything else | Filtering (`Where`, `OfType`, `Take`, `Skip`, `TakeWhile`, `SkipWhile`, `TakeLast`, `SkipLast`, `Distinct(By)`, `Except(By)`, `Intersect(By)`), ordering, `Reverse`, `Shuffle`, `Zip`, `Pairwise`, `Window`/`Windowed*`, `Concat`, `Union(By)`, `Prepend`, `Append`, `SelectMany`, `Scan(seed, func)`, `DefaultIfEmpty`, `Chunk`, `GroupBy`, `CountBy`, `AggregateBy`, joins | The source's page size and current page; `TotalCount` and `ContinuationToken` are `null`: they described the source, not these items. |
+| Projections (1:1, same order) | `Select`, `Cast`, `Index`, `Scan(func)`, `GroupJoin` | The source's, unchanged: total and continuation token included. |
+| Everything else | Filtering (`Where`, `OfType`, `Take`, `Skip`, `TakeWhile`, `SkipWhile`, `TakeLast`, `SkipLast`, `Distinct(By)`, `Except(By)`, `Intersect(By)`), ordering, `Reverse`, `Shuffle`, `Zip`, `Pairwise`, `Window`/`Windowed*`, `Concat`, `Union(By)`, `Prepend`, `Append`, `SelectMany`, `Scan(seed, func)`, `DefaultIfEmpty`, `Chunk`, `GroupBy`, `CountBy`, `AggregateBy`, `Join`, `LeftJoin`, `RightJoin` | The source's page size and current page; `TotalCount` and `ContinuationToken` are `null`: they described the source, not these items. |
 
 `Skip` and `SkipLast` with a count of 0 or less return the source itself, its pagination included. The `ItemAware`
 strategy counts the items an operator yields; `MaterializeAsync` reports `Pagination.FromTotalCount(itemCount)`.

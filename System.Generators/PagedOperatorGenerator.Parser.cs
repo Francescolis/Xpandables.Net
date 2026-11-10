@@ -90,7 +90,8 @@ public sealed partial class PagedOperatorGenerator
 			StringComparer.Ordinal,
 			"Select",
 			"Cast",
-			"Index");
+			"Index",
+			"GroupJoin");
 
 		internal static GenerationPlan Parse(Compilation compilation, CancellationToken cancellationToken)
 		{

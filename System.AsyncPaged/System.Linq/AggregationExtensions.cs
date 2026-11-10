@@ -25,10 +25,11 @@ namespace System.Linq;
 /// <remarks>
 /// <c>CountBy</c>, <c>AggregateBy</c>, <c>Index</c> and <c>Shuffle</c> are deferred operators in
 /// <see cref="AsyncEnumerable"/> — they return a sequence rather than a scalar — so a paged
-/// counterpart is needed for pagination metadata to survive them.
+/// counterpart is needed to keep the result a paged sequence.
 /// <para>
-/// <b>Pagination Note:</b> <c>CountBy</c> and <c>AggregateBy</c> produce one element per distinct key,
-/// so the retained metadata describes the source sequence, not the produced count.
+/// <b>Pagination Note:</b> <c>Index</c> keeps the source's pagination: its items are the source's, one for one, in order.
+/// <c>CountBy</c>, <c>AggregateBy</c> and <c>Shuffle</c> report the source's page size and current page only, without a
+/// total count or a continuation token.
 /// </para>
 /// </remarks>
 [OwnsPagedOperators("AggregateBy", "CountBy", "Index", "Shuffle")]
