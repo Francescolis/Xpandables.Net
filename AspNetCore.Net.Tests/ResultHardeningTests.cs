@@ -155,6 +155,7 @@ public sealed class ResultHardeningTests
 		string body = await BodyAsync(context);
 		Assert.Equal(StatusCodes.Status422UnprocessableEntity, context.Response.StatusCode);
 		Assert.Contains("\"status\":422", body, StringComparison.Ordinal);
+		Assert.Contains("Name is required.", body, StringComparison.Ordinal);
 	}
 
 	[Fact] // the mapped status wins for a ResultException too; its errors and headers stay
@@ -189,12 +190,13 @@ public sealed class ResultHardeningTests
 		DefaultHttpContext context = Context();
 
 		_ = await FilterAsync(context, _ => Result.Failure((HttpStatusCode)499)
-				.WithHeader("X-Trace", "t-1")
+			.WithHeader("X-Trace", "t-1")
 			.WithExtension("traceKey", "k-7"));
 
 		Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
 		Assert.Equal("t-1", context.Response.Headers["X-Trace"]);
 		string body = await BodyAsync(context);
+		Assert.Contains("\"traceKey\"", body, StringComparison.Ordinal);
 		Assert.Contains("k-7", body, StringComparison.Ordinal);
 	}
 
