@@ -248,7 +248,7 @@ public sealed partial class GetRowRequest : IRestRequestResult<Row>;
 [RestPost("/upload", BodyFormat = RestSettings.BodyFormat.Stream)]
 public sealed partial class UploadRequest(Stream body) : IRestStream
 {
-	public StreamContent GetStreamContent() => new(body);
+	public Stream GetStream() => body;
 }
 
 [RestGet("/search")]

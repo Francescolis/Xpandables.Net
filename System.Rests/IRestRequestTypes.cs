@@ -151,10 +151,12 @@ public interface IRestQueryString : IRestRequest
 public interface IRestStream : IRestRequest
 {
 	/// <summary>
-	/// Returns the stream content.
+	/// Returns the stream sent as the request body. The client builds the content around it and disposes it with the
+	/// request. A stream that can seek is rewound to its current position before each send, so a retry or a re-send
+	/// after a <c>401</c> sends it whole; one that cannot is sent once and never retried.
 	/// </summary>
-	/// <returns>The stream content.</returns>
-	StreamContent GetStreamContent();
+	/// <returns>The body stream.</returns>
+	Stream GetStream();
 }
 
 /// <summary>

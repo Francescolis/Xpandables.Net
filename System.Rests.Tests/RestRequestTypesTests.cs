@@ -136,11 +136,11 @@ public sealed class RestRequestTypesTests
     }
 
     [Fact]
-    public void IRestStream_GetStreamContent_ReturnsContent()
+    public void IRestStream_GetStream_ReturnsStream()
     {
         var request = new TestStreamContentRequest();
-        StreamContent content = request.GetStreamContent();
-        Assert.NotNull(content);
+        using Stream stream = request.GetStream();
+        Assert.True(stream.CanRead);
     }
 
     [Fact]
@@ -235,7 +235,7 @@ internal sealed class TestQueryStringRequest : IRestQueryString
 
 internal sealed class TestStreamContentRequest : IRestStream
 {
-    public StreamContent GetStreamContent() => new(new MemoryStream([4, 5, 6]));
+    public Stream GetStream() => new MemoryStream([4, 5, 6]);
 }
 
 internal sealed class TestStringRequest : IRestString { }

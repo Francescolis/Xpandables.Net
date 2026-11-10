@@ -550,7 +550,7 @@ internal sealed class TestMultipartRequestType : IRestMultipart
 
 internal sealed class TestStreamRequestType : IRestStream
 {
-    public StreamContent GetStreamContent() => new(new MemoryStream([1, 2, 3]));
+    public Stream GetStream() => new MemoryStream([1, 2, 3]);
 }
 
 internal sealed class TestPatchRequestType : IRestPatch

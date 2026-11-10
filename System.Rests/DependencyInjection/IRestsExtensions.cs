@@ -125,10 +125,12 @@ public static class IRestsExtensions
 							: DelayBackoffType.Constant,
 						ShouldHandle = args =>
 						{
-							// Only methods the options allow — by default the idempotent ones. Retrying a POST
-							// or a PATCH after a timeout or a 503 can apply it twice.
+							// Only methods the options allow — by default the idempotent ones — and only a body that can be
+							// sent again. Retrying a POST or a PATCH after a timeout or a 503 can apply it twice; a stream
+							// read once fails every later attempt.
 							if (args.Context.GetRequestMessage() is { } requestMessage
-								&& !retry.RetryableMethods.Contains(requestMessage.Method.Method, StringComparer.OrdinalIgnoreCase))
+								&& (!retry.RetryableMethods.Contains(requestMessage.Method.Method, StringComparer.OrdinalIgnoreCase)
+									|| !RestReplay.IsReplayable(requestMessage)))
 							{
 								return ValueTask.FromResult(false);
 							}

@@ -191,7 +191,7 @@ All attributes derive from `RestAttribute`, take the path in their constructor, 
 | `IRestString` | `object GetStringContent()` (the request itself by default) | `Body` + `String` | JSON, UTF-8 bytes with `Content-Length`; `charset=utf-8` added to the content type when absent |
 | `IRestPatch` | `Collection<IPatchOperation> PatchOperations` | `Body` + `String` | A JSON Patch document (see [JSON Patch](#-json-patch-rfc-6902)), UTF-8; `charset=utf-8` added to the content type when absent |
 | `IRestByteArray` | `ByteArrayContent GetByteArrayContent()` | `Body` + `ByteArray` | The content as given |
-| `IRestStream` | `StreamContent GetStreamContent()` | `Body` + `Stream` | The content as given |
+| `IRestStream` | `Stream GetStream()` | `Body` + `Stream` | A `StreamContent` around the stream, disposed with the request |
 | `IRestFormUrlEncoded` | `FormUrlEncodedContent GetFormUrlEncodedContent()` | `Body` + `FormUrlEncoded` | The content as given |
 | `IRestMultipart` | `MultipartFormDataContent GetMultipartContent()` | `Body` + `Multipart` | The content as given |
 
@@ -713,9 +713,12 @@ A retried method (GET) of a named client that inherits a shared `Retry` shares t
 
 Only idempotent methods are retried by default: a POST or PATCH retried after a timeout or a `503` could be applied
 twice, since the first attempt may have reached the server. Add a method to `RetryableMethods` only for endpoints known
-to be idempotent (for example with an idempotency key). An exception is retried too, except a cancellation: a cancelled
-request is never re-issued. A server's `Retry-After` (a delay or a date) is honoured, capped at `MaxDelay`; the jitter
-applies to the computed back-off only.
+to be idempotent (for example with an idempotency key). A request whose body cannot be sent again — a non-seekable
+stream, or a multipart body with a stream part — is never retried, whatever its method; a seekable stream is rewound to
+where it stood when the request was sent, and a string, byte array, JSON or form body (multipart included) is sent again
+as it is. To retry a multipart upload, give its file parts as bytes. An exception is
+retried too, except a cancellation: a cancelled request is never re-issued. A server's `Retry-After` (a delay or a
+date) is honoured, capped at `MaxDelay`; the jitter applies to the computed back-off only.
 
 ### `RestCircuitBreakerOptions`
 

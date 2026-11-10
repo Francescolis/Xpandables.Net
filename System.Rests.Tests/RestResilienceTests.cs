@@ -143,7 +143,7 @@ public sealed class RestResilienceTests
 		Assert.Equal(HttpStatusCode.GatewayTimeout, response.Result.StatusCode);
 	}
 
-	private static ServiceProvider ResilientClient(HttpMessageHandler handler, Action<RestClientOptions> configure)
+	internal static ServiceProvider ResilientClient(HttpMessageHandler handler, Action<RestClientOptions> configure)
 	{
 		var services = new ServiceCollection();
 		services.AddXRestRequestComposers().AddXRestResponseComposers();

@@ -554,7 +554,7 @@ public sealed partial class RestClientCorrectnessTests
 	[RestPost("/upload", BodyFormat = RestSettings.BodyFormat.Stream)]
 	public sealed partial class UploadRequest(Stream body) : IRestStream
 	{
-		public StreamContent GetStreamContent() => new(body);
+		public Stream GetStream() => body;
 	}
 
 	/// <summary>Runs after the body composer and fails, leaving a message that already holds the body.</summary>
