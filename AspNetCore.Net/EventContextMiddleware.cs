@@ -32,10 +32,10 @@ namespace Microsoft.AspNetCore;
 /// the causation id from its header, and makes them available via ICorrelationContextAccessor for the duration of the
 /// request. It also ensures the correlation ID is always included in the response headers, set again when the response
 /// starts, so an error response written after a <c>Response.Clear()</c> (the exception handler's) carries it too. This
-/// middleware is typically used to enable end-to-end tracing and event correlation across distributed systems. Register this
-/// middleware early in the pipeline to ensure downstream components have access to the event context. Identifiers
-/// longer than 100 characters (the width of the event tables' columns) or with characters outside visible ASCII are
-/// ignored: the correlation falls back to the W3C activity's trace id or a new identifier. The trace context
+/// middleware is typically used to enable end-to-end tracing and event correlation across distributed systems.
+/// Register this middleware early in the pipeline to ensure downstream components have access to the event context.
+/// Identifiers longer than 100 characters (the width of the event tables' columns) or with characters outside visible
+/// ASCII are ignored: the correlation falls back to the W3C activity's trace id or a new identifier. The trace context
 /// (<c>traceparent</c>) is never a correlation identifier.</remarks>
 public sealed class EventContextMiddleware : IMiddleware
 {

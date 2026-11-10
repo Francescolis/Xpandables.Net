@@ -287,8 +287,9 @@ Result<string> asString = result.ToResult<string>();
 
 `Match`, `Switch`, `Map`, `Bind`, `Select` and `SelectMany` compose `Result<TValue>`. On failure, `Map`/`Bind` carry
 the failing result over to the new value type. `fail` receives every result that is not a success (2xx): a failure,
-and also a redirect (3xx) or an informational result; `Map`/`Bind` carry it over unchanged. On success, `Map` keeps everything the result carries (status, title,
-detail, location, errors, headers, extensions and exception) with the mapped value. Their delegates receive a
+and also a redirect (3xx) or an informational result; `Map`/`Bind` carry it over unchanged. On success, `Map` keeps
+everything the result carries (status, title, detail, location, errors, headers, extensions and exception) with the
+mapped value. Their delegates receive a
 `TValue?`: a success may carry no value (`NoContent`, `Accepted`), and then receives the default one.
 
 ```csharp

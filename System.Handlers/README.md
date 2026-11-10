@@ -254,7 +254,7 @@ public sealed record GetProductQuery(int ProductId) : IRequest<Product>, ICachea
 
     public TimeSpan AbsoluteExpirationRelativeToNow => TimeSpan.FromMinutes(10);
 
-    // Optional: the default caches everything but a failed Result.
+    // Optional: the default caches everything but a result that is not a success (2xx).
     public bool ShouldCache(object? response) => response is Product { IsDiscontinued: false };
 }
 ```

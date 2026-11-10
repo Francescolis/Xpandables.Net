@@ -94,9 +94,10 @@ public enum MergeStrategy
 ### ResultException
 
 An exception that carries a failure `Result`. Its constructors that take a `Result` require a failure status code
-(`EnsureFailure()` throws `InvalidOperationException` for any code that is not 4xx/5xx: 1xx, 2xx, 3xx); the constructors without a `Result` throw
-`NotSupportedException`. `Try`/`TryAsync` return a `ResultException`'s own result; `exception.ToResult()` returns a
-new failure with its status code, errors, headers and extensions (see Failure from Exception).
+(`EnsureFailure()` throws `InvalidOperationException` for any code that is not 4xx/5xx: 1xx, 2xx, 3xx); the
+constructors without a `Result` throw `NotSupportedException`. `Try`/`TryAsync` return a `ResultException`'s own
+result; `exception.ToResult()` returns a new failure with its status code, errors, headers and
+extensions (see Failure from Exception).
 
 ---
 
@@ -172,9 +173,10 @@ catch (Exception ex)
 }
 ```
 
-`ToResult(HttpStatusCode? statusCode = null, string? reason = null, JsonNamingPolicy? namingPolicy = null)` uses the status code mapped from the exception
-type unless one is given, and the status title unless a `reason` is given: the exception message never becomes the
-title by itself. Two exception types ignore `statusCode` and `reason`:
+The signature `ToResult(HttpStatusCode? statusCode = null, string? reason = null,
+JsonNamingPolicy? namingPolicy = null)` uses the status code mapped from the exception type unless one is
+given, and the status title unless a `reason` is given: the exception message never becomes the title by
+itself. Two exception types ignore `statusCode` and `reason`:
 
 - a `ValidationException` becomes a 400 failure titled "One or more validation errors occurred." with its validation
   errors, without the exception attached;
