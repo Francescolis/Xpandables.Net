@@ -90,6 +90,8 @@ public static class IRestsExtensions
 				? context.ServiceProvider.GetRequiredService<Options.IOptionsMonitor<RestClientOptions>>().Get(name)
 				: RestClientOptions.From(context.ServiceProvider.GetService<Options.IOptions<RestClientOptions>>());
 
+			TimeProvider clock = context.ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+
 			// Polly validates the options of each strategy as it is added, with DataAnnotations. RangeAttribute converts
 			// its TimeSpan bounds on first use, and that conversion is not thread-safe: two pipelines built at once can
 			// fail with an InvalidCastException. The strategies are added one pipeline at a time; a pipeline is built
@@ -115,10 +117,11 @@ public static class IRestsExtensions
 						// ShouldRetryAfterHeader: it honours the server's Retry-After itself (capped at MaxDelay). Jitter
 						// applies to the computed back-off only, never to a delay the server asked for.
 						DelayGenerator = args => ValueTask.FromResult(
-							RetryAfter(args.Outcome.Result, retry.MaxDelay)
-							?? (retry.JitterFactor > 0
-								? ApplyJitter(ComputeBaseDelay(retry, args.AttemptNumber), retry.JitterFactor, retry.MaxDelay)
-								: (TimeSpan?)null)),
+							RequestedDelay(args.Outcome.Result, clock) is { } requested
+								? requested > retry.MaxDelay ? retry.MaxDelay : requested
+								: retry.JitterFactor > 0
+									? ApplyJitter(ComputeBaseDelay(retry, args.AttemptNumber), retry.JitterFactor, retry.MaxDelay)
+									: (TimeSpan?)null),
 
 						BackoffType = retry.UseExponentialBackoff
 							? DelayBackoffType.Exponential
@@ -128,24 +131,32 @@ public static class IRestsExtensions
 							// Only methods the options allow — by default the idempotent ones — and only a body that can be
 							// sent again. Retrying a POST or a PATCH after a timeout or a 503 can apply it twice; a stream
 							// read once fails every later attempt.
-							if (args.Context.GetRequestMessage() is { } requestMessage
+							HttpRequestMessage? requestMessage = args.Context.GetRequestMessage();
+							if (requestMessage is not null
 								&& (!retry.RetryableMethods.Contains(requestMessage.Method.Method, StringComparer.OrdinalIgnoreCase)
 									|| !RestReplay.IsReplayable(requestMessage)))
 							{
 								return ValueTask.FromResult(false);
 							}
 
-							if (args.Outcome.Result is not null)
+							if (args.Outcome.Result is { } response)
 							{
-								int statusCode = (int)args.Outcome.Result.StatusCode;
-								bool shouldRetry = retry.RetryableStatusCodes.Contains(statusCode);
-								return ValueTask.FromResult(shouldRetry);
+								// A server asking to wait past the client's budget is answered at once: its 429 or 503, with
+								// the Retry-After, is returned rather than a 408 after waiting in vain.
+								return ValueTask.FromResult(
+									retry.RetryableStatusCodes.Contains((int)response.StatusCode)
+									&& !(RequestedDelay(response, clock) is { } wait
+										&& requestMessage is not null
+										&& requestMessage.Options.TryGetValue(RestMessageOptions.Deadline, out DateTimeOffset deadline)
+										&& clock.GetUtcNow() + wait > deadline));
 							}
 
-							// Cancellation is a decision, not a transient fault: a cancelled request is never
-							// re-issued.
+							// Cancellation is a decision, not a transient fault, and an open circuit is left alone until it
+							// closes: neither is re-issued.
 							return ValueTask.FromResult(
-								args.Outcome.Exception is not null and not OperationCanceledException);
+								args.Outcome.Exception is not null
+									and not OperationCanceledException
+									and not Polly.CircuitBreaker.BrokenCircuitException);
 						}
 					});
 				}
@@ -192,21 +203,15 @@ public static class IRestsExtensions
 		return builder;
 	}
 
-	/// <summary>The delay the server asked for with Retry-After (a delta, or a date from now), capped at
-	/// <paramref name="maxDelay"/>; null when it asked for none.</summary>
-	private static TimeSpan? RetryAfter(HttpResponseMessage? response, TimeSpan maxDelay)
-	{
-		TimeSpan? wait = response?.Headers.RetryAfter switch
+	/// <summary>The delay the server asked for with Retry-After (a delta, or a date from now), never negative; null when it
+	/// asked for none.</summary>
+	private static TimeSpan? RequestedDelay(HttpResponseMessage? response, TimeProvider clock) =>
+		response?.Headers.RetryAfter switch
 		{
-			{ Delta: { } delta } => delta,
-			{ Date: { } date } => date - DateTimeOffset.UtcNow,
+			{ Delta: { } delta } => TimeSpan.FromTicks(Math.Max(0, delta.Ticks)),
+			{ Date: { } date } => TimeSpan.FromTicks(Math.Max(0, (date - clock.GetUtcNow()).Ticks)),
 			_ => null
 		};
-
-		return wait is { } value
-			? TimeSpan.FromTicks(Math.Clamp(value.Ticks, 0, maxDelay.Ticks))
-			: null;
-	}
 
 	/// <summary>
 	/// Computes the un-jittered delay for a retry attempt.

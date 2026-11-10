@@ -23,4 +23,8 @@ internal static class RestMessageOptions
 	/// <summary>The stream body the composer built around a stream that can seek: that content, and only that one, can
 	/// be serialized again.</summary>
 	internal static readonly HttpRequestOptionsKey<HttpContent> SeekableBody = new("Xpandables.Rests.SeekableBody");
+
+	/// <summary>When the client's <see cref="RestClientOptions.Timeout"/> elapses; set when a retry policy may run, so that
+	/// it does not wait past it.</summary>
+	internal static readonly HttpRequestOptionsKey<DateTimeOffset> Deadline = new("Xpandables.Rests.Deadline");
 }

@@ -44,6 +44,8 @@ namespace System.Rests;
 /// root's nor another caller's.</param>
 /// <param name="options">Optional settings for configuring the RestClient's behavior, such as request timeouts.</param>
 /// <param name="logger">An optional logger for logging information, warnings, and errors during request processing.</param>
+/// <param name="timeProvider">The clock of the retry deadline and of the body read timeout; <see cref="TimeProvider.System"/>
+/// when not specified.</param>
 public partial class RestClient(
 	IRestRequestFactory requestBuilder,
 	IRestResponseFactory responseBuilder,
@@ -51,9 +53,11 @@ public partial class RestClient(
 	IRestAttributeProvider attributeProvider,
 	IServiceProvider serviceProvider,
 	IOptions<RestClientOptions>? options = null,
-	ILogger<RestClient>? logger = null) : IRestClient
+	ILogger<RestClient>? logger = null,
+	TimeProvider? timeProvider = null) : IRestClient
 {
 	private readonly IRestAttributeProvider _attributeProvider = attributeProvider;
+	private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 	private readonly RestClientOptions _options = RestClientOptions.From(options);
 	private readonly IServiceProvider _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
 
@@ -90,6 +94,11 @@ public partial class RestClient(
 			timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 			timeoutCts.CancelAfter(_options.Timeout);
 
+			// The end of the client's budget, read by the retry policy: a server asking to wait past it is answered at once.
+			DateTimeOffset? deadline = _options.Retry is not null && _options.Timeout != Timeout.InfiniteTimeSpan
+				? _timeProvider.GetUtcNow() + _options.Timeout
+				: null;
+
 			RestAttribute attribute = _attributeProvider.GetRestAttribute(sendRequest, _serviceProvider);
 
 			RestRequestContext requestContext = new()
@@ -109,6 +118,11 @@ public partial class RestClient(
 				// A request interceptor answered in place of the server: nothing is sent.
 				LogRequestShortCircuited(_logger, request.Name);
 				return intercepted;
+			}
+
+			if (deadline is { } end)
+			{
+				restRequest.HttpRequestMessage.Options.Set(RestMessageOptions.Deadline, end);
 			}
 
 			RestLoggingOptions logging = _options.Logging;

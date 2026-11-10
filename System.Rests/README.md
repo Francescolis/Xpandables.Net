@@ -326,6 +326,7 @@ its connection. `IRestClient.HttpClient` exposes the underlying client, owned by
 | The server could not be reached (DNS, connection, TLS, proxy) | Failure, `503 Service Unavailable`, with the `HttpRequestException` |
 | The exchange failed after the server was reached | Failure, `502 Bad Gateway`, with the `HttpRequestException` |
 | A per-attempt timeout of the resilience pipeline / an open circuit | Failure, `504` / `503` |
+| With a retry policy, a `429` or `503` whose `Retry-After` reaches past the client's `Timeout` | That failure at once, its `Retry-After` in `Result.Headers`; not retried |
 | Any other exception during the exchange | Failure carrying the exception, with the status it maps to |
 | The caller's token was cancelled | Throws `OperationCanceledException` |
 | A misconfiguration (no JSON metadata or JSON serializer context, a composer or interceptor the container cannot build, a `Location` that disagrees with the request, several body interfaces, an invalid path, `Accept` or content type, no composer for its values, no response composer for the response, no `IRestAttributeBuilder`, no stream deserializer) | Throws `RestConfigurationException` |
@@ -718,7 +719,7 @@ stream, or a multipart body with a stream part — is never retried, whatever it
 where it stood when the request was sent, and a string, byte array, JSON or form body (multipart included) is sent again
 as it is. To retry a multipart upload, give its file parts as bytes. An exception is
 retried too, except a cancellation: a cancelled request is never re-issued. A server's `Retry-After` (a delay or a
-date) is honoured, capped at `MaxDelay`; the jitter applies to the computed back-off only.
+date) is honoured, capped at `MaxDelay`; the jitter applies to the computed back-off only. A `Retry-After` that would end after the client's `Timeout` stops the retries: the `429` or `503` is returned with its `Retry-After`, instead of a `408` after waiting in vain.
 
 ### `RestCircuitBreakerOptions`
 
@@ -729,7 +730,7 @@ date) is honoured, capped at `MaxDelay`; the jitter applies to the computed back
 | `SamplingDuration` | 30 s | Window over which the ratio is computed |
 | `MinimumThroughput` | 10 | Requests needed in the window before the circuit can open |
 
-An open circuit surfaces as a `503` failure, a per-attempt timeout as a `504`, and the overall `Timeout` (or the `HttpClient.Timeout`, or a `ConnectTimeout`) as a `408`.
+An open circuit surfaces as a `503` failure and is not retried, a per-attempt timeout as a `504`, and the overall `Timeout` (or the `HttpClient.Timeout`, or a `ConnectTimeout`) as a `408`.
 
 ---
 

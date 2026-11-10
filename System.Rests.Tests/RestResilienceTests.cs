@@ -143,6 +143,49 @@ public sealed class RestResilienceTests
 		Assert.Equal(HttpStatusCode.GatewayTimeout, response.Result.StatusCode);
 	}
 
+	[Fact] // C5: an open circuit is not hammered by the retry
+	public async Task OpenCircuit_IsNotRetried()
+	{
+		int calls = 0;
+		using ServiceProvider provider = ResilientClient(
+			new RestClientBehaviourTests.StubHandler((_, _) =>
+			{
+				calls++;
+				throw new BrokenCircuitException();
+			}),
+			options => options.Retry = new RestRetryOptions { MaxRetryAttempts = 3, Delay = TimeSpan.Zero, JitterFactor = 0 });
+
+		using RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(new PingByIdRequest());
+
+		Assert.Equal(HttpStatusCode.ServiceUnavailable, response.Result.StatusCode);
+		Assert.Equal(1, calls);
+	}
+
+	[Fact] // C5: a Retry-After past the client's budget returns the server's answer, not a 408 after waiting in vain
+	public async Task RetryAfterBeyondTheBudget_ReturnsTheResponse()
+	{
+		int calls = 0;
+		using ServiceProvider provider = ResilientClient(
+			new RestClientBehaviourTests.StubHandler((_, _) =>
+			{
+				calls++;
+				var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+				response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(60));
+				return Task.FromResult(response);
+			}),
+			options =>
+			{
+				options.Timeout = TimeSpan.FromSeconds(5);
+				options.Retry = new RestRetryOptions { MaxRetryAttempts = 3, Delay = TimeSpan.Zero, JitterFactor = 0 };
+			});
+
+		using RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(new PingByIdRequest());
+
+		Assert.Equal(HttpStatusCode.TooManyRequests, response.Result.StatusCode);
+		Assert.Equal(1, calls);
+		Assert.True(response.Result.Headers.ContainsKey("Retry-After"));
+	}
+
 	internal static ServiceProvider ResilientClient(HttpMessageHandler handler, Action<RestClientOptions> configure, Action<IServiceCollection>? register = null)
 	{
 		var services = new ServiceCollection();
