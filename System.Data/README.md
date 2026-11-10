@@ -958,6 +958,7 @@ its dialect and its current transaction:
   thread blocks while the connection is established; `CreateOpenScope()`/`CreateOpenScopeAsync()` open it at once.
 - The scope owns its connection and disposes it, rolling back a transaction still open.
 - A connection whose state is `Broken` is closed and reopened by `EnsureOpen(Async)`.
+- `DataBuilder.CommandTimeout(TimeSpan)` sets one timeout for every command and batch of the database, including the scopes `IDataConnectionScopeFactoryProvider` creates for the connection named by `UseConnectionStringName`.
 - `CreateCommand(SqlQueryResult)` creates a command bound to the scope's transaction, with the statement's parameters.
 
 ### Multiple databases

@@ -58,7 +58,8 @@ public sealed class DataBuilder
 	private readonly DataTelemetryOptions _telemetry = new();
 	private Func<IServiceProvider, IDataConnectionFactory>? _connectionFactory;
 	private SqlDialectDefinition? _sqlDialect;
-	private Action<DbCommand>? _configureCommands;
+	private readonly DataConnectionScopeOptions _scopeOptions = new();
+	private string? _connectionName;
 	private bool _readsConfiguration;
 
 	internal DataBuilder(object? key) => Key = key;
@@ -129,6 +130,7 @@ public sealed class DataBuilder
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(name);
 		_readsConfiguration = true;
+		_connectionName = name;
 		return Use(provider => provider.GetRequiredService<IDataConnectionFactoryProvider>().GetFactory(name));
 	}
 
@@ -171,7 +173,22 @@ public sealed class DataBuilder
 	public DataBuilder ConfigureCommands(Action<DbCommand> configure)
 	{
 		ArgumentNullException.ThrowIfNull(configure);
-		_configureCommands += configure;
+		_scopeOptions.ConfigureCommand += configure;
+		return this;
+	}
+
+	/// <summary>
+	/// Sets the timeout of every command and every batch of this database - the repositories' SQL, raw text, procedures, the
+	/// commands of <see cref="IDataConnectionScope.CreateCommand()"/>, and the scopes <see cref="IDataConnectionScopeFactoryProvider"/>
+	/// creates for its named connection. Rounded up to whole seconds; <see cref="TimeSpan.Zero"/> waits without limit.
+	/// </summary>
+	/// <param name="timeout">The timeout.</param>
+	/// <returns>The builder.</returns>
+	/// <exception cref="ArgumentOutOfRangeException"><paramref name="timeout"/> is negative.</exception>
+	public DataBuilder CommandTimeout(TimeSpan timeout)
+	{
+		ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.Zero);
+		_scopeOptions.CommandTimeout = timeout;
 		return this;
 	}
 
@@ -257,17 +274,23 @@ public sealed class DataBuilder
 
 		DataSqlBuilderOptions sqlBuilderOptions = _sqlBuilderOptions;
 		SqlDialectDefinition? sqlDialect = _sqlDialect;
-		Action<DbCommand>? configureCommands = _configureCommands;
+		DataConnectionScopeOptions scopeOptions = _scopeOptions;
 
 		if (_readsConfiguration)
 		{
 			services.TryAddSingleton<IDataConnectionFactoryProvider, DataConnectionFactoryProvider>();
 		}
 
+		// The scopes the provider creates for this database's named connection run their commands as its own do.
+		if (_connectionName is { } connectionName)
+		{
+			services.AddOptions<DataConnectionScopeOptions>(connectionName).Configure(scopeOptions.CopyTo);
+		}
+
 		services.TryAddSingleton<IDataSqlMapper, DataSqlMapper>();
 		Add(services, key, typeof(IDataConnectionFactory), ServiceLifetime.Singleton, connectionFactory);
 		Add(services, key, typeof(IDataConnectionScopeFactory), ServiceLifetime.Singleton, provider =>
-			new DataConnectionScopeFactory(Required<IDataConnectionFactory>(provider, key), sqlDialect, configureCommands));
+			new DataConnectionScopeFactory(Required<IDataConnectionFactory>(provider, key), sqlDialect, scopeOptions));
 		Add(services, key, typeof(IDataConnectionScope), ServiceLifetime.Scoped, provider =>
 			Required<IDataConnectionScopeFactory>(provider, key).CreateScope());
 		Add(services, key, typeof(IDataSqlServiceAccessor), ServiceLifetime.Singleton, provider =>

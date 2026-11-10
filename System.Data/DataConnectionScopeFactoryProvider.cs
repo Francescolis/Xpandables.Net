@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using Microsoft.Extensions.Options;
+
 namespace System.Data;
 
 /// <summary>
@@ -23,17 +25,21 @@ namespace System.Data;
 /// null and facilitates the creation of connection scopes based on the specified name and provider invariant
 /// name.</remarks>
 /// <param name="factoryProvider">The factory provider used to create database connection factories. This parameter cannot be null.</param>
-public sealed class DataConnectionScopeFactoryProvider(IDataConnectionFactoryProvider factoryProvider) : IDataConnectionScopeFactoryProvider
+/// <param name="scopeOptions">The scope options by connection name (<c>DataBuilder.UseConnectionStringName</c> configures
+/// them), or <see langword="null"/> for the defaults.</param>
+public sealed class DataConnectionScopeFactoryProvider(
+	IDataConnectionFactoryProvider factoryProvider,
+	IOptionsMonitor<DataConnectionScopeOptions>? scopeOptions = null) : IDataConnectionScopeFactoryProvider
 {
 	private readonly IDataConnectionFactoryProvider _factoryProvider = factoryProvider ?? throw new ArgumentNullException(nameof(factoryProvider));
 
 	/// <inheritdoc />
 	public IDataConnectionScopeFactory GetScopeFactory(string name) =>
-		new DataConnectionScopeFactory(_factoryProvider.GetFactory(name));
+		new DataConnectionScopeFactory(_factoryProvider.GetFactory(name), options: scopeOptions?.Get(name));
 
 	/// <inheritdoc />
 	public IDataConnectionScopeFactory GetScopeFactory(string name, string providerInvariantName) =>
-		new DataConnectionScopeFactory(_factoryProvider.GetFactory(name, providerInvariantName));
+		new DataConnectionScopeFactory(_factoryProvider.GetFactory(name, providerInvariantName), options: scopeOptions?.Get(name));
 
 	/// <inheritdoc />
 	public Task<IDataConnectionScope> CreateScopeAsync(string name, CancellationToken cancellationToken = default) =>

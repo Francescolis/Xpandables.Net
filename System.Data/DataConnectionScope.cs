@@ -31,13 +31,13 @@ namespace System.Data;
 /// <param name="connection">The database connection to manage. May be open or closed;
 /// if closed, it will be opened lazily on first use via <see cref="EnsureOpenAsync"/>.</param>
 /// <param name="dialect">The SQL dialect used for query generation and parameter type mapping.</param>
-/// <param name="configureCommand">Configures every command the scope creates, once its transaction is set
-/// (<c>DataBuilder.ConfigureCommands</c>), or <see langword="null"/>; see <see cref="CreateCommand()"/>.</param>
+/// <param name="options">How the scope runs its commands (<c>DataBuilder</c> fills it per database), or <see langword="null"/> for the defaults.</param>
 /// <exception cref="ArgumentNullException">Thrown when <paramref name="connection"/> is null.</exception>
-public sealed class DataConnectionScope(DbConnection connection, SqlDialect dialect, Action<DbCommand>? configureCommand = null)
+public sealed class DataConnectionScope(DbConnection connection, SqlDialect dialect, DataConnectionScopeOptions? options = null)
 	: IDataConnectionScope
 {
 	private readonly DbConnection _connection = connection ?? throw new ArgumentNullException(nameof(connection));
+	private readonly DataConnectionScopeOptions _options = options ?? DataConnectionScopeOptions.Default;
 	private DataTransaction? _currentTransaction;
 	private int _savepointCount;
 	private Transactions.Transaction? _enlistedIn;
@@ -55,12 +55,11 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	/// </summary>
 	/// <param name="connection">The database connection to manage.</param>
 	/// <param name="definition">The dialect definition; its <see cref="SqlDialectDefinition.Dialect"/> is the scope's dialect.</param>
-	/// <param name="configureCommand">Configures every command the scope creates, once its transaction is set
-	/// (<c>DataBuilder.ConfigureCommands</c>), or <see langword="null"/>; see <see cref="CreateCommand()"/>.</param>
+	/// <param name="options">How the scope runs its commands (<c>DataBuilder</c> fills it per database), or <see langword="null"/> for the defaults.</param>
 	/// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="definition"/> is
 	/// <see langword="null"/>.</exception>
-	public DataConnectionScope(DbConnection connection, SqlDialectDefinition definition, Action<DbCommand>? configureCommand = null)
-		: this(connection, (definition ?? throw new ArgumentNullException(nameof(definition))).Dialect, configureCommand) =>
+	public DataConnectionScope(DbConnection connection, SqlDialectDefinition definition, DataConnectionScopeOptions? options = null)
+		: this(connection, (definition ?? throw new ArgumentNullException(nameof(definition))).Dialect, options) =>
 		_definition = definition;
 
 	/// <inheritdoc />
@@ -307,11 +306,11 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	/// <remarks>
 	/// <para>The caller writes the command's text: a savepoint statement still waiting is sent first, so that the command
 	/// runs inside it.</para>
-	/// <para>Every command the scope creates goes to its <c>configureCommand</c> once its transaction is set: this one,
+	/// <para>Every command the scope creates gets the options' timeout, then goes to their <c>ConfigureCommand</c>: this one,
 	/// <see cref="CreateCommand(SqlQueryResult)"/>'s, the repositories' SQL, raw text and procedures, and the command that
 	/// sends waiting savepoint statements. An exception it throws reaches the caller, and the command it was configuring is
-	/// disposed. A <see cref="DbBatch"/> (the queries of <c>QueryAsync(queries)</c> where the provider batches them) holds
-	/// <see cref="DbBatchCommand"/>s, which are not <see cref="DbCommand"/>s: it is not configured.</para>
+	/// disposed. A <see cref="DbBatch"/> (the queries of <c>QueryAsync(queries)</c> where the provider batches them) gets the timeout
+	/// but is not configured: its <see cref="DbBatchCommand"/>s are not <see cref="DbCommand"/>s.</para>
 	/// </remarks>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "Savepoint statements over validated names.")]
 	public DbCommand CreateCommand()
@@ -340,11 +339,16 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			command.Transaction = _currentTransaction.DbTransaction;
 		}
 
-		if (configureCommand is not null)
+		if (_options.CommandTimeout is { } timeout)
+		{
+			command.CommandTimeout = DataConnectionScopeOptions.Seconds(timeout);
+		}
+
+		if (_options.ConfigureCommand is { } configure)
 		{
 			try
 			{
-				configureCommand(command);
+				configure(command);
 			}
 			catch
 			{
@@ -367,6 +371,11 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		if (_currentTransaction is { IsCompleted: false })
 		{
 			batch.Transaction = _currentTransaction.DbTransaction;
+		}
+
+		if (_options.CommandTimeout is { } timeout)
+		{
+			batch.Timeout = DataConnectionScopeOptions.Seconds(timeout);
 		}
 
 		return batch;

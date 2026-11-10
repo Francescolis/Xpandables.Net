@@ -33,7 +33,7 @@ public sealed class DataCommandHookTests
 	public async Task BuilderQuery_ConfiguresItsCommandOnce()
 	{
 		var connection = new FakeRepoConnection();
-		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer, Record);
+		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer, new DataConnectionScopeOptions { ConfigureCommand = Record });
 
 		_ = await Repository(scope).QueryAsync(DataQuery.For<RepoEntity>().Build()).ToListAsync();
 
@@ -44,7 +44,7 @@ public sealed class DataCommandHookTests
 	public async Task RawCommand_ConfiguresItsCommandOnce_InItsTransaction()
 	{
 		var connection = new FakeRepoConnection();
-		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer, Record);
+		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer, new DataConnectionScopeOptions { ConfigureCommand = Record });
 		using IDataTransaction transaction = scope.BeginTransaction();
 
 		_ = await Repository(scope).ExecuteAsync(DataCommand.Text("UPDATE Notes SET Text = 'a'"));
@@ -58,7 +58,7 @@ public sealed class DataCommandHookTests
 	public void CreateCommand_ConfiguresItOnce()
 	{
 		var connection = new FakeRepoConnection();
-		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer, Record);
+		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer, new DataConnectionScopeOptions { ConfigureCommand = Record });
 
 		using DbCommand command = scope.CreateCommand();
 
@@ -70,7 +70,7 @@ public sealed class DataCommandHookTests
 	public void WaitingSavepoints_TheirCommandIsConfiguredToo_BothInTheTransaction()
 	{
 		var connection = new FakeRepoConnection();
-		using var scope = new DataConnectionScope(connection, SqlDialect.PostgreSql, Record);
+		using var scope = new DataConnectionScope(connection, SqlDialect.PostgreSql, new DataConnectionScopeOptions { ConfigureCommand = Record });
 		using IDataTransaction transaction = scope.BeginTransaction();
 		IDataTransaction savepoint = scope.BeginSavepoint("sp");
 
@@ -90,7 +90,7 @@ public sealed class DataCommandHookTests
 	{
 		var failure = new InvalidOperationException("hook");
 		var connection = new FakeRepoConnection();
-		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer, _ => throw failure);
+		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer, new DataConnectionScopeOptions { ConfigureCommand = _ => throw failure });
 
 		Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => scope.CreateCommand()));
 		Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => Repository(scope).ExecuteAsync(DataCommand.Text("UPDATE Notes SET Text = 'a'"))));
@@ -105,7 +105,7 @@ public sealed class DataCommandHookTests
 		var failure = new InvalidOperationException("hook");
 		int calls = 0;
 		var connection = new FakeRepoConnection();
-		using var scope = new DataConnectionScope(connection, SqlDialect.PostgreSql, command =>
+		using var scope = new DataConnectionScope(connection, SqlDialect.PostgreSql, new DataConnectionScopeOptions { ConfigureCommand = command =>
 		{
 			if (calls++ == 0)
 			{
@@ -113,7 +113,7 @@ public sealed class DataCommandHookTests
 			}
 
 			Record(command);
-		});
+		} });
 		using IDataTransaction transaction = scope.BeginTransaction();
 		IDataTransaction savepoint = scope.BeginSavepoint("sp");
 
@@ -131,7 +131,7 @@ public sealed class DataCommandHookTests
 	[Fact]
 	public void ScopeFactory_PassesItsHookToTheScopes()
 	{
-		var factory = new DataConnectionScopeFactory(new SingleConnectionFactory(), configureCommand: Record);
+		var factory = new DataConnectionScopeFactory(new SingleConnectionFactory(), options: new DataConnectionScopeOptions { ConfigureCommand = Record });
 
 		using IDataConnectionScope scope = factory.CreateScope();
 		using DbCommand command = scope.CreateCommand();

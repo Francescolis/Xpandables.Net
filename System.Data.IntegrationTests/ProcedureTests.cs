@@ -383,7 +383,7 @@ public sealed class OracleProcedureTests(OracleFixture db) : ProcedureTests<Orac
 	{
 		DbConnection connection = Db.ProviderFactory.CreateConnection()!;
 		connection.ConnectionString = Db.FullConnectionString;
-		await using var scope = new DataConnectionScope(connection, SqlDialect.Oracle, static command => ((OracleCommand)command).BindByName = true);
+		await using var scope = new DataConnectionScope(connection, SqlDialect.Oracle, new DataConnectionScopeOptions { ConfigureCommand = static command => ((OracleCommand)command).BindByName = true });
 		var repository = new DataRepository<Number>(scope, new DataSqlServiceAccessor(Db.Builder, Db.Mapper));
 
 		DataCommandResult result = await repository.ExecuteProcedureAsync("XpDiff", Reversed());

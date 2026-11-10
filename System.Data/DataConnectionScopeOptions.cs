@@ -1,0 +1,62 @@
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+using System.Data.Common;
+
+namespace System.Data;
+
+/// <summary>
+/// How the scopes of one database run their commands. <c>DataBuilder</c> fills one per database and hands it to every
+/// scope of that database, those of <see cref="IDataConnectionScopeFactoryProvider"/> for its named connection included.
+/// </summary>
+/// <remarks>A scope reads the options when it creates a command: set them at startup, before the first scope.</remarks>
+public sealed class DataConnectionScopeOptions
+{
+	private TimeSpan? _commandTimeout;
+
+	/// <summary>The options of a scope created without any: no hook, the provider's timeout.</summary>
+	internal static DataConnectionScopeOptions Default { get; } = new();
+
+	/// <summary>
+	/// Gets or sets the action that configures every command of the scope once its transaction and timeout are set
+	/// (<c>DataBuilder.ConfigureCommands</c>); see <see cref="DataConnectionScope.CreateCommand()"/>.
+	/// </summary>
+	public Action<DbCommand>? ConfigureCommand { get; set; }
+
+	/// <summary>
+	/// Gets or sets the timeout of every command and every batch of the scope (<c>DataBuilder.CommandTimeout</c>), rounded up
+	/// to whole seconds; <see cref="TimeSpan.Zero"/> waits without limit; <see langword="null"/> (the default) keeps the
+	/// provider's own.
+	/// </summary>
+	/// <exception cref="ArgumentOutOfRangeException">The value is negative.</exception>
+	public TimeSpan? CommandTimeout
+	{
+		get => _commandTimeout;
+		set => _commandTimeout = value is { } timeout && timeout < TimeSpan.Zero
+			? throw new ArgumentOutOfRangeException(nameof(value), timeout, "A command timeout cannot be negative.")
+			: value;
+	}
+
+	/// <summary>Copies these options into <paramref name="target"/> (the named options of the provider's scopes).</summary>
+	internal void CopyTo(DataConnectionScopeOptions target)
+	{
+		target.ConfigureCommand = ConfigureCommand;
+		target.CommandTimeout = CommandTimeout;
+	}
+
+	/// <summary>The seconds of <see cref="DbCommand.CommandTimeout"/> for <paramref name="timeout"/>: rounded up; 0 waits without limit.</summary>
+	internal static int Seconds(TimeSpan timeout) => (int)Math.Min(int.MaxValue, Math.Ceiling(timeout.TotalSeconds));
+}

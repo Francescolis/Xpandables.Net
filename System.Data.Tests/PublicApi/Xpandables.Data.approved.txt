@@ -10,6 +10,7 @@
         public Microsoft.Extensions.DependencyInjection.DataBuilder AddRepository<TService, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>()
             where TService :  class, System.Data.IDataRepository
             where TImplementation :  class, TService { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder CommandTimeout(System.TimeSpan timeout) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureCommands(System.Action<System.Data.Common.DbCommand> configure) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureSqlBuilder(System.Action<System.Data.DataSqlBuilderOptions> configure) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureTelemetry(System.Action<System.Data.DataTelemetryOptions> configure) { }
@@ -413,8 +414,8 @@ namespace System.Data
     }
     public sealed class DataConnectionScope : System.Data.IDataConnectionScope, System.IAsyncDisposable, System.IDisposable
     {
-        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialect dialect, System.Action<System.Data.Common.DbCommand>? configureCommand = null) { }
-        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialectDefinition definition, System.Action<System.Data.Common.DbCommand>? configureCommand = null) { }
+        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialect dialect, System.Data.DataConnectionScopeOptions? options = null) { }
+        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialectDefinition definition, System.Data.DataConnectionScopeOptions? options = null) { }
         public System.Data.Common.DbConnection Connection { get; }
         public System.Data.IDataTransaction? CurrentTransaction { get; }
         public System.Data.SqlDialect Dialect { get; }
@@ -432,7 +433,7 @@ namespace System.Data
     }
     public sealed class DataConnectionScopeFactory : System.Data.IDataConnectionScopeFactory
     {
-        public DataConnectionScopeFactory(System.Data.IDataConnectionFactory connectionFactory, System.Data.SqlDialectDefinition? definition = null, System.Action<System.Data.Common.DbCommand>? configureCommand = null) { }
+        public DataConnectionScopeFactory(System.Data.IDataConnectionFactory connectionFactory, System.Data.SqlDialectDefinition? definition = null, System.Data.DataConnectionScopeOptions? options = null) { }
         public System.Data.IDataConnectionScope CreateOpenScope() { }
         public System.Threading.Tasks.Task<System.Data.IDataConnectionScope> CreateOpenScopeAsync(System.Threading.CancellationToken cancellationToken = default) { }
         public System.Data.IDataConnectionScope CreateScope() { }
@@ -440,13 +441,19 @@ namespace System.Data
     }
     public sealed class DataConnectionScopeFactoryProvider : System.Data.IDataConnectionScopeFactoryProvider
     {
-        public DataConnectionScopeFactoryProvider(System.Data.IDataConnectionFactoryProvider factoryProvider) { }
+        public DataConnectionScopeFactoryProvider(System.Data.IDataConnectionFactoryProvider factoryProvider, Microsoft.Extensions.Options.IOptionsMonitor<System.Data.DataConnectionScopeOptions>? scopeOptions = null) { }
         public System.Data.IDataConnectionScope CreateScope(string name) { }
         public System.Data.IDataConnectionScope CreateScope(string name, string providerInvariantName) { }
         public System.Threading.Tasks.Task<System.Data.IDataConnectionScope> CreateScopeAsync(string name, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task<System.Data.IDataConnectionScope> CreateScopeAsync(string name, string providerInvariantName, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Data.IDataConnectionScopeFactory GetScopeFactory(string name) { }
         public System.Data.IDataConnectionScopeFactory GetScopeFactory(string name, string providerInvariantName) { }
+    }
+    public sealed class DataConnectionScopeOptions
+    {
+        public DataConnectionScopeOptions() { }
+        public System.TimeSpan? CommandTimeout { get; set; }
+        public System.Action<System.Data.Common.DbCommand>? ConfigureCommand { get; set; }
     }
     public sealed class DataConstructorMetadata : System.IEquatable<System.Data.DataConstructorMetadata>
     {
