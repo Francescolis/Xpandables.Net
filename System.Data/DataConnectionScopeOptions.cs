@@ -55,7 +55,7 @@ public sealed class DataConnectionScopeOptions
 	/// Gets or sets when the scope gives the connection it opened back to the pool (<c>DataBuilder.ConnectionRelease</c>).
 	/// Defaults to <see cref="DataConnectionRelease.AfterCommand"/>. A connection handed to the scope already open is never
 	/// closed before the scope is disposed, nor is a connection to a database that lives only with it
-	/// (<see cref="SqlDialectDefinition.KeepsConnectionOpen"/>, SQLite in memory).
+	/// (<see cref="SqlDialectDefinition.KeepsConnectionOpen"/>, a private in-memory SQLite database).
 	/// </summary>
 	/// <exception cref="ArgumentOutOfRangeException">The value is not a <see cref="DataConnectionRelease"/> member.</exception>
 	public DataConnectionRelease ConnectionRelease

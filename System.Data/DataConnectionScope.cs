@@ -52,7 +52,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	private bool _openedHere;
 	private readonly bool _allowsOverlap = AllowsOverlap(connection.ConnectionString);
 
-	// A database that lives only with its connection (SQLite in memory) keeps it until disposal (SqlDialectDefinition.KeepsConnectionOpen).
+	// A database that lives only with its connection (a private in-memory SQLite database) keeps it until disposal (SqlDialectDefinition.KeepsConnectionOpen).
 	private readonly bool _keepsOpen = SqlDialectDefinition.Of(dialect).KeepsConnectionOpen(connection.ConnectionString);
 
 	// Savepoint statements waiting for the next command, where the dialect defers them: a savepoint and its release travel
