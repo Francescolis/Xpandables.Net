@@ -130,6 +130,87 @@ public sealed class RawSqlResultSetTests
 		Assert.Equal(0, counter.Executed);
 	}
 
+	[Fact]
+	public async Task Execute_ReturnsTheRowsAffected()
+	{
+		await using SqliteRepositoryFixture fixture = await SqliteRepositoryFixture.CreateAsync();
+		_ = await fixture.Repository.ExecuteAsync("CREATE TABLE T (Id INTEGER)");
+
+		DataCommandResult result = await fixture.Repository.ExecuteAsync(DataCommand.Text(
+			"INSERT INTO T (Id) VALUES (@a), (@b)",
+			new SqlParameter { Name = "a", Value = 1 },
+			new SqlParameter { Name = "b", Value = 2 }));
+
+		Assert.Equal(2, result.RowsAffected);
+	}
+
+	[Fact]
+	public void GetOutput_ConvertsMatchesNamesAndReadsNullAsDefault()
+	{
+		var result = new DataCommandResult(-1, new Dictionary<string, object?> { ["@total"] = 42, ["note"] = DBNull.Value });
+
+		Assert.Equal(-1, result.RowsAffected);
+		Assert.Equal(42L, result.GetOutput<long>("Total"));
+		Assert.Equal(42, result.GetOutput<int>(":TOTAL"));
+		Assert.Null(result.GetOutput<string>("@note"));
+	}
+
+	[Fact]
+	public void GetOutput_OfAnUnknownName_Throws()
+	{
+		var result = new DataCommandResult(0);
+
+		_ = Assert.Throws<ArgumentException>(() => result.GetOutput<int>("missing"));
+	}
+
+	[Fact]
+	public void Constructor_RefusesTheSameNameTwice() =>
+		Assert.Throws<ArgumentException>(() => new DataCommandResult(0, new Dictionary<string, object?> { ["@a"] = 1, ["A"] = 2 }));
+
+	[Fact]
+	public async Task Execute_String_RefusesAnOutput()
+	{
+		await using SqliteRepositoryFixture fixture = SqliteRepositoryFixture.Unopened();
+
+		_ = await Assert.ThrowsAsync<ArgumentException>(() => fixture.Repository.ExecuteAsync(
+			"UPDATE T SET Id = 1",
+			[new SqlParameter { Name = "o", Direction = ParameterDirection.Output, Type = typeof(int) }]));
+	}
+
+	[Fact]
+	public async Task Execute_Command_RefusesAProcedureOnSqlite_AndANullCommand()
+	{
+		await using SqliteRepositoryFixture fixture = SqliteRepositoryFixture.Unopened();
+
+		_ = await Assert.ThrowsAsync<NotSupportedException>(() => fixture.Repository.ExecuteAsync(DataCommand.Procedure("p")));
+		_ = await Assert.ThrowsAsync<ArgumentNullException>(() => fixture.Repository.ExecuteAsync((DataCommand)null!));
+	}
+
+	[Fact]
+	public async Task Execute_Command_OfText_EmitsTheEntitySpan_WithoutAProcedureTag()
+	{
+		await using SqliteRepositoryFixture fixture = await SqliteRepositoryFixture.CreateAsync();
+		List<Diagnostics.Activity> stopped = [];
+		using var listener = new Diagnostics.ActivityListener
+		{
+			ShouldListenTo = source => source.Name == "Xpandables.Data",
+			Sample = (ref Diagnostics.ActivityCreationOptions<Diagnostics.ActivityContext> _) => Diagnostics.ActivitySamplingResult.AllDataAndRecorded,
+			ActivityStopped = activity =>
+			{
+				lock (stopped)
+				{
+					stopped.Add(activity);
+				}
+			},
+		};
+		Diagnostics.ActivitySource.AddActivityListener(listener);
+
+		_ = await fixture.Repository.ExecuteAsync(DataCommand.Text("SELECT 1"));
+
+		Diagnostics.Activity span = Assert.Single(stopped, a => a.OperationName == $"NonQuery {nameof(Number)}");
+		Assert.Null(span.GetTagItem("db.stored_procedure.name"));
+	}
+
 	private sealed class FailureCounter : DataCommandInterceptor
 	{
 		public int Failed { get; private set; }

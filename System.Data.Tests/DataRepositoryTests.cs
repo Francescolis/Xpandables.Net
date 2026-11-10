@@ -119,7 +119,7 @@ public sealed class DataRepositoryTests
 	{
 		(DataRepository<RepoEntity>? repo, FakeRepoConnection? connection) = CreateRepoWithNonQuery(0);
 
-		await Assert.ThrowsAsync<ArgumentNullException>(() => repo.ExecuteAsync(null!));
+		await Assert.ThrowsAsync<ArgumentNullException>(() => repo.ExecuteAsync((string)null!));
 		await Assert.ThrowsAsync<ArgumentException>(() => repo.ExecuteAsync(""));
 		await Assert.ThrowsAsync<ArgumentException>(() => repo.ExecuteAsync("   "));
 	}

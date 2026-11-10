@@ -379,6 +379,12 @@ namespace System.Data
         Scalar = 1,
         NonQuery = 2,
     }
+    public sealed class DataCommandResult
+    {
+        public DataCommandResult(int rowsAffected, System.Collections.Generic.IReadOnlyDictionary<string, object?>? outputs = null) { }
+        public int RowsAffected { get; }
+        public T? GetOutput<T>(string name) { }
+    }
     public sealed class DataConnectionFactory : System.Data.IDataConnectionFactory, System.IAsyncDisposable, System.IDisposable
     {
         public DataConnectionFactory(System.Data.Common.DbDataSource dataSource, System.Data.SqlDialect dialect) { }
@@ -780,6 +786,7 @@ namespace System.Data
         public virtual System.Threading.Tasks.Task DeleteAsync(TData entity, System.Threading.CancellationToken cancellationToken = default) { }
         public void Dispose() { }
         public System.Threading.Tasks.ValueTask DisposeAsync() { }
+        public virtual System.Threading.Tasks.Task<System.Data.DataCommandResult> ExecuteAsync(System.Data.DataCommand command, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<int> ExecuteAsync(string sql, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<bool> ExistsAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<int> InsertAsync(System.Collections.Generic.IEnumerable<TData> entities, System.Threading.CancellationToken cancellationToken = default) { }
@@ -1141,6 +1148,7 @@ namespace System.Data
         System.Threading.Tasks.Task<long> CountAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<int> DeleteAsync(System.Data.IDataQuery<TData, TData> query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task DeleteAsync(TData entity, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<System.Data.DataCommandResult> ExecuteAsync(System.Data.DataCommand command, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<int> ExecuteAsync(string sql, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<bool> ExistsAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<int> InsertAsync(System.Collections.Generic.IEnumerable<TData> data, System.Threading.CancellationToken cancellationToken = default);

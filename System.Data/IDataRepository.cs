@@ -260,7 +260,7 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <remarks>
 	/// <para>
 	/// The parameters are checked as <see cref="DataCommand.Text"/> checks them: unique names (ignoring case and a leading <c>@</c>,
-	/// <c>:</c> or <c>?</c>), no name that is only a prefix. The arguments are checked when the method is called; the command is sent when the sequence is enumerated.
+	/// <c>:</c> or <c>?</c>), no name that is only a prefix. The arguments are checked when the task runs; the command runs once.
 	/// </para>
 	/// <para>A parameter that is not <see cref="ParameterDirection.Input"/> throws <see cref="ArgumentException"/>: its value could not be given back.</para>
 	/// </remarks>
@@ -269,6 +269,19 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The number of rows affected.</returns>
 	Task<int> ExecuteAsync(string sql, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Runs a hand-written command — SQL text or a stored procedure — with <c>ExecuteNonQuery</c>.
+	/// </summary>
+	/// <remarks>
+	/// <para>Rows the command returns are not read: use <c>QueryMultipleAsync</c> for them. The result gives the rows affected
+	/// and the values of the output, input-output and return-value parameters, read by name.</para>
+	/// <para>A stored procedure is not supported on SQLite (<see cref="NotSupportedException"/>).</para>
+	/// </remarks>
+	/// <param name="command">The command to run.</param>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>The rows affected and the output parameters.</returns>
+	Task<DataCommandResult> ExecuteAsync(DataCommand command, CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Inserts a single data into the database.

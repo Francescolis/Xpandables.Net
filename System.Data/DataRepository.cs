@@ -798,18 +798,36 @@ public class DataRepository<TData>(
 	}
 
 	/// <inheritdoc />
-	public virtual async Task<int> ExecuteAsync(
+	public virtual Task<int> ExecuteAsync(
 		string sql,
 		IEnumerable<SqlParameter>? parameters = null,
-		CancellationToken cancellationToken = default)
+		CancellationToken cancellationToken = default) =>
+		ExecuteTextAsync(sql, parameters, cancellationToken);
+
+	private async Task<int> ExecuteTextAsync(string sql, IEnumerable<SqlParameter>? parameters, CancellationToken cancellationToken)
 	{
 		ThrowIfDisposed();
+		DataCommandResult result = await ExecuteCoreAsync(SingleResultCommand(sql, parameters), cancellationToken).ConfigureAwait(false);
+		return result.RowsAffected;
+	}
 
-		(DbCommand command, DataCommandContext context) = PrepareRawCommand(SingleResultCommand(sql, parameters), DataCommandOperationType.NonQuery);
+	/// <inheritdoc />
+	public virtual async Task<DataCommandResult> ExecuteAsync(DataCommand command, CancellationToken cancellationToken = default)
+	{
+		ThrowIfDisposed();
+		ArgumentNullException.ThrowIfNull(command);
+		ThrowIfUnsupported(command);
+		return await ExecuteCoreAsync(command, cancellationToken).ConfigureAwait(false);
+	}
 
-		await using (command.ConfigureAwait(false))
+	private async Task<DataCommandResult> ExecuteCoreAsync(DataCommand command, CancellationToken cancellationToken)
+	{
+		(DbCommand dbCommand, DataCommandContext context) = PrepareRawCommand(command, DataCommandOperationType.NonQuery);
+		await using (dbCommand.ConfigureAwait(false))
 		{
-			return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			await SendPendingBeforeProcedureAsync(command, cancellationToken).ConfigureAwait(false);
+			int affected = await ExecuteNonQueryInterceptedAsync(dbCommand, context, cancellationToken).ConfigureAwait(false);
+			return DataCommandResult.Read(dbCommand, command.ParameterArray, affected);
 		}
 	}
 
