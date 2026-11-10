@@ -472,7 +472,9 @@ public class DataRepository<TData>(
 		// once, so the gate keeps them apart; it is never held across the enumeration itself, so a consumer that asks
 		// for the pagination mid-stream cannot deadlock against its own loop. The total is -1 until known.
 		SemaphoreSlim commandGate = new(1, 1);
-		int readersOpen = 0;
+
+		// The settlements of the enumerations started and not ended, newest last (guarded by the gate).
+		List<TaskCompletionSource> openSettlements = [];
 		long total = -1;
 
 		// Settled when the open page's first row gives the total, or when its reader closes (an empty or failed page):
@@ -500,7 +502,6 @@ public class DataRepository<TData>(
 
 			// This enumeration's settlement: a later enumeration replaces the shared one, never this one's.
 			var settledHere = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			TaskCompletionSource replaced = settledHere;
 
 			await commandGate.WaitAsync(token).ConfigureAwait(false);
 			try
@@ -510,9 +511,8 @@ public class DataRepository<TData>(
 					await EnsureTotalAsync(token).ConfigureAwait(false);
 				}
 
-				replaced = totalSettled;
 				totalSettled = settledHere;
-				readersOpen++;
+				openSettlements.Add(settledHere);
 			}
 			finally
 			{
@@ -548,12 +548,12 @@ public class DataRepository<TData>(
 				await commandGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
 				try
 				{
-					readersOpen--;
-					// An enumeration that ends while another one reads (refused, as the scope runs one operation at a time) gives the
-					// shared settlement back to the one it replaced.
-					if (readersOpen > 0 && totalSettled == settledHere)
+					// An enumeration that ends while others are open (refused, as the scope runs one operation at a time) hands the
+					// shared settlement to the newest one still open.
+					_ = openSettlements.Remove(settledHere);
+					if (openSettlements.Count > 0)
 					{
-						totalSettled = replaced;
+						totalSettled = openSettlements[^1];
 					}
 
 					_ = settledHere.TrySetResult();
@@ -588,7 +588,7 @@ public class DataRepository<TData>(
 				try
 				{
 					// Before enumeration nothing streams: count. While the page streams, its first row has the total.
-					if (readersOpen == 0)
+					if (openSettlements.Count == 0)
 					{
 						await EnsureTotalAsync(ct).ConfigureAwait(false);
 					}

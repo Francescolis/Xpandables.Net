@@ -246,6 +246,9 @@ public sealed class ConnectionReleaseTests
 	[InlineData("Filename=:memory:", true)]
 	[InlineData("Data Source=notes;Mode=Memory", true)]
 	[InlineData("Data Source=notes;Mode=Memory;Cache=Shared", false)]
+	[InlineData("Data Source=file::memory:", true)]
+	[InlineData("Data Source=file::memory:?cache=private", true)]
+	[InlineData("Data Source=file::memory:?cache=shared", false)]
 	[InlineData("Data Source=notes.db", false)]
 	[InlineData("Data Source=notes.db;Mode=ReadWriteCreate", false)]
 	[InlineData("not a connection string", false)]
@@ -375,8 +378,13 @@ public sealed class ConnectionReleaseTests
 	[Fact]
 	public void UnknownConnectionRelease_Throws()
 	{
-		Assert.Throws<ArgumentOutOfRangeException>(() => new DataConnectionScopeOptions { ConnectionRelease = (DataConnectionRelease)42 });
-		Assert.Throws<ArgumentOutOfRangeException>(() =>
+		// One check, in the options' setter: both name the setting.
+		ArgumentOutOfRangeException options = Assert.Throws<ArgumentOutOfRangeException>(
+			() => new DataConnectionScopeOptions { ConnectionRelease = (DataConnectionRelease)42 });
+		ArgumentOutOfRangeException builder = Assert.Throws<ArgumentOutOfRangeException>(() =>
 			new ServiceCollection().AddXData(data => data.UseSqlite("Data Source=notes.db").ConnectionRelease((DataConnectionRelease)42)));
+
+		Assert.Equal("ConnectionRelease", options.ParamName);
+		Assert.Equal("ConnectionRelease", builder.ParamName);
 	}
 }

@@ -967,7 +967,7 @@ connection. A local transaction (`BeginTransactionAsync`) keeps the connection u
 it back; inside an ambient `TransactionScope`, it goes back at the end of the first command after the scope completes, or
 when the scope is disposed. `ConnectionRelease(DataConnectionRelease.OnDispose)` keeps it until the scope is disposed —
 needed for session state such as temporary tables. A connection handed to `new DataConnectionScope(…)` already open is
-never closed before disposal, nor is a private in-memory SQLite database's (`Data Source=:memory:`, or `Mode=Memory` without
+never closed before disposal, nor is a private in-memory SQLite database's (`Data Source=:memory:`, `file::memory:` without `cache=shared`, or `Mode=Memory` without
 `Cache=Shared`), which lives only with its connection (`SqlDialectDefinition.KeepsConnectionOpen`); a shared-cache one lives
 while any connection to it is open and is released as usual. A scope runs one operation at a time: starting a
 query while another one's rows are still being read throws `InvalidOperationException`; read the first one to its end, or

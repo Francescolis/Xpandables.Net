@@ -94,6 +94,27 @@ public sealed class PagedTotalTests
 		Assert.Equal(3, (await pagination.WaitAsync(TimeSpan.FromSeconds(10))).TotalCount);
 	}
 
+	[Fact] // several refused enumerations: the pagination still waits for the one page that reads
+	public async Task Pagination_AfterTwoRefusedEnumerations_WaitsForTheReadingPage()
+	{
+		await using SqliteDb db = await NotesAsync();
+		var interceptor = new PausingInterceptor();
+		IAsyncPagedEnumerable<Note> page = db.Repository<Note>(interceptor).QueryPagedAsync(DataQuery.For<Note>().OrderBy(note => note.Id).Skip(0).Take(2).Build());
+
+		Task<List<Note>> first = page.ToListAsync().AsTask();
+		await interceptor.Paused.WaitAsync(TimeSpan.FromSeconds(10));    // the first page's reader is about to open
+		interceptor.PauseOnlyOnce();
+		Task<List<Note>> second = page.ToListAsync().AsTask();
+		Task<List<Note>> third = page.ToListAsync().AsTask();
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => second.WaitAsync(TimeSpan.FromSeconds(10)));
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => third.WaitAsync(TimeSpan.FromSeconds(10)));
+		Task<Pagination> pagination = page.GetPaginationAsync();
+		interceptor.Resume();
+
+		Assert.Equal(2, (await first.WaitAsync(TimeSpan.FromSeconds(10))).Count);
+		Assert.Equal(3, (await pagination.WaitAsync(TimeSpan.FromSeconds(10))).TotalCount);
+	}
+
 	/// <summary>Holds the page reader before it opens, until resumed.</summary>
 	private sealed class PausingInterceptor : DataCommandInterceptor
 	{

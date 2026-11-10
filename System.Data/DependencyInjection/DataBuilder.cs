@@ -204,11 +204,6 @@ public sealed class DataBuilder
 	/// <exception cref="ArgumentOutOfRangeException"><paramref name="release"/> is not a <see cref="DataConnectionRelease"/> member.</exception>
 	public DataBuilder ConnectionRelease(DataConnectionRelease release)
 	{
-		if (!Enum.IsDefined(release))
-		{
-			throw new ArgumentOutOfRangeException(nameof(release), release, "Unknown connection release.");
-		}
-
 		_scopeOptions.ConnectionRelease = release;
 		return this;
 	}

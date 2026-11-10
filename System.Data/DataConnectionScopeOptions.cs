@@ -63,7 +63,7 @@ public sealed class DataConnectionScopeOptions
 		get => _connectionRelease;
 		set => _connectionRelease = Enum.IsDefined(value)
 			? value
-			: throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown connection release.");
+			: throw new ArgumentOutOfRangeException(nameof(ConnectionRelease), value, "Unknown connection release: AfterCommand or OnDispose.");
 	}
 
 	/// <summary>Copies these options into <paramref name="target"/> (the named options of the provider's scopes).</summary>

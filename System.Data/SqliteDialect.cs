@@ -59,10 +59,10 @@ public class SqliteDialect : SqlDialectDefinition
 
 	/// <inheritdoc/>
 	/// <remarks>
-	/// A private in-memory database (<c>Data Source=:memory:</c>, or <c>Mode=Memory</c> without <c>Cache=Shared</c>) lives only
-	/// while its one connection is open. A shared-cache in-memory database lives while any connection to it is open, so its
-	/// connection goes back to the pool as usual. A connection string <see cref="Common.DbConnectionStringBuilder"/> cannot
-	/// read is not one.
+	/// A private in-memory database (<c>Data Source=:memory:</c>, <c>file::memory:</c> without <c>cache=shared</c>, or
+	/// <c>Mode=Memory</c> without <c>Cache=Shared</c>) lives only while its one connection is open. A shared-cache in-memory
+	/// database lives while any connection to it is open, so its connection goes back to the pool as usual. A connection
+	/// string <see cref="Common.DbConnectionStringBuilder"/> cannot read is not one.
 	/// </remarks>
 	public override bool KeepsConnectionOpen(string? connectionString)
 	{
@@ -82,8 +82,12 @@ public class SqliteDialect : SqlDialectDefinition
 		}
 
 		return ((builder.TryGetValue("Data Source", out object? source) || builder.TryGetValue("DataSource", out source) || builder.TryGetValue("Filename", out source))
-				&& source is string path && path.Equals(":memory:", StringComparison.OrdinalIgnoreCase))
-			|| (builder.TryGetValue("Mode", out object? mode) && mode is string text && text.Equals("Memory", StringComparison.OrdinalIgnoreCase)
+				&& source is string path
+				&& (path.Equals(":memory:", StringComparison.OrdinalIgnoreCase)
+					// The URI form: private unless its query asks for the shared cache.
+					|| (path.StartsWith("file::memory:", StringComparison.OrdinalIgnoreCase)
+						&& !path.Contains("cache=shared", StringComparison.OrdinalIgnoreCase))))
+			||(builder.TryGetValue("Mode", out object? mode) && mode is string text && text.Equals("Memory", StringComparison.OrdinalIgnoreCase)
 				&& !(builder.TryGetValue("Cache", out object? cache) && cache is string shared && shared.Equals("Shared", StringComparison.OrdinalIgnoreCase)));
 	}
 
