@@ -301,16 +301,15 @@ public static class HttpStatusCodeExtensions
 		}
 
 		/// <summary>
-		/// Returns the HTTP status code unless it represents a successful response.
+		/// Returns the HTTP status code if it represents a failure (4xx or 5xx).
 		/// </summary>
-		/// <remarks>Only a 2xx code throws: a 1xx or a 3xx code is returned, unlike <c>EnsureFailure()</c>.</remarks>
 		/// <returns>The HTTP status code.</returns>
-		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code is 2xx.</exception>
+		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code is 1xx, 2xx or 3xx.</exception>
 		public HttpStatusCode Failure()
 		{
-			if (statusCode.IsSuccess)
+			if (!statusCode.IsFailure)
 			{
-				throw new InvalidOperationException($"The HTTP status code '{statusCode}' indicates a success.");
+				throw new InvalidOperationException($"The HTTP status code '{statusCode}' does not indicate a failure.");
 			}
 
 			return statusCode;

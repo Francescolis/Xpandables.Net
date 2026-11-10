@@ -32,8 +32,9 @@ namespace Microsoft.AspNetCore.Mvc.Filters;
 /// </summary>
 /// <remarks>It acts on an <see cref="ObjectResult"/> whose value is a <see cref="Result"/> and leaves any other action
 /// result alone. The headers are written by the registered <see cref="IResultHeaderWriter"/>, or by
-/// <see cref="ResultHeaderWriter"/> when none is registered. A failure is logged as the minimal API path logs it, a
-/// warning in the <c>ResultMiddleware</c> category. As an <see cref="IAsyncAlwaysRunResultFilter"/>, it runs even when
+/// <see cref="ResultHeaderWriter"/> when none is registered. A failure is logged as the minimal API path logs it, in
+/// the <c>ResultMiddleware</c> category: a 4xx at Information (error keys only), a 5xx at Error with its exception. As an
+/// <see cref="IAsyncAlwaysRunResultFilter"/>, it runs even when
 /// another filter short-circuits the action. <c>AddXControllerResultMvcOptions()</c> registers it as a global
 /// filter.</remarks>
 public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter

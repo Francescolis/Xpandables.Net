@@ -17,6 +17,7 @@
 using System.Results;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Http;
 
@@ -102,6 +103,13 @@ internal sealed class ResultFailureHttpResult(Result result) : IResult
 	public Task ExecuteAsync(HttpContext httpContext)
 	{
 		ArgumentNullException.ThrowIfNull(httpContext);
+
+		// No other path logs this failure: the endpoint filter only sees a returned Result, not this IResult.
+		if (httpContext.RequestServices.GetService<ILoggerFactory>() is { } loggers)
+		{
+			ResultLog.Failure(loggers.CreateLogger(ResultLog.CategoryName), httpContext, result, result.Exception);
+		}
+
 		return ResultFailureWriter.WriteAsync(httpContext, result, result.Exception);
 	}
 }

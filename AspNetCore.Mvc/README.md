@@ -129,5 +129,8 @@ ModelStateDictionary withException = result.ToModelStateDictionary(isDevelopment
 - `Result.ToActionResult()` returns an `ObjectResult` carrying the result, with the result's status:
   `ControllerResultFilter` turns it into the response, so register `AddXControllerResultMvcOptions()`; without the
   filter, the `Result` itself is serialized.
+- The error keys of an exception answered by `ResultMiddleware` follow `Microsoft.AspNetCore.Http.Json.JsonOptions` (the
+  minimal API options), so an MVC host that changes its naming policy (`AddJsonOptions`) configures
+  `Microsoft.AspNetCore.Http.Json.JsonOptions` the same way.
 - `HttpContext.GetMvcJsonSerializerOptions()` returns the `JsonSerializerOptions` of MVC's `JsonOptions`
   (`AddJsonOptions`), as opposed to the minimal API options returned by `GetJsonSerializerOptions()`.

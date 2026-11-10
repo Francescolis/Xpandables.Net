@@ -205,8 +205,9 @@ Benefits: one type check, exception-free
 ```
 Input: Result A, Result B, MergeStrategy
 Process:
-  New result with A's StatusCode, Location and value;
-  Title/Detail from B when B's are non-empty, otherwise A's
+  New result with the failure that wins (a failure over a non-failure, else the higher failure);
+  Title/Detail come with the status kept (B's non-empty ones when both have the same status);
+  Location and value are A's
   For each key of A's then B's errors, headers and extensions:
 	Already present?
 	├─ Concat: Combine values (default)

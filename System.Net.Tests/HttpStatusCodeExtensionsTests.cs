@@ -301,6 +301,14 @@ public sealed class HttpStatusCodeExtensionsTests
 		Assert.Throws<InvalidOperationException>(() => HttpStatusCode.OK.Failure());
 	}
 
+	[Theory]
+	[InlineData(HttpStatusCode.Continue)]
+	[InlineData(HttpStatusCode.Found)]
+	public void Failure_InformationalOrRedirectCode_ThrowsInvalidOperationException(HttpStatusCode code)
+	{
+		Assert.Throws<InvalidOperationException>(() => code.Failure());
+	}
+
 	[Fact]
 	public void Failure_FailureCode_ReturnsStatusCode()
 	{

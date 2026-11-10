@@ -570,6 +570,7 @@ public static Result NoContent()                        public static Result<TVa
 public static Result Accepted()                         public static Result<TValue> Accepted<TValue>()
 public static Result Failure(HttpStatusCode statusCode = HttpStatusCode.BadRequest)
 public static Result<TValue> Failure<TValue>(HttpStatusCode statusCode = HttpStatusCode.BadRequest)
+public static Result<TValue> NotFound<TValue>()              // 404, no error (what null converts to)
 public static Result NotFound(string key, string message)    public static Result<TValue> NotFound<TValue>(string key, string message)  // 404 + error
 public static Result Conflict(string key, string message)    public static Result<TValue> Conflict<TValue>(string key, string message)  // 409 + error
 public static Result InternalServerError(Exception exception) public static Result<TValue> InternalServerError<TValue>(Exception exception)
@@ -631,11 +632,12 @@ it is a GC-friendly memo, not a store; do not keep must-survive state such as a 
 
 ```csharp
 public sealed class MemoryAwareCache<TKey, TValue> : IDisposable where TKey : notnull where TValue : class
-public MemoryAwareCache(TimeSpan cleanupInterval = default, TimeSpan maxAge = default)        // Zero interval = no sweeping, no maxAge
+public MemoryAwareCache(TimeProvider? timeProvider = null)                               // sweeps collected entries every 5 min
+public MemoryAwareCache(TimeSpan cleanupInterval, TimeSpan maxAge)                        // zero/negative interval: no sweep; maxAge checked on every read
 public MemoryAwareCache(TimeSpan cleanupInterval, TimeSpan maxAge, TimeProvider timeProvider)
-public TValue GetOrAdd(TKey key, Func<TKey, TValue> factory)    // not atomic: factory may run concurrently
+public TValue GetOrAdd(TKey key, Func<TKey, TValue> factory)    // one factory run per key; a throwing factory stores nothing
 public TValue AddOrUpdate(TKey key, TValue value)
-public bool TryGetValue(TKey key, out TValue? value)            // reads don't check age; sweep removes expired
+public bool TryGetValue(TKey key, out TValue? value)            // a read never returns an entry older than maxAge; the sweep removes expired ones
 public void Clear();  public void Dispose();
 
 builder.Services.AddSingleton(sp => new MemoryAwareCache<Guid, UserDto>(
@@ -647,7 +649,8 @@ UserDto dto = cache.GetOrAdd(id, key => LoadUser(key));
 
 ```csharp
 public const int DefaultPasswordIterations = 600_000;
-public static string HashPassword(string password, int iterations = DefaultPasswordIterations) // 100 000..10 000 000, else ArgumentOutOfRange
+public const int MinPasswordIterations = 100_000;
+public static string HashPassword(string password, int iterations = DefaultPasswordIterations) // 100 000..10 000 000, else ArgumentOutOfRange; an empty password → ArgumentException
 public static bool VerifyPassword(string password, string passwordHash)                          // constant time; FormatException on a malformed hash
 public static EncryptedValue Encrypt(string value, string key)                                   // AES-256-GCM, PBKDF2 key
 public static string Decrypt(EncryptedValue encrypted, string key)                                // CryptographicException on wrong key/tamper

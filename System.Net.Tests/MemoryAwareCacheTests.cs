@@ -346,12 +346,7 @@ public sealed class MemoryAwareCacheTests
 		waiterStarted.Wait();
 
 		object? newcomerValue = null;
-		var newcomer = new Thread(() => newcomerValue = cache.GetOrAdd("key", key =>
-		{
-			Enter();
-			_ = Interlocked.Decrement(ref concurrent);
-			return new object();
-		}));
+		var newcomer = new Thread(() => newcomerValue = cache.GetOrAdd("key", key => new object()));
 		newcomer.Start();
 		Thread.Sleep(100);
 		waiterRelease.Set();

@@ -94,7 +94,7 @@ public enum MergeStrategy
 ### ResultException
 
 An exception that carries a failure `Result`. Its constructors that take a `Result` require a failure status code
-(`EnsureFailure()` throws `InvalidOperationException` for a 1xx or 2xx code); the constructors without a `Result` throw
+(`EnsureFailure()` throws `InvalidOperationException` for any code that is not 4xx/5xx: 1xx, 2xx, 3xx); the constructors without a `Result` throw
 `NotSupportedException`. `Try`/`TryAsync` return a `ResultException`'s own result; `exception.ToResult()` returns a
 new failure with its status code, errors, headers and extensions (see Failure from Exception).
 
@@ -148,6 +148,7 @@ Result failed = Result.Failure(HttpStatusCode.BadRequest)
 | Factory | Status | Content |
 |---|---|---|
 | `NotFound(key, message)` / `NotFound<T>(key, message)` | 404 | one error |
+| `NotFound<T>()` | 404 | no error (what a `null` converts to) |
 | `Conflict(key, message)` / `Conflict<T>(key, message)` | 409 | one error |
 | `InternalServerError(exception)` / `InternalServerError<T>(exception)` | 500 | the exception |
 | `Unauthorized()` / `Unauthorized<T>()` | 401 | — |
@@ -171,7 +172,7 @@ catch (Exception ex)
 }
 ```
 
-`ToResult(HttpStatusCode? statusCode = null, string? reason = null)` uses the status code mapped from the exception
+`ToResult(HttpStatusCode? statusCode = null, string? reason = null, JsonNamingPolicy? namingPolicy = null)` uses the status code mapped from the exception
 type unless one is given, and the status title unless a `reason` is given: the exception message never becomes the
 title by itself. Two exception types ignore `statusCode` and `reason`:
 
@@ -428,8 +429,10 @@ public Result Merge(Result other)
 
 **Behavior:**
 - Returns a new `Result`; neither instance is modified
-- Keeps the failure's status (a failure is a 4xx or 5xx status): the current one, unless `other` fails and the current does not, or both fail and `other`'s is greater
-- Title/Detail come with the status kept (`other`'s non-empty ones when both have the same status); location and value are the current result's
+- Keeps the failure's status (a failure is a 4xx or 5xx status): the current one, unless `other` fails and the
+  current does not, or both fail and `other`'s is greater
+- Title/Detail come with the status kept (`other`'s non-empty ones when both have the same status); location and
+  value are the current result's
 - Concatenates errors, headers, extensions (duplicates merge values)
 - Combines exceptions
 
@@ -539,6 +542,9 @@ Result<OrderSummary> summary =
 	from latest in FetchLatestOrder(user!.Id)   // FetchUser never succeeds without a user
 	select new OrderSummary(user.Name, latest!.Total);
 ```
+
+`fail` receives every result that is not a success (2xx): a failure, and also a redirect (3xx) or an informational
+result; `Map`/`Bind` carry it over unchanged.
 
 Their delegates receive a `TValue?`: a success may carry no value (`NoContent`, `Accepted`), and then receives the
 default one. On a failure, `Map`, `Bind`, `Select` and `SelectMany` return the failure converted to the new value type (status,

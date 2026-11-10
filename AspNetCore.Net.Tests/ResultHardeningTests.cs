@@ -201,6 +201,37 @@ public sealed class ResultHardeningTests
 		Assert.Contains("k-7", body, StringComparison.Ordinal);
 	}
 
+	[Fact] // a 499 carried by a ResultException is the client's only when the client is gone
+	public async Task Middleware_ResultExceptionWith499OnALiveRequest_IsA500()
+	{
+		DefaultHttpContext context = Context();
+
+		await MiddlewareAsync(context, _ => throw new ResultException(Result.Failure((HttpStatusCode)499)));
+
+		Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
+	}
+
+	[Fact]
+	public async Task Middleware_MapperGiving499OnALiveRequest_IsA500()
+	{
+		DefaultHttpContext context = Context(services => services.AddSingleton<IExceptionStatusMapper>(new FixedMapper((HttpStatusCode)499)));
+
+		await MiddlewareAsync(context, _ => throw new InvalidOperationException("boom"));
+
+		Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
+	}
+
+	[Fact]
+	public async Task Middleware_ResultExceptionWith499OnAnAbortedRequest_StaysA499()
+	{
+		DefaultHttpContext context = Context();
+		context.RequestAborted = new CancellationToken(canceled: true);
+
+		await MiddlewareAsync(context, _ => throw new ResultException(Result.Failure((HttpStatusCode)499)));
+
+		Assert.Equal(499, context.Response.StatusCode);
+	}
+
 	[Fact]
 	public async Task Filter_ClientClosedRequestOnAnAbortedRequest_StaysA499()
 	{
@@ -337,7 +368,7 @@ public sealed class ResultHardeningTests
 		Assert.Contains($"\"{key}\":[", await BodyAsync(context), StringComparison.Ordinal);
 	}
 
-	public sealed record JsonNamedOrder: IRequiresValidation
+	public sealed record JsonNamedOrder : IRequiresValidation
 	{
 		[Required, JsonPropertyName("order_reference")] public string? Reference { get; init; }
 

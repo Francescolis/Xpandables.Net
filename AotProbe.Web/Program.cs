@@ -65,8 +65,9 @@ using (HttpResponseMessage created = await http.PostAsJsonAsync("/orders", new O
 using (HttpResponseMessage badSignup = await http.PostAsJsonAsync("/signups", new Signup { Email = "nope" }, ProbeJsonContext.Default.Signup).ConfigureAwait(false))
 {
 	Expect(badSignup, HttpStatusCode.BadRequest, "application/problem+json", "invalid signup");
-	Check((await badSignup.Content.ReadAsStringAsync().ConfigureAwait(false)).Contains("\"email\":[", StringComparison.Ordinal), "signup error keyed by its camelCase key");
-	Check((await badSignup.Content.ReadAsStringAsync().ConfigureAwait(false)).Contains("\"nick_name\":[", StringComparison.Ordinal), "signup error keyed by its JsonPropertyName");
+	string badSignupBody = await badSignup.Content.ReadAsStringAsync().ConfigureAwait(false);
+	Check(badSignupBody.Contains("\"email\":[", StringComparison.Ordinal), "signup error keyed by its camelCase key");
+	Check(badSignupBody.Contains("\"nick_name\":[", StringComparison.Ordinal), "signup error keyed by its JsonPropertyName");
 }
 
 using (HttpResponseMessage signup = await http.PostAsJsonAsync("/signups", new Signup { Email = "ada@example.org", Nick = "ada" }, ProbeJsonContext.Default.Signup).ConfigureAwait(false))

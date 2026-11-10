@@ -83,8 +83,18 @@ internal static class HttpResultContext
 
 	/// <summary>The failure <paramref name="exception"/> becomes, with the registered status texts; its message (as
 	/// title) only in development.</summary>
-	/// <remarks>The registered <see cref="IExceptionStatusMapper"/> is consulted first, for every exception.</remarks>
+	/// <remarks>The registered <see cref="IExceptionStatusMapper"/> is consulted first, for every exception. A 499 the
+	/// request did not cause, whoever chose it (a <see cref="ResultException"/>, the mapper), is the server failure
+	/// (<see cref="AsServerFailure"/>): to an aborted request it is kept.</remarks>
 	internal static Result ToResult(Exception exception, HttpContext context)
+	{
+		Result result = FromThrown(exception, context);
+		return result.StatusCode == ClientClosedRequest && !context.RequestAborted.IsCancellationRequested
+			? AsServerFailure(result, context)
+			: result;
+	}
+
+	private static Result FromThrown(Exception exception, HttpContext context)
 	{
 		if (exception is TargetInvocationException { InnerException: { } inner })
 		{

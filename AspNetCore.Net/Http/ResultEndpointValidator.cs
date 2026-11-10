@@ -64,7 +64,6 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 		int count)
 	{
 		IList<object?> values = context.Arguments;
-		JsonNamingPolicy? namingPolicy = HttpResultContext.NamingPolicy(context.HttpContext);
 
 		// The validators receive RequestAborted, so a validator that queries a database stops once the client has
 		// gone away. Every validator is resolved before any runs: a missing one fails before a validation has run.
@@ -80,7 +79,7 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 				Argument = argument,
 				Validator = validatorProvider.GetRequiredValidator(argumentType),
 			};
-			failure = await ApplyValidationAsync(descriptor, null, namingPolicy, context.HttpContext.RequestAborted).ConfigureAwait(false);
+			failure = await ApplyValidationAsync(descriptor, null, context.HttpContext).ConfigureAwait(false);
 		}
 		else
 		{
@@ -88,7 +87,7 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 			failure = null;
 			foreach (ValidatorDescriptor descriptor in validators)
 			{
-				failure = await ApplyValidationAsync(descriptor, failure, namingPolicy, context.HttpContext.RequestAborted).ConfigureAwait(false);
+				failure = await ApplyValidationAsync(descriptor, failure, context.HttpContext).ConfigureAwait(false);
 			}
 		}
 
@@ -114,22 +113,22 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 	private static async ValueTask<Result?> ApplyValidationAsync(
 		ValidatorDescriptor descriptor,
 		Result? failure,
-		JsonNamingPolicy? namingPolicy,
-		CancellationToken cancellationToken)
+		HttpContext httpContext)
 	{
 		try
 		{
+			CancellationToken cancellationToken = httpContext.RequestAborted;
 			cancellationToken.ThrowIfCancellationRequested();
 
 			IReadOnlyCollection<ValidationResult> validationResults = await descriptor.Validator
 				.ValidateAsync(descriptor.Argument, cancellationToken)
 				.ConfigureAwait(false);
 
-			return validationResults.Count == 0 ? failure : Combine(failure, validationResults.ToResult(namingPolicy));
+			return validationResults.Count == 0 ? failure : Combine(failure, validationResults.ToResult(HttpResultContext.NamingPolicy(httpContext)));
 		}
 		catch (ValidationException validationException)
 		{
-			return Combine(failure, validationException.ToResult(namingPolicy));
+			return Combine(failure, validationException.ToResult(HttpResultContext.NamingPolicy(httpContext)));
 		}
 		catch (ResultException executionException)
 		{

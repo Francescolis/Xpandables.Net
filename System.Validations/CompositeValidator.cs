@@ -27,8 +27,9 @@ namespace System.ComponentModel.DataAnnotations;
 /// <para>The validators are sorted by <see cref="IValidator.Order"/> once, at construction, and their results are
 /// concatenated in that order. By default, they are executed sequentially. Set <paramref name="enableParallelValidation"/>
 /// to <see langword="true"/> for <see cref="ValidateAsync"/> to start every validator at once and await them together
-/// (<see cref="Task.WhenAll(IEnumerable{Task})"/>); <see cref="Validate(TArgument)"/> stays sequential. Use parallel validation
-/// only when validators are independent and thread-safe; their execution order among the other validators is not defined in parallel mode.</para>
+/// (<see cref="Task.WhenAll(IEnumerable{Task})"/>); <see cref="Validate(TArgument)"/> stays sequential. Use parallel
+/// validation only when validators are independent and thread-safe; their execution order among the other validators
+/// is not defined in parallel mode.</para>
 /// <para>The generated attribute validator of the type (an <see cref="AttributeValidator{TArgument}"/>) runs first; when it
 /// reports errors, the other validators run only when marked <see cref="RunsAfterFailedAttributesAttribute"/>. In parallel
 /// mode, the attribute validator runs first, then the others together.</para>

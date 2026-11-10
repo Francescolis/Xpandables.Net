@@ -39,7 +39,7 @@ public interface ICacheableRequest
 
 	/// <summary>
 	/// Returns whether <paramref name="response"/> is cached. By default every response is, including
-	/// <see langword="null"/>, except a failed <see cref="Result"/>.
+	/// <see langword="null"/>, except a <see cref="Result"/> that is not a success (2xx): a failure, or a redirect.
 	/// </summary>
 	/// <param name="response">The response the handler returned.</param>
 	/// <returns><see langword="true"/> to cache the response; otherwise, <see langword="false"/>.</returns>

@@ -137,6 +137,33 @@ public sealed class ResultLogTests
 		Assert.Equal(1, entry.EventId.Id);
 	}
 
+	[Fact] // the validation failure of a minimal endpoint is logged once, as the MVC invalid-model 400 is
+	public async Task ValidationFailureHttpResult_IsLoggedOnceAtInformation_WithTheKeysNotTheValues()
+	{
+		RecordingLoggerFactory loggers = new();
+		using ServiceProvider services = new ServiceCollection()
+			.AddLogging().AddSingleton<ILoggerFactory>(loggers).AddProblemDetails()
+			.AddXResultEndpointValidator().AddXValidator<EndpointValidatorPassTests.Order, EndpointValidatorPassTests.OrderValidator>()
+			.BuildServiceProvider();
+		using IServiceScope scope = services.CreateScope();
+		DefaultHttpContext context = new() { RequestServices = scope.ServiceProvider };
+		context.Request.Method = "POST";
+		context.Request.Path = "/orders";
+		context.Response.Body = new MemoryStream();
+
+		object? returned = await scope.ServiceProvider.GetRequiredService<IResultEndpointValidator>().ValidateAsync(
+			new DefaultEndpointFilterInvocationContext(context, new EndpointValidatorPassTests.Order { Id = 0 }),
+			static _ => ValueTask.FromResult<object?>("ran"));
+		await Assert.IsAssignableFrom<IResult>(returned).ExecuteAsync(context);
+
+		LogEntry entry = Assert.Single(loggers.Entries);
+		Assert.Equal("ResultMiddleware", entry.Category);
+		Assert.Equal(LogLevel.Information, entry.Level);
+		Assert.Contains("error keys: id", entry.Message, StringComparison.Ordinal);
+		Assert.DoesNotContain("required", entry.Message, StringComparison.Ordinal);
+		Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+	}
+
 	private static DefaultHttpContext Context()
 	{
 		DefaultHttpContext context = new()

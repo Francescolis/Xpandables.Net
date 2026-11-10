@@ -26,10 +26,10 @@ namespace System;
 /// garbage-collected items based on configurable cleanup intervals and maximum item age.
 /// </summary>
 /// <remarks>The cache is designed to minimize memory usage by allowing items to be garbage collected when no
-/// longer referenced elsewhere. The parameterless constructor sweeps collected entries every 5 minutes. A read never returns an
-/// entry older than the maximum age (measured from insertion, not from the last read), and the sweep removes such
-/// entries and collected ones. <see cref="GetOrAdd"/> runs the factory once per key under concurrent misses. The cache is
-/// safe for concurrent access from multiple threads. After disposal, the cache should not be used.</remarks>
+/// longer referenced elsewhere. The parameterless constructor sweeps collected entries every 5 minutes. A read never
+/// returns an entry older than the maximum age (measured from insertion, not from the last read), and the sweep removes
+/// such entries and collected ones. <see cref="GetOrAdd"/> runs the factory once per key under concurrent misses. The
+/// cache is safe for concurrent access from multiple threads. After disposal, the cache should not be used.</remarks>
 /// <typeparam name="TKey">The type of keys used to identify cached items. Keys must be non-nullable.</typeparam>
 /// <typeparam name="TValue">The type of values stored in the cache. Values must be reference types.</typeparam>
 public sealed class MemoryAwareCache<TKey, TValue> : IDisposable

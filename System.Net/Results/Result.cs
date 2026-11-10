@@ -682,7 +682,8 @@ public static partial class ResultExtensions
 
 	/// <summary>Evaluates the result and returns one of two values based on success or failure.</summary>
 	/// <remarks>A success may carry no value (<see cref="Result.NoContent{TValue}"/>, <see cref="Result.Accepted{TValue}"/>):
-	/// <paramref name="ok"/> then receives the default value.</remarks>
+	/// <paramref name="ok"/> then receives the default value. <paramref name="fail"/> receives every result that is not
+	/// a success (2xx): a failure, and also a redirect (3xx) or an informational result.</remarks>
 	public static TResult Match<TValue, TResult>(
 		this Result<TValue> @this,
 		Func<TValue?, TResult> ok,
@@ -696,7 +697,9 @@ public static partial class ResultExtensions
 	}
 
 	/// <summary>Executes one of two actions based on result success or failure.</summary>
-	/// <remarks>A success may carry no value: <paramref name="ok"/> then receives the default value.</remarks>
+	/// <remarks>A success may carry no value: <paramref name="ok"/> then receives the default value.
+	/// <paramref name="fail"/> receives every result that is not a success (2xx): a failure, and also a redirect (3xx) or
+	/// an informational result.</remarks>
 	public static void Switch<TValue>(
 		this Result<TValue> @this,
 		Action<TValue?> ok,
@@ -719,7 +722,8 @@ public static partial class ResultExtensions
 	/// <summary>Transforms the value of a successful result using the specified mapper.</summary>
 	/// <remarks>The mapped result keeps everything else the result carries: its status, title, detail, location, errors,
 	/// headers, extensions (copies) and exception. A failure is converted as it is. A success may carry no value:
-	/// <paramref name="mapper"/> then receives the default value.</remarks>
+	/// <paramref name="mapper"/> then receives the default value. A result that is not a success (2xx) is carried over
+	/// unchanged: a failure, and also a redirect (3xx) or an informational result.</remarks>
 	public static Result<TResult> Map<TValue, TResult>(
 		this Result<TValue> @this,
 		Func<TValue?, TResult> mapper)
@@ -733,7 +737,9 @@ public static partial class ResultExtensions
 	}
 
 	/// <summary>Chains a result-returning operation onto a successful result.</summary>
-	/// <remarks>A success may carry no value: <paramref name="binder"/> then receives the default value.</remarks>
+	/// <remarks>A success may carry no value: <paramref name="binder"/> then receives the default value. A result that is
+	/// not a success (2xx) is carried over unchanged: a failure, and also a redirect (3xx) or an informational
+	/// result.</remarks>
 	public static Result<TResult> Bind<TValue, TResult>(
 		this Result<TValue> @this,
 		Func<TValue?, Result<TResult>> binder)
@@ -747,12 +753,16 @@ public static partial class ResultExtensions
 	}
 
 	/// <summary>LINQ Select — transforms the value of a successful result.</summary>
+	/// <remarks>A result that is not a success (2xx) is carried over unchanged: a failure, and also a redirect (3xx) or
+	/// an informational result.</remarks>
 	public static Result<TResult> Select<TValue, TResult>(
 		this Result<TValue> @this,
 		Func<TValue?, TResult> selector) =>
 		@this.Map(selector);
 
 	/// <summary>LINQ SelectMany — projects a result into another result and flattens the result.</summary>
+	/// <remarks>A result that is not a success (2xx) is carried over unchanged: a failure, and also a redirect (3xx) or
+	/// an informational result.</remarks>
 	public static Result<TResult> SelectMany<TValue, TIntermediate, TResult>(
 		this Result<TValue> @this,
 		Func<TValue?, Result<TIntermediate>> binder,

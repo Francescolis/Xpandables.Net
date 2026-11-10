@@ -268,8 +268,10 @@ app.MapPost("/api/orders", (CreateOrder request) => Result.Created(request))
 request (`AddXResultEndpointValidator()` registers `ResultEndpointValidator`, scoped, with the validator provider and
 the default header writer; `AddXResultEndpointValidator<T>()` replaces it).
 
-Error keys follow the `PropertyNamingPolicy` of the registered `JsonOptions` (camelCase by default; a `null` policy keeps
-the declared names), as do those of a `ValidationException` answered by the middleware.
+Error keys follow the `PropertyNamingPolicy` of the registered `Microsoft.AspNetCore.Http.Json.JsonOptions` (the minimal
+API options; camelCase by default; a `null` policy keeps the declared names), as do those of a `ValidationException`
+answered by the middleware. An MVC host that changes its naming policy (`AddJsonOptions`) configures
+`Microsoft.AspNetCore.Http.Json.JsonOptions` the same way.
 
 `ResultEndpointValidator` validates each `IRequiresValidation` argument before the endpoint runs:
 

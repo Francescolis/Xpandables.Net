@@ -253,6 +253,34 @@ public sealed class ResultProblemDetailsServiceTests
         Assert.Equal(409, context.Response.StatusCode);
     }
 
+    [Fact] // a mapper answering a redirect: its status, no problem details
+    public async Task TryWriteAsync_MapperGivingARedirect_SetsTheStatusAndWritesNoProblem()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IExceptionStatusMapper>(new FixedStatusMapper(HttpStatusCode.SeeOther));
+        var writer = new TestProblemDetailsWriter(canWrite: true);
+        var sut = new ResultProblemDetailsService([writer]);
+        var context = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
+        var pdContext = new ProblemDetailsContext { HttpContext = context, ProblemDetails = new ProblemDetails { Status = 500 }, Exception = new InvalidOperationException("moved") };
+
+        bool written = await sut.TryWriteAsync(pdContext);
+
+        Assert.True(written);
+        Assert.Equal(StatusCodes.Status303SeeOther, context.Response.StatusCode);
+        Assert.False(writer.WasCalled);
+        Assert.Null(context.Response.ContentType);
+        Assert.False(context.Response.Headers.ContainsKey("Cache-Control"));
+    }
+
+    private sealed class FixedStatusMapper(HttpStatusCode status) : IExceptionStatusMapper
+    {
+        public bool TryGetStatusCode(Exception exception, out HttpStatusCode statusCode)
+        {
+            statusCode = status;
+            return true;
+        }
+    }
+
     [Theory] // a cancellation is a 499 when the request was aborted, else a server failure
     [InlineData(true, 499)]
     [InlineData(false, 500)]
