@@ -35,7 +35,8 @@ internal static class DataTelemetry
 	internal static readonly Histogram<double> Duration = Meter.CreateHistogram<double>(
 		"db.client.operation.duration", unit: "s", description: "Duration of database client operations.");
 
-	/// <summary>Whether a span or the duration histogram has a listener: a command is observed only then.</summary>
+	/// <summary>Whether a span or the duration histogram has a listener: a command is observed only then.
+	/// A listener attached while a command is starting may miss that one command.</summary>
 	internal static bool IsObserved => Source.HasListeners() || Duration.Enabled;
 
 	/// <summary>The <c>db.system.name</c> of a dialect (OpenTelemetry semantic conventions).</summary>

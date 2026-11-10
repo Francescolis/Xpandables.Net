@@ -1356,8 +1356,8 @@ public class DataRepository<TData>(
 	{
 		await ConnectionScope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
 
-		// Nothing observes: the exact no-op interceptor (a subclass or a chain is observed) and no telemetry listener.
-		if (_interceptor.GetType() == typeof(DataCommandInterceptor) && !DataTelemetry.IsObserved)
+		// Nothing observes: the exact no-op interceptor or an empty chain (a subclass or a chain with interceptors is observed) and no telemetry listener.
+		if ((_interceptor.GetType() == typeof(DataCommandInterceptor) || _interceptor is DataCommandInterceptorChain { IsEmpty: true }) && !DataTelemetry.IsObserved)
 		{
 			return CommandObservation.None;
 		}
