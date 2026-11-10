@@ -165,14 +165,25 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 
 	private static HttpRequestMessage FinalizeHttpRequestMessage(RestRequestContext context)
 	{
-		// A placeholder no value replaced would be sent as it is, to a resource the server does not have.
-		if (context.Message.RequestUri?.OriginalString is { } uri
-			&& uri.Contains('{', StringComparison.Ordinal)
-			&& Placeholder().Match(uri) is { Success: true } placeholder)
+		// A placeholder no value replaced would be sent as it is, to a resource the server does not have. Only the
+		// path is checked: a brace in the query or the fragment is data.
+		if (context.Message.RequestUri?.OriginalString is { } uri && uri.Contains('{', StringComparison.Ordinal))
 		{
-			throw new InvalidOperationException(
-				$"The path of the request '{context.Request.GetType().Name}' still holds the placeholder {placeholder.Value}: " +
-				"give it a value (IRestPathString, WithPathParameter) or remove it from the path.");
+			int end = uri.AsSpan().IndexOfAny('?', '#');
+			ReadOnlySpan<char> path = end < 0 ? uri : uri.AsSpan(0, end);
+			ValueMatch match = default;
+			foreach (ValueMatch found in Placeholder().EnumerateMatches(path))
+			{
+				match = found;
+				break;
+			}
+
+			if (match.Length > 0)
+			{
+				throw new InvalidOperationException(
+					$"The path of the request '{context.Request.GetType().Name}' still holds the placeholder {path.Slice(match.Index, match.Length)}: " +
+					"give it a value (IRestPathString, WithPathParameter) or remove it from the path.");
+			}
 		}
 
 		if (context.Message.Content is { } content && !content.Headers.NonValidated.Contains(RestRequestPlan.ContentTypeHeader))

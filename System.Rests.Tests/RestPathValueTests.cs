@@ -91,6 +91,34 @@ public sealed class RestPathValueTests
 		Assert.Equal("/files/a%20b", request.HttpRequestMessage.RequestUri!.OriginalString);
 	}
 
+	[Fact]
+	public void AddPathString_RejectsAValueInAnyDictionary() =>
+		Assert.Throws<ArgumentException>(() =>
+			"/files/{name}".AddPathString(new SortedDictionary<string, string> { ["name"] = ".." }));
+
+	[Fact]
+	public void AddPathString_RejectsAValueWhosePlaceholderDiffersInCase()
+	{
+		ArgumentException exception = Assert.Throws<ArgumentException>(() =>
+			"/files/{NAME}".AddPathString(new Dictionary<string, string> { ["name"] = ".." }));
+
+		Assert.Equal("pathString", exception.ParamName);
+	}
+
+	[Fact]
+	public async Task Factory_IgnoresBracesOutsideThePath()
+	{
+		using ServiceProvider services = Services();
+		RestRequestContext context = Context(
+			new FileRequest("a"),
+			new RestGetAttribute("/files/{name}?filter={a}#{b}") { Location = RestSettings.Location.Path },
+			services);
+
+		using RestRequest request = await new RestRequestFactory().CreateRequestAsync(context);
+
+		Assert.Equal("/files/a?filter={a}#{b}", request.HttpRequestMessage.RequestUri!.OriginalString);
+	}
+
 	private static ServiceProvider Services() => new ServiceCollection()
 		.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
 			new JsonSerializerOptions { TypeInfoResolver = RestClientTestsJsonContext.Default }))

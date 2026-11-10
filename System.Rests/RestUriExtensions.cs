@@ -50,14 +50,14 @@ public static class RestUriExtensions
 		{
 			foreach (KeyValuePair<string, string> parameter in values)
 			{
-				path = ReplacePlaceholder(path, parameter.Key, parameter.Value, requestName);
+				path = ReplacePlaceholder(path, parameter.Key, parameter.Value, requestName, pathString);
 			}
 		}
 		else
 		{
 			foreach (KeyValuePair<string, string> parameter in pathString)
 			{
-				path = ReplacePlaceholder(path, parameter.Key, parameter.Value, requestName);
+				path = ReplacePlaceholder(path, parameter.Key, parameter.Value, requestName, pathString);
 			}
 		}
 
@@ -68,7 +68,7 @@ public static class RestUriExtensions
 	/// placeholder; the path itself when it has none.</summary>
 	/// <exception cref="ArgumentException">The placeholder is in the path and <paramref name="value"/> is null, empty, "."
 	/// or "..".</exception>
-	private static string ReplacePlaceholder(string path, string key, string? value, string? requestName)
+	private static string ReplacePlaceholder(string path, string key, string? value, string? requestName, IDictionary<string, string> pathString)
 	{
 		int index = IndexOfPlaceholder(path, key, 0);
 		if (index < 0)
@@ -82,7 +82,7 @@ public static class RestUriExtensions
 			string of = requestName is null ? string.Empty : $" of the request '{requestName}'";
 			throw new ArgumentException(
 				$"The path value '{key}'{of} is {what}: a path segment cannot be empty, '.' or '..'.",
-				nameof(value));
+				nameof(pathString));
 		}
 
 		string encoded = Uri.EscapeDataString(value);
