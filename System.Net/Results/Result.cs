@@ -217,8 +217,11 @@ public partial class Result : IEquatable<Result>
 	/// Creates a new Result that combines the details of the current instance with those of the specified
 	/// Result.
 	/// </summary>
-	/// <remarks>If the specified Result provides non-empty Title or Detail values, they replace those in the
-	/// result. Errors, headers, extensions, and exception information from both Results are combined.</remarks>
+	/// <remarks>The status kept is the receiver's, unless <paramref name="other"/> is a failure and the receiver is not,
+	/// or both fail and <paramref name="other"/> has the greater status: the failure wins, then the higher failure. The
+	/// title and detail come with the status kept (when both results have it, the non-empty ones of
+	/// <paramref name="other"/> first). Errors, headers, extensions, and exception information from both Results are
+	/// combined; the location and value are the receiver's.</remarks>
 	/// <param name="other">The Result whose properties and error information are combined. Cannot be null.</param>
 	/// <returns>A new Result containing merged properties from both instances.</returns>
 	public Result Merge(Result other) => Merge(other, MergeStrategy.Concat);
@@ -233,9 +236,8 @@ public partial class Result : IEquatable<Result>
 	/// are handled during the merge operation.
 	/// </para>
 	/// <para>
-	/// If the specified Result provides non-empty Title or Detail values, they replace those in the result.
-	/// Exception information from both Results is combined. The merge strategy applies only to errors, headers,
-	/// and extensions collections.
+	/// The status, title and detail are chosen as by <see cref="Merge(Result)"/>. Exception information from both
+	/// Results is combined. The merge strategy applies only to errors, headers, and extensions collections.
 	/// </para>
 	/// </remarks>
 	/// <param name="other">The Result whose properties and error information are combined. Cannot be null.</param>
@@ -248,11 +250,18 @@ public partial class Result : IEquatable<Result>
 	{
 		ArgumentNullException.ThrowIfNull(other);
 
+		// A failure here is a 4xx or 5xx status (a redirect is not one). The failure wins, then the higher failure; on equal
+		// footing the receiver's status is kept. The title and detail come with the status kept: from the result that
+		// holds it, the other's non-empty ones first when both hold it.
+		bool otherWins = (int)other.StatusCode >= 400 && ((int)StatusCode < 400 || other.StatusCode > StatusCode);
+		bool sameStatus = other.StatusCode == StatusCode;
+		Result owner = otherWins ? other : this;
+
 		Result result = new()
 		{
-			StatusCode = StatusCode,
-			Title = !string.IsNullOrEmpty(other.Title) ? other.Title : Title,
-			Detail = !string.IsNullOrEmpty(other.Detail) ? other.Detail : Detail,
+			StatusCode = owner.StatusCode,
+			Title = sameStatus && !string.IsNullOrEmpty(other.Title) ? other.Title : owner.Title,
+			Detail = sameStatus && !string.IsNullOrEmpty(other.Detail) ? other.Detail : owner.Detail,
 			Location = Location,
 			Value = Value,
 			Exception = Exception,
