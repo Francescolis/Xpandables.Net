@@ -46,6 +46,8 @@ internal static class GoldenCases
 
 	private static DataSqlBuilderOptions CSharpNulls() => new() { NullSemantics = NullSemantics.CSharp };
 
+	private static DataSqlBuilderOptions Unordered() => new() { AllowUnorderedPaging = true };
+
 	public static IReadOnlyList<GoldenCase> All { get; } =
 	[
 		// Statement shapes
@@ -66,12 +68,12 @@ internal static class GoldenCases
 		Select("orderby", DataQuery.For<GoldenOrder>().OrderBy(o => o.Name).ThenByDescending(o => o.Created).Select(o => o.Id)),
 		Select("orderby.joined", DataQuery.For<GoldenOrder>().InnerJoin<GoldenCustomer>((o, c) => o.CustomerId == c.Id).OrderBy<GoldenCustomer, string>((o, c) => c.Name).Select(o => o.Id)),
 		Select("top", DataQuery.For<GoldenOrder>().Top(10).Select(o => o.Id)),
-		Select("take", DataQuery.For<GoldenOrder>().Take(5).Select(o => o.Id)),
-		Select("skip", DataQuery.For<GoldenOrder>().Skip(20).Select(o => o.Id)),
+		Select("take", DataQuery.For<GoldenOrder>().Take(5).Select(o => o.Id), Unordered()),
+		Select("skip", DataQuery.For<GoldenOrder>().Skip(20).Select(o => o.Id), Unordered()),
 		Select("skip.take.ordered", DataQuery.For<GoldenOrder>().OrderBy(o => o.Id).Skip(20).Take(10).Select(o => o.Id)),
 		Select("page", DataQuery.For<GoldenOrder>().OrderBy(o => o.Id).Page(2, 25).Select(o => o.Id)),
-		Select("page.zero.unordered", DataQuery.For<GoldenOrder>().Page(0, 10).Select(o => o.Id)),
-		new("limit", b => b.BuildSelect(DataQuery.For<GoldenOrder>().Take(10).Select(o => o.Id), 3)),
+		Select("page.zero.unordered", DataQuery.For<GoldenOrder>().Page(0, 10).Select(o => o.Id), Unordered()),
+		new("limit", b => b.BuildSelect(DataQuery.For<GoldenOrder>().Take(10).Select(o => o.Id), 3), Unordered()),
 		new("exists", b => b.BuildExists(DataQuery.For<GoldenOrder>().Where(o => o.Active).Build())),
 		new("exists.ordered.paged", b => b.BuildExists(DataQuery.For<GoldenOrder>().OrderBy(o => o.Id).Take(1).Build())),
 		new("count", b => b.BuildCount(DataQuery.For<GoldenOrder>().Where(o => o.Quantity > 2).Build())),

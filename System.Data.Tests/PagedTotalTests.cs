@@ -14,7 +14,7 @@ public sealed class PagedTotalTests
 	{
 		await using SqliteDb db = await NotesAsync();
 		var interceptor = new PausingInterceptor();
-		IAsyncPagedEnumerable<Note> page = db.Repository<Note>(interceptor).QueryPagedAsync(DataQuery.For<Note>().Skip(0).Take(2).Build());
+		IAsyncPagedEnumerable<Note> page = db.Repository<Note>(interceptor).QueryPagedAsync(DataQuery.For<Note>().OrderBy(note => note.Id).Skip(0).Take(2).Build());
 
 		Task<List<Note>> reading = page.ToListAsync().AsTask();
 		await interceptor.Paused.WaitAsync(TimeSpan.FromSeconds(10));    // the page reader is about to open
@@ -31,7 +31,7 @@ public sealed class PagedTotalTests
 		await using SqliteDb db = await NotesAsync();
 		using var cancel = new CancellationTokenSource();
 		IAsyncPagedEnumerable<Note> page = db.Repository<Note>(new CancellingInterceptor(cancel))
-			.QueryPagedAsync(DataQuery.For<Note>().Skip(0).Take(1).Build());
+			.QueryPagedAsync(DataQuery.For<Note>().OrderBy(note => note.Id).Skip(0).Take(1).Build());
 
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
 		{
@@ -49,7 +49,7 @@ public sealed class PagedTotalTests
 	{
 		await using SqliteDb db = await NotesAsync();
 		var interceptor = new PausingInterceptor();
-		IAsyncPagedEnumerable<Note> page = db.Repository<Note>(interceptor).QueryPagedAsync(DataQuery.For<Note>().Skip(0).Take(2).Build());
+		IAsyncPagedEnumerable<Note> page = db.Repository<Note>(interceptor).QueryPagedAsync(DataQuery.For<Note>().OrderBy(note => note.Id).Skip(0).Take(2).Build());
 
 		Task<List<Note>> first = page.ToListAsync().AsTask();
 		await interceptor.Paused.WaitAsync(TimeSpan.FromSeconds(10));    // the first page's reader is about to open

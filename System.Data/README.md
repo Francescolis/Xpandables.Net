@@ -69,6 +69,8 @@ DataQuery<Order, OrderSummary> query = DataQuery
 IAsyncEnumerable<OrderSummary> orders = repository.QueryAsync(query);
 ```
 
+`Skip`/`Take`/`Page` need an `OrderBy` (end it with a unique key so pages are stable); without one, building the SQL throws. `Top(n)` takes any n rows. `DataSqlBuilderOptions.AllowUnorderedPaging` lifts the check.
+
 Optional filters should be expressed in the predicate. Closure-only branches are simplified before SQL is emitted:
 
 ```csharp

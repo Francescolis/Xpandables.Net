@@ -557,6 +557,12 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		where TEntity : class
 	{
 		ArgumentNullException.ThrowIfNull(query);
+		if ((query.Skip.HasValue || query.Take.HasValue) && query.OrderBy.Count == 0 && !forExists && !Options.AllowUnorderedPaging)
+		{
+			throw new InvalidOperationException(
+				"Skip and Take page through rows in the order of OrderBy, and the query has none: pages would overlap and miss " +
+				"rows. Add OrderBy (with a unique key last), use Top for any n rows, or set DataSqlBuilderOptions.AllowUnorderedPaging.");
+		}
 
 		(int? top, int? take) = MergeLimit(query.Top, query.Take, limit);
 		List<TableBinding> bindings = BuildTableBindings(query, GetColumnBindingsForType(typeof(TEntity)));

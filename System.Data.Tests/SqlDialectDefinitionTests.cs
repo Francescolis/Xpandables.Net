@@ -258,7 +258,7 @@ public sealed class SqlDialectDefinitionTests
 	public void SqlServerTakeWithoutSkip() =>
 		Assert.EndsWith(
 			" ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT 5 ROWS ONLY",
-			new DataSqlBuilder(new FetchOnlyDialect()).BuildSelect(DataQuery.For<GoldenOrder>().Take(5).Select(o => o.Id)).Sql,
+			new DataSqlBuilder(new FetchOnlyDialect(), new DataSqlBuilderOptions { AllowUnorderedPaging = true }).BuildSelect(DataQuery.For<GoldenOrder>().Take(5).Select(o => o.Id)).Sql,
 			StringComparison.Ordinal);
 
 	[Fact]

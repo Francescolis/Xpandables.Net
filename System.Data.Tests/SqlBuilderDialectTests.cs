@@ -181,6 +181,7 @@ public sealed class SqlBuilderDialectTests
     {
         var builder = new MsDataSqlBuilder();
 		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
+            .OrderBy(e => e.Id)
             .Take(10)
             .Build();
 
@@ -264,6 +265,7 @@ public sealed class SqlBuilderDialectTests
     {
         var builder = new LiteDataSqlBuilder();
 		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
+            .OrderBy(e => e.Id)
             .Skip(5)
             .Take(10)
             .Build();
@@ -279,6 +281,7 @@ public sealed class SqlBuilderDialectTests
     {
         var builder = new PostgreDataSqlBuilder();
 		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
+            .OrderBy(e => e.Id)
             .Skip(5)
             .Take(10)
             .Build();
@@ -294,6 +297,7 @@ public sealed class SqlBuilderDialectTests
     {
         var builder = new MyDataSqlBuilder();
 		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
+            .OrderBy(e => e.Id)
             .Skip(5)
             .Take(10)
             .Build();

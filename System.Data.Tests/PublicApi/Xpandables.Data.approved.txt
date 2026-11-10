@@ -883,6 +883,7 @@ namespace System.Data
     public sealed class DataSqlBuilderOptions
     {
         public DataSqlBuilderOptions() { }
+        public bool AllowUnorderedPaging { get; set; }
         public int CollectionParameterThreshold { get; set; }
         public System.Action<System.Data.Common.DbParameter, string>? ConfigureTableValuedParameter { get; set; }
         public int? InClauseBatchSize { get; set; }
