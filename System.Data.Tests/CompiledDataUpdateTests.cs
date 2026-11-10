@@ -354,6 +354,10 @@ public sealed class CompiledDataUpdateTests
 		public Task<int> ExecuteAsync(string sql, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 		public Task<DataCommandResult> ExecuteAsync(DataCommand command, CancellationToken cancellationToken = default) => inner.ExecuteAsync(command, cancellationToken);
 		public Task<DataResultSets> QueryMultipleAsync(DataCommand command, CancellationToken cancellationToken = default) => inner.QueryMultipleAsync(command, cancellationToken);
+		public Task<DataCommandResult> ExecuteProcedureAsync(string name, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default) => inner.ExecuteProcedureAsync(name, parameters, cancellationToken);
+		public Task<DataResultSets> QueryProcedureMultipleAsync(string name, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default) => inner.QueryProcedureMultipleAsync(name, parameters, cancellationToken);
+		public IAsyncEnumerable<TResult> QueryProcedureAsync<TResult>(string name, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default) => inner.QueryProcedureAsync<TResult>(name, parameters, cancellationToken);
+		public IAsyncEnumerable<TResult> QueryProcedureAsync<TResult>(string name, Func<DbDataReader, TResult> mapper, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default) => inner.QueryProcedureAsync(name, mapper, parameters, cancellationToken);
 		public Task<int> InsertAsync(CompiledProduct data, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 		public Task<int> InsertAsync(IEnumerable<CompiledProduct> data, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 		public Task<TIdentity> InsertAsync<TIdentity>(CompiledProduct data, CancellationToken cancellationToken = default) => throw new NotSupportedException();

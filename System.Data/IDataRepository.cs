@@ -301,6 +301,68 @@ public interface IDataRepository<TData> : IDataRepository
 	Task<DataResultSets> QueryMultipleAsync(DataCommand command, CancellationToken cancellationToken = default);
 
 	/// <summary>
+	/// Runs the stored procedure <paramref name="name"/> with <c>ExecuteNonQuery</c> and gives back the rows it affected, its
+	/// output parameters and its return value: <c>ExecuteAsync(DataCommand.Procedure(name, parameters))</c>.
+	/// </summary>
+	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>).</param>
+	/// <param name="parameters">Its parameters; their names are the procedure's. An output or a return value has a
+	/// <see cref="SqlParameter.Type"/>.</param>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>The rows affected and the outputs, read with <see cref="DataCommandResult.GetOutput{T}(string)"/>.</returns>
+	/// <remarks>Rows the procedure returns are not read: use <c>QueryProcedureMultipleAsync</c>.</remarks>
+	/// <exception cref="ArgumentException">A blank name, or parameters <see cref="DataCommand"/> refuses.</exception>
+	/// <exception cref="NotSupportedException">The database is SQLite, which has no stored procedures.</exception>
+	Task<DataCommandResult> ExecuteProcedureAsync(string name, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Calls the stored procedure <paramref name="name"/> and reads its result sets in order, then its output parameters:
+	/// <c>QueryMultipleAsync(DataCommand.Procedure(name, parameters))</c>.
+	/// </summary>
+	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>).</param>
+	/// <param name="parameters">Its parameters; their names are the procedure's.</param>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>The result sets, to read in order.</returns>
+	/// <exception cref="ArgumentException">A blank name, or parameters <see cref="DataCommand"/> refuses.</exception>
+	/// <exception cref="NotSupportedException">The database is SQLite, which has no stored procedures.</exception>
+	Task<DataResultSets> QueryProcedureMultipleAsync(string name, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Reads the one result set of the stored procedure <paramref name="name"/>, each row mapped as <c>QueryRawAsync&lt;TResult&gt;</c>
+	/// maps it: <c>QueryRawAsync&lt;TResult&gt;(DataCommand.Procedure(name, parameters))</c>.
+	/// </summary>
+	/// <typeparam name="TResult">The type each row is mapped to.</typeparam>
+	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>).</param>
+	/// <param name="parameters">Its parameters; their names are the procedure's.</param>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>The rows, streamed.</returns>
+	/// <remarks>A further result set with columns throws <see cref="InvalidOperationException"/> after the last row; a parameter
+	/// that is not <c>Input</c> throws <see cref="ArgumentException"/> (use <c>ExecuteProcedureAsync</c> or
+	/// <c>QueryProcedureMultipleAsync</c>). The arguments are checked when the method is called; the procedure runs when the
+	/// sequence is enumerated.</remarks>
+	/// <exception cref="ArgumentException">A blank name, parameters <see cref="DataCommand"/> refuses, or a parameter that is not <c>Input</c>.</exception>
+	/// <exception cref="NotSupportedException">The database is SQLite, which has no stored procedures.</exception>
+	IAsyncEnumerable<TResult> QueryProcedureAsync<TResult>(string name, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Reads the one result set of the stored procedure <paramref name="name"/>, each row mapped by <paramref name="mapper"/>:
+	/// <c>QueryRawAsync(DataCommand.Procedure(name, parameters), mapper)</c>.
+	/// </summary>
+	/// <typeparam name="TResult">The type each row is mapped to.</typeparam>
+	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>).</param>
+	/// <param name="mapper">Maps the current row of the reader.</param>
+	/// <param name="parameters">Its parameters; their names are the procedure's.</param>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>The rows, streamed.</returns>
+	/// <remarks>A further result set with columns throws <see cref="InvalidOperationException"/> after the last row; a parameter
+	/// that is not <c>Input</c> throws <see cref="ArgumentException"/> (use <c>ExecuteProcedureAsync</c> or
+	/// <c>QueryProcedureMultipleAsync</c>). The arguments are checked when the method is called; the procedure runs when the
+	/// sequence is enumerated.</remarks>
+	/// <exception cref="ArgumentException">A blank name, parameters <see cref="DataCommand"/> refuses, or a parameter that is not <c>Input</c>.</exception>
+	/// <exception cref="ArgumentNullException"><paramref name="mapper"/> is <see langword="null"/>.</exception>
+	/// <exception cref="NotSupportedException">The database is SQLite, which has no stored procedures.</exception>
+	IAsyncEnumerable<TResult> QueryProcedureAsync<TResult>(string name, Func<Common.DbDataReader, TResult> mapper, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default);
+
+	/// <summary>
 	/// Inserts a single data into the database.
 	/// </summary>
 	/// <param name="data">The data to insert.</param>

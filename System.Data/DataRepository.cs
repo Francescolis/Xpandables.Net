@@ -863,6 +863,35 @@ public class DataRepository<TData>(
 	}
 
 	/// <inheritdoc />
+	public virtual Task<DataCommandResult> ExecuteProcedureAsync(
+		string name,
+		IEnumerable<SqlParameter>? parameters = null,
+		CancellationToken cancellationToken = default) =>
+		ExecuteAsync(DataCommand.Procedure(name, parameters ?? []), cancellationToken);
+
+	/// <inheritdoc />
+	public virtual Task<DataResultSets> QueryProcedureMultipleAsync(
+		string name,
+		IEnumerable<SqlParameter>? parameters = null,
+		CancellationToken cancellationToken = default) =>
+		QueryMultipleAsync(DataCommand.Procedure(name, parameters ?? []), cancellationToken);
+
+	/// <inheritdoc />
+	public virtual IAsyncEnumerable<TResult> QueryProcedureAsync<TResult>(
+		string name,
+		IEnumerable<SqlParameter>? parameters = null,
+		CancellationToken cancellationToken = default) =>
+		QueryRawAsync<TResult>(DataCommand.Procedure(name, parameters ?? []), cancellationToken);
+
+	/// <inheritdoc />
+	public virtual IAsyncEnumerable<TResult> QueryProcedureAsync<TResult>(
+		string name,
+		Func<DbDataReader, TResult> mapper,
+		IEnumerable<SqlParameter>? parameters = null,
+		CancellationToken cancellationToken = default) =>
+		QueryRawAsync(DataCommand.Procedure(name, parameters ?? []), mapper, cancellationToken);
+
+	/// <inheritdoc />
 	public virtual async Task<int> InsertAsync(
 		TData data,
 		CancellationToken cancellationToken = default)

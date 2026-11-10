@@ -98,6 +98,40 @@ public sealed class RawSqlResultSetTests
 	}
 
 	[Fact]
+	public async Task ProcedureMethods_OnSqlite_AreNotSupported()
+	{
+		await using SqliteRepositoryFixture fixture = SqliteRepositoryFixture.Unopened();
+		DataRepository<Number> repository = fixture.Repository;
+
+		_ = Assert.Throws<NotSupportedException>(() => repository.QueryProcedureAsync<Number>("p"));
+		_ = Assert.Throws<NotSupportedException>(() => repository.QueryProcedureAsync("p", reader => new Number(reader.GetInt64(0))));
+		_ = await Assert.ThrowsAsync<NotSupportedException>(() => repository.ExecuteProcedureAsync("p"));
+		_ = await Assert.ThrowsAsync<NotSupportedException>(() => repository.QueryProcedureMultipleAsync("p"));
+	}
+
+	[Fact]
+	public async Task ProcedureMethods_CheckTheirArguments()
+	{
+		await using SqliteRepositoryFixture fixture = SqliteRepositoryFixture.Unopened();
+		DataRepository<Number> repository = fixture.Repository;
+
+		_ = Assert.Throws<ArgumentException>(() => repository.QueryProcedureAsync<Number>(" "));
+		_ = await Assert.ThrowsAsync<ArgumentException>(() => repository.ExecuteProcedureAsync(""));
+		_ = await Assert.ThrowsAsync<ArgumentException>(() => repository.QueryProcedureMultipleAsync("p",
+			[new SqlParameter { Name = "a", Value = 1 }, new SqlParameter { Name = "@A", Value = 2 }]));
+	}
+
+	[Fact]
+	public async Task QueryProcedure_RefusesAnOutput()
+	{
+		await using SqliteRepositoryFixture fixture = SqliteRepositoryFixture.Unopened();
+
+		_ = Assert.Throws<ArgumentException>(() => fixture.Repository.QueryProcedureAsync<Number>(
+			"p",
+			[new SqlParameter { Name = "total", Direction = ParameterDirection.Output, Type = typeof(int) }]));
+	}
+
+	[Fact]
 	public async Task CommandWithMapper_ReadsRows_AndANullMapperThrows()
 	{
 		await using SqliteRepositoryFixture fixture = await SqliteRepositoryFixture.CreateAsync();
