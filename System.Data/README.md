@@ -585,10 +585,21 @@ A hand-written command is a `DataCommand`: SQL text (`DataCommand.Text(sql, para
 `DataCommand` checks its arguments when it is created (`ArgumentException`): the text or name is not blank, parameter
 names are unique (ignoring case and a leading `@`, `:` or `?`), there is at most one `ReturnValue`, and an `Output` or
 `ReturnValue` parameter, or an `InputOutput` one whose value is `null`, has a `Type` (or a `Configure`), because the
-provider would otherwise guess its type.
+provider would otherwise guess its type. A `string` or `byte[]` output (`Output` or `InputOutput`) also needs a `Size`
+large enough for the value that comes back: SqlClient refuses a size of 0 and ODP.NET fails on a buffer too small
+(`ORA-06502`). This is not checked; Npgsql and MySqlConnector do not need it.
 
-Four members are dedicated to procedures; each is the `DataCommand` member of the same name with
-`DataCommand.Procedure(name, parameters)`:
+The name of a procedure is sent as SQL: never build it from user input. It may be schema-qualified or quoted, and is
+not checked beyond being not blank.
+
+Four members are dedicated to procedures; each is shorthand for the matching `DataCommand` member given
+`DataCommand.Procedure(name, parameters)`: `ExecuteAsync`, `QueryRawAsync`, `QueryMultipleAsync`. The rows below are
+read as a data record:
+
+```csharp
+[DataRecord]
+public sealed record Number(int Value);
+```
 
 ```csharp
 // Outputs and the return value (SQL Server).
@@ -664,8 +675,9 @@ _ = await sets.CompleteAsync();
   rows (they must already be `T`; a mapper is not called) and `CompleteAsync` gives back the `DataCommandResult`.
 
 `QueryRawAsync` and `ExecuteAsync(string)` read one result set and no outputs, and refuse to lose either: a parameter
-that is not `Input` throws `ArgumentException` when the method is called (use `ExecuteAsync(DataCommand)` or
-`QueryMultipleAsync`), and a further result set with columns after the last row of `QueryRawAsync` throws
+that is not `Input` throws `ArgumentException` (use `ExecuteAsync(DataCommand)` or `QueryMultipleAsync`) — when
+`QueryRawAsync` is called, and through the task of `ExecuteAsync(string)`, an async method whose argument and support
+errors all arrive through its task — and a further result set with columns after the last row of `QueryRawAsync` throws
 `InvalidOperationException` pointing to `QueryMultipleAsync` (a consumer that stops early never reaches the check).
 
 `SqlParameter.Configure` sets what the provider needs and `SqlParameter` has no member for, after the library's own
@@ -693,7 +705,7 @@ savepoint statements waiting in a transaction are sent before a procedure runs.
 | MySQL | `CALL name(…)`, built by MySqlConnector from the routine's metadata, which needs `EXECUTE` on the routine (or its database) and no more; parameters bind by name | From the reader; the trailing status is skipped | After the reader closes |
 | Oracle | `BEGIN name(…); END;`; ODP.NET binds by position (see below) | Implicit results (`DBMS_SQL.RETURN_RESULT`) and `SYS_REFCURSOR` outputs, in order | After the reader closes |
 | PostgreSQL | `CALL name(…)` through Npgsql, which binds `IN`, `INOUT` and `OUT` parameters by name, in any order | A procedure returns no rows: read a function with `SELECT * FROM fn(@a)` as text | `INOUT` and `OUT` values, through `ExecuteProcedureAsync` or `ExecuteAsync` |
-| SQLite | None: a procedure throws `NotSupportedException` when the member is called | Several statements in one text, through `QueryMultipleAsync` | None |
+| SQLite | None: a procedure is refused with `NotSupportedException`, thrown when `QueryProcedureAsync` or `QueryRawAsync` is called, and as a faulted task from `ExecuteProcedureAsync`, `QueryProcedureMultipleAsync`, `ExecuteAsync(DataCommand)` and `QueryMultipleAsync` | Several statements in one text, through `QueryMultipleAsync` | None |
 
 A PostgreSQL procedure returning refcursors is not read automatically; read a set-returning function with
 `QueryRawAsync<T>(DataCommand.Text("SELECT * FROM fn(@a)", …))`, or several with `QueryMultipleAsync`.

@@ -1408,6 +1408,12 @@ public class DataRepository<TData>(
 
 		public async ValueTask SucceedAsync(int? rowsAffected, CancellationToken cancellationToken)
 		{
+			// An ended observation (None, shared by every unobserved command) is only read: no write to its cache line.
+			if (Volatile.Read(ref _ended) != 0)
+			{
+				return;
+			}
+
 			if (Interlocked.Exchange(ref _ended, 1) == 0)
 			{
 				TimeSpan duration = Stopwatch.GetElapsedTime(startTimestamp);
@@ -1418,10 +1424,16 @@ public class DataRepository<TData>(
 
 		/// <summary>Ends the observation: a success without a row count, or <paramref name="failure"/>.</summary>
 		public ValueTask EndAsync(Exception? failure) =>
-			failure is null ? SucceedAsync(rowsAffected: null, CancellationToken.None) : FailAsync(failure);
+			Volatile.Read(ref _ended) != 0 ? default
+			: failure is null ? SucceedAsync(rowsAffected: null, CancellationToken.None) : FailAsync(failure);
 
 		public async ValueTask FailAsync(Exception exception)
 		{
+			if (Volatile.Read(ref _ended) != 0)
+			{
+				return;
+			}
+
 			if (Interlocked.Exchange(ref _ended, 1) == 0)
 			{
 				TimeSpan duration = Stopwatch.GetElapsedTime(startTimestamp);

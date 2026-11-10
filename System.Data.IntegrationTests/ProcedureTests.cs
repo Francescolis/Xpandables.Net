@@ -291,6 +291,35 @@ public sealed class PostgreSqlProcedureTests(PostgreSqlFixture db) : ProcedureTe
 		Assert.Equal(2, await session.CountAsync());
 		Assert.Equal([1, 3], await session.Marks.QueryRawAsync<int>("SELECT \"Id\" FROM \"Marks\" ORDER BY \"Id\"").ToListAsync());
 	}
+
+	// The waiting savepoint is sent with a text of several queries: their result sets are read as if it were not there.
+	[Fact]
+	public async Task PostgreSql_SeveralSetsInsideADeferredSavepoint_LeaveTheTransactionUsable()
+	{
+		await using NpgsqlSession session = await NpgsqlSession.StartAsync(Db);
+
+		await using (IDataTransaction transaction = await session.Scope.BeginTransactionAsync())
+		{
+			await session.Marks.InsertAsync(new Mark { Id = 1, Name = "a" });
+			await using (IDataTransaction savepoint = await session.Scope.BeginSavepointAsync())
+			{
+				await using (DataResultSets sets = await session.Marks.QueryMultipleAsync(DataCommand.Text("SELECT 1 AS \"Value\"; SELECT 2 AS \"Value\"")))
+				{
+					Assert.Equal([1], (await sets.ReadAsync<Number>()).Select(n => n.Value));
+					Assert.Equal([2], (await sets.ReadAsync<Number>()).Select(n => n.Value));
+					_ = await sets.CompleteAsync();
+				}
+
+				await savepoint.RollbackAsync();
+			}
+
+			// The transaction stays usable after the rollback to the savepoint.
+			await session.Marks.InsertAsync(new Mark { Id = 2, Name = "b" });
+			await transaction.CommitAsync();
+		}
+
+		Assert.Equal([1, 2], await session.Marks.QueryRawAsync<int>("SELECT \"Id\" FROM \"Marks\" ORDER BY \"Id\"").ToListAsync());
+	}
 }
 
 /// <summary>ODP.NET runs one statement per command: the two-query raw text has no Oracle form.</summary>
@@ -314,7 +343,32 @@ public sealed class OracleProcedureTests(OracleFixture db) : ProcedureTests<Orac
 		END;
 		""",
 		"CREATE OR REPLACE PROCEDURE XpDiff(a IN NUMBER, d IN OUT NUMBER) AS BEGIN d := a - d; END;",
+		"""
+		CREATE OR REPLACE PROCEDURE XpTwoSets(id IN NUMBER) AS
+		  c1 SYS_REFCURSOR; c2 SYS_REFCURSOR;
+		BEGIN
+		  OPEN c1 FOR SELECT id AS Value FROM DUAL; DBMS_SQL.RETURN_RESULT(c1);
+		  OPEN c2 FOR SELECT 10 AS Value FROM DUAL; DBMS_SQL.RETURN_RESULT(c2);
+		END;
+		""",
 	];
+
+	// Two implicit results read as one result set: the rows of the first are given, then the second throws.
+	[Fact]
+	public async Task Oracle_ProcedureRows_TwoImplicitResults_Throws()
+	{
+		List<int> rows = [];
+
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+		{
+			await foreach (Number number in Db.Repository<Number>().QueryProcedureAsync<Number>("XpTwoSets", [new SqlParameter { Name = "id", Value = 5 }]))
+			{
+				rows.Add(number.Value);
+			}
+		});
+
+		Assert.Equal([5], rows);
+	}
 
 	// XpDiff(a, d) with the parameters out of declaration order: d first, then a.
 	private static SqlParameter[] Reversed() =>

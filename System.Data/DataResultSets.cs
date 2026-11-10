@@ -172,10 +172,10 @@ public sealed class DataResultSets : IAsyncDisposable
 		DataCommandResult result;
 		try
 		{
-			int affected = _reader!.RecordsAffected;
+			// RecordsAffected is final once the reader is closed, and stays readable after it.
 			_readerClosed = true;
-			await _reader.DisposeAsync().ConfigureAwait(false);
-			result = DataCommandResult.Read(_command!, _parameters, affected);
+			await _reader!.DisposeAsync().ConfigureAwait(false);
+			result = DataCommandResult.Read(_command!, _parameters, _reader.RecordsAffected);
 		}
 		catch (Exception exception)
 		{

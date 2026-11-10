@@ -87,6 +87,18 @@ public sealed class DataCommandTests
 			new SqlParameter { Name = "a", Value = 1 }, new SqlParameter { Name = ":A", Value = 2 }));
 
 	[Fact]
+	public void ManyParameters_DuplicateNames_IgnoringPrefixAndCase_Throw()
+	{
+		// More parameters than are compared pairwise: the names go through a set.
+		SqlParameter[] distinct = [.. Enumerable.Range(0, 9).Select(static i => new SqlParameter { Name = $"@p{i}", Value = i })];
+		Assert.Equal(9, DataCommand.Text("SELECT 1", distinct).Parameters.Count);
+
+		ArgumentException exception = Assert.Throws<ArgumentException>(() =>
+			DataCommand.Text("SELECT 1", [.. distinct, new SqlParameter { Name = ":P3", Value = 9 }]));
+		Assert.Contains("'P3' is given twice", exception.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void NamelessParameters_Throw()
 	{
 		Assert.ThrowsAny<ArgumentException>(() => DataCommand.Text("SELECT 1", default(SqlParameter)));

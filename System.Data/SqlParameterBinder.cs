@@ -84,7 +84,7 @@ internal static class SqlParameterBinder
 
 		ISqlParameterTypeMapper typeMapper = SqlParameterTypeMapperFactory.GetMapper(dialect);
 
-		// The parameters are read in place when the list is an array or a List<T> (a parameter is an 88-byte struct).
+		// The parameters are read in place when the list is an array or a List<T> (a parameter is a 96-byte struct).
 		ReadOnlySpan<SqlParameter> span = parameters switch
 		{
 			SqlParameter[] array => array,

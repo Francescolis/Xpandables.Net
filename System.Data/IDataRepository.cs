@@ -304,30 +304,38 @@ public interface IDataRepository<TData> : IDataRepository
 	/// Runs the stored procedure <paramref name="name"/> with <c>ExecuteNonQuery</c> and gives back the rows it affected, its
 	/// output parameters and its return value: <c>ExecuteAsync(DataCommand.Procedure(name, parameters))</c>.
 	/// </summary>
-	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>).</param>
+	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>). The name is sent as SQL:
+	/// never build it from user input.</param>
 	/// <param name="parameters">Its parameters, named as the procedure names them. On Oracle, ODP.NET binds them by position
 	/// unless <c>OracleCommand.BindByName</c> is set: give them in the procedure's declaration order, or set <c>BindByName</c>
 	/// with <see cref="Microsoft.Extensions.DependencyInjection.DataBuilder.ConfigureCommands"/>. An output or a return value
 	/// has a <see cref="SqlParameter.Type"/>.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The rows affected and the outputs, read with <see cref="DataCommandResult.GetOutput{T}(string)"/>.</returns>
-	/// <remarks>Rows the procedure returns are not read: use <see cref="QueryProcedureMultipleAsync"/>.</remarks>
-	/// <exception cref="ArgumentException">A blank name, or parameters <see cref="DataCommand"/> refuses.</exception>
-	/// <exception cref="NotSupportedException">The database is SQLite, which has no stored procedures.</exception>
+	/// <remarks>Rows the procedure returns are not read: use <see cref="QueryProcedureMultipleAsync"/>. A blank name or
+	/// parameters <see cref="DataCommand"/> refuses throw when the method is called; <see cref="NotSupportedException"/> and the
+	/// database's errors come through the task.</remarks>
+	/// <exception cref="ArgumentException">A blank name, or parameters <see cref="DataCommand"/> refuses: thrown when the method
+	/// is called.</exception>
+	/// <exception cref="NotSupportedException">The database is SQLite, which has no stored procedures: through the task.</exception>
 	Task<DataCommandResult> ExecuteProcedureAsync(string name, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Calls the stored procedure <paramref name="name"/> and reads its result sets in order, then its output parameters:
 	/// <c>QueryMultipleAsync(DataCommand.Procedure(name, parameters))</c>.
 	/// </summary>
-	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>).</param>
+	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>). The name is sent as SQL:
+	/// never build it from user input.</param>
 	/// <param name="parameters">Its parameters, named as the procedure names them. On Oracle, ODP.NET binds them by position
 	/// unless <c>OracleCommand.BindByName</c> is set: give them in the procedure's declaration order, or set <c>BindByName</c>
 	/// with <see cref="Microsoft.Extensions.DependencyInjection.DataBuilder.ConfigureCommands"/>.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The result sets, to read in order.</returns>
-	/// <exception cref="ArgumentException">A blank name, or parameters <see cref="DataCommand"/> refuses.</exception>
-	/// <exception cref="NotSupportedException">The database is SQLite, which has no stored procedures.</exception>
+	/// <remarks>A blank name or parameters <see cref="DataCommand"/> refuses throw when the method is called;
+	/// <see cref="NotSupportedException"/> and the database's errors come through the task.</remarks>
+	/// <exception cref="ArgumentException">A blank name, or parameters <see cref="DataCommand"/> refuses: thrown when the method
+	/// is called.</exception>
+	/// <exception cref="NotSupportedException">The database is SQLite, which has no stored procedures: through the task.</exception>
 	Task<DataResultSets> QueryProcedureMultipleAsync(string name, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default);
 
 	/// <summary>
@@ -335,7 +343,8 @@ public interface IDataRepository<TData> : IDataRepository
 	/// maps it: <c>QueryRawAsync&lt;TResult&gt;(DataCommand.Procedure(name, parameters))</c>.
 	/// </summary>
 	/// <typeparam name="TResult">The type each row is mapped to.</typeparam>
-	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>).</param>
+	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>). The name is sent as SQL:
+	/// never build it from user input.</param>
 	/// <param name="parameters">Its parameters, named as the procedure names them. On Oracle, ODP.NET binds them by position
 	/// unless <c>OracleCommand.BindByName</c> is set: give them in the procedure's declaration order, or set <c>BindByName</c>
 	/// with <see cref="Microsoft.Extensions.DependencyInjection.DataBuilder.ConfigureCommands"/>.</param>
@@ -354,7 +363,8 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <see cref="QueryRawAsync{TResult}(DataCommand, Func{Common.DbDataReader, TResult}, CancellationToken)"/>.
 	/// </summary>
 	/// <typeparam name="TResult">The type each row is mapped to.</typeparam>
-	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>).</param>
+	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>). The name is sent as SQL:
+	/// never build it from user input.</param>
 	/// <param name="mapper">Maps the current row of the reader.</param>
 	/// <param name="parameters">Its parameters, named as the procedure names them. On Oracle, ODP.NET binds them by position
 	/// unless <c>OracleCommand.BindByName</c> is set: give them in the procedure's declaration order, or set <c>BindByName</c>

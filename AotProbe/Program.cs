@@ -874,8 +874,9 @@ internal static class Program
 			_ = await sets.CompleteAsync().ConfigureAwait(false);
 		}
 
-		DataCommandResult executed = await docs.ExecuteAsync(DataCommand.Text("CREATE TABLE ProbeCommand (Id INTEGER)")).ConfigureAwait(false);
-		Require(executed.RowsAffected >= -1, "execute: data command");
+		// A DDL statement has no count of its own on SQLite (Microsoft.Data.Sqlite reports the last DML's): an UPDATE of both docs does.
+		DataCommandResult executed = await docs.ExecuteAsync(DataCommand.Text("UPDATE ProbeDocs SET Title = Title")).ConfigureAwait(false);
+		Require(executed.RowsAffected == 2, $"execute: data command ({executed.RowsAffected})");
 
 		bool procedureRefused = false;
 		try
