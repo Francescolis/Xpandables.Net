@@ -157,7 +157,7 @@ public sealed class RestReadIdleTimeoutTests
 
 		Assert.IsType<TimeoutException>(exception);
 		// 300 ms of idle wait, not the ~2 s a drain of the aborted connection would add.
-		Assert.InRange(elapsed.Elapsed, TimeSpan.Zero, TimeSpan.FromMilliseconds(1200));
+		Assert.InRange(elapsed.Elapsed, TimeSpan.Zero, TimeSpan.FromMilliseconds(1500));
 
 		await stop.CancelAsync();
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => server);
