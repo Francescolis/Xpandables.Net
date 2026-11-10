@@ -87,6 +87,43 @@ public sealed class RestReplayTests
 		Assert.Equal(2, attempts);
 	}
 
+	[Fact]
+	public async Task SeekableStreamBody_ReplacedByAnInterceptor_IsNotRetried()
+	{
+		// The option holds the content the composer recorded; a body swapped in afterwards is not that one.
+		int attempts = 0;
+		using ServiceProvider provider = RestResilienceTests.ResilientClient(Reading(() => ++attempts), Retry,
+			services => services.AddSingleton<IRestRequestInterceptor, ReplacingBody>());
+
+		using RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(
+			new PutStreamRequest(new MemoryStream([1, 2, 3])));
+
+		Assert.Equal(HttpStatusCode.ServiceUnavailable, response.Result.StatusCode);
+		Assert.Equal(1, attempts);
+	}
+
+	[Fact]
+	public async Task BufferedStringBody_IsRetried()
+	{
+		int attempts = 0;
+		using ServiceProvider provider = RestResilienceTests.ResilientClient(Reading(() => ++attempts), Retry);
+
+		using RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(new PutRowRequest(7));
+
+		Assert.Equal(HttpStatusCode.OK, response.Result.StatusCode);
+		Assert.Equal(2, attempts);
+	}
+
+	private sealed class ReplacingBody : IRestRequestInterceptor
+	{
+		public ValueTask<RestResponse?> InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default)
+		{
+			context.Message.Content?.Dispose();
+			context.Message.Content = new StreamContent(new MemoryStream([9, 9]));
+			return default;
+		}
+	}
+
 	// Reads the body as the transport does (serializing it again on every attempt), then answers 503 to the first attempt.
 	private static RestClientBehaviourTests.StubHandler Reading(Func<int> attempt) => new(async (request, token) =>
 	{
@@ -96,6 +133,9 @@ public sealed class RestReplayTests
 		return new HttpResponseMessage(current == 1 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK);
 	});
 }
+
+[RestPut("/rows", IsSecured = false)]
+public sealed partial record PutRowRequest(int Id) : IRestString;
 
 [RestPut("/files", BodyFormat = RestSettings.BodyFormat.Stream, IsSecured = false)]
 public sealed partial class PutStreamRequest(Stream body) : IRestStream

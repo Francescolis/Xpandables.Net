@@ -143,9 +143,10 @@ public sealed class RestResilienceTests
 		Assert.Equal(HttpStatusCode.GatewayTimeout, response.Result.StatusCode);
 	}
 
-	internal static ServiceProvider ResilientClient(HttpMessageHandler handler, Action<RestClientOptions> configure)
+	internal static ServiceProvider ResilientClient(HttpMessageHandler handler, Action<RestClientOptions> configure, Action<IServiceCollection>? register = null)
 	{
 		var services = new ServiceCollection();
+		register?.Invoke(services);
 		services.AddXRestRequestComposers().AddXRestResponseComposers();
 		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
 			new JsonSerializerOptions { TypeInfoResolver = RestClientTestsJsonContext.Default }));
