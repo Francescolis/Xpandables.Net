@@ -789,7 +789,7 @@ internal static class Program
 		DbProviders.RegisterIfNotExists("Microsoft.Data.Sqlite", SqliteFactory.Instance);
 		Require(DbProviders.IsRegistered("Microsoft.Data.Sqlite"), "SQLite provider registered");
 		ServiceCollection services = new();
-		services.AddXData(data => data.UseSqlite(ConnectionString).CommandTimeout(TimeSpan.FromSeconds(30)).AddRepository<ProbeDoc>().AddRepository<ProbeProduct>());
+		services.AddXData(data => data.UseSqlite(ConnectionString).CommandTimeout(TimeSpan.FromSeconds(30)).ConnectionRelease(DataConnectionRelease.AfterCommand).AddRepository<ProbeDoc>().AddRepository<ProbeProduct>());
 		// Validated: every AddXData registration is planned (and its constructor kept) under Native AOT.
 		await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
@@ -803,6 +803,7 @@ internal static class Program
 
 		// A record inserted, read twice, projected through a constructor, then updated from a stale copy.
 		await docs.InsertAsync(new ProbeDoc { Id = 1, Title = "one" }).ConfigureAwait(false);
+		Require(scope.ServiceProvider.GetRequiredService<IDataConnectionScope>().Connection.State == ConnectionState.Closed, "connection released after the command");
 		IDataQuery<ProbeDoc, ProbeDoc> byId = DataQuery.For<ProbeDoc>().Where(doc => doc.Id == 1).Build();
 		ProbeDoc mine = await docs.QuerySingleAsync(byId).ConfigureAwait(false);
 		ProbeDoc theirs = await docs.QuerySingleAsync(byId).ConfigureAwait(false);

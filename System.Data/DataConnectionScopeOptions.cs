@@ -50,11 +50,19 @@ public sealed class DataConnectionScopeOptions
 			: value;
 	}
 
+	/// <summary>
+	/// Gets or sets when the scope gives the connection it opened back to the pool (<c>DataBuilder.ConnectionRelease</c>).
+	/// Defaults to <see cref="DataConnectionRelease.AfterCommand"/>. A connection handed to the scope already open is never
+	/// closed before the scope is disposed.
+	/// </summary>
+	public DataConnectionRelease ConnectionRelease { get; set; }
+
 	/// <summary>Copies these options into <paramref name="target"/> (the named options of the provider's scopes).</summary>
 	internal void CopyTo(DataConnectionScopeOptions target)
 	{
 		target.ConfigureCommand = ConfigureCommand;
 		target.CommandTimeout = CommandTimeout;
+		target.ConnectionRelease = ConnectionRelease;
 	}
 
 	/// <summary>The seconds of <see cref="DbCommand.CommandTimeout"/> for <paramref name="timeout"/>: rounded up; 0 waits without limit.</summary>

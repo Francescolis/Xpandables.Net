@@ -45,6 +45,13 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	private readonly SemaphoreSlim _openLock = new(1, 1);
 	private readonly SqlDialectDefinition _definition = SqlDialectDefinition.Of(dialect);
 
+	// The repository commands running (EnterOperation, ExitOperationAsync); more than one only where MARS allows it.
+	private int _operations;
+
+	// Whether the scope opened the connection itself: only then may it close it before disposal (DataConnectionRelease).
+	private bool _openedHere;
+	private readonly bool _allowsOverlap = AllowsOverlap(connection.ConnectionString);
+
 	// Savepoint statements waiting for the next command, where the dialect defers them: a savepoint and its release travel
 	// with the command that follows them instead of a round trip each.
 	private readonly List<(string Savepoint, bool Release)> _pending = [];
@@ -108,6 +115,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			}
 
 			await _connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+			_openedHere = true;
 
 			// Opening enlists the connection in the ambient transaction, if there is one.
 			_enlistedIn = Transactions.Transaction.Current;
@@ -155,6 +163,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			}
 
 			_connection.Open();
+			_openedHere = true;
 			_enlistedIn = Transactions.Transaction.Current;
 		}
 		finally
@@ -567,5 +576,133 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		_pending.Clear();
 
 		completed?.Dispose();
+
+		// Outside a running operation, the transaction's end is the connection's last use for now.
+		ReleaseIfIdle();
+	}
+
+	/// <summary>
+	/// Whether <paramref name="connectionString"/> enables <c>MultipleActiveResultSets</c> (SQL Server's MARS): the connection
+	/// then runs nested reads, and the scope does not refuse overlapping operations. A connection string
+	/// <see cref="DbConnectionStringBuilder"/> cannot read does not enable it.
+	/// </summary>
+	internal static bool AllowsOverlap(string? connectionString)
+	{
+		if (string.IsNullOrEmpty(connectionString))
+		{
+			return false;
+		}
+
+		var builder = new DbConnectionStringBuilder();
+		try
+		{
+			builder.ConnectionString = connectionString;
+		}
+		catch (ArgumentException)
+		{
+			// A provider-specific syntax the generic reader refuses: building the scope must not fail on it.
+			return false;
+		}
+
+		return (builder.TryGetValue("MultipleActiveResultSets", out object? value)
+				|| builder.TryGetValue("Multiple Active Result Sets", out value))
+			&& value is string text
+			&& (text.Equals("true", StringComparison.OrdinalIgnoreCase) || text.Equals("yes", StringComparison.OrdinalIgnoreCase));
+	}
+
+	/// <summary>
+	/// Starts one operation (a repository command, from its execution to its reader's closing): a second one started before
+	/// the first ends throws, since a connection runs one command at a time — unless the connection string enables
+	/// <c>MultipleActiveResultSets</c>.
+	/// </summary>
+	/// <exception cref="InvalidOperationException">An operation is running on the scope.</exception>
+	internal void EnterOperation()
+	{
+		ThrowIfDisposed();
+		if (Interlocked.Increment(ref _operations) > 1 && !_allowsOverlap)
+		{
+			_ = Interlocked.Decrement(ref _operations);
+			throw new InvalidOperationException(
+				"The scope is in use by another operation: its connection runs one command at a time. Finish reading the " +
+				"previous query (or dispose its DataResultSets) before the next one, and give each concurrent task its own scope.");
+		}
+	}
+
+	/// <summary>
+	/// Ends the operation. With <see cref="DataConnectionRelease.AfterCommand"/>, a connection the scope opened goes back to
+	/// the pool when it was the last operation running, no transaction is active and no savepoint statement waits.
+	/// </summary>
+	internal ValueTask ExitOperationAsync() =>
+		Interlocked.Decrement(ref _operations) == 0 ? ReleaseIfIdleAsync() : ValueTask.CompletedTask;
+
+	/// <summary>Whether the connection goes back to the pool now (see <see cref="ExitOperationAsync"/>).</summary>
+	private bool CanRelease() =>
+		_options.ConnectionRelease == DataConnectionRelease.AfterCommand
+		&& _openedHere
+		&& !_isDisposed
+		&& Volatile.Read(ref _operations) == 0
+		&& _pending.Count == 0
+		&& !HasActiveTransaction
+		&& _connection.State is ConnectionState.Open;
+
+	// Closed under the open lock with the conditions checked again: an operation that started meanwhile keeps it.
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "Returning the connection to the pool must not replace the outcome of the command that ran.")]
+	private async ValueTask ReleaseIfIdleAsync()
+	{
+		if (!CanRelease())
+		{
+			return;
+		}
+
+		try
+		{
+			await _openLock.WaitAsync().ConfigureAwait(false);
+			try
+			{
+				if (CanRelease())
+				{
+					await _connection.CloseAsync().ConfigureAwait(false);
+				}
+			}
+			finally
+			{
+				_openLock.Release();
+			}
+		}
+		catch (Exception exception)
+		{
+			Diagnostics.Trace.TraceWarning($"Returning the connection to the pool failed: {exception}");
+		}
+	}
+
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "Returning the connection to the pool must not replace the outcome of the transaction that ended.")]
+	private void ReleaseIfIdle()
+	{
+		if (!CanRelease())
+		{
+			return;
+		}
+
+		try
+		{
+			_openLock.Wait();
+			try
+			{
+				if (CanRelease())
+				{
+					_connection.Close();
+				}
+			}
+			finally
+			{
+				_openLock.Release();
+			}
+		}
+		catch (Exception exception)
+		{
+			Diagnostics.Trace.TraceWarning($"Returning the connection to the pool failed: {exception}");
+		}
 	}
 }

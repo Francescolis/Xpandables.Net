@@ -53,7 +53,7 @@ public sealed class PagedTotalTests
 		Assert.Throws<InvalidOperationException>(() => repository.QueryPagedAsync(DataQuery.For<Note>().Skip(0).Take(1).Build()));
 	}
 
-	[Fact] // a second enumeration must not steal the first one's settlement
+	[Fact] // a second enumeration must not steal the first one's settlement — even refused, since the scope runs one operation at a time
 	public async Task Pagination_WaitingOnAPage_WhileASecondEnumerationRuns_Completes()
 	{
 		await using SqliteDb db = await NotesAsync();
@@ -64,10 +64,11 @@ public sealed class PagedTotalTests
 		await interceptor.Paused.WaitAsync(TimeSpan.FromSeconds(10));    // the first page's reader is about to open
 		Task<Pagination> pagination = page.GetPaginationAsync();
 		interceptor.PauseOnlyOnce();
-		List<Note> second = await page.ToListAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+		InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(
+			() => page.ToListAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
 		interceptor.Resume();
 
-		Assert.Equal(2, second.Count);
+		Assert.Contains("in use", refused.Message, StringComparison.Ordinal);
 		Assert.Equal(2, (await first.WaitAsync(TimeSpan.FromSeconds(10))).Count);
 		Assert.Equal(3, (await pagination.WaitAsync(TimeSpan.FromSeconds(10))).TotalCount);
 	}

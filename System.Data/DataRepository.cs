@@ -177,6 +177,19 @@ public class DataRepository<TData>(
 	// The queries in one DbBatch: one round trip, a result set each, every query observed as if it ran alone.
 	private async Task ReadBatchAsync(DataConnectionScope scope, QueryRead[] reads, CancellationToken cancellationToken)
 	{
+		scope.EnterOperation();
+		try
+		{
+			await ReadBatchInOperationAsync(scope, reads, cancellationToken).ConfigureAwait(false);
+		}
+		finally
+		{
+			await scope.ExitOperationAsync().ConfigureAwait(false);
+		}
+	}
+
+	private async Task ReadBatchInOperationAsync(DataConnectionScope scope, QueryRead[] reads, CancellationToken cancellationToken)
+	{
 		await scope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
 		await scope.SendPendingAsync(cancellationToken).ConfigureAwait(false);
 
@@ -329,70 +342,78 @@ public class DataRepository<TData>(
 		[EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		ThrowIfDisposed();
-		(DbCommand command, DataCommandContext context, Func<DbDataReader, Func<DbDataReader, T>> mapper) = prepare();
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			if (raw is not null)
+			(DbCommand command, DataCommandContext context, Func<DbDataReader, Func<DbDataReader, T>> mapper) = prepare();
+			await using (command.ConfigureAwait(false))
 			{
-				await SendPendingBeforeProcedureAsync(raw, cancellationToken).ConfigureAwait(false);
-			}
-
-			(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(command, context, behavior, cancellationToken)
-				.ConfigureAwait(false);
-			try
-			{
-				Func<DbDataReader, T>? map = null;
-				while (true)
-				{
-					T item;
-					try
-					{
-						if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-						{
-							break;
-						}
-
-						map ??= mapper(reader);
-						item = map(reader);
-					}
-					catch (Exception exception)
-					{
-						await observation.FailAsync(exception).ConfigureAwait(false);
-						throw;
-					}
-
-					yield return item;
-				}
-
-				// Hand-written SQL may return more than the one result set this read gives back: a further one would be lost.
 				if (raw is not null)
 				{
-					InvalidOperationException? lost = null;
-					try
+					await SendPendingBeforeProcedureAsync(raw, cancellationToken).ConfigureAwait(false);
+				}
+
+				(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(command, context, behavior, cancellationToken)
+					.ConfigureAwait(false);
+				try
+				{
+					Func<DbDataReader, T>? map = null;
+					while (true)
 					{
-						if (await HasFurtherResultSetAsync(reader, cancellationToken).ConfigureAwait(false))
+						T item;
+						try
 						{
-							lost = new InvalidOperationException(
-								"The command returned more than one result set: read them with QueryMultipleAsync(DataCommand), or the rows of the others are lost.");
+							if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+							{
+								break;
+							}
+
+							map ??= mapper(reader);
+							item = map(reader);
 						}
-					}
-					catch (Exception exception)
-					{
-						await observation.FailAsync(exception).ConfigureAwait(false);
-						throw;
+						catch (Exception exception)
+						{
+							await observation.FailAsync(exception).ConfigureAwait(false);
+							throw;
+						}
+
+						yield return item;
 					}
 
-					if (lost is not null)
+					// Hand-written SQL may return more than the one result set this read gives back: a further one would be lost.
+					if (raw is not null)
 					{
-						await observation.FailAsync(lost).ConfigureAwait(false);
-						throw lost;
+						InvalidOperationException? lost = null;
+						try
+						{
+							if (await HasFurtherResultSetAsync(reader, cancellationToken).ConfigureAwait(false))
+							{
+								lost = new InvalidOperationException(
+									"The command returned more than one result set: read them with QueryMultipleAsync(DataCommand), or the rows of the others are lost.");
+							}
+						}
+						catch (Exception exception)
+						{
+							await observation.FailAsync(exception).ConfigureAwait(false);
+							throw;
+						}
+
+						if (lost is not null)
+						{
+							await observation.FailAsync(lost).ConfigureAwait(false);
+							throw lost;
+						}
 					}
 				}
+				finally
+				{
+					await CloseReaderAsync(reader, observation).ConfigureAwait(false);
+				}
 			}
-			finally
-			{
-				await CloseReaderAsync(reader, observation).ConfigureAwait(false);
-			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -862,20 +883,46 @@ public class DataRepository<TData>(
 		ArgumentNullException.ThrowIfNull(command);
 		ThrowIfUnsupported(command);
 
-		(DbCommand dbCommand, DataCommandContext context) = PrepareRawCommand(command, DataCommandOperationType.Reader);
+		EnterOperation();
+		DbCommand? dbCommand = null;
 		try
 		{
+			(dbCommand, DataCommandContext context) = PrepareRawCommand(command, DataCommandOperationType.Reader);
 			await SendPendingBeforeProcedureAsync(command, cancellationToken).ConfigureAwait(false);
 			(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(dbCommand, context, CommandBehavior.Default, cancellationToken)
 				.ConfigureAwait(false);
-			return new DataResultSets(dbCommand, reader, command.ParameterArray, _sqlMapper, observation.EndAsync);
+
+			// The operation lasts as long as the result sets: it ends when they are disposed.
+			return new DataResultSets(dbCommand, reader, command.ParameterArray, _sqlMapper, async failure =>
+			{
+				try
+				{
+					await observation.EndAsync(failure).ConfigureAwait(false);
+				}
+				finally
+				{
+					await ExitOperationAsync().ConfigureAwait(false);
+				}
+			});
 		}
 		catch
 		{
-			await dbCommand.DisposeAsync().ConfigureAwait(false);
+			if (dbCommand is not null)
+			{
+				await dbCommand.DisposeAsync().ConfigureAwait(false);
+			}
+
+			await ExitOperationAsync().ConfigureAwait(false);
 			throw;
 		}
 	}
+
+	/// <summary>Starts an operation on a <see cref="DataConnectionScope"/>: a second one meanwhile throws.</summary>
+	private void EnterOperation() => (ConnectionScope as DataConnectionScope)?.EnterOperation();
+
+	/// <summary>Ends it: the scope may give its connection back (<see cref="DataConnectionRelease"/>).</summary>
+	private ValueTask ExitOperationAsync() =>
+		ConnectionScope is DataConnectionScope scope ? scope.ExitOperationAsync() : ValueTask.CompletedTask;
 
 	/// <inheritdoc />
 	public virtual Task<DataCommandResult> ExecuteProcedureAsync(
@@ -1228,39 +1275,47 @@ public class DataRepository<TData>(
 			}
 			else
 			{
-				(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(
-					command,
-					context,
-					CommandBehavior.Default,
-					cancellationToken).ConfigureAwait(false);
-				bool found;
+				EnterOperation();
 				try
 				{
-					await using (reader.ConfigureAwait(false))
+					(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(
+						command,
+						context,
+						CommandBehavior.Default,
+						cancellationToken).ConfigureAwait(false);
+					bool found;
+					try
 					{
-						while (reader.FieldCount == 0 && await reader.NextResultAsync(cancellationToken).ConfigureAwait(false))
+						await using (reader.ConfigureAwait(false))
 						{
-						}
+							while (reader.FieldCount == 0 && await reader.NextResultAsync(cancellationToken).ConfigureAwait(false))
+							{
+							}
 
-						found = reader.FieldCount != 0 && await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
-						for (int i = 0; found && i < values.Length; i++)
-						{
-							object value = reader.GetValue(i);
-							values[i] = value is DBNull ? null : value;
+							found = reader.FieldCount != 0 && await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+							for (int i = 0; found && i < values.Length; i++)
+							{
+								object value = reader.GetValue(i);
+								values[i] = value is DBNull ? null : value;
+							}
 						}
 					}
-				}
-				catch (Exception exception)
-				{
-					await observation.FailAsync(exception).ConfigureAwait(false);
-					throw;
-				}
+					catch (Exception exception)
+					{
+						await observation.FailAsync(exception).ConfigureAwait(false);
+						throw;
+					}
 
-				// The command ran: a missing row is the entity's outcome, not the command's failure.
-				await observation.SucceedAsync(rowsAffected: null, cancellationToken).ConfigureAwait(false);
-				if (!found)
+					// The command ran: a missing row is the entity's outcome, not the command's failure.
+					await observation.SucceedAsync(rowsAffected: null, cancellationToken).ConfigureAwait(false);
+					if (!found)
+					{
+						throw update ? ConcurrencyFailure(entity) : NoRowReturned();
+					}
+				}
+				finally
 				{
-					throw update ? ConcurrencyFailure(entity) : NoRowReturned();
+					await ExitOperationAsync().ConfigureAwait(false);
 				}
 			}
 		}
@@ -1328,20 +1383,28 @@ public class DataRepository<TData>(
 		Func<T, int?> rowsAffected,
 		CancellationToken cancellationToken)
 	{
-		CommandObservation observation = await StartObservingAsync(context, cancellationToken).ConfigureAwait(false);
-		T result;
+		EnterOperation();
 		try
 		{
-			result = await execute(command, cancellationToken).ConfigureAwait(false);
-		}
-		catch (Exception exception)
-		{
-			await observation.FailAsync(exception).ConfigureAwait(false);
-			throw;
-		}
+			CommandObservation observation = await StartObservingAsync(context, cancellationToken).ConfigureAwait(false);
+			T result;
+			try
+			{
+				result = await execute(command, cancellationToken).ConfigureAwait(false);
+			}
+			catch (Exception exception)
+			{
+				await observation.FailAsync(exception).ConfigureAwait(false);
+				throw;
+			}
 
-		await observation.SucceedAsync(rowsAffected(result), cancellationToken).ConfigureAwait(false);
-		return result;
+			await observation.SucceedAsync(rowsAffected(result), cancellationToken).ConfigureAwait(false);
+			return result;
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
+		}
 	}
 
 	/// <summary>

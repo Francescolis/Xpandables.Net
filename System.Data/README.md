@@ -961,6 +961,15 @@ its dialect and its current transaction:
 - `DataBuilder.CommandTimeout(TimeSpan)` sets one timeout for every command and batch of the database, including the scopes `IDataConnectionScopeFactoryProvider` creates for the connection named by `UseConnectionStringName`.
 - `CreateCommand(SqlQueryResult)` creates a command bound to the scope's transaction, with the statement's parameters.
 
+A scope gives the connection it opened back to the pool after each command run outside a transaction and when its
+transaction ends, and opens it again for the next command (`DataConnectionRelease.AfterCommand`, the default): a request that waits between commands holds no
+connection. `ConnectionRelease(DataConnectionRelease.OnDispose)` keeps it until the scope is disposed — needed for session
+state such as temporary tables. A connection handed to `new DataConnectionScope(…)` already open is never closed before
+disposal. A scope runs one operation at a time: starting a query while another one's rows are still being read throws
+`InvalidOperationException`; read the first one to its end, or give each concurrent task its own scope. A SQL Server
+connection string with `MultipleActiveResultSets=True` runs nested reads on one connection: the check is skipped, and the
+connection goes back to the pool when the last of them ends.
+
 ### Multiple databases
 
 Register each additional database under a key; every service it registers is keyed, so it never shares a scope, a

@@ -53,7 +53,8 @@ public interface IDataConnectionScope : IDisposable, IAsyncDisposable
 	/// <remarks>
 	/// The connection may still be closed: a scope from <see cref="IDataConnectionScopeFactory.CreateScope"/> opens it on
 	/// first use (<see cref="EnsureOpenAsync"/>). Do not dispose this connection directly; it will be disposed when the
-	/// scope is disposed.
+	/// scope is disposed. A <see cref="DataConnectionScope"/> may close the connection between commands
+	/// (<see cref="DataConnectionRelease.AfterCommand"/>): call <see cref="EnsureOpenAsync"/> before running a command you create.
 	/// </remarks>
 	DbConnection Connection { get; }
 
@@ -185,6 +186,10 @@ public interface IDataConnectionScope : IDisposable, IAsyncDisposable
 	/// Creates a database command associated with this scope's connection and transaction.
 	/// </summary>
 	/// <returns>A new <see cref="DbCommand"/> configured with the connection and current transaction.</returns>
+	/// <remarks>
+	/// A <see cref="DataConnectionScope"/> may close the connection between commands (<see cref="DataConnectionRelease.AfterCommand"/>):
+	/// call <see cref="EnsureOpenAsync"/> before running a command you create.
+	/// </remarks>
 	DbCommand CreateCommand();
 
 	/// <summary>

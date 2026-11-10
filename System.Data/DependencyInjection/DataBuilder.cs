@@ -194,6 +194,19 @@ public sealed class DataBuilder
 		return this;
 	}
 
+	/// <summary>
+	/// Sets when this database's scopes give their connection back to the pool: after each command outside a transaction
+	/// (<see cref="DataConnectionRelease.AfterCommand"/>, the default) or when the scope is disposed
+	/// (<see cref="DataConnectionRelease.OnDispose"/>, for session state such as temporary tables).
+	/// </summary>
+	/// <param name="release">When the connection is released.</param>
+	/// <returns>The builder.</returns>
+	public DataBuilder ConnectionRelease(DataConnectionRelease release)
+	{
+		_scopeOptions.ConnectionRelease = release;
+		return this;
+	}
+
 	/// <summary>Registers a scoped <see cref="IDataRepository{TData}"/> over this database's scope.</summary>
 	/// <typeparam name="TData">The entity type.</typeparam>
 	/// <returns>The builder.</returns>

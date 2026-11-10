@@ -68,13 +68,20 @@ public sealed class DataConnectionScopeFactory(
 	}
 
 	/// <inheritdoc/>
+	/// <remarks>The scope opens the connection: it is the scope's to give back (<see cref="DataConnectionRelease"/>).</remarks>
 	public async Task<IDataConnectionScope> CreateOpenScopeAsync(CancellationToken cancellationToken = default)
 	{
-		DbConnection connection = await _connectionFactory
-			.CreateOpenConnectionAsync(cancellationToken)
-			.ConfigureAwait(false);
-
-		return Scope(connection);
+		IDataConnectionScope scope = await CreateScopeAsync(cancellationToken).ConfigureAwait(false);
+		try
+		{
+			await scope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
+			return scope;
+		}
+		catch
+		{
+			await scope.DisposeAsync().ConfigureAwait(false);
+			throw;
+		}
 	}
 
 	/// <inheritdoc />
@@ -90,9 +97,19 @@ public sealed class DataConnectionScopeFactory(
 	}
 
 	/// <inheritdoc />
+	/// <remarks>The scope opens the connection: it is the scope's to give back (<see cref="DataConnectionRelease"/>).</remarks>
 	public IDataConnectionScope CreateOpenScope()
 	{
-		DbConnection connection = _connectionFactory.CreateOpenConnection();
-		return Scope(connection);
+		IDataConnectionScope scope = CreateScope();
+		try
+		{
+			scope.EnsureOpen();
+			return scope;
+		}
+		catch
+		{
+			scope.Dispose();
+			throw;
+		}
 	}
 }

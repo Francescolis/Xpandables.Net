@@ -14,6 +14,7 @@
         public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureCommands(System.Action<System.Data.Common.DbCommand> configure) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureSqlBuilder(System.Action<System.Data.DataSqlBuilderOptions> configure) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureTelemetry(System.Action<System.Data.DataTelemetryOptions> configure) { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder ConnectionRelease(System.Data.DataConnectionRelease release) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder UseConnectionStringName(string name) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder UseDataSource(System.Data.Common.DbDataSource dataSource, System.Data.SqlDialect dialect) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder UseMySql(string connectionString) { }
@@ -412,6 +413,11 @@ namespace System.Data
         public bool TryGetFactory(string name, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Data.IDataConnectionFactory? factory) { }
         public bool TryGetFactory(string name, string providerInvariantName, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Data.IDataConnectionFactory? factory) { }
     }
+    public enum DataConnectionRelease
+    {
+        AfterCommand = 0,
+        OnDispose = 1,
+    }
     public sealed class DataConnectionScope : System.Data.IDataConnectionScope, System.IAsyncDisposable, System.IDisposable
     {
         public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialect dialect, System.Data.DataConnectionScopeOptions? options = null) { }
@@ -454,6 +460,7 @@ namespace System.Data
         public DataConnectionScopeOptions() { }
         public System.TimeSpan? CommandTimeout { get; set; }
         public System.Action<System.Data.Common.DbCommand>? ConfigureCommand { get; set; }
+        public System.Data.DataConnectionRelease ConnectionRelease { get; set; }
     }
     public sealed class DataConstructorMetadata : System.IEquatable<System.Data.DataConstructorMetadata>
     {
