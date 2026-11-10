@@ -41,6 +41,8 @@ public interface IDataConnectionFactory
 	/// <summary>
 	/// Gets the connection string used to create connections.
 	/// </summary>
+	/// <remarks>The data source's connection string. It may differ from the configured one: a provider can normalise it
+	/// (Npgsql drops the password once a connection has opened).</remarks>
 	string ConnectionString { get; }
 
 	/// <summary>

@@ -33,7 +33,7 @@ public sealed class DataEventOutbox : DataEvent, IDataEventOutbox
 	/// <summary>
 	/// Constructs a new instance of the <see cref="DataEventOutbox" /> class.
 	/// </summary>
-	public DataEventOutbox() => SetStatus(nameof(EventStatus.PENDING));
+	public DataEventOutbox() => SetStatus(nameof(EventStatus.PENDING), default); // not a deletion: no time is stamped
 
 	/// <inheritdoc/>
 	[Column("ErrorMessage")]

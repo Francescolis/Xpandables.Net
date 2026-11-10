@@ -62,6 +62,7 @@ internal static class RequestPipelineCache<TRequest>
 		TRequest request,
 		CancellationToken cancellationToken)
 	{
+		// Inlined rather than PipelineServices.RunPreBehaviorsAsync: the send path keeps one state machine.
 		for (int i = 0; i < stages.PreCount; i++)
 		{
 			await stages.PreAt(i).HandleAsync(request, cancellationToken).ConfigureAwait(false);
@@ -182,6 +183,7 @@ internal static class RequestPipelineCache<TRequest, TResponse>
 		TRequest request,
 		CancellationToken cancellationToken)
 	{
+		// Inlined rather than PipelineServices.RunPreBehaviorsAsync: the send path keeps one state machine.
 		for (int i = 0; i < stages.PreCount; i++)
 		{
 			await stages.PreAt(i).HandleAsync(request, cancellationToken).ConfigureAwait(false);

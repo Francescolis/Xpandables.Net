@@ -139,7 +139,7 @@ public sealed class RestRequestCompositionTests
 
 		Assert.True(response.Result.IsSuccess, response.Result.Exception?.ToString());
 		Assert.Equal(
-			"""[{"op":"replace","path":"/s","value":3},{"op":"replace","path":"/b","value":4},{"op":"replace","path":"/ul","value":5},{"op":"replace","path":"/c","value":"z"},{"op":"replace","path":"/d","value":"2026-10-01"},{"op":"replace","path":"/t","value":"10:30:00.0000000"}]""",
+			"""[{"op":"replace","path":"/s","value":3},{"op":"replace","path":"/b","value":4},{"op":"replace","path":"/ul","value":5},{"op":"replace","path":"/c","value":"z"},{"op":"replace","path":"/d","value":"2026-10-01"},{"op":"replace","path":"/t","value":"10:30:00"}]""",
 			body);
 	}
 

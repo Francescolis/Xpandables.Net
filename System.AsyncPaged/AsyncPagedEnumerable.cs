@@ -861,6 +861,8 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 
 		public ref readonly Pagination Pagination => ref (_inner is not null ? ref _inner.Pagination : ref _fallbackPagination);
 
+		/// <summary>The strategy of the sequence the factory produced; before the first <see cref="MoveNextAsync"/> creates it,
+		/// the strategy given to the view, else <see cref="PaginationStrategy.Manual"/>.</summary>
 		public PaginationStrategy Strategy => _inner?.Strategy ?? _parent._override ?? PaginationStrategy.Manual;
 
 		public ValueTask<bool> MoveNextAsync()

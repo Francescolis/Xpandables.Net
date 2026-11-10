@@ -53,6 +53,20 @@ public sealed class RestPatchBodyTests
 			Encoding.UTF8.GetString(await content.ReadAsByteArrayAsync()));
 	}
 
+	[Theory]
+	[InlineData(10, 30, 5, 0)]
+	[InlineData(10, 30, 5, 250)]
+	public async Task TimeOnlyValue_IsWrittenAsSystemTextJsonWritesIt(int hour, int minute, int second, int millisecond)
+	{
+		var time = new TimeOnly(hour, minute, second, millisecond);
+		RestRequestContext context = Context(new TimePatchRequest(time));
+
+		await new RestPatchComposer(new TestJsonSerializerContext()).ComposeAsync(context);
+
+		using JsonDocument operations = JsonDocument.Parse(await context.Message.Content!.ReadAsByteArrayAsync());
+		Assert.Equal(JsonSerializer.Serialize(time).Trim('"'), operations.RootElement[0].GetProperty("value").GetString());
+	}
+
 	[Fact]
 	public async Task Bodies_AreIndependent()
 	{
@@ -142,6 +156,11 @@ public sealed class RestPatchBodyTests
 	private sealed class PatchRequest : IRestPatch
 	{
 		public Collection<IPatchOperation> PatchOperations { get; } = [Patch.Replace("/name", "Jane"), Patch.Test("/version", 2)];
+	}
+
+	private sealed class TimePatchRequest(TimeOnly time) : IRestPatch
+	{
+		public Collection<IPatchOperation> PatchOperations { get; } = [Patch.Replace("/at", time)];
 	}
 
 	private sealed class LongPatchRequest(int operations = LongPatchRequest.Operations) : IRestPatch

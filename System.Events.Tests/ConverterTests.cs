@@ -49,7 +49,7 @@ public sealed class ConverterTests
 				["dateTime"] = "2026-10-06T10:30:00Z",
 				["dateTimeOffset"] = "2026-10-06T12:30:00+02:00",
 				["dateOnly"] = "2026-10-06",
-				["timeOnly"] = "12:30:00.0000000",
+				["timeOnly"] = "12:30:00",
 				["timeSpan"] = "01:30:00",
 				["char"] = "x",
 				["byte"] = 1L,
@@ -66,6 +66,19 @@ public sealed class ConverterTests
 		{
 			Assert.Equal((key, value), (key, read.Metadata[key]));
 		}
+	}
+
+	[Theory]
+	[InlineData(10, 30, 5, 0)]
+	[InlineData(10, 30, 5, 250)]
+	public void Domain_MetadataTimeOnly_IsWrittenAsSystemTextJsonWritesIt(int hour, int minute, int second, int millisecond)
+	{
+		var time = new TimeOnly(hour, minute, second, millisecond);
+		IDomainEvent deposited = new SqliteDeposited { StreamId = Guid.CreateVersion7(), Amount = 1m }.WithMetadata("t", time);
+
+		IDomainEvent read = Domain.ConvertDataToEvent(Domain.ConvertEventToData(deposited));
+
+		Assert.Equal(JsonSerializer.Serialize(time).Trim('"'), read.Metadata["t"]);
 	}
 
 	[Fact]
