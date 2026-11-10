@@ -25,7 +25,6 @@ namespace System.AsyncPaged.Tests;
 /// </remarks>
 public sealed class AsyncPagedStateTests
 {
-
 	[Fact]
 	public async Task WithStrategy_DisposingTheViewAndTheOriginal_DisposesTheSourceOnce()
 	{
@@ -154,7 +153,7 @@ public sealed class AsyncPagedStateTests
 		Assert.Equal(1, source.Enumerations);
 	}
 
-	[Fact] // the defect: without a factory the whole source was read before the first item
+	[Fact] // without a factory the first item arrives before the source ends: nothing is read ahead
 	public async Task WithoutAFactory_TheFirstItemArrivesBeforeTheSourceEnds()
 	{
 		TaskCompletionSource rest = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -190,6 +189,7 @@ public sealed class AsyncPagedStateTests
 
 		Assert.Equal(3, enumerator.Pagination.TotalCount);
 	}
+
 	[Fact]
 	public async Task GetPagination_WithACancelledTokenBeforeComputing_ThrowsAndDoesNotStartTheComputation()
 	{
