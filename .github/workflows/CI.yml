@@ -4,9 +4,8 @@ on:
   push:
     branches:
       - master
-      - main
-      - 'release/*'
   pull_request:
+  workflow_call:
 
 jobs:
   build:
@@ -14,18 +13,18 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.x
+          global-json-file: global.json
 
       - name: Restore
         run: dotnet restore Xpandables.Net.slnx
 
       - name: Build
-        run: dotnet build Xpandables.Net.slnx --configuration Release --no-restore
+        run: dotnet build Xpandables.Net.slnx --configuration Release --no-restore -p:GeneratePackageOnBuild=false
 
       - name: Test
         run: dotnet test Xpandables.Net.slnx --configuration Release --no-build --verbosity normal
@@ -42,12 +41,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.x
+          global-json-file: global.json
 
       # TrimmerSingleWarn=false attributes every warning to its own call site. Without it the toolchain
       # collapses them into one warning per assembly and a single unsafe call disappears into the summary.
@@ -55,7 +54,7 @@ jobs:
         shell: pwsh
         run: |
           dotnet publish AotProbe/AotProbe.csproj -r win-x64 -c Release `
-            -p:TrimmerSingleWarn=false 2>&1 | Tee-Object -FilePath aot-publish.log
+            -p:TrimmerSingleWarn=false -p:GeneratePackageOnBuild=false 2>&1 | Tee-Object -FilePath aot-publish.log
           if ($LASTEXITCODE -ne 0) {
             # A failed publish emits no analysis at all, so an empty warning list from one is not a clean
             # result. Fail here rather than letting the next step read silence as success.
@@ -69,7 +68,7 @@ jobs:
         shell: pwsh
         run: |
           dotnet publish AotProbe.Web/AotProbe.Web.csproj -r win-x64 -c Release `
-            -p:TrimmerSingleWarn=false 2>&1 | Tee-Object -FilePath aot-web-publish.log
+            -p:TrimmerSingleWarn=false -p:GeneratePackageOnBuild=false 2>&1 | Tee-Object -FilePath aot-web-publish.log
           if ($LASTEXITCODE -ne 0) {
             Write-Error "Web AOT publish failed with exit code $LASTEXITCODE - no analysis was produced."
             exit 1
