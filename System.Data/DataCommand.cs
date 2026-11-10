@@ -60,7 +60,9 @@ public sealed class DataCommand
 
 	/// <summary>A call to a stored procedure, by name.</summary>
 	/// <param name="name">The procedure's name, schema-qualified as the database expects.</param>
-	/// <param name="parameters">The parameters; their names are the procedure's.</param>
+	/// <param name="parameters">The parameters, named as the procedure names them. On Oracle, ODP.NET binds them by position
+	/// unless <c>OracleCommand.BindByName</c> is set: give them in the procedure's declaration order, or set <c>BindByName</c>
+	/// with <see cref="Microsoft.Extensions.DependencyInjection.DataBuilder.ConfigureCommands"/>.</param>
 	/// <returns>The command.</returns>
 	/// <exception cref="ArgumentException">See the remarks of <see cref="DataCommand"/>.</exception>
 	public static DataCommand Procedure(string name, params IEnumerable<SqlParameter> parameters) =>

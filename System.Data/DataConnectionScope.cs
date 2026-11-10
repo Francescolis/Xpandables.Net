@@ -31,8 +31,11 @@ namespace System.Data;
 /// <param name="connection">The database connection to manage. May be open or closed;
 /// if closed, it will be opened lazily on first use via <see cref="EnsureOpenAsync"/>.</param>
 /// <param name="dialect">The SQL dialect used for query generation and parameter type mapping.</param>
+/// <param name="configureCommand">Configures every command the scope creates, once its transaction is set
+/// (<c>DataBuilder.ConfigureCommands</c>), or <see langword="null"/>; see <see cref="CreateCommand()"/>.</param>
 /// <exception cref="ArgumentNullException">Thrown when <paramref name="connection"/> is null.</exception>
-public sealed class DataConnectionScope(DbConnection connection, SqlDialect dialect) : IDataConnectionScope
+public sealed class DataConnectionScope(DbConnection connection, SqlDialect dialect, Action<DbCommand>? configureCommand = null)
+	: IDataConnectionScope
 {
 	private readonly DbConnection _connection = connection ?? throw new ArgumentNullException(nameof(connection));
 	private DataTransaction? _currentTransaction;
@@ -52,9 +55,12 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	/// </summary>
 	/// <param name="connection">The database connection to manage.</param>
 	/// <param name="definition">The dialect definition; its <see cref="SqlDialectDefinition.Dialect"/> is the scope's dialect.</param>
-	/// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
-	public DataConnectionScope(DbConnection connection, SqlDialectDefinition definition)
-		: this(connection, (definition ?? throw new ArgumentNullException(nameof(definition))).Dialect) =>
+	/// <param name="configureCommand">Configures every command the scope creates, once its transaction is set
+	/// (<c>DataBuilder.ConfigureCommands</c>), or <see langword="null"/>; see <see cref="CreateCommand()"/>.</param>
+	/// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="definition"/> is
+	/// <see langword="null"/>.</exception>
+	public DataConnectionScope(DbConnection connection, SqlDialectDefinition definition, Action<DbCommand>? configureCommand = null)
+		: this(connection, (definition ?? throw new ArgumentNullException(nameof(definition))).Dialect, configureCommand) =>
 		_definition = definition;
 
 	/// <inheritdoc />
@@ -298,12 +304,19 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	}
 
 	/// <inheritdoc />
-	/// <remarks>The caller writes the command's text: a savepoint statement still waiting is sent first, so that the
-	/// command runs inside it.</remarks>
+	/// <remarks>
+	/// <para>The caller writes the command's text: a savepoint statement still waiting is sent first, so that the command
+	/// runs inside it.</para>
+	/// <para>Every command the scope creates goes to its <c>configureCommand</c> once its transaction is set: this one,
+	/// <see cref="CreateCommand(SqlQueryResult)"/>'s, the repositories' SQL, raw text and procedures, and the command that
+	/// sends waiting savepoint statements. An exception it throws reaches the caller, and the command it was configuring is
+	/// disposed. A <see cref="DbBatch"/> (the queries of <c>QueryAsync(queries)</c> where the provider batches them) holds
+	/// <see cref="DbBatchCommand"/>s, which are not <see cref="DbCommand"/>s: it is not configured.</para>
+	/// </remarks>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "Savepoint statements over validated names.")]
 	public DbCommand CreateCommand()
 	{
-		DbCommand command = NewCommand();
+		// The waiting statements go first: a failure there leaves no command handed out.
 		if (_pending.Count > 0)
 		{
 			using DbCommand pending = NewCommand();
@@ -311,11 +324,11 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			_ = pending.ExecuteNonQuery();
 		}
 
-		return command;
+		return NewCommand();
 	}
 
-	/// <summary>A command on the connection, in the current transaction; the savepoint statements waiting are left for
-	/// <see cref="WithPending"/>.</summary>
+	/// <summary>A command on the connection, in the current transaction, configured by the scope's hook; the savepoint
+	/// statements waiting are left for <see cref="WithPending"/>.</summary>
 	internal DbCommand NewCommand()
 	{
 		ThrowIfDisposed();
@@ -325,6 +338,19 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		if (_currentTransaction is { IsCompleted: false })
 		{
 			command.Transaction = _currentTransaction.DbTransaction;
+		}
+
+		if (configureCommand is not null)
+		{
+			try
+			{
+				configureCommand(command);
+			}
+			catch
+			{
+				command.Dispose();
+				throw;
+			}
 		}
 
 		return command;

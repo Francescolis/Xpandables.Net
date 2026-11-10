@@ -32,10 +32,15 @@ namespace System.Data;
 /// </remarks>
 /// <param name="connectionFactory">The factory used to create database connections.</param>
 /// <param name="definition">The application's dialect definition (<c>DataBuilder.UseSqlDialect</c>), or <see langword="null"/> for the built-in one; its dialect is the connection's.</param>
+/// <param name="configureCommand">Configures every command of the scopes created (<c>DataBuilder.ConfigureCommands</c>),
+/// or <see langword="null"/>; see <see cref="DataConnectionScope.CreateCommand()"/>.</param>
 /// <exception cref="ArgumentNullException">Thrown when <paramref name="connectionFactory"/> is null.</exception>
 /// <exception cref="InvalidOperationException">Thrown when <paramref name="definition"/> writes another dialect than the
 /// connection's.</exception>
-public sealed class DataConnectionScopeFactory(IDataConnectionFactory connectionFactory, SqlDialectDefinition? definition = null)
+public sealed class DataConnectionScopeFactory(
+	IDataConnectionFactory connectionFactory,
+	SqlDialectDefinition? definition = null,
+	Action<DbCommand>? configureCommand = null)
 	: IDataConnectionScopeFactory
 {
 	private readonly IDataConnectionFactory _connectionFactory = connectionFactory
@@ -50,8 +55,8 @@ public sealed class DataConnectionScopeFactory(IDataConnectionFactory connection
 
 	private DataConnectionScope Scope(DbConnection connection) =>
 		_definition is null
-			? new DataConnectionScope(connection, _connectionFactory.Dialect)
-			: new DataConnectionScope(connection, _definition);
+			? new DataConnectionScope(connection, _connectionFactory.Dialect, configureCommand)
+			: new DataConnectionScope(connection, _definition, configureCommand);
 
 	/// <inheritdoc />
 	public async Task<IDataConnectionScope> CreateScopeAsync(CancellationToken cancellationToken = default)

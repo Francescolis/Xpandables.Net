@@ -10,6 +10,7 @@
         public Microsoft.Extensions.DependencyInjection.DataBuilder AddRepository<TService, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>()
             where TService :  class, System.Data.IDataRepository
             where TImplementation :  class, TService { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureCommands(System.Action<System.Data.Common.DbCommand> configure) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureSqlBuilder(System.Action<System.Data.DataSqlBuilderOptions> configure) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureTelemetry(System.Action<System.Data.DataTelemetryOptions> configure) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder UseConnectionStringName(string name) { }
@@ -411,8 +412,8 @@ namespace System.Data
     }
     public sealed class DataConnectionScope : System.Data.IDataConnectionScope, System.IAsyncDisposable, System.IDisposable
     {
-        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialect dialect) { }
-        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialectDefinition definition) { }
+        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialect dialect, System.Action<System.Data.Common.DbCommand>? configureCommand = null) { }
+        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialectDefinition definition, System.Action<System.Data.Common.DbCommand>? configureCommand = null) { }
         public System.Data.Common.DbConnection Connection { get; }
         public System.Data.IDataTransaction? CurrentTransaction { get; }
         public System.Data.SqlDialect Dialect { get; }
@@ -430,7 +431,7 @@ namespace System.Data
     }
     public sealed class DataConnectionScopeFactory : System.Data.IDataConnectionScopeFactory
     {
-        public DataConnectionScopeFactory(System.Data.IDataConnectionFactory connectionFactory, System.Data.SqlDialectDefinition? definition = null) { }
+        public DataConnectionScopeFactory(System.Data.IDataConnectionFactory connectionFactory, System.Data.SqlDialectDefinition? definition = null, System.Action<System.Data.Common.DbCommand>? configureCommand = null) { }
         public System.Data.IDataConnectionScope CreateOpenScope() { }
         public System.Threading.Tasks.Task<System.Data.IDataConnectionScope> CreateOpenScopeAsync(System.Threading.CancellationToken cancellationToken = default) { }
         public System.Data.IDataConnectionScope CreateScope() { }

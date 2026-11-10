@@ -134,6 +134,52 @@ public sealed class DataBuilderTests
 	}
 
 	[Fact]
+	public async Task ConfigureCommands_ConfiguresTheScopesCommands_BothActionsInOrder()
+	{
+		using var database = new SharedSqliteDatabase();
+		List<string> calls = [];
+		var services = new ServiceCollection();
+		services.AddXData(data => data
+			.UseSqlite(database.ConnectionString)
+			.ConfigureCommands(command => calls.Add("first " + command.Connection?.GetType().Name))
+			.ConfigureCommands(_ => calls.Add("second"))
+			.AddRepository<Note>());
+		await using ServiceProvider provider = services.BuildServiceProvider(Strict);
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+
+		await scope.ServiceProvider.GetRequiredService<IDataRepository<Note>>().InsertAsync(new Note { Id = 1, Text = "a" });
+
+		Assert.Equal(["first SqliteConnection", "second"], calls);
+		Assert.Equal(1, database.Count());
+	}
+
+	[Fact]
+	public async Task ConfigureCommands_OfAKeyedDatabase_StaysWithIt()
+	{
+		using var a = new SharedSqliteDatabase();
+		using var b = new SharedSqliteDatabase();
+		List<string> calls = [];
+		var services = new ServiceCollection();
+		services.AddXData("a", data => data.UseSqlite(a.ConnectionString).ConfigureCommands(_ => calls.Add("a")).AddRepository<Note>());
+		services.AddXData("b", data => data.UseSqlite(b.ConnectionString).AddRepository<Note>());
+		await using ServiceProvider provider = services.BuildServiceProvider(Strict);
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+
+		await scope.ServiceProvider.GetRequiredKeyedService<IDataRepository<Note>>("b").InsertAsync(new Note { Id = 1, Text = "b" });
+		using (scope.ServiceProvider.GetRequiredKeyedService<IDataConnectionScope>("b").CreateCommand())
+		{
+			Assert.Empty(calls);
+		}
+
+		await scope.ServiceProvider.GetRequiredKeyedService<IDataRepository<Note>>("a").InsertAsync(new Note { Id = 1, Text = "a" });
+		Assert.Equal(["a"], calls);
+	}
+
+	[Fact]
+	public void ConfigureCommands_Null_Throws() =>
+		Assert.Throws<ArgumentNullException>(() => new ServiceCollection().AddXData(data => data.UseSqlite("Data Source=:memory:").ConfigureCommands(null!)));
+
+	[Fact]
 	public void Builder_WithoutUse_Throws() =>
 		Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddXData(data => data.AddRepository<Note>()));
 

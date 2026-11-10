@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Data.IntegrationTests.Support;
 using System.Diagnostics;
 
@@ -312,7 +313,38 @@ public sealed class OracleProcedureTests(OracleFixture db) : ProcedureTests<Orac
 		  OPEN rows FOR SELECT 10 AS Value FROM DUAL UNION ALL SELECT 20 FROM DUAL;
 		END;
 		""",
+		"CREATE OR REPLACE PROCEDURE XpDiff(a IN NUMBER, d IN OUT NUMBER) AS BEGIN d := a - d; END;",
 	];
+
+	// XpDiff(a, d) with the parameters out of declaration order: d first, then a.
+	private static SqlParameter[] Reversed() =>
+	[
+		new() { Name = "d", Value = 3, Direction = ParameterDirection.InputOutput, Type = typeof(int) },
+		new() { Name = "a", Value = 10 },
+	];
+
+	// ConfigureCommands' hook, given to the scope as DataBuilder gives it: ODP.NET then binds by name.
+	[Fact]
+	public async Task Oracle_ConfigureCommands_BindByName_TakesTheParametersInAnyOrder()
+	{
+		DbConnection connection = Db.ProviderFactory.CreateConnection()!;
+		connection.ConnectionString = Db.FullConnectionString;
+		await using var scope = new DataConnectionScope(connection, SqlDialect.Oracle, static command => ((OracleCommand)command).BindByName = true);
+		var repository = new DataRepository<Number>(scope, new DataSqlServiceAccessor(Db.Builder, Db.Mapper));
+
+		DataCommandResult result = await repository.ExecuteProcedureAsync("XpDiff", Reversed());
+
+		Assert.Equal(7, result.GetOutput<int>("d"));
+	}
+
+	// The default ODP.NET binds by position: d's value goes to a and a's to d, which is not read back.
+	[Fact]
+	public async Task Oracle_WithoutTheHook_BindsByPosition()
+	{
+		DataCommandResult result = await Db.Repository<Number>().ExecuteProcedureAsync("XpDiff", Reversed());
+
+		Assert.Equal(3, result.GetOutput<int>("d"));
+	}
 
 	[Fact]
 	public Task Oracle_ImplicitResults_ThenTheOutput() => ReadsBothSetsThenTheOutputsAsync("XpCustomer", returnValue: false);

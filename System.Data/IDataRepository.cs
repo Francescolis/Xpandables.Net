@@ -305,8 +305,10 @@ public interface IDataRepository<TData> : IDataRepository
 	/// output parameters and its return value: <c>ExecuteAsync(DataCommand.Procedure(name, parameters))</c>.
 	/// </summary>
 	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>).</param>
-	/// <param name="parameters">Its parameters; their names are the procedure's. An output or a return value has a
-	/// <see cref="SqlParameter.Type"/>.</param>
+	/// <param name="parameters">Its parameters, named as the procedure names them. On Oracle, ODP.NET binds them by position
+	/// unless <c>OracleCommand.BindByName</c> is set: give them in the procedure's declaration order, or set <c>BindByName</c>
+	/// with <see cref="Microsoft.Extensions.DependencyInjection.DataBuilder.ConfigureCommands"/>. An output or a return value
+	/// has a <see cref="SqlParameter.Type"/>.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The rows affected and the outputs, read with <see cref="DataCommandResult.GetOutput{T}(string)"/>.</returns>
 	/// <remarks>Rows the procedure returns are not read: use <see cref="QueryProcedureMultipleAsync"/>.</remarks>
@@ -319,7 +321,9 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <c>QueryMultipleAsync(DataCommand.Procedure(name, parameters))</c>.
 	/// </summary>
 	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>).</param>
-	/// <param name="parameters">Its parameters; their names are the procedure's.</param>
+	/// <param name="parameters">Its parameters, named as the procedure names them. On Oracle, ODP.NET binds them by position
+	/// unless <c>OracleCommand.BindByName</c> is set: give them in the procedure's declaration order, or set <c>BindByName</c>
+	/// with <see cref="Microsoft.Extensions.DependencyInjection.DataBuilder.ConfigureCommands"/>.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The result sets, to read in order.</returns>
 	/// <exception cref="ArgumentException">A blank name, or parameters <see cref="DataCommand"/> refuses.</exception>
@@ -332,7 +336,9 @@ public interface IDataRepository<TData> : IDataRepository
 	/// </summary>
 	/// <typeparam name="TResult">The type each row is mapped to.</typeparam>
 	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>).</param>
-	/// <param name="parameters">Its parameters; their names are the procedure's.</param>
+	/// <param name="parameters">Its parameters, named as the procedure names them. On Oracle, ODP.NET binds them by position
+	/// unless <c>OracleCommand.BindByName</c> is set: give them in the procedure's declaration order, or set <c>BindByName</c>
+	/// with <see cref="Microsoft.Extensions.DependencyInjection.DataBuilder.ConfigureCommands"/>.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The rows, streamed.</returns>
 	/// <remarks>A further result set with columns throws <see cref="InvalidOperationException"/> after the last row; a parameter
@@ -350,7 +356,9 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <typeparam name="TResult">The type each row is mapped to.</typeparam>
 	/// <param name="name">The procedure's name, schema-qualified as the database expects (<c>dbo.CloseOrder</c>).</param>
 	/// <param name="mapper">Maps the current row of the reader.</param>
-	/// <param name="parameters">Its parameters; their names are the procedure's.</param>
+	/// <param name="parameters">Its parameters, named as the procedure names them. On Oracle, ODP.NET binds them by position
+	/// unless <c>OracleCommand.BindByName</c> is set: give them in the procedure's declaration order, or set <c>BindByName</c>
+	/// with <see cref="Microsoft.Extensions.DependencyInjection.DataBuilder.ConfigureCommands"/>.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The rows, streamed.</returns>
 	/// <remarks>A further result set with columns throws <see cref="InvalidOperationException"/> after the last row; a parameter
