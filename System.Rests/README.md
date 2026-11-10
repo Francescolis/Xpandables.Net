@@ -326,7 +326,7 @@ its connection. `IRestClient.HttpClient` exposes the underlying client, owned by
 | The server could not be reached (DNS, connection, TLS, proxy) | Failure, `503 Service Unavailable`, with the `HttpRequestException` |
 | The exchange failed after the server was reached | Failure, `502 Bad Gateway`, with the `HttpRequestException` |
 | A per-attempt timeout of the resilience pipeline / an open circuit | Failure, `504` / `503` |
-| With a retry policy, a `429` or `503` whose `Retry-After` reaches past the client's `Timeout` | That failure at once, its `Retry-After` in `Result.Headers`; not retried |
+| With a retry policy, a retryable status (a `429` or `503`, for example) whose `Retry-After` reaches past the client's `Timeout` | That failure at once, its `Retry-After` in `Result.Headers`; not retried |
 | Any other exception during the exchange | Failure carrying the exception, with the status it maps to |
 | The caller's token was cancelled | Throws `OperationCanceledException` |
 | A misconfiguration (no JSON metadata or JSON serializer context, a composer or interceptor the container cannot build, a `Location` that disagrees with the request, several body interfaces, an invalid path, `Accept` or content type, no composer for its values, no response composer for the response, no `IRestAttributeBuilder`, no stream deserializer) | Throws `RestConfigurationException` |
@@ -719,7 +719,9 @@ stream, or a multipart body with a stream part — is never retried, whatever it
 where it stood when the request was sent, and a string, byte array, JSON or form body (multipart included) is sent again
 as it is. To retry a multipart upload, give its file parts as bytes. An exception is
 retried too, except a cancellation: a cancelled request is never re-issued. A server's `Retry-After` (a delay or a
-date) is honoured, capped at `MaxDelay`; the jitter applies to the computed back-off only. A `Retry-After` that would end after the client's `Timeout` stops the retries: the `429` or `503` is returned with its `Retry-After`, instead of a `408` after waiting in vain.
+date) is honoured, capped at `MaxDelay`; the jitter applies to the computed back-off only. A `Retry-After` that would
+end after the client's `Timeout` stops the retries: a retryable status that carries one (a `429` or `503`, for example) is
+returned with its `Retry-After`, instead of a `408` after waiting in vain.
 
 ### `RestCircuitBreakerOptions`
 

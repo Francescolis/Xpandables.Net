@@ -186,6 +186,88 @@ public sealed class RestResilienceTests
 		Assert.True(response.Result.Headers.ContainsKey("Retry-After"));
 	}
 
+	[Fact] // C5: a Retry-After date is measured against the injected clock
+	public async Task RetryAfterDate_UsesTheInjectedClock()
+	{
+		DateTimeOffset now = new(2030, 1, 1, 12, 0, 0, TimeSpan.Zero);
+
+		// Past the 5 s budget by the fixed clock (the wall clock is years later): answered at once.
+		int farCalls = await CountCallsAsync(now, now.AddSeconds(60));
+		Assert.Equal(1, farCalls);
+
+		// At the fixed clock's now: a zero delay, retried (the wall clock would see a date in the past too, so only
+		// the far case separates the two; this one proves the retry still happens).
+		int nearCalls = await CountCallsAsync(now, now);
+		Assert.Equal(2, nearCalls);
+
+		static async Task<int> CountCallsAsync(DateTimeOffset fixedNow, DateTimeOffset retryAt)
+		{
+			int calls = 0;
+			using ServiceProvider provider = ResilientClient(
+				new RestClientBehaviourTests.StubHandler((_, _) =>
+				{
+					calls++;
+					if (calls > 1)
+					{
+						return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+					}
+
+					var response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+					response.Headers.RetryAfter = new RetryConditionHeaderValue(retryAt);
+					return Task.FromResult(response);
+				}),
+				options =>
+				{
+					options.Timeout = TimeSpan.FromSeconds(5);
+					options.Retry = new RestRetryOptions { MaxRetryAttempts = 3, Delay = TimeSpan.Zero, JitterFactor = 0 };
+				},
+				services => services.AddSingleton<TimeProvider>(new FixedClock(fixedNow)));
+
+			using RestResponse _ = await provider.GetRequiredService<IRestClient>().SendAsync(new PingByIdRequest());
+			return calls;
+		}
+	}
+
+	[Fact] // C5: without a client timeout there is no budget to pass, so a long Retry-After is still retried (capped by MaxDelay)
+	public async Task RetryAfter_WithAnInfiniteTimeout_IsStillRetried()
+	{
+		int calls = 0;
+		using ServiceProvider provider = ResilientClient(
+			new RestClientBehaviourTests.StubHandler((_, _) =>
+			{
+				calls++;
+				if (calls > 1)
+				{
+					return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+				}
+
+				var response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+				response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(3600));
+				return Task.FromResult(response);
+			}),
+			options =>
+			{
+				options.Timeout = Timeout.InfiniteTimeSpan;
+				options.Retry = new RestRetryOptions
+				{
+					MaxRetryAttempts = 3,
+					Delay = TimeSpan.Zero,
+					MaxDelay = TimeSpan.FromMilliseconds(10),
+					JitterFactor = 0
+				};
+			});
+
+		using RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(new PingByIdRequest());
+
+		Assert.Equal(HttpStatusCode.OK, response.Result.StatusCode);
+		Assert.Equal(2, calls);
+	}
+
+	private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+	{
+		public override DateTimeOffset GetUtcNow() => now;
+	}
+
 	internal static ServiceProvider ResilientClient(HttpMessageHandler handler, Action<RestClientOptions> configure, Action<IServiceCollection>? register = null)
 	{
 		var services = new ServiceCollection();
