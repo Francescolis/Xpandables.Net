@@ -1484,6 +1484,7 @@ namespace System.Data
         public virtual int MaxRowsPerInsert { get; }
         public virtual int MaxSavepointNameLength { get; }
         public abstract string ParameterPrefix { get; }
+        public virtual bool RowLockNeedsTable { get; }
         public virtual bool SelectsInsertedRowByKey { get; }
         public virtual bool SupportsRightAndFullJoins { get; }
         public virtual string TrueLiteral { get; }
@@ -1629,6 +1630,7 @@ namespace System.Data
         public override int MaxInClauseValues { get; }
         public override int MaxSavepointNameLength { get; }
         public override string ParameterPrefix { get; }
+        public override bool RowLockNeedsTable { get; }
         public override string EscapeLikePattern(string value) { }
         public override string QuoteIdentifier(string identifier) { }
         public override void WriteCollectionMembership(System.Data.SqlWriter writer, System.Data.SqlFragment column, System.Data.SqlValueSet values, System.Data.DataSqlBuilderOptions options) { }

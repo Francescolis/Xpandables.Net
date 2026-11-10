@@ -269,6 +269,12 @@ public abstract class SqlDialectDefinition
 	}
 
 	/// <summary>
+	/// Gets whether the lock of a row-locking read is a hint on a table (<see cref="SqlRowLockPosition.AfterTable"/>): a
+	/// read over a source or subquery, which has no table to hint, is then refused. Default: <see langword="false"/>.
+	/// </summary>
+	public virtual bool RowLockNeedsTable => false;
+
+	/// <summary>
 	/// Writes the lock of a read that takes its rows for update and skips the rows another transaction has locked
 	/// (<see cref="DataQueryBuilder{TData}.ForUpdateSkipLocked"/>). The builder calls the hook at both positions of a
 	/// locking SELECT. Default: <c>FOR UPDATE SKIP LOCKED</c> at the end (PostgreSQL, MySQL 8, Oracle).

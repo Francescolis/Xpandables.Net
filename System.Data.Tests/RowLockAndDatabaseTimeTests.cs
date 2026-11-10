@@ -107,7 +107,23 @@ public sealed class RowLockAndDatabaseTimeTests
 
 		NotSupportedException exception = Assert.Throws<NotSupportedException>(() => SqlGoldenTests.Create("Ms", null).BuildSelect(query));
 
-		Assert.Contains("custom source", exception.Message, StringComparison.Ordinal);
+		Assert.Contains("source or subquery", exception.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void CustomDialect_NeedingATable_RefusesALockOverASource()
+	{
+		IDataQuery<LockedLease, LockedLease> query = DataQuery
+			.For<LockedLease>(DataQuerySource.Subquery($"SELECT * FROM LockedLeases"))
+			.ForUpdateSkipLocked()
+			.Build();
+
+		Assert.Throws<NotSupportedException>(() => new DataSqlBuilder(new TableLockDialect()).BuildSelect(query));
+	}
+
+	private sealed class TableLockDialect : SqliteDialect
+	{
+		public override bool RowLockNeedsTable => true;
 	}
 
 	[Fact]

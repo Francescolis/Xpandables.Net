@@ -74,6 +74,9 @@ public class SqlServerDialect : SqlDialectDefinition
 	}
 
 	/// <inheritdoc/>
+	public override bool RowLockNeedsTable => true;
+
+	/// <inheritdoc/>
 	/// <remarks>SQL Server locks with table hints: an update lock, skipping the locked rows, at row granularity.</remarks>
 	public override void WriteRowLock(SqlWriter writer, SqlRowLockPosition position)
 	{
