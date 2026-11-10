@@ -54,7 +54,7 @@ public sealed class EndpointValidatorPassTests
 	}
 
 	[Fact]
-	public void NoArgument_ReturnsTheEndpointsOwnTask()
+	public void NoValidatedArgument_ReturnsTheEndpointsOwnTask()
 	{
 		using ServiceProvider services = Services();
 		using IServiceScope scope = services.CreateScope();
