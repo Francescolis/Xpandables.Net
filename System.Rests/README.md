@@ -330,7 +330,7 @@ its connection. `IRestClient.HttpClient` exposes the underlying client, owned by
 | The caller's token was cancelled | Throws `OperationCanceledException` |
 | A misconfiguration (no JSON metadata or JSON serializer context, a composer or interceptor the container cannot build, a `Location` that disagrees with the request, several body interfaces, an invalid path, `Accept` or content type, no composer for its values, no response composer for the response, no `IRestAttributeBuilder`, no stream deserializer) | Throws `RestConfigurationException` |
 
-A failure raised by the client because the exchange did not complete (an abort, a timeout, a transport or pipeline
+A failure raised by the client because the exchange did not complete (a timeout, a transport or pipeline
 exception) carries the exception that caused it (`Result.Exception`) and no headers; a failure returned by the server
 carries an `HttpRequestException` whose `StatusCode` is that status, and the response headers.
 A failure result never copies the client's request headers (they typically hold the `Authorization` header).
