@@ -284,6 +284,23 @@ public interface IDataRepository<TData> : IDataRepository
 	Task<DataCommandResult> ExecuteAsync(DataCommand command, CancellationToken cancellationToken = default);
 
 	/// <summary>
+	/// Runs a hand-written command — SQL text or a stored procedure — that returns several result sets, and gives them back to
+	/// be read in order, then its output parameters.
+	/// </summary>
+	/// <remarks>
+	/// <para>The command runs when the task is awaited, and its reader is open when the task completes: read each result set
+	/// with <see cref="DataResultSets.ReadAsync{T}(CancellationToken)"/> in the order the command returns them, then call
+	/// <see cref="DataResultSets.CompleteAsync"/> for the rows affected and the output parameters. A result set left unread
+	/// fails <see cref="DataResultSets.CompleteAsync"/>.</para>
+	/// <para>The connection is busy until the result is disposed (<c>await using</c>). A stored procedure is not supported on
+	/// SQLite (<see cref="NotSupportedException"/>).</para>
+	/// </remarks>
+	/// <param name="command">The command to run.</param>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>The result sets, to read in order.</returns>
+	Task<DataResultSets> QueryMultipleAsync(DataCommand command, CancellationToken cancellationToken = default);
+
+	/// <summary>
 	/// Inserts a single data into the database.
 	/// </summary>
 	/// <param name="data">The data to insert.</param>

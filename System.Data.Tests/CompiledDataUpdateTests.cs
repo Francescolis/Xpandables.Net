@@ -353,6 +353,7 @@ public sealed class CompiledDataUpdateTests
 		public IAsyncEnumerable<TResult> QueryRawAsync<TResult>(DataCommand command, Func<DbDataReader, TResult> mapper, CancellationToken cancellationToken = default) => inner.QueryRawAsync(command, mapper, cancellationToken);
 		public Task<int> ExecuteAsync(string sql, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 		public Task<DataCommandResult> ExecuteAsync(DataCommand command, CancellationToken cancellationToken = default) => inner.ExecuteAsync(command, cancellationToken);
+		public Task<DataResultSets> QueryMultipleAsync(DataCommand command, CancellationToken cancellationToken = default) => inner.QueryMultipleAsync(command, cancellationToken);
 		public Task<int> InsertAsync(CompiledProduct data, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 		public Task<int> InsertAsync(IEnumerable<CompiledProduct> data, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 		public Task<TIdentity> InsertAsync<TIdentity>(CompiledProduct data, CancellationToken cancellationToken = default) => throw new NotSupportedException();

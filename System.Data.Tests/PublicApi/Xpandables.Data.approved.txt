@@ -796,6 +796,7 @@ namespace System.Data
         public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<TResult> QueryFirstAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<System.Data.DataResultSets> QueryMultipleAsync(System.Data.DataCommand command, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Collections.Generic.IAsyncPagedEnumerable<TResult> QueryPagedAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(System.Data.DataCommand command, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(System.Data.DataCommand command, System.Func<System.Data.Common.DbDataReader, TResult> mapper, System.Threading.CancellationToken cancellationToken = default) { }
@@ -808,6 +809,14 @@ namespace System.Data
         public virtual System.Threading.Tasks.Task<int> UpdateAsync(System.Data.BoundDataUpdate<TData> update, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task UpdateAsync(TData entity, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<int> UpdateAsync(System.Data.IDataQuery<TData, TData> query, System.Data.DataUpdater<TData> updater, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public sealed class DataResultSets : System.IAsyncDisposable
+    {
+        public System.Threading.Tasks.Task<System.Data.DataCommandResult> CompleteAsync(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask DisposeAsync() { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<T>> ReadAsync<T>(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<T>> ReadAsync<T>(System.Func<System.Data.Common.DbDataReader, T> map, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Data.DataResultSets FromMemory(System.Data.DataCommandResult result, params System.Collections.IEnumerable[] resultSets) { }
     }
     public sealed class DataResults
     {
@@ -1158,6 +1167,7 @@ namespace System.Data
         System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<TResult> QueryFirstAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<System.Data.DataResultSets> QueryMultipleAsync(System.Data.DataCommand command, System.Threading.CancellationToken cancellationToken = default);
         System.Collections.Generic.IAsyncPagedEnumerable<TResult> QueryPagedAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
         System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(System.Data.DataCommand command, System.Threading.CancellationToken cancellationToken = default);
         System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(System.Data.DataCommand command, System.Func<System.Data.Common.DbDataReader, TResult> mapper, System.Threading.CancellationToken cancellationToken = default);

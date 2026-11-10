@@ -841,6 +841,28 @@ public class DataRepository<TData>(
 	}
 
 	/// <inheritdoc />
+	public virtual async Task<DataResultSets> QueryMultipleAsync(DataCommand command, CancellationToken cancellationToken = default)
+	{
+		ThrowIfDisposed();
+		ArgumentNullException.ThrowIfNull(command);
+		ThrowIfUnsupported(command);
+
+		(DbCommand dbCommand, DataCommandContext context) = PrepareRawCommand(command, DataCommandOperationType.Reader);
+		try
+		{
+			await SendPendingBeforeProcedureAsync(command, cancellationToken).ConfigureAwait(false);
+			(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(dbCommand, context, CommandBehavior.Default, cancellationToken)
+				.ConfigureAwait(false);
+			return new DataResultSets(dbCommand, reader, command.ParameterArray, _sqlMapper, observation.EndAsync);
+		}
+		catch
+		{
+			await dbCommand.DisposeAsync().ConfigureAwait(false);
+			throw;
+		}
+	}
+
+	/// <inheritdoc />
 	public virtual async Task<int> InsertAsync(
 		TData data,
 		CancellationToken cancellationToken = default)
@@ -1347,6 +1369,10 @@ public class DataRepository<TData>(
 				await owner.NotifyExecutedAsync(context, duration, rowsAffected, cancellationToken).ConfigureAwait(false);
 			}
 		}
+
+		/// <summary>Ends the observation: a success without a row count, or <paramref name="failure"/>.</summary>
+		public ValueTask EndAsync(Exception? failure) =>
+			failure is null ? SucceedAsync(rowsAffected: null, CancellationToken.None) : FailAsync(failure);
 
 		public async ValueTask FailAsync(Exception exception)
 		{

@@ -218,6 +218,92 @@ public sealed class RawSqlResultSetTests
 		Assert.Equal([(DataCommandOperationType.NonQuery, (int?)2)], recorder.Observed);
 	}
 
+	[Fact]
+	public async Task Multiple_ReadsEachResultSetInOrder()
+	{
+		await using SqliteRepositoryFixture fixture = await SqliteRepositoryFixture.CreateAsync();
+
+		await using DataResultSets sets = await fixture.Repository.QueryMultipleAsync(DataCommand.Text(
+			"SELECT 1 AS Value UNION ALL SELECT 2; CREATE TABLE Skipped (Id INTEGER); SELECT 3 AS Value"));
+
+		Assert.Equal([1L, 2L], (await sets.ReadAsync<Number>()).Select(n => n.Value));
+		Assert.Equal([3L], (await sets.ReadAsync(reader => new Number(reader.GetInt64(0)))).Select(n => n.Value));
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => sets.ReadAsync<Number>());
+		DataCommandResult result = await sets.CompleteAsync();
+		Assert.True(result.RowsAffected >= -1);
+	}
+
+	[Fact]
+	public async Task CompleteTooEarly_ThenRead_DoesNotSkipTheSet()
+	{
+		await using SqliteRepositoryFixture fixture = await SqliteRepositoryFixture.CreateAsync();
+
+		await using DataResultSets sets = await fixture.Repository.QueryMultipleAsync(DataCommand.Text("SELECT 1 AS Value; SELECT 2 AS Value"));
+		Assert.Equal([1L], (await sets.ReadAsync<Number>()).Select(n => n.Value));
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => sets.CompleteAsync());
+
+		Assert.Equal([2L], (await sets.ReadAsync<Number>()).Select(n => n.Value));
+		_ = await sets.CompleteAsync();
+	}
+
+	[Fact]
+	public async Task Complete_WithAnUnreadResultSet_Throws()
+	{
+		await using SqliteRepositoryFixture fixture = await SqliteRepositoryFixture.CreateAsync();
+
+		await using DataResultSets sets = await fixture.Repository.QueryMultipleAsync(DataCommand.Text("SELECT 1 AS Value; SELECT 2 AS Value"));
+		_ = await sets.ReadAsync<Number>();
+
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => sets.CompleteAsync());
+	}
+
+	[Fact]
+	public async Task Dispose_WithoutComplete_DoesNotThrow()
+	{
+		await using SqliteRepositoryFixture fixture = await SqliteRepositoryFixture.CreateAsync();
+
+		DataResultSets sets = await fixture.Repository.QueryMultipleAsync(DataCommand.Text("SELECT 1 AS Value; SELECT 2 AS Value"));
+
+		await sets.DisposeAsync();
+		_ = await Assert.ThrowsAsync<ObjectDisposedException>(() => sets.ReadAsync<Number>());
+	}
+
+	[Fact]
+	public async Task ReadFailure_ThenDispose_ReportsOneFailure()
+	{
+		FailureCounter interceptor = new();
+		await using SqliteRepositoryFixture fixture = await SqliteRepositoryFixture.CreateAsync(interceptor);
+
+		DataResultSets sets = await fixture.Repository.QueryMultipleAsync(DataCommand.Text("SELECT 'not a number' AS Value"));
+		_ = await Assert.ThrowsAnyAsync<Exception>(() => sets.ReadAsync<long>(static _ => throw new FormatException()));
+		await sets.DisposeAsync();
+
+		Assert.Equal(1, interceptor.Failed);
+		Assert.Equal(0, interceptor.Executed);
+	}
+
+	[Fact]
+	public async Task FromMemory_ReadsTheGivenSets_ThenTheResult()
+	{
+		var result = new DataCommandResult(-1, new Dictionary<string, object?> { ["total"] = 2 });
+
+		await using DataResultSets sets = DataResultSets.FromMemory(result, new[] { new Number(5) }, new[] { new Number(10), new Number(20) });
+
+		Assert.Equal([5L], (await sets.ReadAsync<Number>()).Select(n => n.Value));
+		// In memory the rows are already the type asked for: the mapper is not called.
+		Assert.Equal([10L, 20L], (await sets.ReadAsync<Number>(_ => throw new InvalidOperationException("not called"))).Select(n => n.Value));
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => sets.ReadAsync<Number>());
+		Assert.Equal(2, (await sets.CompleteAsync()).GetOutput<int>("total"));
+	}
+
+	[Fact]
+	public async Task FromMemory_UnreadSet_FailsComplete()
+	{
+		await using DataResultSets sets = DataResultSets.FromMemory(new DataCommandResult(0), new[] { new Number(1) });
+
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => sets.CompleteAsync());
+	}
+
 	private sealed class RowsRecorder : DataCommandInterceptor
 	{
 		public List<(DataCommandOperationType Operation, int? Rows)> Observed { get; } = [];
