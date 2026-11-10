@@ -72,8 +72,56 @@ public sealed class ResultLogTests
 		await new ResultMiddleware(loggers).InvokeAsync(context, _ => throw boom);
 
 		LogEntry entry = Assert.Single(loggers.Entries);
+		Assert.Equal("ResultMiddleware", entry.Category);
 		Assert.Equal(LogLevel.Error, entry.Level);
 		Assert.Same(boom, entry.Exception);
+	}
+
+	[Fact] // a failure without errors lists no keys
+	public async Task Filter_ClientFailureWithoutErrors_IsInformation_WithAnEmptyKeyList()
+	{
+		RecordingLoggerFactory loggers = new();
+		DefaultHttpContext context = Context();
+
+		_ = await new ResultEndpointFilter(loggers).InvokeAsync(
+			new DefaultEndpointFilterInvocationContext(context),
+			_ => ValueTask.FromResult<object?>(Result.Failure(HttpStatusCode.NotFound)));
+
+		LogEntry entry = Assert.Single(loggers.Entries);
+		Assert.Equal(LogLevel.Information, entry.Level);
+		Assert.EndsWith("(error keys: )", entry.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task Filter_SuccessfulResult_IsDebug_Completed()
+	{
+		RecordingLoggerFactory loggers = new(LogLevel.Debug);
+		DefaultHttpContext context = Context();
+
+		_ = await new ResultEndpointFilter(loggers).InvokeAsync(
+			new DefaultEndpointFilterInvocationContext(context),
+			_ => ValueTask.FromResult<object?>(Result.Success()));
+
+		LogEntry entry = Assert.Single(loggers.Entries);
+		Assert.Equal(LogLevel.Debug, entry.Level);
+		Assert.Equal(3, entry.EventId.Id);
+	}
+
+	[Fact] // the application chose the answer: an exception its mapper answers with a redirect is not logged
+	public async Task Middleware_ExceptionMappedToARedirect_IsNotLogged()
+	{
+		RecordingLoggerFactory loggers = new();
+		DefaultHttpContext context = Context();
+		context.RequestServices = new ServiceCollection()
+			.AddLogging()
+			.AddProblemDetails()
+			.AddSingleton<IExceptionStatusMapper>(new RedirectMapper())
+			.BuildServiceProvider();
+
+		await new ResultMiddleware(loggers).InvokeAsync(context, _ => throw new InvalidOperationException("moved"));
+
+		Assert.Equal(StatusCodes.Status303SeeOther, context.Response.StatusCode);
+		Assert.Empty(loggers.Entries);
 	}
 
 	[Fact] // a ResultException carrying a 404 is a client failure, whichever path answers it
@@ -103,9 +151,20 @@ public sealed class ResultLogTests
 
 	private sealed record LogEntry(string Category, LogLevel Level, EventId EventId, string Message, Exception? Exception);
 
-	private sealed class RecordingLoggerFactory : ILoggerFactory
+	private sealed class RedirectMapper : IExceptionStatusMapper
+	{
+		public bool TryGetStatusCode(Exception exception, out HttpStatusCode statusCode)
+		{
+			statusCode = HttpStatusCode.SeeOther;
+			return true;
+		}
+	}
+
+	private sealed class RecordingLoggerFactory(LogLevel minimum = LogLevel.Information) : ILoggerFactory
 	{
 		public List<LogEntry> Entries { get; } = [];
+
+		public LogLevel Minimum { get; } = minimum;
 
 		public void AddProvider(ILoggerProvider provider) { }
 
@@ -117,8 +176,8 @@ public sealed class ResultLogTests
 		{
 			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
-			// Above Debug: the filter's "completed" message is not what these tests read.
-			public bool IsEnabled(LogLevel logLevel) => logLevel > LogLevel.Debug;
+			// Information by default: the filter's "completed" message (Debug) is read only by the test that asks for it.
+			public bool IsEnabled(LogLevel logLevel) => logLevel >= factory.Minimum;
 
 			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
 				Func<TState, Exception?, string> formatter) =>

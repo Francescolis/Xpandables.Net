@@ -33,7 +33,7 @@ internal static partial class ResultLog
 	internal const string CategoryName = "ResultMiddleware";
 
 	/// <summary>Logs the failure <paramref name="result"/> answered to the request: a 4xx at Information with its status and
-	/// error keys, a 5xx at Error with <paramref name="exception"/>. Any other status is not a failure and is not logged
+	/// error keys (an empty key list when the failure carries no errors), a 5xx at Error with <paramref name="exception"/>. Any other status is not a failure and is not logged
 	/// here.</summary>
 	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1873:Avoid potentially expensive logging", Justification = "The arguments are built under IsEnabled at the level each source-generated method declares; the analyzer does not read the level of a source-generated log method.")]
 	internal static void Failure(ILogger logger, HttpContext context, Result result, Exception? exception)
