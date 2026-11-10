@@ -1,3 +1,5 @@
+#pragma warning disable XHG001 // the private nested handler fixtures are registered by hand, not by the generator
+
 using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Handlers.Tests;

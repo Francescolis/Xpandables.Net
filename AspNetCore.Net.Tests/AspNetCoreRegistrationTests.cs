@@ -1,3 +1,5 @@
+#pragma warning disable XVA001 // the private nested validator fixtures are registered by hand, not by the generator
+
 namespace AspNetCore.Net.Tests;
 
 using System.ComponentModel.DataAnnotations;
