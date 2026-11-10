@@ -50,7 +50,7 @@ dotnet add package Xpandables.Generators
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Xpandables.Generators" Version="10.1.1" PrivateAssets="all" />
+  <PackageReference Include="Xpandables.Generators" Version="10.1.2" PrivateAssets="all" />
 </ItemGroup>
 ```
 
