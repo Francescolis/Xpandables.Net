@@ -126,9 +126,7 @@ public sealed partial class ValidatorGenerator
 			if (compilation.GetTypeByMetadataName(ValidatorName) is { } validatorContract)
 			{
 				INamedTypeSymbol? compositeContract = compilation.GetTypeByMetadataName(CompositeValidatorName);
-				INamedTypeSymbol[] contracts = [.. type.AllInterfaces.Where(contract =>
-					SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, validatorContract)
-					&& contract.TypeArguments[0] is not ITypeParameterSymbol)];
+				INamedTypeSymbol[] contracts = Contracts(type, validatorContract);
 
 				bool composite = compositeContract is not null
 					&& type.AllInterfaces.Any(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, compositeContract));
@@ -206,14 +204,18 @@ public sealed partial class ValidatorGenerator
 				return null;
 			}
 
-			ValidatorClassModel[] validators = [.. Hand(type, [.. type.AllInterfaces
-				.Where(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, validatorContract)
-					&& contract.TypeArguments[0] is not ITypeParameterSymbol)])];
+			ValidatorClassModel[] validators = [.. Hand(type, Contracts(type, validatorContract))];
 
 			return validators.Length == 0
 				? null
 				: new TypeModel(null, validators.ToEquatableArray(), default, null, null);
 		}
+
+		/// <summary>The closed <c>IValidator&lt;T&gt;</c> contracts of <paramref name="type"/>.</summary>
+		private static INamedTypeSymbol[] Contracts(INamedTypeSymbol type, INamedTypeSymbol validatorContract) =>
+			[.. type.AllInterfaces.Where(contract =>
+				SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, validatorContract)
+				&& contract.TypeArguments[0] is not ITypeParameterSymbol)];
 
 		/// <summary>The models of a validator registered by hand, not by generated code: they only tell which types it validates.</summary>
 		private static IEnumerable<ValidatorClassModel> Hand(INamedTypeSymbol type, INamedTypeSymbol[] contracts)

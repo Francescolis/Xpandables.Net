@@ -25,6 +25,7 @@ namespace System.ComponentModel.DataAnnotations;
 /// The attribute is inherited: a validator derived from a marked validator replaces the attribute validator too. A validator
 /// that replaces several types (one <c>IValidator&lt;T&gt;</c> per type) replaces each of them. It has no effect when it is declared
 /// in another assembly than the validated type: the assembly of the type registers its attribute validator.
+/// A generic validator with closed contracts, registered by hand, replaces the attribute validator of each closed type.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = true)]
 public sealed class ReplacesAttributeValidationAttribute : Attribute;

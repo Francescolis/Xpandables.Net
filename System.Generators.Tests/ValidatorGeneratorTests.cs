@@ -507,21 +507,24 @@ public sealed class ValidatorGeneratorTests
 	}
 
 	[Fact]
-	public void GenericValidatorWithAClosedContract_ReportsXVA002Only()
+	public void GenericReplacingValidator_ReplacesTheAttributeValidatorOfItsClosedType()
 	{
 		GeneratorRun run = Run(Usings + """
 			namespace App;
 
-			public sealed class Order : IRequiresValidation;
+			public sealed class Order : IRequiresValidation
+			{
+				[Range(1, 9)] public int Rank { get; set; }
+			}
 
+			[ReplacesAttributeValidation]
 			public sealed class AnyRule<T> : Validator<Order>
 			{
 				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
 			}
 			""", "App");
 
-		Assert.Contains(run.Result.Diagnostics, d => d.Id == "XVA002");
-		Assert.DoesNotContain(run.Result.Diagnostics, d => d.Id == "XVA004");
+		Assert.DoesNotContain("AddXValidator<global::App.Order, global::System.ComponentModel.DataAnnotations.Generated.", run.Output, StringComparison.Ordinal);
 	}
 
 	[Fact]
