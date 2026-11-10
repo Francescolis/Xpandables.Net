@@ -465,7 +465,7 @@ internal static class Program
 	private static async Task ExerciseRestsAsync()
 	{
 		RestClientOptions options = new();
-		Require(options.MaxLoggedBodyLength > 0, "rest client options defaults");
+		Require(options.Logging.MaxLoggedBodyLength > 0, "rest client options defaults");
 
 		// Both composers previously reached reflection-based serialization behind unconditional
 		// IL2026/IL3050 suppressions, so this is the exercise that makes their fix meaningful.

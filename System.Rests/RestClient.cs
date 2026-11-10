@@ -57,10 +57,10 @@ public partial class RestClient(
 	private readonly RestClientOptions _options = RestClientOptions.From(options);
 	private readonly IServiceProvider _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
 
-	// RestClientOptions.EnableLogging: resolving to the null logger when disabled applies the setting
+	// RestLoggingOptions.EnableLogging: resolving to the null logger when disabled applies the setting
 	// without threading a check through every call site.
 	private readonly ILogger<RestClient> _logger =
-		RestClientOptions.From(options).EnableLogging
+		RestClientOptions.From(options).Logging.EnableLogging
 			? logger ?? NullLogger<RestClient>.Instance
 			: NullLogger<RestClient>.Instance;
 
@@ -119,22 +119,29 @@ public partial class RestClient(
 				};
 			}
 
-			LogLevel logLevel = _options.LogLevel;
+			RestLoggingOptions logging = _options.Logging;
+			LogLevel logLevel = logging.LogLevel;
 
-			LogSendingRequest(_logger, logLevel, restRequest.HttpRequestMessage.Method,
-				restRequest.HttpRequestMessage.RequestUri, request.Name);
+			// Checked first: the URI without its query is a new string, made only for an entry that is written.
+			if (_logger.IsEnabled(logLevel))
+			{
+#pragma warning disable CA1873 // guarded by IsEnabled(logLevel); the analyzer does not follow a level passed as an argument
+				LogSendingRequest(_logger, logLevel, restRequest.HttpRequestMessage.Method,
+					LoggedUri(restRequest.HttpRequestMessage.RequestUri, logging.LogQueryString), request.Name);
+#pragma warning restore CA1873
+			}
 
 			bool isStreaming = sendRequest is IRestRequestStream or IRestRequestStreamPaged;
 
 			// Bodies are read for a log only when it will be written: never with logging disabled (a null logger) or
 			// the level off.
-			bool logRequestBody = _options.LogRequestBody && _logger.IsEnabled(logLevel);
-			bool logResponseBody = _options.LogResponseBody && !isStreaming && _logger.IsEnabled(logLevel);
+			bool logRequestBody = logging.LogRequestBody && _logger.IsEnabled(logLevel);
+			bool logResponseBody = logging.LogResponseBody && !isStreaming && _logger.IsEnabled(logLevel);
 
 			// A body of unknown length (a stream, chunked) is never read for a log: that would load the whole upload.
 			if (logRequestBody
 				&& restRequest.HttpRequestMessage.Content is { Headers.ContentLength: not null } requestContent
-				&& await ReadBodyForLoggingAsync(requestContent, _options.MaxLoggedBodyLength, timeoutCts.Token)
+				&& await ReadBodyForLoggingAsync(requestContent, logging.MaxLoggedBodyLength, timeoutCts.Token)
 					.ConfigureAwait(false) is { } requestBody)
 			{
 				LogRequestBody(_logger, logLevel, request.Name, requestBody);
@@ -173,7 +180,7 @@ public partial class RestClient(
 				// Logged before composing, from the buffered body the composer then reads in full. Never for a
 				// streaming or binary response: reading it would consume the stream the caller is about to read.
 				if (logResponseBody && buffered
-					&& await ReadBodyForLoggingAsync(response.Content, _options.MaxLoggedBodyLength, timeoutCts.Token)
+					&& await ReadBodyForLoggingAsync(response.Content, logging.MaxLoggedBodyLength, timeoutCts.Token)
 						.ConfigureAwait(false) is { } responseBody)
 				{
 					LogResponseBody(_logger, logLevel, request.Name, responseBody);
@@ -304,8 +311,21 @@ public partial class RestClient(
 		_ => exception.GetHttpStatusCode()
 	};
 
+	/// <summary>The URI as logged: up to its path (no query, no fragment) unless <paramref name="withQuery"/>.</summary>
+	private static string? LoggedUri(Uri? uri, bool withQuery)
+	{
+		if (uri is null)
+		{
+			return null;
+		}
+
+		string text = uri.OriginalString;
+		int end = withQuery ? -1 : text.AsSpan().IndexOfAny('?', '#');
+		return end < 0 ? text : text[..end];
+	}
+
 	/// <summary>
-	/// Reads a body for logging, truncated to <see cref="RestClientOptions.MaxLoggedBodyLength"/>.
+	/// Reads a body for logging, truncated to <see cref="RestLoggingOptions.MaxLoggedBodyLength"/>.
 	/// </summary>
 	/// <remarks>Reads at most <paramref name="maxLength"/> + 1 characters of a seekable (buffered) body and rewinds it,
 	/// so the body is still sent or composed in full. Returns null when the body cannot be rewound or read. Callers must
@@ -349,7 +369,7 @@ public partial class RestClient(
 	}
 
 	[LoggerMessage(EventId = 1, Message = "Sending {Method} request to {Uri} for {RequestName}")]
-	private static partial void LogSendingRequest(ILogger logger, LogLevel level, HttpMethod method, Uri? uri, string requestName);
+	private static partial void LogSendingRequest(ILogger logger, LogLevel level, HttpMethod method, string? uri, string requestName);
 
 	[LoggerMessage(EventId = 2, Message = "Received {StatusCode} response for {RequestName}")]
 	private static partial void LogReceivedResponse(ILogger logger, LogLevel level, HttpStatusCode statusCode, string requestName);

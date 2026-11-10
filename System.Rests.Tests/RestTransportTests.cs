@@ -59,7 +59,7 @@ public sealed class RestTransportTests
 	{
 		IRestClient client = RestClientBehaviourTests.Client(
 			RestResponseCompositionTests.Respond(HttpStatusCode.BadRequest, Encoding.UTF8.GetBytes(new string('x', 1000)), "text/plain"),
-			configure: services => services.Configure<RestClientOptions>(options => options.MaxLoggedBodyLength = 10));
+			configure: services => services.Configure<RestClientOptions>(options => options.Logging.MaxLoggedBodyLength = 10));
 
 		RestResponse response = await client.SendAsync(new PingByIdRequest());
 
@@ -74,8 +74,8 @@ public sealed class RestTransportTests
 			RestResponseCompositionTests.Respond(HttpStatusCode.OK),
 			configure: services => services.Configure<RestClientOptions>(options =>
 			{
-				options.EnableLogging = false;
-				options.LogRequestBody = true;
+				options.Logging.EnableLogging = false;
+				options.Logging.LogRequestBody = true;
 			}));
 
 		await client.SendAsync(new UploadRequest(upload));
@@ -91,7 +91,7 @@ public sealed class RestTransportTests
 			RestResponseCompositionTests.Respond(HttpStatusCode.OK, """{"Id":7}"""u8.ToArray(), "application/json"),
 			configure: services => services
 				.AddSingleton<ILogger<RestClient>>(logger)
-				.Configure<RestClientOptions>(options => options.LogResponseBody = true));
+				.Configure<RestClientOptions>(options => options.Logging.LogResponseBody = true));
 
 		RestResponse response = await client.SendAsync(new GetRowRequest());
 
@@ -152,7 +152,7 @@ public sealed class RestTransportTests
 			})),
 			configure: services => services
 				.AddSingleton<ILogger<RestClient>>(logger)
-				.Configure<RestClientOptions>(options => options.LogResponseBody = true));
+				.Configure<RestClientOptions>(options => options.Logging.LogResponseBody = true));
 
 		using RestResponse response = await client.SendAsync(new PingByIdRequest());
 
@@ -188,6 +188,30 @@ public sealed class RestTransportTests
 		public override void SetLength(long value) => throw new NotSupportedException();
 		public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 	}
+	[Fact] // C7: a query can carry identifiers, search terms or keys: it is not logged unless asked for
+	public async Task SendingEntry_LogsTheUriWithoutItsQuery_UnlessLogQueryString()
+	{
+		var hidden = new CapturingLogger();
+		var shown = new CapturingLogger();
+		IRestClient withoutQuery = RestClientBehaviourTests.Client(
+			RestResponseCompositionTests.Respond(HttpStatusCode.OK),
+			configure: services => services.AddSingleton<ILogger<RestClient>>(hidden));
+		IRestClient withQuery = RestClientBehaviourTests.Client(
+			RestResponseCompositionTests.Respond(HttpStatusCode.OK),
+			configure: services => services
+				.AddSingleton<ILogger<RestClient>>(shown)
+				.Configure<RestClientOptions>(options => options.Logging.LogQueryString = true));
+
+		using RestResponse first = await withoutQuery.SendAsync(new QueryLoggingRequest("secret"));
+		using RestResponse second = await withQuery.SendAsync(new QueryLoggingRequest("secret"));
+
+		string sending = Assert.Single(hidden.Messages, message => message.StartsWith("Sending", StringComparison.Ordinal));
+		Assert.Contains("/search", sending, StringComparison.Ordinal);
+		Assert.DoesNotContain("secret", sending, StringComparison.Ordinal);
+		Assert.Contains(shown.Messages, message =>
+			message.StartsWith("Sending", StringComparison.Ordinal) && message.Contains("q=secret", StringComparison.Ordinal));
+	}
+
 
 	private sealed class CapturingLogger : ILogger<RestClient>
 	{
@@ -209,4 +233,10 @@ public sealed partial class GetRowRequest : IRestRequestResult<Row>;
 public sealed partial class UploadRequest(Stream body) : IRestStream
 {
 	public StreamContent GetStreamContent() => new(body);
+}
+
+[RestGet("/search")]
+public sealed partial class QueryLoggingRequest(string term) : IRestQueryString
+{
+	public IDictionary<string, string?>? GetQueryString() => new Dictionary<string, string?> { ["q"] = term };
 }

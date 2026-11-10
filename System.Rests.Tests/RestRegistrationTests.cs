@@ -81,15 +81,15 @@ public sealed class RestRegistrationTests
 	public void ClientOptions_ApplyToEveryClient_AndOneNameOverrides()
 	{
 		var services = new ServiceCollection();
-		services.ConfigureXRestClientOptions(options => options.MaxLoggedBodyLength = 10);
-		services.ConfigureXRestClientOptions("payments", options => options.LogRequestBody = true);
+		services.ConfigureXRestClientOptions(options => options.Logging.MaxLoggedBodyLength = 10);
+		services.ConfigureXRestClientOptions("payments", options => options.Logging.LogRequestBody = true);
 		using ServiceProvider provider = services.BuildServiceProvider();
 		IOptionsMonitor<RestClientOptions> monitor = provider.GetRequiredService<IOptionsMonitor<RestClientOptions>>();
 
-		Assert.Equal(10, monitor.Get("payments").MaxLoggedBodyLength);
-		Assert.True(monitor.Get("payments").LogRequestBody);
-		Assert.False(monitor.Get("search").LogRequestBody);
-		Assert.Equal(10, monitor.CurrentValue.MaxLoggedBodyLength);
+		Assert.Equal(10, monitor.Get("payments").Logging.MaxLoggedBodyLength);
+		Assert.True(monitor.Get("payments").Logging.LogRequestBody);
+		Assert.False(monitor.Get("search").Logging.LogRequestBody);
+		Assert.Equal(10, monitor.CurrentValue.Logging.MaxLoggedBodyLength);
 	}
 
 	[Fact]

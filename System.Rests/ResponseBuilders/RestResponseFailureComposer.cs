@@ -26,12 +26,12 @@ namespace System.Rests.ResponseBuilders;
 /// Composes a failure RestResponse asynchronously using the provided RestResponseContext.
 /// </summary>
 /// <remarks>The body becomes the failure result (problem details are read); the exception message carries at most
-/// <see cref="RestClientOptions.MaxLoggedBodyLength"/> characters of it.</remarks>
-/// <param name="options">The client options; <see cref="RestClientOptions.MaxLoggedBodyLength"/> caps the body copied
+/// <see cref="RestLoggingOptions.MaxLoggedBodyLength"/> characters of it.</remarks>
+/// <param name="options">The client options; <see cref="RestLoggingOptions.MaxLoggedBodyLength"/> caps the body copied
 /// into the exception message.</param>
 public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? options = null) : IRestResponseComposer
 {
-	private readonly int _maxBodyLength = RestClientOptions.From(options).MaxLoggedBodyLength;
+	private readonly int _maxBodyLength = RestClientOptions.From(options).Logging.MaxLoggedBodyLength;
 
 	/// <inheritdoc/>
 	public bool CanCompose(RestResponseContext context)

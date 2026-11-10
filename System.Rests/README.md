@@ -306,7 +306,7 @@ else
 
 A failure body is buffered and read once, as bytes, and stays readable for later response interceptors; problem details
 are parsed from UTF-8 without decoding the body whole, other text is decoded once, a non-UTF-8 `Content-Type` charset is
-honoured, and the exception message carries an excerpt of at most `MaxLoggedBodyLength` characters, then `…[truncated]`.
+honoured, and the exception message carries an excerpt of at most `Logging.MaxLoggedBodyLength` characters, then `…[truncated]`.
 
 `SendAsync` never throws for an HTTP outcome. Always dispose the response (`using`): it may own the HTTP response and
 its connection. `IRestClient.HttpClient` exposes the underlying client, owned by `IHttpClientFactory`: do not dispose it.
@@ -318,7 +318,7 @@ its connection. `IRestClient.HttpClient` exposes the underlying client, owned by
 | A `2xx` with a body | Success with the value (see [Response Handling](#-response-handling)) |
 | `204 No Content`, or an empty body | Success without a value (`GetObjectValue()` is `null`) |
 | A `2xx` whose body is not the declared result (`IRestRequestResult<T>`) | Failure, `502 Bad Gateway`, with the `JsonException` |
-| The server answered with an error status | Failure with that status; the body becomes the failure result (problem details are read) and the `HttpRequestException` message carries at most `MaxLoggedBodyLength` characters of it |
+| The server answered with an error status | Failure with that status; the body becomes the failure result (problem details are read) and the `HttpRequestException` message carries at most `Logging.MaxLoggedBodyLength` characters of it |
 | A request interceptor set `IsAborted` | Failure, `499`, with an `OperationCanceledException`; nothing is sent |
 | The client timeout (`RestClientOptions.Timeout`), the `HttpClient.Timeout` (100 s by default) or a handler's `ConnectTimeout`, whichever elapsed first | Failure, `408 Request Timeout`, with a `TimeoutException` naming that timeout |
 | The server could not be reached (DNS, connection, TLS, proxy) | Failure, `503 Service Unavailable`, with the `HttpRequestException` |
@@ -695,10 +695,7 @@ A retried method (GET) of a named client that inherits a shared `Retry` shares t
 | `AttemptTimeout` | (computed) | `PerAttemptTimeout` when set to a positive value; otherwise `Timeout` divided by the attempts (`MaxRetryAttempts + 1` when `Retry` is set, else 1), never below 1 s; infinite when `Timeout` is infinite and `PerAttemptTimeout` is not set |
 | `Retry` | `null` | Retry policy; `null` disables it |
 | `CircuitBreaker` | `null` | Circuit breaker policy; `null` disables it |
-| `EnableLogging` | `true` | Per-request log entries |
-| `LogLevel` | `Information` | Level of the request/response entries |
-| `LogRequestBody` / `LogResponseBody` | `false` | Body logging |
-| `MaxLoggedBodyLength` | 4096 | Characters logged from a body, and copied from an error body into the failure's exception message |
+| `Logging` | (see [Logging](#-logging)) | `EnableLogging` (`true`), `LogLevel` (`Information`), `LogRequestBody` / `LogResponseBody` (`false`), `MaxLoggedBodyLength` (4096, also the excerpt of an error body in the failure's exception message), `LogQueryString` (`false`) |
 
 ### `RestRetryOptions`
 
@@ -737,15 +734,15 @@ An open circuit surfaces as a `503` failure, a per-attempt timeout as a `504`, a
 
 | Event | Level | Entry |
 |-------|-------|-------|
-| 1 | `LogLevel` option | Sending `{Method}` request to `{Uri}` for `{RequestName}` |
-| 2 | `LogLevel` option | Received `{StatusCode}` response for `{RequestName}` |
-| 6 / 7 | `LogLevel` option | Request / response body (opt-in) |
+| 1 | `Logging.LogLevel` | Sending `{Method}` request to `{Uri}` for `{RequestName}`; the URI without its query unless `Logging.LogQueryString` |
+| 2 | `Logging.LogLevel` | Received `{StatusCode}` response for `{RequestName}` |
+| 6 / 7 | `Logging.LogLevel` | Request / response body (opt-in) |
 | 4 / 9 | Warning | Request timed out (the client's `Timeout` / the HTTP stack's timeout) |
 | 5 | Error | Request failed with an exception |
 | 8 | Debug | Request aborted by a request interceptor |
 
-`EnableLogging = false` silences these entries. Bodies are logged only with `LogRequestBody` / `LogResponseBody`, only
-when the logger is enabled at that level, truncated to `MaxLoggedBodyLength`. A request body of unknown length (a
+`Logging.EnableLogging = false` silences these entries. Bodies are logged only with `Logging.LogRequestBody` / `Logging.LogResponseBody`, only
+when the logger is enabled at that level, truncated to `Logging.MaxLoggedBodyLength`. A request body of unknown length (a
 non-seekable stream, for example) or that cannot be rewound, a streamed response and a binary response are never read
 for a log. `RestRequestFactory` logs, at `Debug`, the
 interceptor that short-circuited a request.
@@ -859,7 +856,7 @@ naming the type.
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Rests` | `IRestClient`, `RestClient`, `RestClientOptions`, `RestRetryOptions`, `RestCircuitBreakerOptions`, `RestConfigurationException` |
+| `System.Rests` | `IRestClient`, `RestClient`, `RestClientOptions`, `RestLoggingOptions`, `RestRetryOptions`, `RestCircuitBreakerOptions`, `RestConfigurationException` |
 | `System.Rests` (requests) | `IRestRequest`, `IRestRequestResult`, `IRestRequestResult<T>`, `IRestRequestStream`, `IRestRequestStream<T>`, `IRestRequestStreamPaged`, `IRestRequestStreamPaged<T>`, `IRestPathString`, `IRestQueryString`, `IRestHeader`, `IRestCookie`, `IRestBasicAuthentication`, `IRestString`, `IRestPatch`, `IRestByteArray`, `IRestStream`, `IRestFormUrlEncoded`, `IRestMultipart`, `RestContentPatch<T>`, `IPatchOperation`, `PatchOperation`, `PatchOperationJsonContext` |
 | `System.Rests` (attributes) | `RestAttribute`, `RestGetAttribute`, `RestPostAttribute`, `RestPutAttribute`, `RestDeleteAttribute`, `RestPatchAttribute`, `RestHeadAttribute`, `RestOptionsAttribute`, `RestTraceAttribute`, `RestConnectAttribute`, `RestSettings`, `IRestAttributeBuilder`, `IRestAttributeProvider`, `RestAttributeProvider` |
 | `System.Rests` (builder) | `RestRequestBuilder`, `RequestBuilder`, `ResultRequestBuilder<T>`, `StreamRequestBuilder<T>`, `StreamPagedRequestBuilder<T>` |

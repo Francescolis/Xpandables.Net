@@ -117,6 +117,28 @@ public sealed class RestClientOptions
     public RestCircuitBreakerOptions? CircuitBreaker { get; set; }
 
     /// <summary>
+    /// Gets the logging options: whether <see cref="RestClient"/> writes entries, at which level, and what they show.
+    /// </summary>
+    public RestLoggingOptions Logging { get; private init; } = new();
+
+    /// <summary>A copy whose own members, and those of its retry and circuit breaker options, can be set without touching this instance.</summary>
+    // Every settable member is copied: a member added to the class is added here.
+    internal RestClientOptions Copy() => new()
+    {
+        Timeout = Timeout,
+        PerAttemptTimeout = PerAttemptTimeout,
+        Retry = Retry?.Copy(),
+        CircuitBreaker = CircuitBreaker?.Copy(),
+        Logging = Logging.Copy(),
+    };
+}
+
+/// <summary>
+/// Configuration options for the entries <see cref="RestClient"/> writes.
+/// </summary>
+public sealed class RestLoggingOptions
+{
+    /// <summary>
     /// Gets or sets whether the client emits per-request log entries.
     /// Default is <c>true</c>.
     /// </summary>
@@ -156,19 +178,23 @@ public sealed class RestClientOptions
     /// </summary>
     public int MaxLoggedBodyLength { get; set; } = 4096;
 
-    /// <summary>A copy whose own members, and those of its retry and circuit breaker options, can be set without touching this instance.</summary>
+    /// <summary>
+    /// Gets or sets whether the request URI is logged with its query string.
+    /// Default is <c>false</c>.
+    /// </summary>
+    /// <remarks>A query often carries identifiers, search terms or keys: by default the URI is logged up to its
+    /// path.</remarks>
+    public bool LogQueryString { get; set; }
+
     // Every settable member is copied: a member added to the class is added here.
-    internal RestClientOptions Copy() => new()
+    internal RestLoggingOptions Copy() => new()
     {
-        Timeout = Timeout,
-        PerAttemptTimeout = PerAttemptTimeout,
-        Retry = Retry?.Copy(),
-        CircuitBreaker = CircuitBreaker?.Copy(),
         EnableLogging = EnableLogging,
         LogLevel = LogLevel,
         LogRequestBody = LogRequestBody,
         LogResponseBody = LogResponseBody,
         MaxLoggedBodyLength = MaxLoggedBodyLength,
+        LogQueryString = LogQueryString,
     };
 }
 
