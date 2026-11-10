@@ -24,7 +24,7 @@
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(XpandablesShipped)' == 'true'">
-    <Version>10.1.1</Version>
+    <Version>10.1.2</Version>
     <Company>Kamersoft</Company>
     <Authors>Francescolis</Authors>
     <Copyright>Copyright © Kamersoft 2025-2026</Copyright>
