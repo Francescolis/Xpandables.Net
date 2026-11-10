@@ -314,25 +314,21 @@ is the primitive the synchronous `ThenBy` operators call.
 
 ### Pagination through operators
 
-Operators never recompute pagination. The returned sequence exposes the source's pagination unchanged. It describes
-the source query, not the items this operator yields:
+Operators never recompute pagination; they report only what is still true of the items they yield:
 
-| Family | Operators | Items yielded vs forwarded `TotalCount` |
+| Family | Operators | Pagination of the result |
 | --- | --- | --- |
-| Count-preserving (1:1) | `Select`, `Cast`, `Index`, `Reverse`, ordering, `Shuffle`, `Scan(func)`, `GroupJoin` | consistent |
-| Filtering | `Where`, `OfType`, `TakeWhile`, `SkipWhile`, `Take`, `Skip`, `TakeLast`, `SkipLast`, `Distinct(By)`, `Except(By)`, `Intersect(By)` | fewer: `TotalCount` overstates |
-| Shortened by construction | `Zip` (shorter input), `Pairwise` (n−1), `Window`/`Windowed*` (n−w+1) | fewer |
-| Growing | `Concat`, `Union(By)`, `Prepend`, `Append`, `SelectMany`, `Scan(seed, func)` (n+1), `DefaultIfEmpty` | more: `TotalCount` understates |
-| Re-shaped | `Chunk`, `GroupBy`, `CountBy`, `AggregateBy`, `Join`, `LeftJoin` | counts source items, not groups or rows |
-| Driven by another sequence | `RightJoin` | unrelated |
+| Projections (1:1, same order) | `Select`, `Cast`, `Index`, `Scan(func)` | The source's, unchanged: total and continuation token included. |
+| Everything else | Filtering (`Where`, `OfType`, `Take`, `Skip`, `TakeWhile`, `SkipWhile`, `TakeLast`, `SkipLast`, `Distinct(By)`, `Except(By)`, `Intersect(By)`), ordering, `Reverse`, `Shuffle`, `Zip`, `Pairwise`, `Window`/`Windowed*`, `Concat`, `Union(By)`, `Prepend`, `Append`, `SelectMany`, `Scan(seed, func)`, `DefaultIfEmpty`, `Chunk`, `GroupBy`, `CountBy`, `AggregateBy`, joins | The source's page size and current page; `TotalCount` and `ContinuationToken` are `null`: they described the source, not these items. |
+
+`Skip` and `SkipLast` with a count of 0 or less return the source itself, its pagination included. The `ItemAware`
+strategy counts the items an operator yields; `MaterializeAsync` reports `Pagination.FromTotalCount(itemCount)`.
 
 With two sequences (`Concat`, `Union`, `Zip`, joins) only the receiver's pagination is used. Results use
 `PaginationStrategy.Manual`, except `Skip` and `SkipLast` with a count of 0 or less (which return the source itself)
-and `ThenBy`, which keeps the strategy of the ordered sequence it refines. A result computes the forwarded pagination
+and `ThenBy`, which keeps the strategy of the ordered sequence it refines. A result computes its pagination
 on its first `GetPaginationAsync` and caches it; its enumerator takes the same snapshot as any `AsyncPagedEnumerable<T>`
 (see [How the pagination is computed](#how-the-pagination-is-computed)).
-When the count of what an operator yields matters, materialize: `await sequence.MaterializeAsync()` reports
-`Pagination.FromTotalCount(itemCount)`.
 
 As in the BCL, `LeftJoin`/`RightJoin` pass `default` for the unmatched side, so the result selector must accept a
 `null` (or default) element.

@@ -38,7 +38,7 @@ public static partial class OrderingExtensions
 	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> sorted by the additional key.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// </remarks>
 	public static IOrderedAsyncPagedEnumerable<TSource> ThenBy<TSource, TKey>(this IOrderedAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer = null)
 	{
@@ -59,7 +59,7 @@ public static partial class OrderingExtensions
 	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> sorted by the additional key.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// </remarks>
 	public static IOrderedAsyncPagedEnumerable<TSource> ThenByDescending<TSource, TKey>(this IOrderedAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer = null)
 	{
@@ -83,8 +83,8 @@ public static partial class OrderingExtensions
 	/// <exception cref="NotSupportedException">Thrown when <paramref name="source"/> does not also implement
 	/// <see cref="IOrderedAsyncEnumerable{TElement}"/> (a third-party implementation); every sequence returned by
 	/// this library does.</exception>
-	/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not
-	/// the items this operator yields.</remarks>
+	/// <remarks>The returned sequence exposes the source's page size and current page, without a total count or a
+	/// continuation token: the operator changes the count or the order of the items.</remarks>
 	public static IOrderedAsyncPagedEnumerable<TSource> ThenBy<TSource, TKey>(this IOrderedAsyncPagedEnumerable<TSource> source, Func<TSource, CancellationToken, ValueTask<TKey>> keySelector, IComparer<TKey>? comparer = null) =>
 		ThenByAsyncKey(source, keySelector, comparer, descending: false);
 
@@ -102,8 +102,8 @@ public static partial class OrderingExtensions
 	/// <exception cref="NotSupportedException">Thrown when <paramref name="source"/> does not also implement
 	/// <see cref="IOrderedAsyncEnumerable{TElement}"/> (a third-party implementation); every sequence returned by
 	/// this library does.</exception>
-	/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not
-	/// the items this operator yields.</remarks>
+	/// <remarks>The returned sequence exposes the source's page size and current page, without a total count or a
+	/// continuation token: the operator changes the count or the order of the items.</remarks>
 	public static IOrderedAsyncPagedEnumerable<TSource> ThenByDescending<TSource, TKey>(this IOrderedAsyncPagedEnumerable<TSource> source, Func<TSource, CancellationToken, ValueTask<TKey>> keySelector, IComparer<TKey>? comparer = null) =>
 		ThenByAsyncKey(source, keySelector, comparer, descending: true);
 

@@ -109,13 +109,13 @@ public sealed class OrderingExtensionsTests
 	}
 
 	[Fact]
-	public async Task OrderBy_PreservesPaginationMetadata()
+	public async Task OrderBy_DropsTheTotal()
 	{
 		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 7).ToAsyncPagedEnumerable(7);
 
 		Pagination pagination = await source.OrderBy(x => x).ThenByDescending(x => x).GetPaginationAsync();
 
-		Assert.Equal(7, pagination.TotalCount);
+		Assert.Null(pagination.TotalCount);
 	}
 
 	[Fact]

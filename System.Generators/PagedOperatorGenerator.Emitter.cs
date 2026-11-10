@@ -28,8 +28,11 @@ public sealed partial class PagedOperatorGenerator
 	{
 		private const string NewLine = "\r\n";
 
-		private const string PaginationRemarks =
-			"/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</remarks>";
+		private const string ProjectionRemarks =
+			"/// <remarks>The returned sequence exposes the source's pagination unchanged: the operator keeps the source's items one for one, in order.</remarks>";
+
+		private const string ReshapingRemarks =
+			"/// <remarks>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</remarks>";
 
 		internal static void Emit(SourceProductionContext context, GenerationPlan plan)
 		{
@@ -90,7 +93,7 @@ public sealed partial class PagedOperatorGenerator
 			string typeParams = spec.TypeParams.Items.IsEmpty ? string.Empty : "<" + string.Join(", ", spec.TypeParams.Items) + ">";
 
 			Line(sb, "\t/// <inheritdoc cref=\"" + spec.Cref + "\"/>");
-			Line(sb, "\t" + PaginationRemarks);
+			Line(sb, "\t" + (spec.Shape == OperatorShape.Project ? ProjectionRemarks : ReshapingRemarks));
 			Line(sb, "\tpublic static " + spec.ReturnType + " " + spec.Name + typeParams + "(");
 
 			var parameters = new List<string> { "this " + spec.ReceiverType + " " + spec.ReceiverName };
@@ -117,7 +120,12 @@ public sealed partial class PagedOperatorGenerator
 
 			Line(sb, " =>");
 
-			string wrap = spec.Shape == OperatorShape.WrapOrdered ? "WrapOrdered" : "Wrap";
+			string wrap = spec.Shape switch
+			{
+				OperatorShape.Project => "Project",
+				OperatorShape.WrapOrdered => "WrapOrdered",
+				_ => "Wrap",
+			};
 			string arguments = string.Join(", ", new[] { spec.ReceiverName }.Concat(spec.Params.Items.Select(static p => p.Name)));
 
 			Line(sb, "\t\tglobal::System.Linq.PagedOperators." + wrap + "(" + spec.ReceiverName + ",");

@@ -223,12 +223,12 @@ public sealed class WindowingExtensionsTests
 	}
 
 	[Fact]
-	public async Task Operators_ForwardTheSourcePaginationUnchanged()
+	public async Task Operators_DropTheTotal()
 	{
 		IAsyncPagedEnumerable<int> sums = new[] { 1, 2, 3, 4, 5 }.ToAsyncEnumerable().ToAsyncPagedEnumerable(5).WindowedSum(2, x => x);
 
 		Assert.Equal([3, 5, 7, 9], await sums.ToListAsync());
-		Assert.Equal(5, (await sums.GetPaginationAsync()).TotalCount);
+		Assert.Null((await sums.GetPaginationAsync()).TotalCount);
 	}
 
 	private sealed record Box(int Value);

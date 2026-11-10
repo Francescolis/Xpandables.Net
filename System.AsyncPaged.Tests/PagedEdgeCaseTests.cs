@@ -87,7 +87,7 @@ public sealed class PagedEdgeCaseTests
 			Assert.True(await enumerator.MoveNextAsync());
 		}
 
-		Assert.Equal((2, 2, (int?)10), (enumerator.Pagination.PageSize, enumerator.Pagination.CurrentPage, enumerator.Pagination.TotalCount));
+		Assert.Equal((2, 2, (int?)null), (enumerator.Pagination.PageSize, enumerator.Pagination.CurrentPage, enumerator.Pagination.TotalCount));
 	}
 
 	[Fact] // a Take inside a predicate is not the page: only the query's own chain is read and stripped
@@ -223,7 +223,7 @@ public sealed class PagedEdgeCaseTests
 
 		await using IAsyncPagedEnumerator<int> enumerator = ordered.ThenBy(x => -x).GetAsyncEnumerator();
 
-		Assert.Equal((2, 1, (int?)10), (enumerator.Pagination.PageSize, enumerator.Pagination.CurrentPage, enumerator.Pagination.TotalCount));
+		Assert.Equal((2, 1, (int?)null), (enumerator.Pagination.PageSize, enumerator.Pagination.CurrentPage, enumerator.Pagination.TotalCount));
 	}
 
 	[Fact] // the failure the enumeration meets first is reported to a later pagination read

@@ -193,7 +193,7 @@ internal static class Program
 		Require(ordered.Count == 2 && ordered[0] == "n3" && ordered[1] == "n2", "paged linq chain");
 
 		Pagination projectedPagination = await projected.GetPaginationAsync().ConfigureAwait(false);
-		Require(projectedPagination.TotalCount == 3, "paged linq pagination flow");
+		Require(projectedPagination.TotalCount is null && projectedPagination.ContinuationToken is null, "paged linq pagination flow (a filter drops the total)");
 
 		await paged.DisposeAsync().ConfigureAwait(false);
 

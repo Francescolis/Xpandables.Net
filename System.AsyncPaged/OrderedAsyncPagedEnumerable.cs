@@ -21,7 +21,8 @@ namespace System.Collections.Generic;
 
 /// <summary>
 /// An ordered paged sequence: a BCL <see cref="IOrderedAsyncEnumerable{TElement}"/> over a paged source, carrying
-/// that source's pagination and forwarding its disposal.
+/// that source's page size and current page (an ordering moves the items: the total and the continuation token are
+/// not carried) and forwarding its disposal.
 /// </summary>
 /// <remarks>
 /// Sorting is delegated to <see cref="AsyncEnumerable"/>: each key is computed once per element, the sort is
@@ -99,7 +100,7 @@ internal sealed class OrderedAsyncPagedEnumerable<TElement> : IOrderedAsyncPaged
 	/// <inheritdoc/>
 	public async Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default)
 	{
-		Pagination pagination = await _source.GetPaginationAsync(cancellationToken).ConfigureAwait(false);
+		Pagination pagination = System.Linq.PagedOperators.Reshaped(await _source.GetPaginationAsync(cancellationToken).ConfigureAwait(false));
 		Volatile.Write(ref _computed.Value, new StrongBox<Pagination>(pagination));
 		return pagination;
 	}
