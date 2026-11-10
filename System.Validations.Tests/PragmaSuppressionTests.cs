@@ -4,7 +4,7 @@ namespace System.Validations.Tests;
 
 /// <summary>
 /// A generator warning is suppressed by #pragma at its location: this project treats XVA001 as an error, so the build
-/// fails if the pragma below does not apply (generator locations used to be re-created outside the syntax tree).
+/// fails if the pragma below does not apply (the generator reports each location inside the syntax tree).
 /// </summary>
 public sealed class PragmaSuppressionTests
 {

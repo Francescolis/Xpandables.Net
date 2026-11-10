@@ -40,6 +40,8 @@ None of these libraries falls back to reflection.
   converters and the paged LINQ operators of Xpandables.AsyncPaged.
 - Build-time diagnostics for every shape the generated code cannot handle (`XCT`, `XDQ`, `XDR`, `XDV`, `XEC`, `XGN`,
   `XHG`, `XOJ`, `XPG`, `XRR`, `XSR` and `XVA` families), and a "Make partial" code fix for REST requests (`XRR005`).
+- `XVA004` (error): an `IRequiresValidation` type with no rule and no validator in its assembly, which would throw
+  `InvalidOperationException` at each validation.
 - Analyzers for the data queries: a discarded `DataQueryBuilder<T>` result (`XDQ004`, an error: any call returning
   the builder, including an extension, a helper, an awaited helper or `?.`), with an "Assign the result" code fix and
   Fix All, offered when the receiver at the root of the chain is an assignable local, field, settable property or
@@ -67,7 +69,6 @@ None of these libraries falls back to reflection.
 - `IValidationMessageProvider`: the messages of the failed attributes of generated validators, for localization.
 - `[ReplacesAttributeValidation]`: a hand-written validator that replaces the generated attribute validator of its type,
   so each rule is reported once.
-- Analyzer `XVA004` (error): an `IRequiresValidation` type with no rule and no validator in its assembly.
 - The specification pattern: `ISpecification<T>`, `Specification<T>`, factory methods and combinators.
 
 ### Xpandables.AsyncPaged

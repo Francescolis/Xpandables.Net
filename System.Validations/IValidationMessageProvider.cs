@@ -17,12 +17,15 @@
 namespace System.ComponentModel.DataAnnotations;
 
 /// <summary>
-/// Provides the messages of the generated attribute validators: register one (<c>services.AddSingleton&lt;
-/// IValidationMessageProvider, MyMessages&gt;()</c>) to localize the framework's messages, which .NET ships in English only.
+/// Provides the messages of the generated attribute validators: register one
+/// (<c>services.AddSingleton&lt;IValidationMessageProvider, MyMessages&gt;()</c>) to localize the framework's messages,
+/// which .NET ships in English only.
 /// </summary>
-/// <remarks>It is asked for each failed attribute that has no message of its own (<see cref="ValidationAttribute.ErrorMessage"/>
-/// and <see cref="ValidationAttribute.ErrorMessageResourceType"/> both <see langword="null"/>); an attribute with its own
-/// message keeps it; a custom attribute without them is asked too, even if it overrides <c>FormatErrorMessage</c> (return <see langword="null"/> to keep its own text). It is resolved from the <see cref="ValidationContext"/>'s services, the request's scope, on failure only.
+/// <remarks>It is asked for each failed attribute that has no message of its own
+/// (<see cref="ValidationAttribute.ErrorMessage"/> and <see cref="ValidationAttribute.ErrorMessageResourceType"/> both
+/// <see langword="null"/>); an attribute with its own message keeps it; a custom attribute without them is asked too,
+/// even if it overrides <c>FormatErrorMessage</c> (return <see langword="null"/> to keep its own text). It is resolved
+/// from the <see cref="ValidationContext"/>'s services, the request's scope, on failure only.
 /// An exception thrown by the provider propagates to the caller. Hand-written validators write their own messages.</remarks>
 public interface IValidationMessageProvider
 {

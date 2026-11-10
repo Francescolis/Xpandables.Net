@@ -102,8 +102,9 @@ var composite = new CompositeValidator<CreateUser>([new CreateUserValidator(user
 A type that implements `IRequiresValidation` and has **no** validator is a configuration error:
 `CompositeValidator<T>` (when it validates) and `GetRequiredValidator` throw `InvalidOperationException` naming the registration to add
 (`services.AddXValidator<T, TValidator>()` or the generated `AddX{Assembly}Validators()`), so a request is never let
-through unvalidated. `XVA004` reports it at compile time for a type of your project; the run-time
-`InvalidOperationException` stays for a type validated in another assembly whose validator was not registered.
+through unvalidated. `XVA004` reports it at compile time for a type of your project. The run-time
+`InvalidOperationException` applies when `AddX{Assembly}Validators()` of the type's own assembly is not called, when `XVA004`
+is suppressed, and for generic or inaccessible validated types.
 
 A validator marked `[ReplacesAttributeValidation]` replaces the generated attribute validator of its type: the attributes
 stay for OpenAPI and model metadata, the validator checks what they declare, and each rule is reported once. The
@@ -208,7 +209,7 @@ disabling the ids it raises; one marked `[Obsolete]` as an error cannot be refer
 | `XVA001` | Warning | A validator class or a validated type with rules is not accessible from the generated code (private nested, file-local), is `[Obsolete]` as an error, validates a type the generated code cannot reference, or (a validator) has no public constructor; it is not registered. |
 | `XVA002` | Warning | A validator class or a validated type with rules is generic; register its closed forms with `AddXValidator<T, TValidator>()`. |
 | `XVA003` | Error | An attribute cannot be rebuilt by the generated code (inaccessible constructor or type, an argument that cannot be written as C#); the type gets no attribute validator; not reported when the type's validator replaces attribute validation. |
-| `XVA004` | Error | A type implementing `IRequiresValidation` has no rule and no validator in its assembly (suppress it when its validator lives in another assembly or a custom `IValidatorProvider` resolves it). |
+| `XVA004` | Error | A concrete, non-generic, accessible class implementing `IRequiresValidation` has no usable rule (attributes on public readable instance properties or on the type, `IValidatableObject`) and no validator in its assembly (one marked `[ExcludeFromRegistration]` counts); an attribute on a positional record parameter needs `[property: …]`. Each validation of such a type throws `InvalidOperationException`. Suppress it when the validator lives in another assembly, a custom `IValidatorProvider` resolves it, or it is registered by hand in a form the generator cannot relate to the type (an open generic validator closed with `AddXValidator`, a validator of a base type or interface); project-wide with `<NoWarn>$(NoWarn);XVA004</NoWarn>` in the project or `dotnet_diagnostic.XVA004.severity = none` in `.editorconfig`. |
 | `XGN001` | Warning | A referenced assembly whose name maps to the same identifier already declares the registration class. |
 
 ---

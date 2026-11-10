@@ -281,7 +281,12 @@ DataAnnotations rules on public properties / the type / `IValidatableObject` get
 - **Positional record parameters: write `[property: Required]`**, else the attribute targets the parameter and is ignored.
 - The `ValidationContext` carries the request's scoped `IServiceProvider` → a custom attribute may call
   `validationContext.GetService(typeof(TimeProvider))`.
-- A type that is `IRequiresValidation` with **no** validator at all → `InvalidOperationException` (never silently passes).
+- A type that is `IRequiresValidation` with **no** validator at all → build error `XVA004` for a type of your project, else
+  `InvalidOperationException` (never silently passes).
+- `IValidationMessageProvider` (registered as a service) supplies the message of each failed attribute without a message
+  of its own, for localization.
+- `[ReplacesAttributeValidation]` on a validator class replaces the generated attribute validator of its type, so each
+  rule is reported once.
 
 **Custom attribute: age >= 18 by `TimeProvider`**
 
@@ -700,8 +705,8 @@ response (500).
 - `using System.Handlers.Generated;` or `AddX{Assembly}Handlers` won't resolve. The name follows the **assembly name**
   (`<AssemblyName>` / project file name), not the root namespace.
 - `IRequiresValidation` type with no attributes and no validator class in its assembly → build error `XVA004`. The
-  run-time `InvalidOperationException` remains for a validator in another assembly or a custom `IValidatorProvider`
-  that was not registered.
+  run-time `InvalidOperationException` applies when `AddX{Assembly}Validators()` of the type's own assembly is not
+  called, when `XVA004` is suppressed, and for generic or inaccessible validated types.
 - Record positional attributes: `[property: Required]`.
 - Endpoint validation needs `AddXResultEndpointValidator()` + `.WithXValidationSupport()`; mediator validation needs
   `HandlerBehaviors.Validation` + `UseXResultMiddleware()` (exception → 400).
