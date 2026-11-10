@@ -49,6 +49,6 @@ public sealed class ControllerResultMvcOptions : IConfigureOptions<MvcOptions>, 
 	{
 		ArgumentNullException.ThrowIfNull(options);
 
-		options.InvalidModelStateResponseFactory = static context => context.ModelState.ToBadRequestResult();
+		options.InvalidModelStateResponseFactory = static context => context.ModelState.ToBadRequestResult(context.HttpContext);
 	}
 }

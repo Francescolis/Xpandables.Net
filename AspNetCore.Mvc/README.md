@@ -50,7 +50,7 @@ as both `IConfigureOptions<MvcOptions>` and `IConfigureOptions<ApiBehaviorOption
 
 - `ControllerResultFilter` is added as a global filter with order `int.MinValue`. It is an
   `IAsyncAlwaysRunResultFilter`: it runs even when another filter short-circuits the action.
-- `InvalidModelStateResponseFactory` answers an invalid model with `BadRequestObjectResult(ModelState.ToResult())`,
+- `InvalidModelStateResponseFactory` answers an invalid model with a `BadRequestObjectResult` of the model state as a result,
   which the filter writes as problem details.
 
 ## Controller Result Filter
@@ -59,12 +59,14 @@ The filter acts on an `ObjectResult` whose value is a `Result` (what `ToActionRe
 return), and leaves any other action result alone:
 
 1. the registered `IResultHeaderWriter` (or the default `ResultHeaderWriter` when none is registered) writes the
-   status, the content type of a success with a value (when none is set), the `Location` of a success and the
-   result's headers — nothing is written once the response has started;
-2. a **failure** becomes an `ObjectResult` with the problem details and the result's status;
-3. a **success with a value** writes that value; the `ObjectResult`'s own status is kept when the action set one,
-   else the result's status is used;
-4. a **success without a value** becomes a `StatusCodeResult` with the result's status (no body).
+   status, the content type of a response with a body (when none is set), the `Location` of a 201 or a redirect and
+   the result's headers — nothing is written once the response has started;
+2. a **failure** (4xx, 5xx) becomes an `ObjectResult` with the problem details and the result's status; a 499 on a
+   request that was not aborted is a 500;
+3. a **success with a value**, whose status carries a body (a 2xx other than 204), writes that value with the
+   **result's status** (`Ok(Result.Created(order))` answers 201);
+4. **any other result** — a success without a value, a 204, a redirect, a 304 — becomes a `StatusCodeResult` with the
+   result's status (no body).
 
 The `Result` envelope itself is never serialized.
 
@@ -109,12 +111,16 @@ Result failure = ModelState.ToResult();                              // 400
 Result notFound = ModelState.ToResult(HttpStatusCode.NotFound);      // another status
 ModelStateDictionary state = result.ToModelStateDictionary();        // for a view
 ModelStateDictionary withException = result.ToModelStateDictionary(isDevelopment: true);
+Result withParserMessages = ModelState.ToResult(isDevelopment: true);  // keeps the input formatters' messages
 ```
 
-- `ModelState.ToResult(statusCode = 400)` returns a failed result with one error entry per key that has errors, in the
+- `ModelState.ToResult(statusCode = 400, isDevelopment = false)` returns a failed result with one error entry per key that has errors, in the
   model state's order. MVC's model level (the empty key) and System.Text.Json's root (`$`) both go under `$`; a JSON
   path stays as it is. An error without a message — a binding exception — or with a blank one gets MVC's own text,
-  "The input was not valid." (never the exception's message).
+  "The input was not valid." (never the exception's message). Outside development (`isDevelopment: false`, the default;
+  `[ApiController]`'s factory and `[ControllerResultValidationFilter]` read the request's environment), an error under a
+  JSON-path key — an input formatter's, whose message is the parser's (CLR types, positions) — gets the status detail as
+  message, as the minimal API path answers a binding failure.
 - `Result.ToModelStateDictionary(isDevelopment = false)` copies the result's non-blank error messages under their keys,
   and puts `$` back under the empty key, where a view's validation summary shows model-level errors. With
   `isDevelopment: true`, the result's exception is added under `exception`.

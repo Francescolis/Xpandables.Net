@@ -5,7 +5,7 @@
         public static System.Text.Json.JsonSerializerOptions GetMvcJsonSerializerOptions(this Microsoft.AspNetCore.Http.HttpContext context) { }
         public static Microsoft.AspNetCore.Mvc.IActionResult ToActionResult(this System.Results.Result result) { }
         public static Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary ToModelStateDictionary(this System.Results.Result result, bool isDevelopment = false) { }
-        public static System.Results.Result ToResult(this Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary modelState, System.Net.HttpStatusCode statusCode = 400) { }
+        public static System.Results.Result ToResult(this Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary modelState, System.Net.HttpStatusCode statusCode = 400, bool isDevelopment = false) { }
     }
 }
 namespace Microsoft.AspNetCore.Mvc
