@@ -329,6 +329,7 @@ its connection. `IRestClient.HttpClient` exposes the underlying client, owned by
 | With a retry policy, a retryable status (a `429` or `503`, for example) whose `Retry-After` reaches past the client's `Timeout` | That failure at once, its `Retry-After` in `Result.Headers`; not retried |
 | Any other exception during the exchange | Failure carrying the exception, with the status it maps to |
 | The caller's token was cancelled | Throws `OperationCanceledException` |
+| A read of a streamed or binary body waits longer than `ReadIdleTimeout` (30 s) for data | That read throws `TimeoutException` |
 | A misconfiguration (no JSON metadata or JSON serializer context, a composer or interceptor the container cannot build, a `Location` that disagrees with the request, several body interfaces, an invalid path, `Accept` or content type, no composer for its values, no response composer for the response, no `IRestAttributeBuilder`, no stream deserializer) | Throws `RestConfigurationException` |
 
 A failure raised by the client because the exchange did not complete (a timeout, a transport or pipeline
@@ -390,6 +391,7 @@ The response composer is chosen by the response and the request:
 Every response is read with `HttpCompletionOption.ResponseHeadersRead`. A text, JSON or error body, which its composer
 reads whole, is buffered once within `HttpClient.MaxResponseContentBufferSize`. A binary body is returned as a `Stream`
 read from the network, readable until the response is disposed; a streamed or paged body is read as it is enumerated.
+Each read of either waits at most `ReadIdleTimeout` for data, then throws `TimeoutException`.
 
 ---
 
@@ -700,6 +702,7 @@ A retried method (GET) of a named client that inherits a shared `Retry` shares t
 | Option | Default | Meaning |
 |--------|---------|---------|
 | `Timeout` | 30 s | Total budget of a send, every retry included (enforced by `RestClient`); positive and at most about 49.7 days, or `Timeout.InfiniteTimeSpan` (no budget of the client's own: set `HttpClient.Timeout` too); `ArgumentOutOfRangeException` otherwise; the `HttpClient.Timeout` (100 s by default) and a handler's `ConnectTimeout` still apply, with the same `408` |
+| `ReadIdleTimeout` | 30 s | Longest wait for data in one read of a streamed or binary body, which the caller reads after `SendAsync` returned (`TimeoutException`); positive, or `Timeout.InfiniteTimeSpan` for none |
 | `PerAttemptTimeout` | `null` | Timeout of one attempt, for every method; without it a retried method gets `AttemptTimeout` and the others the whole budget; must be shorter than `Timeout` for retries to be reachable |
 | `AttemptTimeout` | (computed) | `PerAttemptTimeout` when set to a positive value; otherwise `Timeout` divided by the attempts (`MaxRetryAttempts + 1` when `Retry` is set, else 1), never below 1 s; infinite when `Timeout` is infinite and `PerAttemptTimeout` is not set |
 | `Retry` | `null` | Retry policy; `null` disables it |

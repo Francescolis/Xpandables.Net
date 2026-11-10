@@ -61,6 +61,30 @@ public sealed class RestClientOptions
     } = TimeSpan.FromSeconds(30);
 
     /// <summary>
+    /// Gets or sets how long a read of a streamed or binary response body may wait for data before it fails with a
+    /// <see cref="TimeoutException"/>. Default is 30 seconds.
+    /// </summary>
+    /// <remarks>Such a body is read by the caller after <see cref="RestClient.SendAsync{TRestRequest}"/> returned, outside
+    /// <see cref="Timeout"/>: a server that stops sending would otherwise hold the read for ever. Each read restarts the
+    /// wait. <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> removes it.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The value is neither positive nor
+    /// <see cref="System.Threading.Timeout.InfiniteTimeSpan"/>, or longer than a timer waits (about 49.7 days).</exception>
+    public TimeSpan ReadIdleTimeout
+    {
+        get;
+        set
+        {
+            if (value != System.Threading.Timeout.InfiniteTimeSpan)
+            {
+                ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, TimeSpan.Zero);
+                ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxTimeout);
+            }
+
+            field = value;
+        }
+    } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// Gets or sets the timeout applied to each individual attempt.
     /// </summary>
     /// <remarks>
@@ -137,6 +161,7 @@ public sealed class RestClientOptions
     {
         Timeout = Timeout,
         PerAttemptTimeout = PerAttemptTimeout,
+        ReadIdleTimeout = ReadIdleTimeout,
         Retry = Retry?.Copy(),
         CircuitBreaker = CircuitBreaker?.Copy(),
         ForwardedResponseHeaders = ForwardedResponseHeaders,

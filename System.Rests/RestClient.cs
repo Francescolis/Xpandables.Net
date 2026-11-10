@@ -183,6 +183,12 @@ public partial class RestClient(
 						.LoadIntoBufferAsync(httpClient.MaxResponseContentBufferSize, timeoutCts.Token)
 						.ConfigureAwait(false);
 				}
+				else if (_options.ReadIdleTimeout != Timeout.InfiniteTimeSpan)
+				{
+					// Read by the caller after this method returns (a stream, a binary download): a read that waits longer
+					// than ReadIdleTimeout for data fails, rather than hanging on a server that stopped sending.
+					response.Content = new RestIdleTimeoutContent(response.Content, _options.ReadIdleTimeout, _timeProvider);
+				}
 
 				// Logged before composing, from the buffered body the composer then reads in full. Never for a
 				// streaming or binary response: reading it would consume the stream the caller is about to read.
