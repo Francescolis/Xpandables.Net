@@ -25,6 +25,7 @@ using System.Text;
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -218,11 +219,13 @@ public sealed class ResultHardeningTests
 		{
 			http.Response.Headers["X-Partial"] = "1";
 			http.Response.StatusCode = StatusCodes.Status201Created;
+			http.Response.Body.Write("partial,"u8);
 			return Result.Failure(HttpStatusCode.Conflict);
 		});
 
 		Assert.Equal(StatusCodes.Status409Conflict, context.Response.StatusCode);
 		Assert.False(context.Response.Headers.ContainsKey("X-Partial"));
+		Assert.StartsWith("{", await BodyAsync(context), StringComparison.Ordinal);
 	}
 
 	[Fact] // defect: the partial body and content type of the endpoint went out with the failure
@@ -244,6 +247,38 @@ public sealed class ResultHardeningTests
 		Assert.StartsWith("{", await BodyAsync(context), StringComparison.Ordinal);
 	}
 
+	[Fact] // a mapped redirect is written as the redirect, without what the endpoint set before
+	public async Task Middleware_MappedRedirect_DropsWhatTheEndpointSetBefore()
+	{
+		DefaultHttpContext context = Context(services => services.AddSingleton<IExceptionStatusMapper>(new StatusMapper()));
+
+		await MiddlewareAsync(context, async http =>
+		{
+			http.Response.Headers["X-Partial"] = "1";
+			http.Response.StatusCode = StatusCodes.Status201Created;
+			await http.Response.Body.WriteAsync("partial,"u8.ToArray());
+			throw new OrderMovedException();
+		});
+
+		Assert.Equal(StatusCodes.Status303SeeOther, context.Response.StatusCode);
+		Assert.False(context.Response.Headers.ContainsKey("X-Partial"));
+		Assert.Equal(string.Empty, await BodyAsync(context));
+	}
+
+	[Fact] // a started response cannot be cleared: what was sent stays and the writer does not throw
+	public async Task Filter_FailureOnAStartedResponse_LeavesTheResponseAsSent()
+	{
+		DefaultHttpContext context = Context();
+		context.Features.Set<IHttpResponseFeature>(new StartedResponseFeature());
+		context.Response.Headers["X-Sent"] = "1";
+
+		_ = await FilterAsync(context, _ => Result.Failure(HttpStatusCode.Conflict));
+
+		Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+		Assert.Equal("1", context.Response.Headers["X-Sent"]);
+		Assert.Equal(string.Empty, await BodyAsync(context));
+	}
+
 	private sealed class FixedMapper(HttpStatusCode statusCode) : IExceptionStatusMapper
 	{
 		public bool TryGetStatusCode(Exception exception, out HttpStatusCode mapped)
@@ -251,6 +286,11 @@ public sealed class ResultHardeningTests
 			mapped = statusCode;
 			return true;
 		}
+	}
+
+	private sealed class StartedResponseFeature : HttpResponseFeature
+	{
+		public override bool HasStarted => true;
 	}
 
 	private sealed class OrderMissingException : Exception;

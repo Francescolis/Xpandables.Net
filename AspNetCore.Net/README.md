@@ -126,7 +126,9 @@ response has not started (an exception thrown after that goes back to the host).
 registered `IExceptionStatusMapper` (System.Net) is consulted first, for every exception, and the status it gives wins
 (`services.AddSingleton<IExceptionStatusMapper, MyMapper>();`).
 Before an error is written, the response is cleared when it has not started: headers the endpoint set, its status
-and its buffered body are dropped.
+and its buffered body are dropped, together with any header an earlier middleware wrote directly. Headers added again
+when the response starts (`Response.OnStarting`, as the correlation header and the CORS headers of ASP.NET Core are)
+survive.
 
 | Exception | Answer |
 |-----------|--------|
