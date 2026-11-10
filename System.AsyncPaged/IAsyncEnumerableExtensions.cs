@@ -27,10 +27,10 @@ namespace System.Collections.Generic;
 public static class IAsyncEnumerableExtensions
 {
 	/// <summary>
-	/// Creates an asynchronous paged enumerable over the source whose pagination is the count of its items.
+	/// Creates an asynchronous paged enumerable over the source, whose total is unknown.
 	/// </summary>
-	/// <remarks>The pagination is computed on the first request by materializing the source:
-	/// <see cref="Pagination.FromTotalCount(int)"/> of the item count.</remarks>
+	/// <remarks>The source is streamed: the pagination is <see cref="Pagination.Empty"/>, and nothing is read to
+	/// count it. The <see cref="PaginationStrategy.ItemAware"/> strategy counts the items as they are read.</remarks>
 	/// <typeparam name="TSource">Source element type.</typeparam>
 	/// <param name="source">The source asynchronous sequence.</param>
 	/// <param name="strategy">The pagination strategy to apply.</param>

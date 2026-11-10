@@ -19,14 +19,14 @@ public sealed class AsyncPagedEnumerableTests
 	}
 
 	[Fact]
-	public async Task Create_FromAsyncEnumerable_GetPaginationAsyncReturnsCount()
+	public async Task Create_FromAsyncEnumerable_PaginationIsUnknown()
 	{
 		IAsyncEnumerable<int> source = AsyncEnumerable.Range(1, 5);
 		IAsyncPagedEnumerable<int> paged = AsyncPagedEnumerable.Create(source);
 
 		Pagination pagination = await paged.GetPaginationAsync();
 
-		Assert.Equal(5, pagination.TotalCount);
+		Assert.Equal(Pagination.Empty, pagination);
 		Assert.Equal(0, pagination.PageSize);
 		Assert.Equal(0, pagination.CurrentPage);
 	}
@@ -206,16 +206,6 @@ public sealed class AsyncPagedEnumerableTests
 		IAsyncPagedEnumerable<int> same = paged.WithStrategy(PaginationStrategy.Manual);
 
 		Assert.Same(paged, same);
-	}
-
-	[Fact]
-	public async Task GetPaginationAsync_BeforeEnumeration_ReturnsCorrectCount()
-	{
-		IAsyncEnumerable<int> source = AsyncEnumerable.Range(1, 7);
-		IAsyncPagedEnumerable<int> paged = AsyncPagedEnumerable.Create(source);
-
-		Pagination pagination = await paged.GetPaginationAsync();
-		Assert.Equal(7, pagination.TotalCount);
 	}
 
 	[Fact]

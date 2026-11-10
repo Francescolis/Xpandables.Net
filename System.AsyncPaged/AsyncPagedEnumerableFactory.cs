@@ -36,8 +36,8 @@ public static class AsyncPagedEnumerable
 	/// <typeparam name="T">The type of elements in the source sequence.</typeparam>
 	/// <param name="source">The asynchronous sequence of items to be paged.</param>
 	/// <param name="paginationFactory">An optional delegate that provides the pagination, called on the first pagination
-	/// request and again after a failed attempt. If not specified, the source is materialized and the pagination
-	/// reports its total only (<see cref="Pagination.FromTotalCount(int)"/>).</param>
+	/// request and again after a failed attempt. If not specified, the pagination is <see cref="Pagination.Empty"/>
+	/// (an unknown total) and the source is streamed.</param>
 	/// <param name="strategy">The pagination strategy to apply.</param>
 	/// <returns>An asynchronous paged enumerable that iterates over the items in the source sequence according to the specified
 	/// pagination strategy.</returns>

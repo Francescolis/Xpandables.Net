@@ -10,7 +10,7 @@ public sealed class MaterializationExtensionsTests
 	[Fact]
 	public async Task PrecomputePaginationAsync_PrecomputesMetadata()
 	{
-		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 10).ToAsyncPagedEnumerable();
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 10).ToAsyncPagedEnumerable(10);
 		IAsyncPagedEnumerable<int> precomputed = await source.PrecomputePaginationAsync();
 
 		Pagination pagination = await precomputed.GetPaginationAsync();
@@ -63,7 +63,7 @@ public sealed class MaterializationExtensionsTests
 	[Fact]
 	public async Task MaterializeAsync_WithPageSize_UsesCustomPagination()
 	{
-		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 10).ToAsyncPagedEnumerable();
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 10).ToAsyncPagedEnumerable(10);
 		IAsyncPagedEnumerable<int> materialized = await source.MaterializeAsync(3, 2);
 
 		Pagination pagination = await materialized.GetPaginationAsync();

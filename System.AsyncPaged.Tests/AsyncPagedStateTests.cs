@@ -25,73 +25,6 @@ namespace System.AsyncPaged.Tests;
 /// </remarks>
 public sealed class AsyncPagedStateTests
 {
-	[Fact]
-	public async Task GetPagination_ConcurrentCallers_EnumerateTheSourceOnce()
-	{
-		TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
-		var source = new GatedSource([1, 2, 3], gate.Task);
-		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(source);
-
-		// Every call is made from its own thread while the computation waits on the gate, so all 32 overlap: none
-		// can read a cached result. Nothing blocks a pool thread (that starved the tests running in parallel).
-		Task<Pagination>[] callers = new Task<Pagination>[32];
-		await Task.WhenAll(Enumerable.Range(0, 32).Select(i => Task.Run(() => { callers[i] = sut.GetPaginationAsync(); })));
-		await source.Started;
-		Assert.All(callers, caller => Assert.False(caller.IsCompleted));
-		gate.SetResult();
-
-		Pagination[] results = await Task.WhenAll(callers);
-
-		Assert.All(results, result => Assert.Equal(3, result.TotalCount));
-		Assert.Equal(1, source.Enumerations);
-	}
-
-	[Fact]
-	public async Task GetPagination_ThenEnumerate_EnumeratesTheSourceOnce()
-	{
-		var source = new GatedSource([1, 2, 3]);
-		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(source);
-
-		Pagination pagination = await sut.GetPaginationAsync();
-		List<int> items = await ReadAllAsync(sut);
-
-		Assert.Equal(3, pagination.TotalCount);
-		Assert.Equal([1, 2, 3], items);
-		Assert.Equal(1, source.Enumerations);
-	}
-
-	[Fact]
-	public async Task Enumerate_WhilePaginationIsPending_EnumeratesTheSourceOnce()
-	{
-		TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
-		var source = new GatedSource([1, 2, 3], gate.Task);
-		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(source);
-
-		Task<Pagination> pagination = sut.GetPaginationAsync();
-		await source.Started;
-
-		// The materialization holds the source's first MoveNextAsync: the enumeration starts while it is pending.
-		Task<List<int>> items = ReadAllAsync(sut);
-		gate.SetResult();
-
-		Assert.Equal([1, 2, 3], await items);
-		Assert.Equal(3, (await pagination).TotalCount);
-		Assert.Equal(1, source.Enumerations);
-	}
-
-	[Fact]
-	public async Task WithStrategy_View_SharesTheMaterializedItems()
-	{
-		var source = new GatedSource([1, 2, 3]);
-		IAsyncPagedEnumerable<int> view = AsyncPagedEnumerable.Create(source).WithStrategy(PaginationStrategy.ItemAware);
-
-		Pagination pagination = await view.GetPaginationAsync();
-		List<int> items = await ReadAllAsync(view);
-
-		Assert.Equal(3, pagination.TotalCount);
-		Assert.Equal([1, 2, 3], items);
-		Assert.Equal(1, source.Enumerations);
-	}
 
 	[Fact]
 	public async Task WithStrategy_DisposingTheViewAndTheOriginal_DisposesTheSourceOnce()
@@ -207,18 +140,56 @@ public sealed class AsyncPagedStateTests
 		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => joined);
 	}
 
-	[Fact] // deferred minor AP14 (owner: the total only): a sequence without a pagination factory has no pages
-	public async Task GetPagination_WithoutAFactory_ReportsTheTotalOnly()
+	[Fact] // a sequence without a pagination factory streams: its total is unknown, the source is not read to count it
+	public async Task GetPagination_WithoutAFactory_IsUnknown_AndDoesNotReadTheSource()
 	{
-		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(AsyncEnumerable.Range(0, 3));
+		var source = new GatedSource([1, 2, 3]);
+		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(source);
 
 		Pagination pagination = await sut.GetPaginationAsync();
 
-		Assert.Equal(3, pagination.TotalCount);
-		Assert.Equal(0, pagination.PageSize);
-		Assert.Equal(0, pagination.CurrentPage);
+		Assert.Equal(Pagination.Empty, pagination);
+		Assert.Equal(0, source.Enumerations);
+		Assert.Equal([1, 2, 3], await ReadAllAsync(sut));
+		Assert.Equal(1, source.Enumerations);
 	}
 
+	[Fact] // the defect: without a factory the whole source was read before the first item
+	public async Task WithoutAFactory_TheFirstItemArrivesBeforeTheSourceEnds()
+	{
+		TaskCompletionSource rest = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(FirstThenWait(rest.Task));
+
+		_ = await sut.GetPaginationAsync().WaitAsync(TimeSpan.FromSeconds(10));
+		await using IAsyncPagedEnumerator<int> enumerator = sut.GetAsyncEnumerator();
+
+		Assert.True(await enumerator.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+		Assert.Equal(1, enumerator.Current);
+		rest.SetResult();
+		Assert.True(await enumerator.MoveNextAsync());
+		Assert.False(await enumerator.MoveNextAsync());
+
+		static async IAsyncEnumerable<int> FirstThenWait(Task rest)
+		{
+			yield return 1;
+			await rest;
+			yield return 2;
+		}
+	}
+
+	[Fact] // the item-aware strategy still counts what it read
+	public async Task ItemAware_WithoutAFactory_CountsTheItemsRead()
+	{
+		await using IAsyncPagedEnumerator<int> enumerator = AsyncPagedEnumerable.Create(new GatedSource([1, 2, 3]))
+			.WithStrategy(PaginationStrategy.ItemAware)
+			.GetAsyncEnumerator();
+
+		while (await enumerator.MoveNextAsync())
+		{
+		}
+
+		Assert.Equal(3, enumerator.Pagination.TotalCount);
+	}
 	[Fact]
 	public async Task GetPagination_WithACancelledTokenBeforeComputing_ThrowsAndDoesNotStartTheComputation()
 	{

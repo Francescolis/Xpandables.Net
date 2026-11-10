@@ -21,7 +21,7 @@ public sealed class BclParityExtensionsTests
 	{
 		// The point of the whole exercise: these all bind to the paged overloads, so the
 		// assignment to IAsyncPagedEnumerable compiles and pagination survives the chain.
-		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(1, 6).ToAsyncPagedEnumerable();
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(1, 6).ToAsyncPagedEnumerable(6);
 
 		IAsyncPagedEnumerable<string> chained = source
 			.Where(x => x % 2 == 0)
@@ -88,7 +88,7 @@ public sealed class BclParityExtensionsTests
 	[Fact]
 	public async Task KeyedSetOperators_PreservePagination()
 	{
-		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 5).ToAsyncPagedEnumerable();
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 5).ToAsyncPagedEnumerable(5);
 		IAsyncEnumerable<int> other = AsyncEnumerable.Empty<int>();
 
 		Pagination pagination = await source.ExceptBy(other, x => x).GetPaginationAsync();

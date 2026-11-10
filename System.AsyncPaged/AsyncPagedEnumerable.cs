@@ -15,7 +15,6 @@
  *
 ********************************************************************************/
 
-using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 
 namespace System.Collections.Generic;
@@ -26,10 +25,8 @@ namespace System.Collections.Generic;
 /// <remarks>
 /// The pagination is computed by the first caller, under the lifetime of the instance, and shared by every caller
 /// and by every view returned by <see cref="WithStrategy"/>; a failed or cancelled computation is run again by the
-/// next caller. For a source created without a pagination
-/// factory the computation materializes the source; an enumeration that starts while it is in flight waits for it
-/// and yields the materialized items, so the source is enumerated once. Requesting the pagination after an
-/// enumeration of such a source has started enumerates the source again.
+/// next caller. A source created without a pagination factory is streamed: its pagination is
+/// <see cref="Pagination.Empty"/> (an unknown total) and nothing is buffered.
 /// </remarks>
 /// <typeparam name="T">The type of elements in the sequence.</typeparam>
 public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDisposable, IDisposable
@@ -46,7 +43,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// </remarks>
 	/// <param name="source">The asynchronous enumerable representing the data source. Cannot be <see langword="null"/>.</param>
 	/// <param name="paginationFactory">A factory function that creates <see cref="Pagination"/> metadata.
-	/// If null, the source is materialized and its count becomes the pagination.</param>
+	/// If null, the pagination is <see cref="Pagination.Empty"/>: the total is unknown and the source is streamed.</param>
 	/// <param name="strategy">The pagination strategy to apply.</param>
 	/// <param name="owner">An optional sequence this instance owns instead of <paramref name="source"/>. When set,
 	/// disposing this instance disposes <paramref name="owner"/> only: <paramref name="source"/> is then an operator's
@@ -60,9 +57,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	{
 		ArgumentNullException.ThrowIfNull(source);
 
-		_core = paginationFactory is null
-			? new Core(source, null, null, null, true, owner)
-			: new Core(source, null, paginationFactory, null, false, owner);
+		_core = new Core(source, null, paginationFactory, paginationFactory is null ? Pagination.Empty : null, owner);
 		_strategy = strategy;
 	}
 
@@ -74,7 +69,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	{
 		ArgumentNullException.ThrowIfNull(source);
 
-		_core = new Core(source, null, null, pagination, false, null);
+		_core = new Core(source, null, null, pagination, null);
 		_strategy = strategy;
 	}
 
@@ -104,7 +99,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 		Func<CancellationToken, ValueTask<Pagination>> factory =
 			paginationFactory ?? QueryablePaginationFactory(query, cursorOptions, totalCountAsync);
-		_core = new Core(null, query, factory, null, false, null);
+		_core = new Core(null, query, factory, null, null);
 		_strategy = strategy;
 	}
 
@@ -139,8 +134,6 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		{
 			// A query that is asynchronous itself (EF Core) is read asynchronously, with the token.
 			{ Queryable: { } query } => (query as IAsyncEnumerable<T> ?? query.ToAsyncEnumerable()).GetAsyncEnumerator(cancellationToken),
-			{ Materializes: true } when state is { IsFaulted: false, IsCanceled: false } =>
-				EnumerateMaterializedAsync(state, cancellationToken).GetAsyncEnumerator(cancellationToken),
 			_ => _core.Source!.GetAsyncEnumerator(cancellationToken)
 		};
 
@@ -209,20 +202,6 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// wait never ends either, so neither call ever does.</remarks>
 	public ValueTask DisposeAsync() => _core.DisposeAsync();
 
-	// Without a pagination factory, the sequence knows its total only: it was not read in pages.
-	private static State Materialized(List<T> items) => new(Pagination.FromTotalCount(items.Count), items);
-
-	private static async IAsyncEnumerable<T> EnumerateMaterializedAsync(
-		Task<State> state,
-		[EnumeratorCancellation] CancellationToken cancellationToken)
-	{
-		State completed = await state.WaitAsync(cancellationToken).ConfigureAwait(false);
-		foreach (T item in completed.Items!)
-		{
-			yield return item;
-		}
-	}
-
 	private static Func<CancellationToken, ValueTask<Pagination>> QueryablePaginationFactory(
 		IQueryable<T> queryable,
 		CursorOptions<T>? cursorOptions,
@@ -266,8 +245,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		};
 	}
 
-	// Items is set only when the source was materialized to count it.
-	private sealed record State(Pagination Pagination, List<T>? Items);
+	// The computed pagination, published as one task shared by every caller.
+	private sealed record State(Pagination Pagination);
 
 	/// <summary>
 	/// The state shared by an instance and the views returned by <see cref="WithStrategy"/>.
@@ -278,7 +257,6 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		IQueryable<T>? queryable,
 		Func<CancellationToken, ValueTask<Pagination>>? paginationFactory,
 		Pagination? knownPagination,
-		bool materializes,
 		IAsyncDisposable? owner) : IAsyncDisposable, IDisposable
 	{
 		// Created by the first computation: a sequence whose pagination is never computed needs no lifetime.
@@ -290,8 +268,6 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		public IAsyncEnumerable<T>? Source => source;
 
 		public IQueryable<T>? Queryable => queryable;
-
-		public bool Materializes => materializes;
 
 		public bool IsDisposed => Volatile.Read(ref _disposal) is not null;
 
@@ -577,9 +553,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		}
 
 		// Runs synchronously until the first incomplete await, and turns a synchronous throw into a faulted task.
-		private async ValueTask<State> ComputeAsync(CancellationToken lifetime) => materializes
-			? Materialized(await source!.ToListAsync(lifetime).ConfigureAwait(false))
-			: new State(await paginationFactory!(lifetime).ConfigureAwait(false), null);
+		private async ValueTask<State> ComputeAsync(CancellationToken lifetime) =>
+			new(await paginationFactory!(lifetime).ConfigureAwait(false));
 
 		[Diagnostics.CodeAnalysis.SuppressMessage(
 			"Reliability",

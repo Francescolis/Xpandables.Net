@@ -111,7 +111,7 @@ public sealed class ProjectionExtensionsTests
 	[Fact]
 	public async Task Select_PreservesPaginationMetadata()
 	{
-		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 7).ToAsyncPagedEnumerable();
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 7).ToAsyncPagedEnumerable(7);
 		IAsyncPagedEnumerable<string> projected = source.Select(x => x.ToString());
 
 		Pagination pagination = await projected.GetPaginationAsync();

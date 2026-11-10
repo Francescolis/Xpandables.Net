@@ -299,7 +299,7 @@ public sealed class PaginationExtensionsTests
 	[Fact]
 	public async Task Take_PreservesPaginationMetadata()
 	{
-		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 10).ToAsyncPagedEnumerable();
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 10).ToAsyncPagedEnumerable(10);
 		IAsyncPagedEnumerable<int> taken = source.Take(3);
 
 		Pagination pagination = await taken.GetPaginationAsync();

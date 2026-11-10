@@ -138,8 +138,8 @@ required on read, names read case-insensitively. The paged JSON APIs below do no
 | `source.ToAsyncPagedEnumerable(pagination)` | The given value | `Manual` |
 | `source.ToAsyncPagedEnumerable(totalCount)` | `Pagination.FromTotalCount(totalCount)`; a negative total throws `ArgumentOutOfRangeException` | `Manual` |
 | `source.ToAsyncPagedEnumerable(paginationFactory, strategy)` | The factory's result | `Manual` |
-| `source.ToAsyncPagedEnumerable(strategy)` | Counted by materializing the source (see below) | `Manual` |
-| `AsyncPagedEnumerable.Create(source, paginationFactory?, strategy)` | The factory's result, or counted by materialization | `Manual` |
+| `source.ToAsyncPagedEnumerable(strategy)` | `Pagination.Empty`: an unknown total, the source streamed (see below) | `Manual` |
+| `AsyncPagedEnumerable.Create(source, paginationFactory?, strategy)` | The factory's result, or `Pagination.Empty` | `Manual` |
 | `AsyncPagedEnumerable.Create(query, cursorOptions?, paginationFactory?, strategy)` | The factory's result, or derived from the query ([IQueryable](#-iqueryable-integration)) | `Manual` |
 | `AsyncPagedEnumerable.Create(query, totalCountAsync, cursorOptions?, strategy)` | Derived from the query, counted asynchronously | `Manual` |
 | `query.ToAsyncPagedEnumerable(strategy, cursorOptions)` / `query.ToAsyncPagedEnumerable(paginationFactory, strategy, cursorOptions)` | As `AsyncPagedEnumerable.Create(query, …)` | `Manual` |
@@ -156,10 +156,9 @@ Every entry point throws `ArgumentNullException` for a `null` source, query or f
 - **Under the sequence's lifetime.** The shared computation is cancelled when the sequence is disposed; each caller
   only observes its own token while waiting. An already computed pagination is returned even when the caller's token
   is cancelled. After disposal, `GetPaginationAsync` throws `ObjectDisposedException`.
-- **Without a pagination factory**, the source is materialized to count it, and the pagination is
-  `Pagination.FromTotalCount(count)`. An enumeration started while that count is in flight, or after it completed,
-  waits for it and yields the materialized items, so the source is read once. Requesting the pagination *after* an
-  enumeration of such a source has started reads the source a second time.
+- **Without a pagination factory**, an `IAsyncEnumerable<T>` source is streamed: its pagination is `Pagination.Empty`
+  (an unknown total), nothing is read to count it and nothing is buffered. The `ItemAware` strategy counts the items as
+  they are read; `MaterializeAsync` reads them into memory when a count is needed up front.
 - **The enumerator takes a snapshot.** `GetAsyncEnumerator` copies the pagination computed so far (or
   `Pagination.Empty` when it is not computed yet); the enumerator does not observe a later computation. Call
   `GetPaginationAsync` (or `PrecomputePaginationAsync`) before enumerating when the enumerator's `Pagination` matters.

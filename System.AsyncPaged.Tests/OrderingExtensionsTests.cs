@@ -111,7 +111,7 @@ public sealed class OrderingExtensionsTests
 	[Fact]
 	public async Task OrderBy_PreservesPaginationMetadata()
 	{
-		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 7).ToAsyncPagedEnumerable();
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 7).ToAsyncPagedEnumerable(7);
 
 		Pagination pagination = await source.OrderBy(x => x).ThenByDescending(x => x).GetPaginationAsync();
 
