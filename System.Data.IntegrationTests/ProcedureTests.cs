@@ -157,10 +157,12 @@ public sealed class SqlServerProcedureTests(SqlServerFixture db) : ProcedureTest
 				await savepoint.RollbackAsync();
 			}
 
+			// The transaction stays usable after the rollback to the savepoint.
+			await repository.ExecuteAsync(DataCommand.Procedure("dbo.XpAddNote", new SqlParameter { Name = "id", Value = 3 }));
 			await transaction.CommitAsync();
 		}
 
-		Assert.Equal([1], await repository.QueryRawAsync<int>("SELECT [Id] FROM [XpNotes]").ToListAsync());
+		Assert.Equal([1, 3], await repository.QueryRawAsync<int>("SELECT [Id] FROM [XpNotes] ORDER BY [Id]").ToListAsync());
 	}
 
 	[Fact]
@@ -280,10 +282,13 @@ public sealed class PostgreSqlProcedureTests(PostgreSqlFixture db) : ProcedureTe
 				await savepoint.RollbackAsync();
 			}
 
+			// The transaction stays usable after the rollback to the savepoint.
+			await session.Marks.ExecuteAsync(DataCommand.Procedure("xp_mark", new SqlParameter { Name = "id", Value = 3 }));
 			await transaction.CommitAsync();
 		}
 
-		Assert.Equal(1, await session.CountAsync());
+		Assert.Equal(2, await session.CountAsync());
+		Assert.Equal([1, 3], await session.Marks.QueryRawAsync<int>("SELECT \"Id\" FROM \"Marks\" ORDER BY \"Id\"").ToListAsync());
 	}
 }
 
