@@ -26,7 +26,7 @@ namespace System.Data;
 /// value fails to convert.</remarks>
 public sealed class DataCommand
 {
-	private DataCommand(string commandText, CommandType commandType, SqlParameter[] parameters, bool hasOutputs)
+	private DataCommand(string commandText, CommandType commandType, IReadOnlyList<SqlParameter> parameters, bool hasOutputs)
 	{
 		CommandText = commandText;
 		CommandType = commandType;
@@ -76,7 +76,13 @@ public sealed class DataCommand
 		bool outputs = false;
 		foreach (SqlParameter parameter in list)
 		{
+			ArgumentException.ThrowIfNullOrWhiteSpace(parameter.Name, nameof(parameters));
 			string name = Bare(parameter.Name);
+			if (name.Length == 0)
+			{
+				throw new ArgumentException($"The parameter name '{parameter.Name}' is only a prefix.", nameof(parameters));
+			}
+
 			if (!names.Add(name))
 			{
 				throw new ArgumentException($"The parameter '{name}' is given twice: output values are read back by name.", nameof(parameters));
@@ -104,6 +110,6 @@ public sealed class DataCommand
 			}
 		}
 
-		return new DataCommand(text, commandType, list, outputs);
+		return new DataCommand(text, commandType, Array.AsReadOnly(list), outputs);
 	}
 }

@@ -62,4 +62,38 @@ public sealed class DataCommandTests
 		Assert.Equal(CommandType.Text, command.CommandType);
 		_ = Assert.Single(command.Parameters);
 	}
+
+	[Fact]
+	public void InputOutputWithoutValueOrType_Throws() =>
+		Assert.Throws<ArgumentException>(() => DataCommand.Procedure("p",
+			new SqlParameter { Name = "n", Direction = ParameterDirection.InputOutput }));
+
+	[Fact]
+	public void Configure_ExemptsAnOutputFromType() =>
+		Assert.Equal(CommandType.StoredProcedure, DataCommand.Procedure("p",
+			new SqlParameter { Name = "c", Direction = ParameterDirection.Output, Configure = static _ => { } }).CommandType);
+
+	[Fact]
+	public void NullParameters_Throw() =>
+		Assert.Throws<ArgumentNullException>(() => DataCommand.Text("SELECT 1", (IEnumerable<SqlParameter>)null!));
+
+	[Fact]
+	public void NoParameters_IsFine() =>
+		Assert.Empty(DataCommand.Text("SELECT 1").Parameters);
+
+	[Fact]
+	public void Text_DuplicateNames_Throw() =>
+		Assert.Throws<ArgumentException>(() => DataCommand.Text("SELECT @a",
+			new SqlParameter { Name = "a", Value = 1 }, new SqlParameter { Name = ":A", Value = 2 }));
+
+	[Fact]
+	public void NamelessParameters_Throw()
+	{
+		Assert.ThrowsAny<ArgumentException>(() => DataCommand.Text("SELECT 1", default(SqlParameter)));
+		Assert.Throws<ArgumentException>(() => DataCommand.Text("SELECT 1", new SqlParameter { Name = "@" }));
+	}
+
+	[Fact]
+	public void Parameters_AreReadOnly() =>
+		Assert.False(DataCommand.Text("SELECT @a", new SqlParameter { Name = "a" }).Parameters is SqlParameter[]);
 }
