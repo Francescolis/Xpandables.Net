@@ -56,7 +56,18 @@ public sealed class AsyncPagedEndpointFilter<TResult> : IEndpointFilter
 			return result;
 		}
 
-		IJsonSerializerContext jsonSerializerContext = context.HttpContext.RequestServices.GetRequiredService<IJsonSerializerContext>();
+		IJsonSerializerContext jsonSerializerContext;
+		try
+		{
+			jsonSerializerContext = context.HttpContext.RequestServices.GetRequiredService<IJsonSerializerContext>();
+		}
+		catch
+		{
+			// The sequence will never be streamed: release what it owns (a reader, a response body) before failing.
+			await paged.DisposeAsync().ConfigureAwait(false);
+			throw;
+		}
+
 		return new AsyncPagedResult<TResult>(paged, jsonSerializerContext);
 	}
 }

@@ -86,11 +86,14 @@ await result.ExecuteAsync(httpContext);
 2. resolves `JsonTypeInfo<TResult>` from the `IJsonSerializerContext` (`InvalidOperationException` when the context
    has no metadata for `TResult`: answered 500 and rethrown, like a serialization failure, and the sequence is
    disposed);
-3. serializes with `JsonSerializer.SerializeAsyncPaged` to `Response.BodyWriter`, observing
+3. computes the pagination; when it has a continuation token, sets `Link: <url>; rel="next"`, the request's absolute
+   URL with the token parameter replaced (`continuationToken`, or `AsyncPagedLinkOptions.ContinuationTokenParameter`
+   through `services.Configure<AsyncPagedLinkOptions>(…)`), the other parameters kept;
+4. serializes with `JsonSerializer.SerializeAsyncPaged` to `Response.BodyWriter`, observing
    `HttpContext.RequestAborted`: the pagination is computed first, then the items are written and flushed every 16 KB
    and whenever the sequence waits (see Xpandables.AsyncPaged, "JSON Serialization"), so the client receives items while the sequence is still being
    read; if the client goes away, serialization stops at the next flush;
-4. disposes the sequence once serialization ends, successfully or not — an `IResult` has no other disposal hook, and
+5. disposes the sequence once serialization ends, successfully or not — an `IResult` has no other disposal hook, and
    the sequence commonly owns a database reader, an HTTP response or a `PipeReader`.
 
 The item type's own JSON metadata applies to the items; the `pagination` object is written without metadata, its four
@@ -116,7 +119,11 @@ app.MapGet("/api/orders", (IOrderQueries orders, CancellationToken ct) =>
 After the endpoint runs, `AsyncPagedEndpointFilter<TResult>` replaces its result when it is an
 `IAsyncPagedEnumerable<TResult>` with an `AsyncPagedResult<TResult>` built from the `IJsonSerializerContext` resolved from the request services
 (`InvalidOperationException` when none is registered). Any other result, including `null` and a paged sequence of
-another item type, passes through unchanged.
+another item type, passes through unchanged. When the filter cannot build the streaming result (no
+`IJsonSerializerContext`), it disposes the sequence before the exception leaves.
+
+`WithXAsyncPagedSupport` also declares the response to OpenAPI: `200`, `application/json`,
+`AsyncPagedEnvelope<TResult>` (`pagination` and `items`).
 
 ### Registration overloads
 
@@ -182,6 +189,7 @@ endpoints, and a missing one fails every endpoint of the application.
 ```csharp
 [JsonSerializable(typeof(Order))]
 [JsonSerializable(typeof(IAsyncPagedEnumerable<Order>))]
+[JsonSerializable(typeof(AsyncPagedEnvelope<Order>))] // for OpenAPI document generation
 internal sealed partial class AppJsonContext : JsonSerializerContext;
 ```
 
@@ -198,7 +206,7 @@ goes (every 16 KB, and whenever the sequence waits), so the response starts befo
   reader, has started the response by then), taking back the content type the result set and keeping the headers
   set before it (a correlation id), and the exception is rethrown, reaching `ResultMiddleware`
   (`UseXResultMiddleware`, Xpandables.AspNetCore.Net), which answers with the status it maps the exception to and the
-  problem details;
+  problem details; the `Link` header is removed;
 - a failure after it aborts the connection: the client sees a broken response, never a truncated page that looks
   complete;
 - once the client has aborted the request (`HttpContext.RequestAborted` is cancelled), any exception passes through
@@ -212,7 +220,7 @@ In every case the sequence is disposed before the exception leaves `ExecuteAsync
 
 | Namespace | Types |
 |-----------|-------|
-| `Microsoft.AspNetCore.Http` | `AsyncPagedResult<TResult>`, `AsyncPagedExtensions`, `AsyncPagedEndpointFilter<TResult>` |
+| `Microsoft.AspNetCore.Http` | `AsyncPagedResult<TResult>`, `AsyncPagedExtensions`, `AsyncPagedEndpointFilter<TResult>`, `AsyncPagedLinkOptions`, `AsyncPagedEnvelope<TResult>` |
 | `Microsoft.Extensions.DependencyInjection` | `AsyncPagedEndpointExtensions` (`WithXAsyncPagedSupport`), `AsyncPagedServiceCollectionExtensions` (`AddXAsyncPaged`) |
 
 ---
