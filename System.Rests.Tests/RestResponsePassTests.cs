@@ -114,6 +114,42 @@ public sealed class RestResponsePassTests
 		Assert.False(response.Result.Headers.ContainsKey("X-One"));
 	}
 
+	[Fact] // C8: a name in ForwardedResponseHeaders matches a received header whatever its case
+	public async Task ForwardedResponseHeaders_MatchTheNameIgnoringCase()
+	{
+		using ServiceProvider services = Services();
+		using HttpResponseMessage message = await BufferedAsync("""{"Id":42}""", "application/json");
+		RestResponseContext context = new()
+		{
+			Message = message,
+			Request = new RowRequest(),
+			Services = services,
+			Options = new RestClientOptions { ForwardedResponseHeaders = ["x-id"] },
+		};
+
+		using RestResponse response = await new RestResponseFactory().CreateResponseAsync(context);
+
+		Assert.Equal("1,2", response.Result.Headers["x-id"]!.Values.ToString());
+	}
+
+	[Fact] // C8: a content header named in ForwardedResponseHeaders travels with the result too
+	public async Task ForwardedResponseHeaders_IncludeAContentHeaderByName()
+	{
+		using ServiceProvider services = Services();
+		using HttpResponseMessage message = await BufferedAsync("""{"Id":42}""", "application/json");
+		RestResponseContext context = new()
+		{
+			Message = message,
+			Request = new RowRequest(),
+			Services = services,
+			Options = new RestClientOptions { ForwardedResponseHeaders = ["Content-Type"] },
+		};
+
+		using RestResponse response = await new RestResponseFactory().CreateResponseAsync(context);
+
+		Assert.Equal("application/json; charset=utf-8", response.Result.Headers["Content-Type"]!.Values.ToString());
+	}
+
 	[Theory]
 	[InlineData("application/octet-stream", true)]
 	[InlineData("image/png", true)]

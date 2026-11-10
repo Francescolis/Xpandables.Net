@@ -373,7 +373,7 @@ converted response. A value that `ToRestResponse<T>` does not carry over (it is 
 `Result.Headers` receives the headers a caller acts on — `Location`, `Retry-After`, `ETag`, `Last-Modified`,
 `Content-Language`, `Content-Disposition`, `WWW-Authenticate`, `Link` — and those named in
 `RestClientOptions.ForwardedResponseHeaders`: a result's headers can be written to the application's own HTTP response,
-and upstream headers (`Set-Cookie`, internal routing headers) must not travel that far. Every header received stays on
+and upstream headers (`Set-Cookie`, internal routing headers) must not travel that far. The response headers, not the content headers, stay on
 `RestResponse.Headers`.
 
 The response composer is chosen by the response and the request:

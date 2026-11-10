@@ -127,8 +127,9 @@ public abstract class Response : Disposable
 	/// Gets every header of the HTTP response, as received; <see langword="null"/> for a failure the client raised
 	/// (nothing was received).
 	/// </summary>
-	/// <remarks>The result's headers hold only those meant to travel with it
-	/// (<see cref="RestClientOptions.ForwardedResponseHeaders"/>); the content headers are on the content.</remarks>
+	/// <remarks>The live header collection of the received message, still readable after the response is disposed; the
+	/// content headers are not included (they are on the content). The result's headers hold only those meant to travel with it
+	/// (<see cref="RestClientOptions.ForwardedResponseHeaders"/>).</remarks>
 	public HttpResponseHeaders? Headers { get; init; }
 
 	/// <summary>

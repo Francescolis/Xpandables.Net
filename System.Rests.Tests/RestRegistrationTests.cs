@@ -45,6 +45,19 @@ public sealed class RestRegistrationTests
 		Assert.Equal(TimeSpan.FromSeconds(60), billing.Timeout);
 	}
 
+	[Fact] // C8: a named client starts from the shared options, ForwardedResponseHeaders included (RestClientOptions.Copy)
+	public void NamedClient_KeepsTheSharedForwardedResponseHeaders()
+	{
+		var services = new ServiceCollection();
+		services.Configure<RestClientOptions>(options => options.ForwardedResponseHeaders = ["X-Id"]);
+		services.AddXRestClient("billing", (_, http) => http.BaseAddress = new Uri("http://billing/"));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		RestClientOptions billing = provider.GetRequiredService<IOptionsMonitor<RestClientOptions>>().Get("billing");
+
+		Assert.Equal("X-Id", Assert.Single(billing.ForwardedResponseHeaders));
+	}
+
 	[Fact]
 	public void NamedConfiguration_OverridesTheSharedOne_AndStaysWithItsName()
 	{
