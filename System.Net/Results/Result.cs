@@ -372,10 +372,11 @@ public class Result<TValue> : Result, IEquatable<Result<TValue>>
 		init => base.Value = value;
 	}
 
-	/// <summary>Implicitly wraps a value into a successful Result.</summary>
-	[SuppressMessage("Design", "CA2225", Justification = "Use Result.Success(value) as the named alternative.")]
+	/// <summary>Implicitly wraps a value into a result: a success (200) carrying it, or, for <see langword="null"/>, a
+	/// not-found failure (404, <see cref="Result.NotFound{TValue}()"/>).</summary>
+	[SuppressMessage("Design", "CA2225", Justification = "Use Result.Success(value) or Result.NotFound<TValue>() as the named alternatives.")]
 	public static implicit operator Result<TValue>(TValue? value) =>
-		Result.Success(value);
+		value is null ? Result.NotFound<TValue>() : Result.Success(value);
 
 	/// <summary>Determines whether the specified Result{TValue} is equal to the current Result{TValue} (IEquatable implementation).</summary>
 	/// <remarks>As <see cref="Result.Equals(Result?)"/>: the same type, and the values compared with

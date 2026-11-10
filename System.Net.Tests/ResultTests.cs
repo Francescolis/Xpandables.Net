@@ -43,15 +43,6 @@ public sealed class ResultTests
 	}
 
 	[Fact]
-	public void ImplicitOperator_FromNullValue_ReturnsSuccessWithDefault()
-	{
-		Result<string> result = (string?)null;
-
-		Assert.True(result.IsSuccess);
-		Assert.Null(result.Value);
-	}
-
-	[Fact]
 	public void ExplicitFailure_FromException_ReturnsFailure()
 	{
 		var ex = new InvalidOperationException("fail");

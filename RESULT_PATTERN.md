@@ -66,7 +66,7 @@ public class Result<TValue> : Result, IEquatable<Result<TValue>>
 {
 	public new TValue Value { get; init; }   // default when no value of type TValue is set: read as maybe null
 
-	public static implicit operator Result<TValue>(TValue? value);   // Result.Success(value)
+	public static implicit operator Result<TValue>(TValue? value);   // a value: Result.Success(value); null: Result.NotFound<TValue>()
 }
 ```
 
@@ -117,7 +117,7 @@ Result<int> intResult = Result.Success(42);
 Result<string> stringResult = Result.Success("value", HttpStatusCode.OK);
 Result<Product> createdProduct = Result.Created(product);
 
-// Using implicit conversion (a value is a success)
+// Using implicit conversion (a value is a success, null a 404)
 Result<int> fromInt = 42;
 Result<string> fromText = "text";
 ```

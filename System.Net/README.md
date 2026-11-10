@@ -312,13 +312,14 @@ Result<OrderSummary> summary =
 
 ### Implicit Conversion
 
-A value converts implicitly to a successful `Result<TValue>` (`Result.Success(value)` is the named alternative):
+A value converts implicitly to a `Result<TValue>`: a value is a success carrying it (`Result.Success(value)`), `null`
+is a 404 failure without a value (`Result.NotFound<TValue>()`). An explicit `Result.Success<TValue>(null)` is a success
+without a value, as is `Result.NoContent<TValue>()`, which carries none.
 
 ```csharp
-Result<User> result = new User { Id = 1, Name = "Alice" };
+Result<User> result = new User { Id = 1, Name = "Alice" };   // 200
+Result<User> missing = repository.Find(42);                  // 404 when Find returns null
 ```
-
-Failures are always built explicitly.
 
 ### Try / TryAsync
 
