@@ -17,6 +17,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Http.Headers;
 using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -49,11 +50,13 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 	/// message that is sent. Composers then fill it. If an interceptor or a composer fails, the message and any content
 	/// already attached to it are disposed.</para>
 	/// </remarks>
-	/// <exception cref="ArgumentException">The context carries no <see cref="RestRequestContext.Services"/>.</exception>
+	/// <exception cref="ArgumentException">The context carries no <see cref="RestRequestContext.Services"/>, or a path
+	/// value is null, empty, "." or "..".</exception>
 	/// <exception cref="RestConfigurationException">The request's <see cref="RestAttribute.Location"/> or
 	/// <see cref="RestAttribute.BodyFormat"/> disagrees with the interfaces it implements, it implements several body
 	/// interfaces, its path is not a valid URI, it has parts to send that no registered composer handles, or a composer or
 	/// interceptor cannot be built by the container (no JSON serializer context, for example).</exception>
+	/// <exception cref="InvalidOperationException">The composed path still holds a <c>{placeholder}</c>.</exception>
 	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
 		Justification = "The message is returned to the caller inside the RestRequest, which disposes it; it is disposed here on every failure path.")]
 	public async ValueTask<RestRequest> CreateRequestAsync(
@@ -162,6 +165,16 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 
 	private static HttpRequestMessage FinalizeHttpRequestMessage(RestRequestContext context)
 	{
+		// A placeholder no value replaced would be sent as it is, to a resource the server does not have.
+		if (context.Message.RequestUri?.OriginalString is { } uri
+			&& uri.Contains('{', StringComparison.Ordinal)
+			&& Placeholder().Match(uri) is { Success: true } placeholder)
+		{
+			throw new InvalidOperationException(
+				$"The path of the request '{context.Request.GetType().Name}' still holds the placeholder {placeholder.Value}: " +
+				"give it a value (IRestPathString, WithPathParameter) or remove it from the path.");
+		}
+
 		if (context.Message.Content is { } content && !content.Headers.NonValidated.Contains(RestRequestPlan.ContentTypeHeader))
 		{
 			RequestBuilders.RestComposition.SetContentType(context, content, addCharSet: false);
@@ -227,6 +240,10 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 
 	[LoggerMessage(EventId = 6, Level = LogLevel.Debug, Message = "Request {RequestName} short-circuited by interceptor {InterceptorType}")]
 	private static partial void LogInterceptorShortCircuit(ILogger logger, string requestName, string interceptorType);
+
+	// A {placeholder} of a path: a name between braces, without a brace or a slash in it.
+	[GeneratedRegex(@"\{[^{}/]+\}", RegexOptions.CultureInvariant)]
+	private static partial Regex Placeholder();
 }
 
 /// <summary>

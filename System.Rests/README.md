@@ -183,7 +183,7 @@ All attributes derive from `RestAttribute`, take the path in their constructor, 
 
 | Interface | Member | Location / BodyFormat | Sent as |
 |-----------|--------|-----------------------|---------|
-| `IRestPathString` | `IDictionary<string, string> GetPathString()` | `Path` | Each `{key}` of the path (case-insensitive) replaced by its percent-encoded value |
+| `IRestPathString` | `IDictionary<string, string> GetPathString()` | `Path` | Each `{key}` of the path (case-insensitive) replaced by its percent-encoded value; a null, empty, `.` or `..` value throws `ArgumentException` (it would join or remove a segment) |
 | `IRestQueryString` | `IDictionary<string, string?>? GetQueryString()` | `Query` | Appended to the path (after an existing query, before a fragment), URL-encoded; null values omitted |
 | `IRestHeader` | `IReadOnlyCollection<ElementEntry> GetHeaders()`, `string? GetHeaderModelName()` | `Header` | Request headers (see below) |
 | `IRestCookie` | `IDictionary<string, object?> GetCookieHeaderValue()` | `Cookie` | One `Cookie` header, `name=value; …`, values percent-encoded (invariant culture), blank names skipped |
@@ -218,8 +218,10 @@ checked before anything is composed:
 - a request implements at most one body interface (`IRestString`, `IRestPatch`, `IRestByteArray`, `IRestMultipart`,
   `IRestStream`, `IRestFormUrlEncoded`): a request has one body.
 
-A disagreement throws `RestConfigurationException` rather than sending a request with its `{placeholders}` in the URL,
-without its body, or with one body in place of another. Requests built with `RestRequestBuilder` compute their location and are not checked.
+A disagreement throws `RestConfigurationException` rather than sending a request without its body, or with one body
+in place of another. Requests built with `RestRequestBuilder` compute their location and are not checked. Whatever
+the request, a path that still holds a `{placeholder}` once composed throws `InvalidOperationException` before anything
+is sent.
 
 ---
 
