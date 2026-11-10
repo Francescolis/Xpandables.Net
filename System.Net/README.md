@@ -762,12 +762,11 @@ if (MimeTypes.TryGetMimeType(path.AsSpan(), out string? mimeType)) { }     // al
 ### Weak-reference cache
 
 `MemoryAwareCache<TKey, TValue>` holds its values through `WeakReference<T>` (`WeakCacheEntry<T>`), so a value no
-other code references can be garbage collected. A timer removes collected entries and entries older than `maxAge`
-(measured from insertion, not from the last read) every `cleanupInterval`; `TimeSpan.Zero` (the default) or a negative
-interval disables the cleanup and `maxAge` with it, and a zero `maxAge` removes only collected entries. Reads do not
-check the age: an expired entry is returned until the next sweep removes it. Sweeps never overlap. The cache is safe
-for concurrent use; `GetOrAdd` is not atomic, so concurrent callers may each run the factory (the last stored value
-wins).
+other code references can be garbage collected. The parameterless cache sweeps collected entries every 5 minutes. With
+`cleanupInterval` and `maxAge`, the sweep runs every `cleanupInterval` (`TimeSpan.Zero` or less: no sweep) and removes
+collected entries and entries older than `maxAge`; a read never returns an entry older than `maxAge` (measured from
+insertion), sweep or not. Sweeps never overlap. The cache is safe for concurrent use; `GetOrAdd` runs the factory once
+per key under concurrent misses (the others wait for its value).
 
 ```csharp
 using var cache = new MemoryAwareCache<string, Template>(
@@ -779,7 +778,8 @@ cache.AddOrUpdate("receipt", receiptTemplate);
 bool hit = cache.TryGetValue("invoice", out Template? cached);
 cache.Clear();
 
-// Tests: a TimeProvider drives the timer and the entry ages
+// Tests: a TimeProvider drives the timer and the entry ages (new MemoryAwareCache<string, Template>(fakeTimeProvider)
+// for the default sweep)
 using var testCache = new MemoryAwareCache<string, Template>(
     TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(30), fakeTimeProvider);
 ```
