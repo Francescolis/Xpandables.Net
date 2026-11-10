@@ -205,7 +205,7 @@ public sealed partial class ValidatorGenerator
 					contract.TypeArguments[0].ToDisplayString(NameFormat),
 					implementation,
 					default,
-					ReplacesAttributes: false,
+					ReplacesAttributes: Replaces(type),
 					Registered: false))];
 
 			return validators.Length == 0
