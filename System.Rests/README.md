@@ -24,7 +24,7 @@ interfaces that provide its values (path, query string, headers, cookies, body).
 - JSON bodies and results through your source-generated `JsonSerializerContext` (`IJsonSerializerContext`).
 - JSON Patch (RFC 6902), byte array, stream, form URL-encoded and multipart bodies.
 - Streamed (`IAsyncEnumerable<T>`) and paged (`IAsyncPagedEnumerable<T>`) responses.
-- Request and response interceptors, a `RestAuthorizationHandler` for secured requests.
+- Request and response interceptors; token providers for secured requests.
 - Retry (idempotent methods only, `Retry-After` honoured), circuit breaker, and a per-attempt timeout for retried methods.
 - Failures as results with meaningful statuses; configuration errors as `RestConfigurationException`.
 
@@ -282,8 +282,8 @@ query parameter or cookie set again replaces the earlier value, and a path, auth
 the factory set for them earlier (and the other way round).
 The location is computed from what the request carries (`Query` for GET, DELETE, HEAD, OPTIONS and TRACE). Each
 factory runs once per send against the services of the caller, so a per-user token or a per-tenant path never leaks
-between concurrent sends. `RequiresAuthentication` sets the `Authorization` header: a header with a parameter is sent
-as is and `RestAuthorizationHandler` is not called; a scheme without a parameter is filled in by the handler (see
+between concurrent sends. `RequiresAuthentication` sets the `Authorization` header, sent as given;
+`RequiresAuthorization()` leaves it to the client's token provider (see
 [Authentication](#-authentication-and-authorization)).
 
 ---
@@ -487,38 +487,36 @@ is sent otherwise.
 
 - **A header carried by the request**: implement `IRestBasicAuthentication` with `Location.BasicAuth`, or use
   `RequiresAuthentication(...)` on the builder. The header is sent as given, whatever its scheme.
-- **A secured request** (`IsSecured = true`, the default of `[RestPost]`, `[RestPut]`, `[RestDelete]` and `[RestPatch]`):
-  when it carries no credentials yet (no `Authorization` header, or one without a parameter), the message is flagged in
-  its `Options` and given an `Authorization` header with the attribute's `Scheme` and no parameter. A
-  `RestAuthorizationHandler` fills it in. A request whose credentials are already set (by the request or an
-  interceptor) is sent as it is:
+- **A secured request** (`IsSecured = true`, the default of `[RestPost]`, `[RestPut]`, `[RestDelete]` and `[RestPatch]`,
+  or `RequiresAuthorization()` on the builder): when it carries no `Authorization` header of its own it is flagged in
+  its `Options`, and the client's token provider writes the header.
 
 ```csharp
-public sealed class BearerTokenHandler(ITokenProvider tokens) : RestAuthorizationHandler
+public sealed class ApiTokenProvider(ITokenClient tokens) : IRestTokenProvider
 {
-    // Called for every secured request that carries no credentials yet.
-    protected override async Task ApplySecurityAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    public async ValueTask<RestToken> GetTokenAsync(RestTokenContext context, CancellationToken cancellationToken)
     {
-        string token = await tokens.GetTokenAsync(cancellationToken);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        AccessToken token = await tokens.RequestAsync(forceRefresh: context.ForceRefresh, cancellationToken);
+        return new RestToken(context.Scheme, token.Value, token.ExpiresOn);
     }
 }
 
-builder.Services.AddTransient<BearerTokenHandler>();
 builder.Services
-    .AddXRestClient((_, client) => client.BaseAddress = new Uri("https://api.example.com"))
-    .ConfigurePrimaryHttpMessageHandler<BearerTokenHandler>();
+    .AddXRestClientWithResilience("payments", (_, client) => client.BaseAddress = new Uri("https://api.example.com"))
+    .AddXRestTokenProvider<ApiTokenProvider>();
 ```
 
-`RestAuthorizationHandler` is an `HttpClientHandler`, used as the primary handler. It is created and pooled by
-`IHttpClientFactory`, outside the caller's scope. `ApplySecurityAsync` is called for every secured request without
-credentials, and again for each retry attempt (the message of a retried attempt carries what the previous attempt set);
-a request that carries its own (an `IRestBasicAuthentication` request under `[RestPost]`, a builder request with
-`RequiresAuthentication(...)`) is not passed to it. Credentials are a header with a parameter (`scheme parameter`): a
-header holding a single token (`Authorization: <api-key>`) reads as a scheme without a parameter, so it is still passed
-to the handler. Without a handler, a
-secured request without credentials is sent with the bare scheme (`Authorization: Bearer`); set `IsSecured = false` on
-endpoints that need no authorization.
+`AddXRestTokenProvider<TProvider>()` registers the provider for that client only, as a singleton keyed by the client's
+name: it is called from the client's message handler, outside the caller's scope. The client keeps the token until 30
+seconds before its `ExpiresOn` (a token without one is kept until the server rejects it) and asks the provider for one
+token at a time. When the server answers `401` to a secured request, the client asks for a new token
+(`RestTokenContext.ForceRefresh`) and sends the request once more, when its body can be sent again (see
+[Resilience](#%EF%B8%8F-resilience)); a second `401` is returned. Call it after `AddXRestClientWithResilience`: each
+attempt then carries the current token.
+
+A message that carries an `Authorization` header when it is sent keeps it: one set by an interceptor, or the client's
+`HttpClient.DefaultRequestHeaders.Authorization`. Without a token provider, a secured request goes out without a header
+of its own, so the client's default header applies. `RestToken.ToString()` never shows the token's value.
 
 ---
 
@@ -771,6 +769,7 @@ All registration methods live in `Microsoft.Extensions.DependencyInjection` (`IR
 | `AddXRestClient<TRestClient>([name,] configureClient)` | `IRestClient` → your client |
 | `AddXRestClient<TRestClientService, TRestClient>([name,] configureClient)` | Your service interface → your client |
 | `AddXRestClientWithResilience([name,] configureClient)` / `AddXRestClientWithResilience<TRestClientService, TRestClient>([name,] configureClient)` | The same, plus the [resilience handler](#%EF%B8%8F-resilience) |
+| `AddXRestTokenProvider<TProvider>()` (on the client's `IHttpClientBuilder`) | The token provider of that client's secured requests (keyed singleton) and the handler that sends its token |
 | `ConfigureXRestClientOptions(configure)` / `ConfigureXRestClientOptions(name, configure)` | `RestClientOptions` of every client / of one named client (after the shared ones) |
 | `AddXRestRequestComposers()` | The eleven request composers (singletons) |
 | `AddXRestResponseComposers()` | The six response composers (singletons) |
@@ -793,7 +792,7 @@ builder.Services
 // A typed client with its own interface, returning the IHttpClientBuilder for further configuration
 builder.Services
     .AddXRestClient<IMyApiClient, MyApiClient>((sp, client) => client.BaseAddress = new Uri("https://api.example.com"))
-    .ConfigurePrimaryHttpMessageHandler<BearerTokenHandler>();
+    .AddXRestTokenProvider<ApiTokenProvider>();
 ```
 
 - Every `AddXRestClient*` also registers the attribute provider and the request and response factories, only when absent.
@@ -872,7 +871,7 @@ naming the type.
 | `System.Rests` (requests) | `IRestRequest`, `IRestRequestResult`, `IRestRequestResult<T>`, `IRestRequestStream`, `IRestRequestStream<T>`, `IRestRequestStreamPaged`, `IRestRequestStreamPaged<T>`, `IRestPathString`, `IRestQueryString`, `IRestHeader`, `IRestCookie`, `IRestBasicAuthentication`, `IRestString`, `IRestPatch`, `IRestByteArray`, `IRestStream`, `IRestFormUrlEncoded`, `IRestMultipart`, `RestContentPatch<T>`, `IPatchOperation`, `PatchOperation`, `PatchOperationJsonContext` |
 | `System.Rests` (attributes) | `RestAttribute`, `RestGetAttribute`, `RestPostAttribute`, `RestPutAttribute`, `RestDeleteAttribute`, `RestPatchAttribute`, `RestHeadAttribute`, `RestOptionsAttribute`, `RestTraceAttribute`, `RestConnectAttribute`, `RestSettings`, `IRestAttributeBuilder`, `IRestAttributeProvider`, `RestAttributeProvider` |
 | `System.Rests` (builder) | `RestRequestBuilder`, `RequestBuilder`, `ResultRequestBuilder<T>`, `StreamRequestBuilder<T>`, `StreamPagedRequestBuilder<T>` |
-| `System.Rests` (pipeline) | `IRestRequestFactory`, `RestRequestFactory`, `IRestResponseFactory`, `RestResponseFactory`, `IRestRequestComposer`, `IRestResponseComposer`, `IRestRequestInterceptor`, `IRestResponseInterceptor`, `RestAcceptLanguageInterceptor`, `RestRequestContext`, `RestResponseContext`, `RestRequest`, `RestAuthorizationHandler`, `RestUriExtensions` |
+| `System.Rests` (pipeline) | `IRestRequestFactory`, `RestRequestFactory`, `IRestResponseFactory`, `RestResponseFactory`, `IRestRequestComposer`, `IRestResponseComposer`, `IRestRequestInterceptor`, `IRestResponseInterceptor`, `RestAcceptLanguageInterceptor`, `RestRequestContext`, `RestResponseContext`, `RestRequest`, `IRestTokenProvider`, `RestToken`, `RestTokenContext`, `RestUriExtensions` |
 | `System.Rests` (responses) | `Response` (the base, hidden from IntelliSense), `RestResponse`, `RestResponse<TResult>`, `RestResponseExtensions`, `IRestStreamDeserializer`, `IRestStreamDeserializer<T>`, `IRestStreamPagedDeserializer`, `IRestStreamPagedDeserializer<T>`, `DefaultRestStreamDeserializer<T>`, `DefaultRestStreamPagedDeserializer<T>` |
 | `System.Rests.RequestBuilders` | `RestRequestBuilderBase`, `RestPathStringComposer`, `RestQueryStringComposer`, `RestHeaderComposer`, `RestCookieComposer`, `RestBasicAuthComposer`, `RestStringComposer`, `RestByteArrayComposer`, `RestStreamComposer`, `RestFormUrlEncodedComposer`, `RestMultipartComposer`, `RestPatchComposer` |
 | `System.Rests.ResponseBuilders` | `RestResponseNoContentComposer`, `RestResponseContentComposer`, `RestResponseResultComposer`, `RestResponseFailureComposer`, `RestResponseStreamComposer`, `RestResponseStreamPagedComposer` |

@@ -14,57 +14,53 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Net;
+using System.Net.Http.Headers;
+
 namespace System.Rests;
 
 /// <summary>
-/// An <see cref="HttpClientHandler"/> that completes the credentials of secured requests before they are sent.
+/// Sends the token of the client's <see cref="IRestTokenProvider"/> as the <c>Authorization</c> header of every secured
+/// request (<see cref="RestAttribute.IsSecured"/>) that carries no credentials of its own, and renews it once when the
+/// server answers <c>401</c>.
 /// </summary>
-/// <remarks>
-/// Register it as the primary handler of the client, with
-/// <see langword="ConfigurePrimaryHttpMessageHandler{THandler}(IHttpClientBuilder)"/>.
-/// <see cref="ApplySecurityAsync(HttpRequestMessage, CancellationToken)"/> is called for every secured request
-/// (<see cref="RestAttribute.IsSecured"/>) that carries no credentials yet: its <c>Authorization</c> header holds only
-/// the attribute's <see cref="RestAttribute.Scheme"/>, for the handler to complete. A request whose credentials are
-/// already set (by <see cref="IRestBasicAuthentication"/>, <c>RequiresAuthentication</c> or an interceptor) is not
-/// passed to it. It is called again for each attempt a retry policy makes, with the message as the previous attempt
-/// left it.
-/// </remarks>
-public abstract class RestAuthorizationHandler : HttpClientHandler
+/// <remarks>Added by <c>AddXRestTokenProvider&lt;TProvider&gt;()</c>, inside the resilience handler when that one was added
+/// first: each attempt is sent with the token current at that time. A request that is not flagged, or whose message
+/// carries an <c>Authorization</c> header this handler did not write (an interceptor's, the client's default header),
+/// passes through untouched. After a <c>401</c> the request is sent again only when its body can be
+/// (<see cref="RestReplay"/>); otherwise the <c>401</c> is returned.</remarks>
+internal sealed class RestAuthorizationHandler(RestTokenCache tokens) : DelegatingHandler
 {
-	/// <summary>The option that flags a request for <see cref="ApplySecurityAsync(HttpRequestMessage, CancellationToken)"/>.</summary>
-	internal static readonly HttpRequestOptionsKey<bool> IsSecuredKey = new(nameof(RestAttribute.IsSecured));
-
-	/// <summary>Calls <see cref="ApplySecurityAsync(HttpRequestMessage, CancellationToken)"/> for a flagged request, then
-	/// sends it.</summary>
-	/// <param name="request">The HTTP request message.</param>
-	/// <param name="cancellationToken">A token to cancel the operation.</param>
-	/// <returns>The response.</returns>
-	/// <exception cref="ArgumentNullException">The <paramref name="request"/> is null.</exception>
-	protected sealed override async Task<HttpResponseMessage> SendAsync(
-		HttpRequestMessage request,
-		CancellationToken cancellationToken)
+	/// <inheritdoc/>
+	protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
 	{
 		ArgumentNullException.ThrowIfNull(request);
 
-		if (request.Options.TryGetValue(IsSecuredKey, out bool isSecured) && isSecured)
+		if (!request.Options.TryGetValue(RestMessageOptions.SecuredScheme, out string? scheme)
+			|| (request.Headers.Authorization is not null && !request.Options.TryGetValue(RestMessageOptions.Token, out _)))
 		{
-			await ApplySecurityAsync(request, cancellationToken)
-				.ConfigureAwait(false);
+			return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
 		}
 
-		return await base
-			.SendAsync(request, cancellationToken)
-			.ConfigureAwait(false);
+		RestToken token = await tokens.GetAsync(scheme, rejected: null, cancellationToken).ConfigureAwait(false);
+		Apply(request, token);
+		HttpResponseMessage response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+		if (response.StatusCode != HttpStatusCode.Unauthorized || !RestReplay.IsReplayable(request))
+		{
+			return response;
+		}
+
+		// The server rejected the token: one new token, one more send. A second 401 is the answer.
+		response.Dispose();
+		token = await tokens.GetAsync(scheme, rejected: token, cancellationToken).ConfigureAwait(false);
+		Apply(request, token);
+		return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
 	}
 
-	/// <summary>
-	/// When overridden in a derived class, applies the security on the request message, for example by completing its
-	/// <c>Authorization</c> header.
-	/// </summary>
-	/// <remarks>Called only for a secured request without credentials.</remarks>
-	/// <param name="request">The request message to apply security.</param>
-	/// <param name="cancellationToken">The cancellation token.</param>
-	protected abstract Task ApplySecurityAsync(
-		HttpRequestMessage request,
-		CancellationToken cancellationToken);
+	// The token written is kept on the message: a later attempt of the retry policy replaces it with the current one.
+	private static void Apply(HttpRequestMessage request, RestToken token)
+	{
+		request.Headers.Authorization = new AuthenticationHeaderValue(token.Scheme, token.Value);
+		request.Options.Set(RestMessageOptions.Token, token);
+	}
 }

@@ -671,6 +671,43 @@ public static class IRestsExtensions
 			services.AddXRestClient<TRestClientService, TRestClient>(name, configureClient), named: true);
 
 	/// <summary>
+	/// Sends the token of <typeparamref name="TProvider"/> with the secured requests of this REST client
+	/// (<see cref="RestAttribute.IsSecured"/>) that carry no <c>Authorization</c> header of their own.
+	/// </summary>
+	/// <remarks>The provider is a singleton keyed by the client's name (a second call replaces it): it is called from the
+	/// client's message handler, outside the caller's scope. The client keeps the token until 30 seconds before its
+	/// <see cref="RestToken.ExpiresOn"/>, asks the provider for one token at a time, and on a <c>401</c> to a secured
+	/// request asks for a new one (<see cref="RestTokenContext.ForceRefresh"/>) and sends the request once more when its
+	/// body can be sent again. Call it after <c>AddXRestClientWithResilience</c>: each attempt then carries the current
+	/// token. A request whose message carries an <c>Authorization</c> header when it is sent (an interceptor's, or the
+	/// client's <see cref="HttpClient.DefaultRequestHeaders"/>) keeps it. Without a token provider, a secured request goes
+	/// out without a header of its own.</remarks>
+	/// <typeparam name="TProvider">The token provider.</typeparam>
+	/// <param name="builder">The builder of the REST client.</param>
+	/// <returns>The builder.</returns>
+	public static IHttpClientBuilder AddXRestTokenProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TProvider>(
+		this IHttpClientBuilder builder)
+		where TProvider : class, IRestTokenProvider
+	{
+		ArgumentNullException.ThrowIfNull(builder);
+		string name = builder.Name;
+		builder.Services.RemoveAllKeyed<IRestTokenProvider>(name);
+		builder.Services.AddKeyedSingleton<IRestTokenProvider, TProvider>(name);
+
+		// One cache and one handler per client, whatever the number of calls.
+		if (builder.Services.Any(descriptor => descriptor.ServiceType == typeof(RestTokenCache) && Equals(descriptor.ServiceKey, name)))
+		{
+			return builder;
+		}
+
+		builder.Services.AddKeyedSingleton(name, (provider, _) => new RestTokenCache(
+			name,
+			provider.GetRequiredKeyedService<IRestTokenProvider>(name),
+			provider.GetService<TimeProvider>() ?? TimeProvider.System));
+		return builder.AddHttpMessageHandler(provider => new RestAuthorizationHandler(provider.GetRequiredKeyedService<RestTokenCache>(name)));
+	}
+
+	/// <summary>
 	/// Registers the default set of REST request composer implementations with the dependency injection container.
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>

@@ -255,9 +255,9 @@ public static partial class RestRequestBuilder
 	/// <param name="builder">The builder instance.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	/// <remarks>This method sets the <see cref="RestAttribute.IsSecured"/> flag without providing a specific authentication header.
-	/// The request is sent with a bare <see cref="RestAttribute.Scheme"/> header, which a <see cref="RestAuthorizationHandler"/>
-	/// (or an interceptor) fills in at send time.</remarks>
+	/// <remarks>This method sets the <see cref="RestAttribute.IsSecured"/> flag without providing a specific authentication
+	/// header. The client's <see cref="IRestTokenProvider"/> (<c>AddXRestTokenProvider</c>) writes the header at send time;
+	/// without one the request goes out as it is, and the client's default headers apply.</remarks>
 	public static TBuilder RequiresAuthorization<TBuilder>(this TBuilder builder)
 		where TBuilder : RestRequestBuilderBase
 	{ ArgumentNullException.ThrowIfNull(builder); builder.State.IsSecured = true; return builder; }

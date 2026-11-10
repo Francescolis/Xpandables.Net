@@ -16,7 +16,6 @@
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Net.Http.Headers;
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 
@@ -36,8 +35,6 @@ namespace System.Rests;
 /// <param name="logger">An optional logger; a no-op logger when not specified.</param>
 public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logger = null) : IRestRequestFactory
 {
-	private static readonly object s_secured = true;
-
 	// The last plan per request type: a generated request type has one static attribute, planned once; a type whose
 	// attribute builder returns a new attribute per send replaces its entry, which never grows. A built definition keeps
 	// its own plan.
@@ -201,18 +198,13 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 			_ = context.Message.Headers.TryAddWithoutValidation(keyHeader, Guid.NewGuid().ToString("D", CultureInfo.InvariantCulture));
 		}
 
-		// Explicit credentials (IRestBasicAuthentication, RequiresAuthentication, an interceptor) win: the request is
-		// flagged for RestAuthorizationHandler only when there is no Authorization header to keep.
-		if (!context.Attribute.IsSecured || context.Message.Headers.Authorization?.Parameter is { Length: > 0 })
+		// A secured request without an Authorization header of its own is only flagged, with its scheme: the client's token
+		// provider writes the header (RestAuthorizationHandler). Without one the message goes out as it is, and the
+		// HttpClient's default Authorization header applies. Credentials the request carries are sent as given.
+		if (context.Attribute.IsSecured && context.Message.Headers.Authorization is null)
 		{
-			return;
+			context.Message.Options.Set(RestMessageOptions.SecuredScheme, context.Attribute.Scheme);
 		}
-
-		// One boxed value for every secured request, read back by RestAuthorizationHandler (HttpRequestOptions.Set would box
-		// one per send).
-		((IDictionary<string, object?>)context.Message.Options)[RestAuthorizationHandler.IsSecuredKey.Key] = s_secured;
-
-		context.Message.Headers.Authorization ??= new AuthenticationHeaderValue(context.Attribute.Scheme);
 	}
 
 	internal static HttpMethod ResolveHttpMethod(RestSettings.Method method) =>

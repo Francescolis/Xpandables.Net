@@ -128,41 +128,6 @@ public sealed partial class RestClientCorrectnessTests
 		public void Dispose() => Disposed = true;
 	}
 
-	[Fact] // explicit credentials win: an authorization handler is not asked to fill a header that is already filled
-	public async Task ExplicitAuthorization_IsNotFlaggedForTheAuthorizationHandler()
-	{
-		HttpRequestMessage? sent = null;
-		IRestClient client = RestClientBehaviourTests.Client(new RestClientBehaviourTests.StubHandler((request, _) =>
-		{
-			sent = request;
-			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
-		}));
-
-		using RestResponse _ = await client.SendAsync(
-			RestRequestBuilder.Create().Get("/x").RequiresAuthentication("Basic", "dXNlcjpwdw==").Build());
-
-		Assert.Equal("Basic dXNlcjpwdw==", sent!.Headers.Authorization!.ToString());
-		Assert.False(sent.Options.TryGetValue(new HttpRequestOptionsKey<bool?>(nameof(RestAttribute.IsSecured)), out bool? secured)
-			&& secured == true);
-	}
-
-	[Fact] // a secured request without credentials is flagged, with the scheme for the handler to complete
-	public async Task SecuredRequestWithoutCredentials_IsFlaggedForTheAuthorizationHandler()
-	{
-		HttpRequestMessage? sent = null;
-		IRestClient client = RestClientBehaviourTests.Client(new RestClientBehaviourTests.StubHandler((request, _) =>
-		{
-			sent = request;
-			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
-		}));
-
-		using RestResponse _ = await client.SendAsync(RestRequestBuilder.Create().Get("/x").RequiresAuthorization().Build());
-
-		Assert.True(sent!.Options.TryGetValue(new HttpRequestOptionsKey<bool?>(nameof(RestAttribute.IsSecured)), out bool? secured)
-			&& secured == true);
-		Assert.Equal("Bearer", sent.Headers.Authorization!.Scheme);
-	}
-
 	[Fact] // HttpClient.Timeout is a timeout of the whole send too: the same 408 and TimeoutException, not a 504
 	public async Task HttpClientTimeout_IsA408WithATimeoutException()
 	{
