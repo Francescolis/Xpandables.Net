@@ -9,13 +9,38 @@ namespace System.AsyncPaged.Tests;
 /// </summary>
 public sealed class KeysetPagingTests
 {
-	internal sealed record Row(int Id, int Group, string Name);
+	internal enum Tier
+	{
+		Low = 0,
+		Mid = 1,
+		High = 2
+	}
 
-	// 1 000 rows stored out of order: Id unique (a permutation of 1..1000), Group repeated (seven values), Name repeated.
+	internal sealed record Row(int Id, int Group, string Name, Tier Tier, Guid Uid);
+
+	// 1 000 rows stored out of order: Id unique (a permutation of 1..1000), Group repeated (seven values), Name repeated,
+	// Tier repeated (three values), Uid unique.
 	private static readonly Row[] s_rows =
-		[.. Enumerable.Range(1, 1000).Select(i => new Row((i * 7919 % 1000) + 1, i % 7, string.Create(CultureInfo.InvariantCulture, $"n{i % 13:D2}")))];
+		[.. Enumerable.Range(1, 1000).Select(i => new Row(
+			(i * 7919 % 1000) + 1,
+			i % 7,
+			string.Create(CultureInfo.InvariantCulture, $"n{i % 13:D2}"),
+			(Tier)(i % 3),
+			new Guid((i * 7919 % 1000) + 1, (short)(i % 5), 0, 0, 0, 0, 0, 0, 0, 0, 0)))];
 
 	public static TheoryData<bool> InMemory => [true, false];
+
+	public static TheoryData<bool, CursorDirection, int> InclusiveReads => new()
+	{
+		{ true, CursorDirection.Forward, 1 },
+		{ true, CursorDirection.Forward, 64 },
+		{ true, CursorDirection.Backward, 1 },
+		{ true, CursorDirection.Backward, 64 },
+		{ false, CursorDirection.Forward, 1 },
+		{ false, CursorDirection.Forward, 64 },
+		{ false, CursorDirection.Backward, 1 },
+		{ false, CursorDirection.Backward, 64 },
+	};
 
 	private static CursorOptions<Row> ByGroupThenId(CursorDirection direction = CursorDirection.Forward) =>
 		CursorOptions.For<Row>().WithKey(r => r.Group, r => r.Group).ThenBy(r => r.Id, r => r.Id).WithDirection(direction).Build();
@@ -191,6 +216,57 @@ public sealed class KeysetPagingTests
 		Assert.Throws<CursorTokenException>(() => cursor.WithAppliedToken(ContinuationToken.ForOffset(10)));
 		Assert.Null(cursor.ParseToken(null));
 		Assert.Null(cursor.ParseToken(string.Empty));
+	}
+
+	[Theory] // an inclusive page starts at its applied row: its token is the first row it did not yield
+	[MemberData(nameof(InclusiveReads))]
+	public async Task Inclusive_EveryRowOnce_InKeyOrder(bool inMemory, CursorDirection direction, int pageSize)
+	{
+		CursorOptions<Row> cursor = CursorOptions.For<Row>()
+			.WithKey(r => r.Group, r => r.Group).ThenBy(r => r.Id, r => r.Id).WithDirection(direction).Inclusive().Build();
+
+		(List<Row> rows, _) = await ReadAllPagesAsync(inMemory, cursor, pageSize);
+
+		IEnumerable<Row> expected = direction == CursorDirection.Forward
+			? s_rows.OrderBy(r => r.Group).ThenBy(r => r.Id)
+			: s_rows.OrderByDescending(r => r.Group).ThenByDescending(r => r.Id);
+		Assert.Equal(expected.Select(r => r.Id), rows.Select(r => r.Id));
+	}
+
+	[Theory]
+	[MemberData(nameof(InMemory))]
+	public async Task EnumKey_WithATieBreaker_PagesInOrder(bool inMemory)
+	{
+		CursorOptions<Row> cursor = CursorOptions.For<Row>().WithKey(r => r.Tier, r => r.Tier).ThenBy(r => r.Id, r => r.Id).Build();
+
+		(List<Row> rows, _) = await ReadAllPagesAsync(inMemory, cursor, pageSize: 90);
+
+		Assert.Equal(s_rows.OrderBy(r => r.Tier).ThenBy(r => r.Id).Select(r => r.Id), rows.Select(r => r.Id));
+	}
+
+	[Theory]
+	[MemberData(nameof(InMemory))]
+	public async Task GuidKey_PagesInOrder(bool inMemory)
+	{
+		CursorOptions<Row> cursor = CursorOptions.Create<Row, Guid>(r => r.Uid, r => r.Uid);
+
+		(List<Row> rows, _) = await ReadAllPagesAsync(inMemory, cursor, pageSize: 128);
+
+		Assert.Equal(s_rows.OrderBy(r => r.Uid).Select(r => r.Id), rows.Select(r => r.Id));
+	}
+
+	[Theory]
+	[MemberData(nameof(InMemory))]
+	public async Task BackwardInclusive_StartsAtTheAppliedRow(bool inMemory)
+	{
+		CursorOptions<Row> cursor = CursorOptions.For<Row>()
+			.WithKey(r => r.Group, r => r.Group).ThenBy(r => r.Id, r => r.Id).Backward().Inclusive().Build();
+		Row[] ordered = [.. s_rows.OrderByDescending(r => r.Group).ThenByDescending(r => r.Id)];
+		ContinuationToken at = ContinuationToken.ForCursor(Invariant(ordered[2].Group), Invariant(ordered[2].Id));
+
+		List<Row> page = await Query(inMemory).Take(3).ToAsyncPagedEnumerable(cursor.WithAppliedToken(at), Options(inMemory)).ToListAsync();
+
+		Assert.Equal(ordered[2..5], page);
 	}
 
 	[Fact]

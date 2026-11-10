@@ -14,7 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
-
+using System.Diagnostics;
 using System.Globalization;
 
 namespace System.Collections.Generic;
@@ -23,13 +23,11 @@ namespace System.Collections.Generic;
 /// Converts cursor tokens between their string form and <typeparamref name="TCursor"/> without reflection.
 /// </summary>
 /// <remarks>
-/// <para>Each supported key type is parsed by a direct call chosen once per <typeparamref name="TCursor"/>: no
+/// <para>Each key type is parsed by a direct call chosen once per <typeparamref name="TCursor"/>: no
 /// <see cref="Type.MakeGenericType"/>, <see cref="Activator.CreateInstance(Type)"/>, <c>TypeDescriptor</c> or
 /// reflection-based <c>JsonSerializer</c>, so the conversion survives trimming and ahead-of-time compilation.</para>
-/// <para>Cursors are restricted to scalars. A cursor key must be totally ordered so that
-/// <c>WHERE key &gt; @cursor</c> is meaningful; collections, dictionaries and dynamic objects cannot be one.
-/// Anything outside the supported set fails with an actionable message pointing at
-/// <c>WithFormatter</c>/<c>WithParser</c>.</para>
+/// <para>The allow-list of <c>CursorKey</c> decides the key types (the numbers, strings, enums, <see cref="Guid"/> and
+/// the date and time types); this converter is only reached for those.</para>
 /// <para>Parsing is always <see cref="CultureInfo.InvariantCulture"/>. A cursor token travels between machines —
 /// it is emitted by one server and presented back to another — so a culture-sensitive parse would make a token
 /// issued by an <c>en-US</c> node unreadable on a <c>de-DE</c> node.</para>
@@ -37,11 +35,10 @@ namespace System.Collections.Generic;
 /// <typeparam name="TCursor">The cursor key type.</typeparam>
 internal static class CursorTokenConverter<TCursor>
 {
-	private static readonly Type s_underlyingType = Nullable.GetUnderlyingType(typeof(TCursor)) ?? typeof(TCursor);
-	private static readonly Func<string, object>? s_parser = BuildParser();
+	private static readonly Func<string, object> s_parser = BuildParser();
 
 	/// <summary>
-	/// Formats a cursor value as its token representation.
+	/// Formats a cursor value as its token representation, or <see langword="null"/> for a null value.
 	/// </summary>
 	internal static string? Format(object? value) => value switch
 	{
@@ -52,51 +49,34 @@ internal static class CursorTokenConverter<TCursor>
 		DateTime dateTime => dateTime.ToString("O", CultureInfo.InvariantCulture),
 		DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("O", CultureInfo.InvariantCulture),
 		TimeOnly time => time.ToString("O", CultureInfo.InvariantCulture),
-		IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
-		_ => value.ToString()
+		// Every other allowed key type (the numbers, enums, Guid, DateOnly, TimeSpan) is formattable.
+		_ => ((IFormattable)value).ToString(null, CultureInfo.InvariantCulture)
 	};
 
 	/// <summary>
-	/// Parses a token back into <typeparamref name="TCursor"/>, or <see langword="null"/> when the token is null.
+	/// Parses a token back into <typeparamref name="TCursor"/>. Throws the parse's <see cref="FormatException"/>,
+	/// <see cref="OverflowException"/> or <see cref="ArgumentException"/>.
 	/// </summary>
-	/// <exception cref="NotSupportedException">
-	/// <typeparamref name="TCursor"/> is not a supported cursor key type.
-	/// </exception>
-	internal static object? Parse(string? token)
-	{
-		if (token is null)
-		{
-			return null;
-		}
+	internal static object Parse(string token) => s_parser(token);
 
-		Func<string, object> parser = s_parser ?? throw new NotSupportedException(
-			$"'{typeof(TCursor)}' is not a supported cursor key type. Supported types are strings, the built-in " +
-			"numeric types, bool, char, Guid, enums, and the date and time types (plus their nullable forms). " +
-			"Supply a custom converter with WithFormatter(...)/WithParser(...) to use any other type.");
-
-		return parser(token);
-	}
-
-	private static Func<string, object>? BuildParser()
+	private static Func<string, object> BuildParser()
 	{
 		// Each arm closes over nothing and is resolved at first use of the closed generic type, so this
 		// is a single switch per TCursor for the life of the process — not a per-token lookup.
-		if (s_underlyingType == typeof(string))
+		if (typeof(TCursor) == typeof(string))
 		{
 			return static token => token;
 		}
 
-		if (s_underlyingType.IsEnum)
+		if (typeof(TCursor).IsEnum)
 		{
 			// Enum.Parse(Type, ...) needs the enum's fields preserved; TCursor is a statically known type
 			// argument here, so the trimmer roots it without an annotation.
-			return static token => Enum.Parse(s_underlyingType, token, ignoreCase: true);
+			return static token => Enum.Parse(typeof(TCursor), token, ignoreCase: true);
 		}
 
-		return Type.GetTypeCode(s_underlyingType) switch
+		return Type.GetTypeCode(typeof(TCursor)) switch
 		{
-			TypeCode.Boolean => static token => bool.Parse(token),
-			TypeCode.Char => static token => char.Parse(token),
 			TypeCode.SByte => static token => sbyte.Parse(token, CultureInfo.InvariantCulture),
 			TypeCode.Byte => static token => byte.Parse(token, CultureInfo.InvariantCulture),
 			TypeCode.Int16 => static token => short.Parse(token, CultureInfo.InvariantCulture),
@@ -113,35 +93,35 @@ internal static class CursorTokenConverter<TCursor>
 		};
 	}
 
-	private static Func<string, object>? BuildNonTypeCodeParser()
+	private static Func<string, object> BuildNonTypeCodeParser()
 	{
-		if (s_underlyingType == typeof(Guid))
+		if (typeof(TCursor) == typeof(Guid))
 		{
 			return static token => Guid.Parse(token, CultureInfo.InvariantCulture);
 		}
 
-		if (s_underlyingType == typeof(DateTimeOffset))
+		if (typeof(TCursor) == typeof(DateTimeOffset))
 		{
 			return static token => DateTimeOffset.Parse(token, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
 		}
 
-		if (s_underlyingType == typeof(DateOnly))
+		if (typeof(TCursor) == typeof(DateOnly))
 		{
 			return static token => DateOnly.Parse(token, CultureInfo.InvariantCulture);
 		}
 
-		if (s_underlyingType == typeof(TimeOnly))
+		if (typeof(TCursor) == typeof(TimeOnly))
 		{
 			return static token => TimeOnly.TryParseExact(token, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out TimeOnly exact)
 				? exact
 				: TimeOnly.Parse(token, CultureInfo.InvariantCulture);
 		}
 
-		if (s_underlyingType == typeof(TimeSpan))
+		if (typeof(TCursor) == typeof(TimeSpan))
 		{
 			return static token => TimeSpan.Parse(token, CultureInfo.InvariantCulture);
 		}
 
-		return null;
+		throw new UnreachableException($"'{typeof(TCursor)}' is outside the allow-list of CursorKey.");
 	}
 }

@@ -118,7 +118,7 @@ internal sealed class CursorKey<TSource, TKey> : CursorKey<TSource>
 	{
 		TKey key = _keyOf(row);
 		return (_formatter is null ? CursorTokenConverter<TKey>.Format(key) : _formatter(key))
-			?? throw new InvalidOperationException("The cursor key of the last row of the page is null: page by a column that is never null.");
+			?? throw new InvalidOperationException("The cursor key of the row is null: page by a column that is never null.");
 	}
 
 	internal override object Parse(string text) =>

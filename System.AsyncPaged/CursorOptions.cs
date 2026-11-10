@@ -43,8 +43,10 @@ public enum CursorDirection
 /// with <c>Take(pageSize)</c>, the options page the query: the rows after <see cref="AppliedToken"/>
 /// (<c>key &gt; a</c>, or <c>(key &gt; a) OR (key = a AND tieBreaker &gt; b)</c> with a tie-breaker; <c>&lt;</c>
 /// backward; the last comparison inclusive when <see cref="IsInclusive"/>), ordered by the key then the tie-breaker,
-/// <c>pageSize + 1</c> of them read. The extra row proves a next page and is not yielded; the continuation token is the
-/// cursor of the last row yielded (<see cref="FormatToken"/>).</para>
+/// <c>pageSize + 1</c> of them read. The extra row proves a next page and is not yielded. The continuation token
+/// (<see cref="FormatToken"/>) is the cursor of the last row yielded, or, when <see cref="IsInclusive"/>, of that extra
+/// row: an inclusive page starts at its applied row, so the next page starts at the first row this page did not
+/// yield.</para>
 /// <para>For a query provider the filter and the order are expressions built from the selectors' bodies; an in-memory
 /// query (<c>AsQueryable()</c>) is filtered and ordered with the selector delegates, without compiling an expression.</para>
 /// </remarks>
@@ -101,16 +103,20 @@ public sealed class CursorOptions<TSource>
 	/// <summary>Returns the same cursor positioned at <paramref name="token"/>.</summary>
 	/// <param name="token">A cursor token of this cursor, or <see langword="null"/> for the first page.</param>
 	/// <returns>A copy of these options with <see cref="AppliedToken"/> set.</returns>
-	/// <exception cref="CursorTokenException">The token is an offset token, has a tie-breaker this cursor lacks (or lacks one
-	/// it has), or its key does not parse as this cursor's key.</exception>
+	/// <exception cref="CursorTokenException">The token is not a cursor token, has a tie-breaker this cursor lacks (or lacks
+	/// one it has), or its key or tie-breaker does not parse as this cursor's.</exception>
 	public CursorOptions<TSource> WithAppliedToken(ContinuationToken? token) =>
 		new(_key, _tieBreaker, IsUnique, Direction, IsInclusive, token);
 
-	/// <summary>Reads a continuation token a client sent back, and checks that it is a token of this cursor.</summary>
+	/// <summary>Reads a continuation token a client sent back, and checks its shape: a cursor token, with a tie-breaker
+	/// exactly when this cursor has one, whose key and tie-breaker parse as this cursor's.</summary>
+	/// <remarks>A token of another cursor with the same shape (the same key and tie-breaker types) is not detected. Signing
+	/// each cursor's tokens with its own protector key binds a token to its cursor: a token of another cursor then fails
+	/// verification.</remarks>
 	/// <param name="token">The token's text; <see langword="null"/> or empty for the first page.</param>
 	/// <param name="protector">Verifies the token's signature; <see langword="null"/> reads an unsigned token.</param>
 	/// <returns>The token, or <see langword="null"/> for the first page.</returns>
-	/// <exception cref="CursorTokenException">The token cannot be read, or is not a token of this cursor.</exception>
+	/// <exception cref="CursorTokenException">The token cannot be read or verified, or its shape is not this cursor's.</exception>
 	public ContinuationToken? ParseToken(string? token, ICursorTokenProtector? protector = null)
 	{
 		if (string.IsNullOrEmpty(token))
@@ -123,10 +129,13 @@ public sealed class CursorOptions<TSource>
 		return parsed;
 	}
 
-	/// <summary>Writes the continuation token that resumes after <paramref name="row"/>.</summary>
-	/// <param name="row">The last row of a page.</param>
+	/// <summary>Writes the continuation token positioned at <paramref name="row"/>: the next page starts after it, or at it
+	/// when <see cref="IsInclusive"/>.</summary>
+	/// <param name="row">The row the token positions at.</param>
 	/// <param name="protector">Signs the token; <see langword="null"/> writes it unsigned.</param>
 	/// <returns>The token's text: the row's key and tie-breaker, formatted invariantly.</returns>
+	/// <exception cref="InvalidOperationException">The row's key or tie-breaker is null, a custom formatter returns null, or
+	/// the token would be longer than <see cref="ContinuationToken.MaxLength"/>.</exception>
 	public string FormatToken(TSource row, ICursorTokenProtector? protector = null) =>
 		ContinuationToken.ForCursor(_key.Format(row), _tieBreaker?.Format(row)).Format(protector);
 
@@ -209,7 +218,7 @@ public sealed class CursorOptions<TSource>
 	{
 		if (token.Kind != ContinuationTokenKind.Cursor)
 		{
-			throw new CursorTokenException("An offset continuation token cannot position a keyset page.");
+			throw new CursorTokenException("Only a cursor continuation token can position a keyset page.");
 		}
 
 		if ((token.TieBreaker is null) != (_tieBreaker is null))
@@ -245,7 +254,10 @@ public static class CursorOptions
 	/// <param name="direction">The direction of the pages.</param>
 	/// <param name="isInclusive">Whether the row at the applied token starts the page.</param>
 	/// <param name="formatter">Formats a key as the token's string; <see langword="null"/> for the invariant default.</param>
-	/// <param name="parser">Parses the token's string as a key; <see langword="null"/> for the invariant default.</param>
+	/// <param name="parser">Parses the token's string as a key; <see langword="null"/> for the invariant default. A parser
+	/// rejects a string by throwing <see cref="FormatException"/>, <see cref="OverflowException"/> or
+	/// <see cref="ArgumentException"/>, which a token read turns into a <see cref="CursorTokenException"/> (a client's bad
+	/// request); any other exception escapes as a server error.</param>
 	/// <returns>The options.</returns>
 	/// <exception cref="ArgumentNullException"><paramref name="selector"/> or <paramref name="keyOf"/> is null.</exception>
 	/// <exception cref="NotSupportedException"><typeparamref name="TCursor"/> is nullable, or is not a number, a string, a
@@ -382,7 +394,10 @@ public readonly record struct CursorOptionsBuilder<TSource, TCursor>
 	}
 
 	/// <summary>Sets a custom key parser.</summary>
-	/// <param name="parser">A function that parses the token's string as a key.</param>
+	/// <param name="parser">A function that parses the token's string as a key. It rejects a string by throwing
+	/// <see cref="FormatException"/>, <see cref="OverflowException"/> or <see cref="ArgumentException"/>, which a token read
+	/// turns into a <see cref="CursorTokenException"/> (a client's bad request); any other exception escapes as a server
+	/// error.</param>
 	/// <returns>A new builder with the custom parser applied.</returns>
 	public CursorOptionsBuilder<TSource, TCursor> WithParser(Func<string?, TCursor?> parser)
 	{

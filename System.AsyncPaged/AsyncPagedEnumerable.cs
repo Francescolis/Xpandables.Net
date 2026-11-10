@@ -292,8 +292,9 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	}
 
 	// A keyset page: pageSize + 1 rows after the applied cursor, read once with the pagination they prove. The extra row
-	// says a next page exists and is not yielded; the token is the cursor of the last row yielded. Validated here, when the
-	// sequence is created: the page size is the query's Take, a keyset page has no Skip.
+	// says a next page exists and is not yielded; the token is the cursor of the last row yielded, or of the extra row for
+	// an inclusive cursor (the row the next page starts at). Validated here, when the sequence is created: the page size is
+	// the query's Take, a keyset page has no Skip.
 	private static Func<CancellationToken, ValueTask<State>> KeysetPageReader(
 		IQueryable<T> query,
 		CursorOptions<T> cursor,
@@ -324,8 +325,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			string? next = null;
 			if (rows.Count > pageSize)
 			{
+				next = cursor.FormatToken(rows[cursor.IsInclusive ? pageSize : pageSize - 1], options.Protector);
 				rows.RemoveRange(pageSize, rows.Count - pageSize);
-				next = cursor.FormatToken(rows[^1], options.Protector);
 			}
 
 			int? totalCount = Total(await count(normalized, cancellationToken).ConfigureAwait(false));

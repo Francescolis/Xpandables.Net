@@ -76,12 +76,12 @@ public sealed class CursorTokenConverterTests
 	}
 
 	[Fact]
-	public void UnsupportedKey_FailsWithAnActionableMessage()
+	public void UnsupportedKey_IsRefused()
 	{
 		NotSupportedException exception = Assert.Throws<NotSupportedException>(
 			() => CursorOptions.Create<Item, Uri>(i => new Uri("https://example.test"), i => new Uri("https://example.test")));
 
-		Assert.Contains("WithParser", exception.Message, StringComparison.Ordinal);
+		Assert.Contains("is not a supported cursor key type", exception.Message, StringComparison.Ordinal);
 	}
 
 	[Fact]

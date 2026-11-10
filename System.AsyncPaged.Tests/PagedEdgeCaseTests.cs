@@ -30,26 +30,30 @@ public sealed class PagedEdgeCaseTests
 		Assert.Equal(int.MaxValue, pagination.Skip);
 	}
 
-	[Fact] // keyset paging over timestamps a tick apart: the token keeps every fraction and the offset
-	public async Task Cursor_DateTimeOffset_PagesRowsATickApart()
+	[Theory] // keyset paging over timestamps a tick apart: the token keeps every fraction and the offset
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task Cursor_DateTimeOffset_PagesRowsATickApart(bool inMemory)
 	{
 		DateTimeOffset start = new DateTimeOffset(2026, 8, 9, 13, 45, 30, TimeSpan.FromHours(2)).AddTicks(1234567);
 		Row[] rows = [.. Enumerable.Range(0, 5).Select(i => new Row(start.AddTicks(4 - i), default, default))];
 
-		(List<DateTimeOffset> read, List<(DateTimeOffset Last, string Key)> tokens) = await PageOneByOneAsync(rows, r => r.At, r => r.At);
+		(List<DateTimeOffset> read, List<(DateTimeOffset Last, string Key)> tokens) = await PageOneByOneAsync(inMemory, rows, r => r.At, r => r.At);
 
 		Assert.Equal(rows.Select(r => r.At).Order(), read);
 		Assert.Equal(4, tokens.Count);
 		Assert.All(tokens, token => Assert.Equal(token.Last.ToString("O", CultureInfo.InvariantCulture), token.Key));
 	}
 
-	[Fact] // ticks and kind
-	public async Task Cursor_DateTime_PagesRowsATickApart()
+	[Theory] // ticks and kind
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task Cursor_DateTime_PagesRowsATickApart(bool inMemory)
 	{
 		DateTime start = new DateTime(2026, 8, 9, 13, 45, 30, DateTimeKind.Utc).AddTicks(1234567);
 		Row[] rows = [.. Enumerable.Range(0, 5).Select(i => new Row(default, start.AddTicks(4 - i), default))];
 
-		(List<DateTime> read, List<(DateTime Last, string Key)> tokens) = await PageOneByOneAsync(rows, r => r.When, r => r.When);
+		(List<DateTime> read, List<(DateTime Last, string Key)> tokens) = await PageOneByOneAsync(inMemory, rows, r => r.When, r => r.When);
 
 		Assert.Equal(rows.Select(r => r.When).Order(), read);
 		Assert.All(read, value => Assert.Equal(DateTimeKind.Utc, value.Kind));
@@ -57,19 +61,35 @@ public sealed class PagedEdgeCaseTests
 		Assert.All(tokens, token => Assert.Equal(token.Last.ToString("O", CultureInfo.InvariantCulture), token.Key));
 	}
 
-	[Fact] // seconds and fractions
-	public async Task Cursor_TimeOnly_PagesRowsATickApart()
+	[Theory] // seconds and fractions
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task Cursor_TimeOnly_PagesRowsATickApart(bool inMemory)
 	{
 		TimeOnly start = new(13, 45, 30, 123);
 		Row[] rows = [.. Enumerable.Range(0, 5).Select(i => new Row(default, default, start.Add(TimeSpan.FromTicks(4 - i))))];
 
-		(List<TimeOnly> read, _) = await PageOneByOneAsync(rows, r => r.Time, r => r.Time);
+		(List<TimeOnly> read, _) = await PageOneByOneAsync(inMemory, rows, r => r.Time, r => r.Time);
 
 		Assert.Equal(rows.Select(r => r.Time).Order(), read);
 	}
 
-	// One row per page; each token is read back with its page's last key.
+	[Theory] // the D format, compared as a Guid
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task Cursor_Guid_PagesRowsInOrder(bool inMemory)
+	{
+		Row[] rows = [.. Enumerable.Range(0, 5).Select(i => new Row(default, default, default, new Guid(4 - i, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)))];
+
+		(List<Guid> read, List<(Guid Last, string Key)> tokens) = await PageOneByOneAsync(inMemory, rows, r => r.Uid, r => r.Uid);
+
+		Assert.Equal(rows.Select(r => r.Uid).Order(), read);
+		Assert.All(tokens, token => Assert.Equal(token.Last.ToString("D", CultureInfo.InvariantCulture), token.Key));
+	}
+
+	// One row per page, in memory or through a provider that is not; each token is read back with its page's last key.
 	private static async Task<(List<TKey> Read, List<(TKey Last, string Key)> Tokens)> PageOneByOneAsync<TKey>(
+		bool inMemory,
 		Row[] rows,
 		Expression<Func<Row, TKey>> selector,
 		Func<Row, TKey> keyOf)
@@ -80,7 +100,9 @@ public sealed class PagedEdgeCaseTests
 		ContinuationToken? applied = null;
 		do
 		{
-			IAsyncPagedEnumerable<Row> page = rows.AsQueryable().Take(1).ToAsyncPagedEnumerable(cursorOptions: cursor.WithAppliedToken(applied));
+			IQueryable<Row> query = inMemory ? rows.AsQueryable() : new ForeignQueryable<Row>(rows.AsQueryable());
+			IAsyncPagedEnumerable<Row> page = query.Take(1)
+				.ToAsyncPagedEnumerable(cursor.WithAppliedToken(applied), new PaginationOptions { SkipTotal = !inMemory });
 			List<TKey> keys = [.. (await page.ToListAsync()).Select(keyOf)];
 			read.AddRange(keys);
 			string? token = (await page.GetPaginationAsync()).ContinuationToken;
@@ -283,5 +305,5 @@ public sealed class PagedEdgeCaseTests
 		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => paged.GetPaginationAsync());
 	}
 
-	private sealed record Row(DateTimeOffset At, DateTime When, TimeOnly Time);
+	private sealed record Row(DateTimeOffset At, DateTime When, TimeOnly Time, Guid Uid = default);
 }

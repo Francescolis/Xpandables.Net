@@ -533,7 +533,10 @@ Each selector is given twice: as an expression, which a query provider translate
 library reads the key of the last row and pages an in-memory query. Nothing is compiled. `Build()` throws
 `InvalidOperationException` for a key without tie-breaker that is not declared `Unique()`, and `NotSupportedException`
 for a nullable key or a type outside the supported set (`bool` and `char`, for instance, have no order a query can
-compare). `WithFormatter`/`WithParser` change how a supported key is written in the token.
+compare). A reference-type key or tie-breaker (a string) must be non-null on every row: `FormatToken` throws
+`InvalidOperationException` for a null one. `WithFormatter`/`WithParser` change how a supported key is written in the
+token; a parser rejects a string by throwing `FormatException`, `OverflowException` or `ArgumentException` (read as a
+`CursorTokenException`).
 
 **Paging.** Pass the options to an `IQueryable<T>` entry point, with a query that ends with `Take(pageSize)` and has no
 `Skip` (else `InvalidOperationException` when the sequence is created):
@@ -557,7 +560,7 @@ tie-breaker; `<` backward; the last comparison `>=`/`<=` when inclusive — orde
 | `PageSize` | The `Take` count. |
 | `CurrentPage` | 0: a keyset page has no number. |
 | `TotalCount` | The count of the query without its `Take` and without the cursor ([Counting](#counting)), or `null` with `SkipTotal`. |
-| `ContinuationToken` | `cursor.FormatToken(lastRow, protector)` when a next page exists, otherwise `null`. |
+| `ContinuationToken` | When a next page exists, `cursor.FormatToken(row, protector)` of the last row yielded, or, for an inclusive cursor, of the extra row (the next page starts at it); otherwise `null`. |
 
 The rows are read once, with the pagination, and yielded from that read (a page holds at most `pageSize` rows). For a
 query provider the filter and the order are expressions built from the selectors' bodies; the applied values are members
@@ -566,8 +569,9 @@ collation), an enum key as its underlying type. An in-memory query is filtered a
 ordinally).
 
 **Tokens.** `cursor.FormatToken(row, protector)` writes `ContinuationToken.ForCursor(key, tieBreaker)`; `cursor.ParseToken(text,
-protector)` reads one back and checks it belongs to this cursor (a cursor token, the same tie-breaker presence, a key
-that parses); `cursor.WithAppliedToken(token)` positions a copy of the options. The default conversion is
+protector)` reads one back and checks its shape (a cursor token, the same tie-breaker presence, a key and tie-breaker
+that parse; a same-shaped token of another cursor is not detected, so sign each cursor's tokens with its own
+protector key to bind them to it); `cursor.WithAppliedToken(token)` positions a copy of the options. The default conversion is
 reflection-free and culture-invariant: strings, the numeric types, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`,
 `TimeOnly`, `TimeSpan` and enums (by name). `DateTime`, `DateTimeOffset` and `TimeOnly` use the round-trip format `"O"`
 (every fraction of a second, a `DateTime`'s kind, an offset).
@@ -602,7 +606,7 @@ the sequence is disposed:
 | `PaginationOptions` | Default | Effect |
 | --- | --- | --- |
 | `SkipTotal` | `false` | No count; `TotalCount` is `null`. |
-| `Protector` | `null` | Signs the offset continuation token (`ICursorTokenProtector`). |
+| `Protector` | `null` | Signs the continuation token, offset or cursor (`ICursorTokenProtector`). |
 
 ```csharp
 using System.Collections.Generic;
