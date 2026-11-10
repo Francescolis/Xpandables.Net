@@ -183,10 +183,11 @@ public partial class RestClient(
 						.LoadIntoBufferAsync(httpClient.MaxResponseContentBufferSize, timeoutCts.Token)
 						.ConfigureAwait(false);
 				}
-				else if (_options.ReadIdleTimeout != Timeout.InfiniteTimeSpan)
+				else if (response.IsSuccessStatusCode && _options.ReadIdleTimeout != Timeout.InfiniteTimeSpan)
 				{
-					// Read by the caller after this method returns (a stream, a binary download): a read that waits longer
-					// than ReadIdleTimeout for data fails, rather than hanging on a server that stopped sending.
+					// A success read by the caller after this method returns (a stream, a binary download): a read that
+					// waits longer than ReadIdleTimeout for data fails, rather than hanging on a server that stopped
+					// sending. A streamed failure is read here, within Timeout, and is not wrapped.
 					response.Content = new RestIdleTimeoutContent(response.Content, _options.ReadIdleTimeout, _timeProvider);
 				}
 

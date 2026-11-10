@@ -329,7 +329,7 @@ its connection. `IRestClient.HttpClient` exposes the underlying client, owned by
 | With a retry policy, a retryable status (a `429` or `503`, for example) whose `Retry-After` reaches past the client's `Timeout` | That failure at once, its `Retry-After` in `Result.Headers`; not retried |
 | Any other exception during the exchange | Failure carrying the exception, with the status it maps to |
 | The caller's token was cancelled | Throws `OperationCanceledException` |
-| A read of a streamed or binary body waits longer than `ReadIdleTimeout` (30 s) for data | That read throws `TimeoutException` |
+| A read of a streamed or binary success body waits longer than `ReadIdleTimeout` (30 s) for data | That read throws `TimeoutException` |
 | A misconfiguration (no JSON metadata or JSON serializer context, a composer or interceptor the container cannot build, a `Location` that disagrees with the request, several body interfaces, an invalid path, `Accept` or content type, no composer for its values, no response composer for the response, no `IRestAttributeBuilder`, no stream deserializer) | Throws `RestConfigurationException` |
 
 A failure raised by the client because the exchange did not complete (a timeout, a transport or pipeline

@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Buffers;
 using System.Net;
 using System.Net.Http.Headers;
 
@@ -87,8 +88,9 @@ internal sealed class RestIdleTimeoutContent : HttpContent
 
 /// <summary>A read-only, non-seekable stream whose reads fail with a <see cref="TimeoutException"/> when no data arrives
 /// within the idle timeout. Each read restarts the wait.</summary>
-/// <remarks>An asynchronous read is cancelled when the wait elapses; a synchronous read, which takes no token, is ended
-/// by disposing the stream it reads, which leaves that stream unusable.</remarks>
+/// <remarks>A read is cancelled when its wait elapses, which aborts the body it reads (an HTTP connection is closed, not
+/// drained): any later failure of a read of that body is a <see cref="TimeoutException"/> too. A synchronous read goes
+/// through the asynchronous one, the only read a token can end.</remarks>
 internal sealed class RestIdleTimeoutStream : Stream
 {
 	private readonly Stream _inner;
@@ -97,6 +99,8 @@ internal sealed class RestIdleTimeoutStream : Stream
 
 	// One timer for every read: armed for the read, disarmed after it. Replaced only once it was cancelled.
 	private CancellationTokenSource _idle;
+	private bool _timedOut;
+	private bool _disposed;
 
 	internal RestIdleTimeoutStream(Stream inner, TimeSpan idleTimeout, TimeProvider timeProvider)
 	{
@@ -125,6 +129,7 @@ internal sealed class RestIdleTimeoutStream : Stream
 	public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
+		ObjectDisposedException.ThrowIf(_disposed, this);
 		CancellationTokenSource idle = Arm();
 		try
 		{
@@ -137,14 +142,17 @@ internal sealed class RestIdleTimeoutStream : Stream
 		{
 			throw new OperationCanceledException(exception.Message, exception, cancellationToken);
 		}
-		catch (Exception exception) when (!cancellationToken.IsCancellationRequested && idle.IsCancellationRequested
-			&& exception is OperationCanceledException or IOException)
+		catch (Exception exception) when (!cancellationToken.IsCancellationRequested
+			&& (idle.IsCancellationRequested || _timedOut)
+			&& exception is OperationCanceledException or IOException or ObjectDisposedException)
 		{
-			throw TimedOut(exception);
+			_timedOut = true;
+			throw new TimeoutException(
+				$"No data was received for {_idleTimeout} while reading the response body.", exception);
 		}
 		finally
 		{
-			idle.CancelAfter(Timeout.InfiniteTimeSpan);
+			Disarm(idle);
 		}
 	}
 
@@ -153,27 +161,24 @@ internal sealed class RestIdleTimeoutStream : Stream
 		ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
 	/// <inheritdoc/>
-	public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+	public override int Read(byte[] buffer, int offset, int count) =>
+		// A synchronous read takes no token: ending it by disposing the body would drain an HTTP/1.1 connection under the
+		// blocked read. The asynchronous read is cancelled instead, which closes the connection.
+		ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
 
 	/// <inheritdoc/>
 	public override int Read(Span<byte> buffer)
 	{
-		CancellationTokenSource idle = Arm();
+		byte[] rented = ArrayPool<byte>.Shared.Rent(buffer.Length);
 		try
 		{
-			// A synchronous read takes no token: when the wait elapses, the stream it reads is disposed, which ends it.
-			using CancellationTokenRegistration abort = idle.Token.UnsafeRegister(
-				static state => ((Stream)state!).Dispose(), _inner);
-			return _inner.Read(buffer);
-		}
-		catch (Exception exception) when (idle.IsCancellationRequested
-			&& exception is ObjectDisposedException or IOException or OperationCanceledException)
-		{
-			throw TimedOut(exception);
+			int read = Read(rented, 0, buffer.Length);
+			rented.AsSpan(0, read).CopyTo(buffer);
+			return read;
 		}
 		finally
 		{
-			idle.CancelAfter(Timeout.InfiniteTimeSpan);
+			ArrayPool<byte>.Shared.Return(rented);
 		}
 	}
 
@@ -194,16 +199,23 @@ internal sealed class RestIdleTimeoutStream : Stream
 	/// <inheritdoc/>
 	public override async ValueTask DisposeAsync()
 	{
-		_idle.Dispose();
-		await _inner.DisposeAsync().ConfigureAwait(false);
+		if (!_disposed)
+		{
+			_disposed = true;
+			_idle.Dispose();
+			await _inner.DisposeAsync().ConfigureAwait(false);
+		}
+
+		// Dispose(true), which finds both disposed, and SuppressFinalize.
 		await base.DisposeAsync().ConfigureAwait(false);
 	}
 
 	/// <inheritdoc/>
 	protected override void Dispose(bool disposing)
 	{
-		if (disposing)
+		if (disposing && !_disposed)
 		{
+			_disposed = true;
 			_idle.Dispose();
 			_inner.Dispose();
 		}
@@ -225,6 +237,15 @@ internal sealed class RestIdleTimeoutStream : Stream
 		return _idle;
 	}
 
-	private TimeoutException TimedOut(Exception exception) =>
-		new($"No data was received for {_idleTimeout} while reading the response body.", exception);
+	// Ends the wait of one read. The stream may have been disposed during the read: its exception is the one to see.
+	private static void Disarm(CancellationTokenSource idle)
+	{
+		try
+		{
+			idle.CancelAfter(Timeout.InfiniteTimeSpan);
+		}
+		catch (ObjectDisposedException)
+		{
+		}
+	}
 }
