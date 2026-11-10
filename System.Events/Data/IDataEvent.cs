@@ -70,10 +70,11 @@ public interface IDataEvent
 	/// <summary>  
 	/// Sets the status of the underlying instance.  
 	/// </summary>  
-	/// <remarks><see cref="DataEvent"/> stamps <see cref="DeletedOn"/> with the system clock for the <c>DELETED</c>
-	/// status (and clears it for any other); the stores stamp their own deletions with their
-	/// <see cref="TimeProvider"/>.</remarks>
-	void SetStatus(string status);
+	/// <param name="status">The new status.</param>
+	/// <param name="now">The time a deletion is stamped with (<see cref="DeletedOn"/>), from the store's clock.</param>
+	/// <remarks><see cref="DataEvent"/> stamps <see cref="DeletedOn"/> with <paramref name="now"/> for the <c>DELETED</c>
+	/// status (and clears it for any other).</remarks>
+	void SetStatus(string status, DateTime now);
 
 	/// <summary>
 	/// Gets the name of the event associated with the current instance.

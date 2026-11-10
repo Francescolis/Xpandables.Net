@@ -300,7 +300,7 @@ public sealed partial class InboxStore<
 		CancellationToken cancellationToken)
 	{
 		TDataEventInbox entity = _converter.ConvertEventToData(@event);
-		entity.SetStatus(nameof(EventStatus.PROCESSING));
+		entity.SetStatus(nameof(EventStatus.PROCESSING), now);
 		entity.CreatedOn = now;
 		entity.Consumer = consumer;
 		var claimId = Guid.NewGuid();

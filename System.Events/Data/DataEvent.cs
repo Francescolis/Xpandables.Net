@@ -71,11 +71,11 @@ public abstract class DataEvent : IDataEvent
 	public required Guid KeyId { get; init; }
 
 	/// <inheritdoc />
-	public void SetStatus(string status)
+	public void SetStatus(string status, DateTime now)
 	{
 		Status = status;
 		DeletedOn = status == nameof(EventStatus.DELETED)
-			? DateTime.UtcNow
+			? now
 			: null;
 	}
 	/// <inheritdoc />

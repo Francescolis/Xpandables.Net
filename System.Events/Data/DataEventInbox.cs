@@ -34,7 +34,7 @@ public sealed class DataEventInbox : DataEvent, IDataEventInbox
 	/// <summary>
 	/// Constructs a new instance of the <see cref="DataEventInbox" /> class.
 	/// </summary>
-	public DataEventInbox() => SetStatus(nameof(EventStatus.PROCESSING));
+	public DataEventInbox() => SetStatus(nameof(EventStatus.PROCESSING), default); // not a deletion: no time is stamped
 
 	/// <inheritdoc/>
 	[Column("ErrorMessage")]

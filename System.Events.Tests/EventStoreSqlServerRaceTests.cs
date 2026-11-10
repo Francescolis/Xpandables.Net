@@ -124,7 +124,7 @@ public sealed class EventStoreSqlServerRaceTests : IDisposable
 		race.Arm("2627", winner: entity =>
 		{
 			var row = (DataEventInbox)entity;
-			row.SetStatus(winnerStatus);
+			row.SetStatus(winnerStatus, DateTime.UtcNow);
 			row.NextAttemptOn = DateTime.UtcNow.AddHours(1);
 		});
 		InboxReceiveResult result = await scope.ServiceProvider.GetRequiredService<IInboxStore>()

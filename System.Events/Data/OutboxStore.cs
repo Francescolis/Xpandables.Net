@@ -98,7 +98,7 @@ public sealed class OutboxStore<
 		foreach (IIntegrationEvent? @event in enriched)
 		{
 			TDataEventOutbox entity = _converter.ConvertEventToData(@event);
-			entity.SetStatus(nameof(EventStatus.PENDING));
+			entity.SetStatus(nameof(EventStatus.PENDING), now);
 			entity.CreatedOn = now;
 
 			// A pending row is claimable once NextAttemptOn is reached: a time already past is no wait. Always UTC: SQLite
