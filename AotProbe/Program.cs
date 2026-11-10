@@ -441,6 +441,7 @@ internal static class Program
 		IValidator validator = scope.ServiceProvider.GetRequiredService<IValidatorProvider>().GetRequiredValidator(typeof(ProbeOrder));
 		// The rule runs once the attributes pass; the audit, marked [RunsAfterFailedAttributes], runs anyway.
 		Require(validator.Validate(new ProbeOrder()).Count == 3, "attribute errors and the audit, without the rule");
+		Require(validator.Validate(new ProbeOrder { Name = "probe", Quantity = 7 }).Count == 1, "the rule runs once the attributes pass");
 		Require(validator.Validate(new ProbeOrder { Name = "probe", Quantity = 3 }).Count == 0, "valid order");
 
 		Specification<ProbeRow> positive = new(row => row.Id > 0);
@@ -557,7 +558,12 @@ internal static class Program
 		ResultMiddleware middleware = new(NullLoggerFactory.Instance, provider.GetRequiredService<IProblemDetailsService>());
 		await middleware.InvokeAsync(failing, static _ => throw new KeyNotFoundException("no probe 42")).ConfigureAwait(false);
 		Require(failing.Response.StatusCode == StatusCodes.Status500InternalServerError, "result middleware status");
-		Require((await ReadBodyAsync(failing).ConfigureAwait(false)).Contains("500", StringComparison.Ordinal), "result middleware problem body");
+		Require((await ReadBodyAsync(failing).ConfigureAwait(false)).Contains("\"status\":500", StringComparison.Ordinal), "result middleware problem body");
+
+		DefaultHttpContext notFound = CreateHttpContext(provider);
+		await middleware.InvokeAsync(notFound, static _ => throw new System.Results.ResultException(System.Results.Result.Failure(HttpStatusCode.NotFound))).ConfigureAwait(false);
+		Require(notFound.Response.StatusCode == StatusCodes.Status404NotFound, "result exception status");
+		Require((await ReadBodyAsync(notFound).ConfigureAwait(false)).Contains("\"status\":404", StringComparison.Ordinal), "result exception problem body");
 
 		DefaultHttpContext invalid = CreateHttpContext(provider);
 		bool endpointRan = false;
@@ -1108,11 +1114,11 @@ internal sealed record ProbeOrder : IRequiresValidation
 	[Range(1, 10)] public int Quantity { get; init; }
 }
 
-/// <summary>Runs once ProbeOrder's attributes pass.</summary>
+/// <summary>Runs once ProbeOrder's attributes pass; it rejects a quantity the attributes allow.</summary>
 internal sealed class ProbeOrderRule : Validator<ProbeOrder>
 {
 	public override IReadOnlyCollection<ValidationResult> Validate(ProbeOrder instance) =>
-		instance.Name is null ? [new ValidationResult("the rule ran on a missing name")] : [];
+		instance.Quantity == 7 ? [new ValidationResult("the rule rejects seven")] : [];
 }
 
 /// <summary>Runs even when ProbeOrder's attributes fail.</summary>

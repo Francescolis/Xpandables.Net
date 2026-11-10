@@ -65,10 +65,11 @@ using (HttpResponseMessage created = await http.PostAsJsonAsync("/orders", new O
 using (HttpResponseMessage badSignup = await http.PostAsJsonAsync("/signups", new Signup { Email = "nope" }, ProbeJsonContext.Default.Signup).ConfigureAwait(false))
 {
 	Expect(badSignup, HttpStatusCode.BadRequest, "application/problem+json", "invalid signup");
-	Check((await badSignup.Content.ReadAsStringAsync().ConfigureAwait(false)).Contains("\"email\":[", StringComparison.Ordinal), "signup error keyed by its JSON name");
+	Check((await badSignup.Content.ReadAsStringAsync().ConfigureAwait(false)).Contains("\"email\":[", StringComparison.Ordinal), "signup error keyed by its camelCase key");
+	Check((await badSignup.Content.ReadAsStringAsync().ConfigureAwait(false)).Contains("\"nick_name\":[", StringComparison.Ordinal), "signup error keyed by its JsonPropertyName");
 }
 
-using (HttpResponseMessage signup = await http.PostAsJsonAsync("/signups", new Signup { Email = "ada@example.org" }, ProbeJsonContext.Default.Signup).ConfigureAwait(false))
+using (HttpResponseMessage signup = await http.PostAsJsonAsync("/signups", new Signup { Email = "ada@example.org", Nick = "ada" }, ProbeJsonContext.Default.Signup).ConfigureAwait(false))
 {
 	Expect(signup, HttpStatusCode.Created, "application/json", "signup");
 }
@@ -198,6 +199,7 @@ internal sealed record Order(string Name) : IRequiresValidation;
 internal sealed record Signup : IRequiresValidation
 {
 	[Required, EmailAddress] public string? Email { get; init; }
+	[Required, JsonPropertyName("nick_name")] public string? Nick { get; init; }
 }
 
 internal sealed class OrderValidator : Validator<Order>
