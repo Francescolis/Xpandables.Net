@@ -70,10 +70,11 @@ public abstract class IdempotencyTests<TFixture>(TFixture db) : IClassFixture<TF
 		var gate = new OrderGate(expected: 2);
 		await using ServiceProvider provider = CreateProvider(gate);
 
+		// The token stops the sends themselves on timeout: none keeps running past the provider's disposal.
+		using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
 		object[] outcomes = await Task.WhenAll(
-			OutcomeAsync(SendAsync(provider, new PlaceOrder("ada") { IdempotencyKey = "key-2" })),
-			OutcomeAsync(SendAsync(provider, new PlaceOrder("ada") { IdempotencyKey = "key-2" })))
-			.WaitAsync(TimeSpan.FromMinutes(2));
+			OutcomeAsync(SendAsync(provider, new PlaceOrder("ada") { IdempotencyKey = "key-2" }, timeout.Token)),
+			OutcomeAsync(SendAsync(provider, new PlaceOrder("ada") { IdempotencyKey = "key-2" }, timeout.Token)));
 
 		Result<Guid> winner = Assert.Single(outcomes.OfType<Result<Guid>>());
 		ResultException loser = Assert.Single(outcomes.OfType<ResultException>());
@@ -127,6 +128,10 @@ public abstract class IdempotencyTests<TFixture>(TFixture db) : IClassFixture<TF
 
 		var readExpired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		var renewed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		// Request 2 reads the entry as expired and stops before its delete.
+		await using AsyncServiceScope second = provider.CreateAsyncScope();
+		await using IDataTransaction transaction2 = await UnitOfWork(second).BeginTransactionAsync();
 		_beforeDelete.Action = async () =>
 		{
 			_beforeDelete.Action = null;
@@ -134,36 +139,90 @@ public abstract class IdempotencyTests<TFixture>(TFixture db) : IClassFixture<TF
 			await renewed.Task.WaitAsync(Timeout);
 		};
 
-		// Request 2 reads the entry as expired and stops before its delete.
-		await using AsyncServiceScope second = provider.CreateAsyncScope();
-		await using IDataTransaction transaction2 = await UnitOfWork(second).BeginTransactionAsync();
-		Task<IdempotencyEntry?> find = Store(second).FindAsync("key-3", RequestName, CancellationToken.None).AsTask();
-		await readExpired.Task.WaitAsync(Timeout);
+		try
+		{
+			Task<IdempotencyEntry?> find =
+				Store(second).FindAsync("key-3", RequestName, CancellationToken.None).AsTask();
+			await readExpired.Task.WaitAsync(Timeout);
 
-		// Request 1 deletes the expired entry and saves a live one; its transaction holds the locks.
-		await using AsyncServiceScope first = provider.CreateAsyncScope();
-		await using IDataTransaction transaction1 = await UnitOfWork(first).BeginTransactionAsync();
-		Assert.Null(await Store(first).FindAsync("key-3", RequestName, CancellationToken.None));
-		await Store(first).SaveAsync(Entry("key-3", now.AddHours(1), statusCode: 201), CancellationToken.None);
+			// Request 1 deletes the expired entry and saves a live one; its transaction holds the locks.
+			await using AsyncServiceScope first = provider.CreateAsyncScope();
+			await using IDataTransaction transaction1 = await UnitOfWork(first).BeginTransactionAsync();
+			Assert.Null(await Store(first).FindAsync("key-3", RequestName, CancellationToken.None));
+			await Store(first).SaveAsync(Entry("key-3", now.AddHours(1), statusCode: 201), CancellationToken.None);
 
-		// Request 2's delete runs and waits for request 1's locks.
-		renewed.SetResult();
-		Assert.NotSame(find, await Task.WhenAny(find, Task.Delay(TimeSpan.FromSeconds(2))));
+			// Request 2's delete runs and waits for request 1's locks.
+			renewed.SetResult();
+			Assert.NotSame(find, await Task.WhenAny(find, Task.Delay(TimeSpan.FromSeconds(2))));
 
-		await transaction1.CommitAsync();
-		Assert.Null(await find.WaitAsync(Timeout));
-		await transaction2.CommitAsync();
+			await transaction1.CommitAsync();
+			Assert.Null(await find.WaitAsync(Timeout));
+			await transaction2.CommitAsync();
+		}
+		finally
+		{
+			// A failure above must not leave request 2's delete parked while its scope is disposed.
+			renewed.TrySetResult();
+			_beforeDelete.Action = null;
+		}
 
 		await using AsyncServiceScope check = provider.CreateAsyncScope();
 		IdempotencyEntry? live = await Store(check).FindAsync("key-3", RequestName, CancellationToken.None);
 		Assert.Equal(201, live?.StatusCode);
-
-		static IIdempotencyStore Store(AsyncServiceScope scope) =>
-			scope.ServiceProvider.GetRequiredService<IIdempotencyStore>();
-
-		static IDataUnitOfWork UnitOfWork(AsyncServiceScope scope) =>
-			scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>();
 	}
+
+	/// <summary>SQL Server's and MySQL's default collations ignore case; the scripts declare binary ones.</summary>
+	[Fact]
+	public async Task KeysDifferingInCase_AreDistinct()
+	{
+		await using ServiceProvider provider = CreateProvider(new OrderGate(expected: 1));
+		DateTime expiresOn = TimeProvider.System.GetUtcNow().UtcDateTime.AddHours(1);
+		await using (AsyncServiceScope seed = provider.CreateAsyncScope())
+		{
+			await Store(seed).SaveAsync(Entry("case-key", expiresOn, statusCode: 201), CancellationToken.None);
+		}
+
+		await using (AsyncServiceScope other = provider.CreateAsyncScope())
+		{
+			string otherName = RequestName.ToUpperInvariant();
+			Assert.Null(await Store(other).FindAsync("CASE-KEY", RequestName, CancellationToken.None));
+			Assert.Null(await Store(other).FindAsync("case-key", otherName, CancellationToken.None));
+			await Store(other).SaveAsync(Entry("CASE-KEY", expiresOn, statusCode: 200), CancellationToken.None);
+		}
+
+		await using AsyncServiceScope check = provider.CreateAsyncScope();
+		Assert.Equal(201, (await Store(check).FindAsync("case-key", RequestName, CancellationToken.None))?.StatusCode);
+		Assert.Equal(200, (await Store(check).FindAsync("CASE-KEY", RequestName, CancellationToken.None))?.StatusCode);
+	}
+
+	/// <summary>A response past Oracle's string bind limits (4,000 and 32,767 bytes) round-trips whole.</summary>
+	[Theory]
+	[InlineData(5_000)]
+	[InlineData(40_000)]
+	public async Task LargeResponse_RoundTrips(int length)
+	{
+		await using ServiceProvider provider = CreateProvider(new OrderGate(expected: 1));
+		string key = $"large-{length}";
+		string json = $"\"{new string('x', length)}\"";
+		IdempotencyEntry entry =
+			Entry(key, TimeProvider.System.GetUtcNow().UtcDateTime.AddHours(1), statusCode: 201) with
+			{
+				ResponseJson = json,
+			};
+		await using (AsyncServiceScope save = provider.CreateAsyncScope())
+		{
+			await Store(save).SaveAsync(entry, CancellationToken.None);
+		}
+
+		await using AsyncServiceScope find = provider.CreateAsyncScope();
+		Assert.Equal(json, (await Store(find).FindAsync(key, RequestName, CancellationToken.None))?.ResponseJson);
+	}
+
+	private static IIdempotencyStore Store(AsyncServiceScope scope) =>
+		scope.ServiceProvider.GetRequiredService<IIdempotencyStore>();
+
+	private static IDataUnitOfWork UnitOfWork(AsyncServiceScope scope) =>
+		scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>();
 
 	private static IdempotencyEntry Entry(string key, DateTime expiresOn, int statusCode) => new()
 	{
@@ -191,11 +250,15 @@ public abstract class IdempotencyTests<TFixture>(TFixture db) : IClassFixture<TF
 		return services.BuildServiceProvider();
 	}
 
-	private static async Task<Result<Guid>> SendAsync(ServiceProvider provider, PlaceOrder order)
+	private static async Task<Result<Guid>> SendAsync(
+		ServiceProvider provider,
+		PlaceOrder order,
+		CancellationToken cancellationToken = default)
 	{
 		// One scope per request: its own connection and transaction, as two HTTP requests have.
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
-		return await scope.ServiceProvider.GetRequiredService<IMediator>().SendAsync<PlaceOrder, Result<Guid>>(order);
+		return await scope.ServiceProvider.GetRequiredService<IMediator>()
+			.SendAsync<PlaceOrder, Result<Guid>>(order, cancellationToken);
 	}
 
 	private async Task<long> CountOrdersAsync()
@@ -264,7 +327,8 @@ public sealed class IdempotentOrder
 	public required string Name { get; init; }
 }
 
-/// <summary>An action to run once before the next DELETE command, while the test stages a race.</summary>
+/// <summary>An action to run once before the next DELETE of an idempotency entry, while the test stages a
+/// race.</summary>
 public sealed class BeforeDelete
 {
 	public Func<Task>? Action { get; set; }
@@ -277,7 +341,8 @@ public sealed class BeforeDeleteInterceptor(BeforeDelete beforeDelete) : DataCom
 		CancellationToken cancellationToken = default)
 	{
 		if (beforeDelete.Action is { } action
-			&& context.CommandText.StartsWith("DELETE", StringComparison.OrdinalIgnoreCase))
+			&& context.CommandText.StartsWith("DELETE", StringComparison.OrdinalIgnoreCase)
+			&& context.CommandText.Contains(IdempotencyTableScripts.TableName, StringComparison.Ordinal))
 		{
 			await action();
 		}
