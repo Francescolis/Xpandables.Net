@@ -28,7 +28,8 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace AspNetCore.Net.Tests;
 
-/// <summary>A5: an idempotent command runs once per key, in its transaction; a concurrent duplicate is 409.</summary>
+/// <summary>A5: an idempotent command commits once per key and scope, in its transaction; a concurrent duplicate is
+/// 409.</summary>
 public sealed class IdempotencyBehaviorTests
 {
 	private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 10, 12, 0, 0, TimeSpan.Zero));
@@ -66,7 +67,7 @@ public sealed class IdempotencyBehaviorTests
 		Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
 		Assert.Equal("receipt-1", replay.Value);
 		Assert.True(_unitOfWork.Transactions[0].IsCommitted);
-		Assert.False(_unitOfWork.Transactions[1].IsCommitted);
+		Assert.True(_unitOfWork.Transactions[1].IsCommitted); // the replay commits its read
 		IdempotencyEntry entry = Assert.Single(_store.Entries);
 		Assert.Equal(201, entry.StatusCode);
 		Assert.Equal(typeof(PayInvoice).FullName, entry.RequestName);
@@ -349,6 +350,159 @@ public sealed class IdempotencyBehaviorTests
 		Assert.Equal(1, runs);
 		Assert.Null(Assert.Single(_store.Entries).ResponseJson);
 	}
+
+	private IdempotencyBehavior<ArchiveInvoice> VoidBehavior() =>
+		new(_unitOfWork, _store, Options.Create(new IdempotencyOptions()), _clock);
+
+	[Fact] // a keyed descriptor throws on ImplementationType: the scan of the options' validator skips it
+	public void AddXIdempotencyBehavior_AfterAKeyedService_Registers()
+	{
+		var services = new ServiceCollection();
+		services.AddKeyedSingleton<object>("first", new object());
+
+		services.AddXIdempotencyBehavior<PayInvoice, Result<string>>();
+		services.AddXIdempotencyBehavior<ArchiveInvoice>();
+
+		Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IValidateOptions<IdempotencyOptions>));
+	}
+
+	[Fact] // a keyed descriptor throws on ImplementationInstance: the scan of the setters skips it
+	public void AddXIdempotencyKey_AfterAKeyedService_Registers()
+	{
+		var services = new ServiceCollection();
+		services.AddKeyedSingleton<object>("first", new object());
+
+		services.AddXIdempotencyKey<PayInvoice>((request, key) => request with { IdempotencyKey = key });
+		services.AddXIdempotencyKey<PayInvoice>((request, key) => request with { IdempotencyKey = key });
+
+		Assert.Single(services, descriptor =>
+			!descriptor.IsKeyedService && descriptor.ServiceType.Name == "IdempotencyKeySetter");
+	}
+
+	[Fact] // a replay is a success: the caller's transaction stays committable
+	public async Task Replay_InsideAnOuterTransaction_LeavesTheOuterCommittable()
+	{
+		await Behavior().HandleAsync(new PayInvoice("inv-12") { IdempotencyKey = "k12" }, Created("first"));
+		await using IDataTransaction outer = await _unitOfWork.BeginTransactionAsync();
+
+		Result<string> replay =
+			await Behavior().HandleAsync(new PayInvoice("inv-12") { IdempotencyKey = "k12" }, Created("second"));
+
+		Assert.Equal("first", replay.Value);
+		Assert.False(((RecordingTransaction)outer).IsRollbackOnly);
+	}
+
+	[Fact] // a replay is a success: the caller's transaction stays committable
+	public async Task VoidReplay_InsideAnOuterTransaction_LeavesTheOuterCommittable()
+	{
+		await VoidBehavior().HandleAsync(new ArchiveInvoice { IdempotencyKey = "a12" }, () => ValueTask.CompletedTask);
+		await using IDataTransaction outer = await _unitOfWork.BeginTransactionAsync();
+
+		await VoidBehavior().HandleAsync(new ArchiveInvoice { IdempotencyKey = "a12" }, () => ValueTask.CompletedTask);
+
+		Assert.False(((RecordingTransaction)outer).IsRollbackOnly);
+	}
+
+	[Fact] // a concurrent duplicate whose handler fails on its own write (a natural unique key) is still the 409
+	public async Task HandlerWriteConflict_WithTheKeyTakenMeanwhile_Is409()
+	{
+		InvalidOperationException writeFailure = new("duplicate order number");
+		RequestHandler<Result<string>> handler = async () =>
+		{
+			await _store.SaveAsync(Winner("k13", typeof(PayInvoice)), CancellationToken.None);
+			throw writeFailure;
+		};
+
+		ResultException conflict = await Assert.ThrowsAsync<ResultException>(async () =>
+			await Behavior().HandleAsync(new PayInvoice("inv-13") { IdempotencyKey = "k13" }, handler));
+
+		Assert.Equal(HttpStatusCode.Conflict, conflict.Result.StatusCode);
+		Assert.Same(writeFailure, conflict.InnerException);
+		Assert.True(_unitOfWork.Transactions[0].IsRolledBack);
+	}
+
+	[Fact] // a concurrent duplicate whose handler fails on its own write (a natural unique key) is still the 409
+	public async Task VoidHandlerWriteConflict_WithTheKeyTakenMeanwhile_Is409()
+	{
+		InvalidOperationException writeFailure = new("duplicate archive");
+		RequestHandler handler = async () =>
+		{
+			await _store.SaveAsync(Winner("a13", typeof(ArchiveInvoice)), CancellationToken.None);
+			throw writeFailure;
+		};
+
+		ResultException conflict = await Assert.ThrowsAsync<ResultException>(async () =>
+			await VoidBehavior().HandleAsync(new ArchiveInvoice { IdempotencyKey = "a13" }, handler));
+
+		Assert.Equal(HttpStatusCode.Conflict, conflict.Result.StatusCode);
+		Assert.Same(writeFailure, conflict.InnerException);
+	}
+
+	[Fact]
+	public async Task SameKey_DifferentScope_RunsTheHandlerAgain()
+	{
+		int runs = 0;
+		RequestHandler<Result<string>> handler = () => ValueTask.FromResult(Result.Created($"receipt {++runs}"));
+		IdempotencyBehavior<ScopedPayment, Result<string>> behavior = Behavior<ScopedPayment, Result<string>>();
+
+		Result<string> ada = await behavior.HandleAsync(
+			new ScopedPayment { IdempotencyKey = "s1", IdempotencyScope = "tenant-a" }, handler);
+		Result<string> bob = await behavior.HandleAsync(
+			new ScopedPayment { IdempotencyKey = "s1", IdempotencyScope = "tenant-b" }, handler);
+
+		Assert.Equal(2, runs);
+		Assert.Equal("receipt 1", ada.Value);
+		Assert.Equal("receipt 2", bob.Value);
+		Assert.Equal(["tenant-a", "tenant-b"], _store.Entries.Select(entry => entry.Scope).Order());
+	}
+
+	[Fact]
+	public async Task SameKey_SameScope_Replays()
+	{
+		int runs = 0;
+		RequestHandler<Result<string>> handler = () => ValueTask.FromResult(Result.Created($"receipt {++runs}"));
+		IdempotencyBehavior<ScopedPayment, Result<string>> behavior = Behavior<ScopedPayment, Result<string>>();
+
+		await behavior.HandleAsync(new ScopedPayment { IdempotencyKey = "s2", IdempotencyScope = "tenant-a" }, handler);
+		Result<string> replay = await behavior.HandleAsync(
+			new ScopedPayment { IdempotencyKey = "s2", IdempotencyScope = "tenant-a" }, handler);
+
+		Assert.Equal(1, runs);
+		Assert.Equal("receipt 1", replay.Value);
+		Assert.Equal("tenant-a", Assert.Single(_store.Entries).Scope);
+	}
+
+	[Theory] // the scope follows the key's rule: an empty one or one with a space is a bug in the request
+	[InlineData("")]
+	[InlineData("has space")]
+	[InlineData("clé")]
+	public async Task InvalidScope_IsRefused_BeforeAnyTransaction(string scope)
+	{
+		InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+			await Behavior<ScopedPayment, Result<string>>().HandleAsync(
+				new ScopedPayment { IdempotencyKey = "s3", IdempotencyScope = scope },
+				Created("r")));
+
+		Assert.Contains(typeof(ScopedPayment).ToString(), refused.Message, StringComparison.Ordinal);
+		Assert.Empty(_unitOfWork.Transactions);
+	}
+
+	private IdempotencyEntry Winner(string key, Type request) => new()
+	{
+		Key = key,
+		RequestName = request.ToString(),
+		StatusCode = 200,
+		ResponseJson = "\"winner\"",
+		CreatedOn = _clock.GetUtcNow().UtcDateTime,
+		ExpiresOn = _clock.GetUtcNow().UtcDateTime.AddHours(1),
+	};
+}
+
+public sealed record ScopedPayment : IRequest<Result<string>>, IIdempotentRequest, IRequiresDataUnitOfWork
+{
+	public string IdempotencyKey { get; init; } = "";
+
+	public string? IdempotencyScope { get; init; }
 }
 
 public sealed record PayInvoice(string Invoice) : IRequest<Result<string>>, IIdempotentRequest, IRequiresDataUnitOfWork
@@ -398,7 +552,7 @@ internal sealed partial class IdempotencyTestJsonContext : JsonSerializerContext
 
 internal sealed class MemoryIdempotencyStore : IIdempotencyStore
 {
-	private readonly Dictionary<(string Key, string Name), IdempotencyEntry> _entries = [];
+	private readonly Dictionary<(string Key, string Name, string? Scope), IdempotencyEntry> _entries = [];
 
 	public Exception? FailSave { get; set; }
 
@@ -408,10 +562,14 @@ internal sealed class MemoryIdempotencyStore : IIdempotencyStore
 
 	public IReadOnlyCollection<IdempotencyEntry> Entries => _entries.Values;
 
-	public ValueTask<IdempotencyEntry?> FindAsync(string key, string requestName, CancellationToken cancellationToken)
+	public ValueTask<IdempotencyEntry?> FindAsync(
+		string key,
+		string requestName,
+		string? scope,
+		CancellationToken cancellationToken)
 	{
 		Finds++;
-		return ValueTask.FromResult(_entries.GetValueOrDefault((key, requestName)));
+		return ValueTask.FromResult(_entries.GetValueOrDefault((key, requestName, scope)));
 	}
 
 	public ValueTask SaveAsync(IdempotencyEntry entry, CancellationToken cancellationToken)
@@ -420,13 +578,13 @@ internal sealed class MemoryIdempotencyStore : IIdempotencyStore
 		{
 			if (TakeKeyOnFailure)
 			{
-				_entries[(entry.Key, entry.RequestName)] = entry; // the concurrent winner's row
+				_entries[(entry.Key, entry.RequestName, entry.Scope)] = entry; // the concurrent winner's row
 			}
 
 			throw failure;
 		}
 
-		_entries.Add((entry.Key, entry.RequestName), entry);
+		_entries.Add((entry.Key, entry.RequestName, entry.Scope), entry);
 		return ValueTask.CompletedTask;
 	}
 
@@ -460,9 +618,9 @@ internal sealed class RecordingUnitOfWork : IDataUnitOfWork
 	{
 		if (HasActiveTransaction)
 		{
-			// ponytail: the participant's rollback-only veto of the outer commit is not modelled; no test needs it.
 			Participants++;
-			return Task.FromResult<IDataTransaction>(new RecordingTransaction { IsParticipant = true });
+			return Task.FromResult<IDataTransaction>(
+				new RecordingTransaction { Outer = (RecordingTransaction)CurrentTransaction! });
 		}
 
 		var transaction = new RecordingTransaction { FailRollback = FailRollback, FailCommit = FailCommit };
@@ -484,7 +642,15 @@ internal sealed class RecordingUnitOfWork : IDataUnitOfWork
 
 internal sealed class RecordingTransaction : IDataTransaction
 {
-	public bool IsParticipant { get; init; }
+	/// <summary>The transaction this one joined: its disposal without a commit, or its rollback, makes the outer one
+	/// rollback-only, as <c>DataTransactionParticipant</c> does.</summary>
+	public RecordingTransaction? Outer { get; init; }
+
+	public bool IsParticipant => Outer is not null;
+
+	public bool IsRollbackOnly { get; private set; }
+
+	private bool _joined;
 
 	public Exception? FailRollback { get; init; }
 
@@ -511,7 +677,17 @@ internal sealed class RecordingTransaction : IDataTransaction
 		return Task.CompletedTask;
 	}
 
-	public void Commit() => IsCommitted = !IsParticipant;
+	public void Commit()
+	{
+		if (IsParticipant)
+		{
+			_joined = true;
+		}
+		else
+		{
+			IsCommitted = true;
+		}
+	}
 
 	public Task RollbackAsync(CancellationToken cancellationToken = default)
 	{
@@ -524,7 +700,11 @@ internal sealed class RecordingTransaction : IDataTransaction
 		return Task.CompletedTask;
 	}
 
-	public void Rollback() => IsRolledBack = true;
+	public void Rollback()
+	{
+		IsRolledBack = true;
+		Outer?.IsRollbackOnly = true;
+	}
 
 	public void OnCommitted(Action callback)
 	{
@@ -536,9 +716,9 @@ internal sealed class RecordingTransaction : IDataTransaction
 
 	public void Dispose()
 	{
-		if (!IsCompleted && !IsParticipant)
+		if (!IsCompleted && !_joined)
 		{
-			IsRolledBack = true;
+			Rollback();
 		}
 	}
 

@@ -51,21 +51,26 @@ internal sealed class IdempotencyOptionsValidator : IValidateOptions<Idempotency
 }
 
 /// <summary>
-/// Runs an <see cref="IIdempotentRequest"/> at most once per key: a key already answered returns the stored response
+/// Commits an <see cref="IIdempotentRequest"/> at most once per key: a key already answered returns the stored response
 /// without running the handler; otherwise the handler runs and its response is stored in the same transaction as its
 /// writes.
 /// </summary>
 /// <remarks>
 /// <para>The behavior (order 15) opens the request's transaction — the unit-of-work behavior, inside it, joins it —
-/// looks the key up, runs the rest of the pipeline, stores the response with <see cref="IIdempotencyStore.SaveAsync"/>
-/// and commits. A failed <see cref="Result"/> (4xx or 5xx) or an exception stores nothing and rolls back: the key can
-/// be retried.</para>
-/// <para>When the save fails and the key is then found, a concurrent request with the same key committed first: the
-/// transaction is rolled back and a <see cref="ResultException"/> with 409 Conflict is thrown.</para>
+/// looks the key up in the request's <see cref="IIdempotentRequest.IdempotencyScope"/>, runs the rest of the pipeline,
+/// stores the response with <see cref="IIdempotencyStore.SaveAsync"/> and commits. A failed <see cref="Result"/> (4xx
+/// or 5xx) or an exception stores nothing and rolls back: the key can be retried. The pre-behaviors (order 35) run
+/// inside that transaction: their writes commit or roll back with the handler's.</para>
+/// <para>A concurrent duplicate runs its handler too: when its save, or its handler (a write of its own unique key),
+/// fails and the key is then found, a request with the same key committed first: the transaction is rolled back and a
+/// <see cref="ResultException"/> with 409 Conflict is thrown. Only its database writes are undone: keep other side
+/// effects in the transaction, through the outbox.</para>
 /// <para>The behavior owns the request's transaction: nothing begins one before it. Inside a transaction begun earlier
-/// (a caller's), its own is a participant whose rollback only dooms the caller's, in which the key cannot be read
-/// again (PostgreSQL refuses any command in a failed transaction): a failed save propagates as is, without the
-/// 409.</para>
+/// (a caller's), its own is a participant: a replay commits it, leaving the caller's committable; a failure dooms the
+/// caller's, in which the key cannot be read again (PostgreSQL refuses any command in a failed transaction), so it
+/// propagates as is, without the 409.</para>
+/// <para>A scope that is not <see langword="null"/> or 1 to 200 visible ASCII characters throws
+/// <see cref="InvalidOperationException"/> before any transaction.</para>
 /// <para>Entries are keyed by the request's <see cref="Type.ToString"/>: its full name, generic arguments by their full
 /// names. A name longer than 400 characters or with a non-ASCII character throws
 /// <see cref="InvalidOperationException"/> before any transaction.</para>
@@ -127,11 +132,16 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
 		ArgumentNullException.ThrowIfNull(request);
 		ArgumentNullException.ThrowIfNull(nextHandler);
 
-		return HandleCoreAsync(IdempotencyKeys.Require(request), nextHandler, cancellationToken);
+		return HandleCoreAsync(
+			IdempotencyKeys.Require(request),
+			IdempotencyKeys.Scope(request),
+			nextHandler,
+			cancellationToken);
 	}
 
 	private async ValueTask<TResponse> HandleCoreAsync(
 		string key,
+		string? scope,
 		RequestHandler<TResponse> nextHandler,
 		CancellationToken cancellationToken)
 	{
@@ -145,15 +155,30 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
 
 		await using (transaction.ConfigureAwait(false))
 		{
-			if (await _store.FindAsync(key, name, cancellationToken).ConfigureAwait(false) is { } stored)
+			if (await _store.FindAsync(key, name, scope, cancellationToken).ConfigureAwait(false) is { } stored)
 			{
-				return stored.ResponseJson is { } json
+				TResponse replay = stored.ResponseJson is { } json
 					? JsonSerializer.Deserialize(json, typeInfo)!
 					: throw new InvalidOperationException(
 						$"The idempotency entry of the key '{key}' for '{name}' has no response to replay.");
+
+				// A replay is a success: a participant disposed without a commit would doom the caller's transaction.
+				await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+				return replay;
 			}
 
-			TResponse response = await nextHandler().ConfigureAwait(false);
+			TResponse response;
+			try
+			{
+				response = await nextHandler().ConfigureAwait(false);
+			}
+			catch (Exception exception) when (owner && exception is not OperationCanceledException)
+			{
+				await IdempotencyKeys
+					.ThrowIfTakenAsync(_store, transaction, key, name, scope, exception, cancellationToken)
+					.ConfigureAwait(false);
+				throw;
+			}
 
 			if (response is Result { IsFailure: true })
 			{
@@ -167,6 +192,7 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
 			{
 				Key = key,
 				RequestName = name,
+				Scope = scope,
 				StatusCode = response is Result result ? (int)result.StatusCode : 200,
 				ResponseJson = JsonSerializer.Serialize(response, typeInfo),
 				CreatedOn = now,
@@ -181,7 +207,7 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
 }
 
 /// <summary>
-/// Runs an <see cref="IIdempotentRequest"/> without a response at most once per key, as
+/// Commits an <see cref="IIdempotentRequest"/> without a response at most once per key, as
 /// <see cref="IdempotencyBehavior{TRequest, TResponse}"/> does; the stored entry has no response.
 /// </summary>
 /// <typeparam name="TRequest">The request type.</typeparam>
@@ -227,10 +253,18 @@ public sealed class IdempotencyBehavior<TRequest> : IPipelineBehavior<TRequest>
 		ArgumentNullException.ThrowIfNull(request);
 		ArgumentNullException.ThrowIfNull(nextHandler);
 
-		return HandleCoreAsync(IdempotencyKeys.Require(request), nextHandler, cancellationToken);
+		return HandleCoreAsync(
+			IdempotencyKeys.Require(request),
+			IdempotencyKeys.Scope(request),
+			nextHandler,
+			cancellationToken);
 	}
 
-	private async ValueTask HandleCoreAsync(string key, RequestHandler nextHandler, CancellationToken cancellationToken)
+	private async ValueTask HandleCoreAsync(
+		string key,
+		string? scope,
+		RequestHandler nextHandler,
+		CancellationToken cancellationToken)
 	{
 		string name = IdempotencyKeys.Name<TRequest>();
 		bool owner = !_unitOfWork.HasActiveTransaction;
@@ -241,18 +275,31 @@ public sealed class IdempotencyBehavior<TRequest> : IPipelineBehavior<TRequest>
 
 		await using (transaction.ConfigureAwait(false))
 		{
-			if (await _store.FindAsync(key, name, cancellationToken).ConfigureAwait(false) is not null)
+			if (await _store.FindAsync(key, name, scope, cancellationToken).ConfigureAwait(false) is not null)
 			{
+				// A replay is a success: a participant disposed without a commit would doom the caller's transaction.
+				await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 				return;
 			}
 
-			await nextHandler().ConfigureAwait(false);
+			try
+			{
+				await nextHandler().ConfigureAwait(false);
+			}
+			catch (Exception exception) when (owner && exception is not OperationCanceledException)
+			{
+				await IdempotencyKeys
+					.ThrowIfTakenAsync(_store, transaction, key, name, scope, exception, cancellationToken)
+					.ConfigureAwait(false);
+				throw;
+			}
 
 			DateTime now = _clock.GetUtcNow().UtcDateTime;
 			IdempotencyEntry entry = new()
 			{
 				Key = key,
 				RequestName = name,
+				Scope = scope,
 				StatusCode = 200,
 				CreatedOn = now,
 				ExpiresOn = now + _retention,
@@ -300,6 +347,19 @@ internal static class IdempotencyKeys
 	/// <exception cref="ValidationException">The key is not 1 to 200 visible ASCII characters (400).</exception>
 	public static string Require(IIdempotentRequest request) =>
 		IsValid(request.IdempotencyKey) ? request.IdempotencyKey : throw new ValidationException(InvalidMessage);
+
+	/// <summary>Returns the request's scope, which the application sets (a user or tenant id), not the
+	/// client.</summary>
+	/// <exception cref="InvalidOperationException">The scope is not <see langword="null"/> or 1 to 200 visible ASCII
+	/// characters.</exception>
+	public static string? Scope<TRequest>(TRequest request)
+		where TRequest : IIdempotentRequest
+	{
+		string? scope = request.IdempotencyScope;
+		return scope is null || IsValid(scope) ? scope : throw new InvalidOperationException(
+			$"The idempotency scope of '{typeof(TRequest)}' must be null or 1 to {IdempotencyOptions.MaxKeyLength} " +
+			"visible ASCII characters, as a key is.");
+	}
 
 	/// <summary>The name an entry records for <typeparamref name="TRequest"/>: its <see cref="Type.ToString"/>, the
 	/// full name with generic arguments by their full names (no assembly versions).</summary>
@@ -357,19 +417,45 @@ internal static class IdempotencyKeys
 		}
 		catch (Exception exception) when (owner && exception is not OperationCanceledException)
 		{
-			await RollbackQuietlyAsync(transaction).ConfigureAwait(false);
-
-			IdempotencyEntry? winner = await store
-				.FindAsync(entry.Key, entry.RequestName, cancellationToken)
+			await ThrowIfTakenAsync(
+				store, transaction, entry.Key, entry.RequestName, entry.Scope, exception, cancellationToken)
 				.ConfigureAwait(false);
-
-			if (winner is not null)
-			{
-				string message = $"A request with the idempotency key '{entry.Key}' was processed concurrently.";
-				throw new ResultException(message, Result.Conflict(Header, message), exception);
-			}
-
 			throw;
+		}
+	}
+
+	/// <summary>
+	/// After <paramref name="failure"/> in the behavior's own transaction: rolls it back and reads the key again.
+	/// Found, a concurrent duplicate committed first, and a <see cref="ResultException"/> with 409 Conflict is thrown;
+	/// not found, or not readable, the method returns and the caller rethrows <paramref name="failure"/>.
+	/// </summary>
+	[SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "A failed re-read must not hide the failure it was reading after; the caller rethrows it.")]
+	public static async ValueTask ThrowIfTakenAsync(
+		IIdempotencyStore store,
+		IDataTransaction transaction,
+		string key,
+		string requestName,
+		string? scope,
+		Exception failure,
+		CancellationToken cancellationToken)
+	{
+		await RollbackQuietlyAsync(transaction).ConfigureAwait(false);
+
+		IdempotencyEntry? winner;
+		try
+		{
+			winner = await store.FindAsync(key, requestName, scope, cancellationToken).ConfigureAwait(false);
+		}
+		catch (Exception exception) when (exception is not OperationCanceledException)
+		{
+			return;
+		}
+
+		if (winner is not null)
+		{
+			string message = $"A request with the idempotency key '{key}' was processed concurrently.";
+			throw new ResultException(message, Result.Conflict(Header, message), failure);
 		}
 	}
 

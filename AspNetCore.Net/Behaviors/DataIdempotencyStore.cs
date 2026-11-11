@@ -27,10 +27,19 @@ namespace System.Handlers;
 /// (<see cref="IdempotencyTableScripts"/>) and are written through the request's <see cref="IDataUnitOfWork"/>, so an
 /// entry commits or rolls back with the handler's writes.
 /// </summary>
-/// <remarks>An entry found expired is deleted at once, in the caller's transaction, so that its key can be saved again;
-/// <see cref="PurgeExpiredAsync"/> removes the others (the retention service of Xpandables.Events calls it).</remarks>
+/// <remarks>
+/// <para>An entry found expired is deleted at once, in the caller's transaction, so that its key can be saved again;
+/// <see cref="PurgeExpiredAsync"/> removes the others: call it periodically, from a scheduled job or a hosted
+/// service.</para>
+/// <para>An unscoped key (<see cref="IdempotencyEntry.Scope"/> <see langword="null"/>) is stored with a single space in
+/// the <c>Scope</c> column, which is part of the primary key: Oracle stores an empty string as <c>NULL</c>, and a
+/// valid scope never contains a space.</para>
+/// </remarks>
 public sealed class DataIdempotencyStore : IIdempotencyStore
 {
+	/// <summary>The <c>Scope</c> of an unscoped key.</summary>
+	private const string Unscoped = " ";
+
 	private readonly IDataRepository<IdempotencyRecord> _entries;
 	private readonly TimeProvider _clock;
 
@@ -48,16 +57,19 @@ public sealed class DataIdempotencyStore : IIdempotencyStore
 	}
 
 	/// <inheritdoc/>
+	/// <exception cref="ArgumentException"><paramref name="scope"/> is empty or blank.</exception>
 	public async ValueTask<IdempotencyEntry?> FindAsync(
 		string key,
 		string requestName,
+		string? scope,
 		CancellationToken cancellationToken)
 	{
 		ArgumentException.ThrowIfNullOrEmpty(key);
 		ArgumentException.ThrowIfNullOrEmpty(requestName);
+		string column = ScopeColumn(scope);
 
 		IdempotencyRecord? record = await _entries
-			.QueryFirstOrDefaultAsync(ByKey(key, requestName), cancellationToken)
+			.QueryFirstOrDefaultAsync(ByKey(key, requestName, column), cancellationToken)
 			.ConfigureAwait(false);
 
 		if (record is null)
@@ -71,7 +83,10 @@ public sealed class DataIdempotencyStore : IIdempotencyStore
 			// Only while still expired: an entry another request saved for the key since this read stays.
 			DataQuery<IdempotencyRecord, IdempotencyRecord> expired = DataQuery
 				.For<IdempotencyRecord>()
-				.Where(e => e.IdempotencyKey == key && e.RequestName == requestName && e.ExpiresOn <= now)
+				.Where(e => e.IdempotencyKey == key
+					&& e.RequestName == requestName
+					&& e.Scope == column
+					&& e.ExpiresOn <= now)
 				.Build();
 
 			_ = await _entries.DeleteAsync(expired, cancellationToken).ConfigureAwait(false);
@@ -82,6 +97,7 @@ public sealed class DataIdempotencyStore : IIdempotencyStore
 		{
 			Key = record.IdempotencyKey,
 			RequestName = record.RequestName,
+			Scope = scope,
 			StatusCode = record.StatusCode,
 			ResponseJson = record.ResponseJson,
 			CreatedOn = DateTime.SpecifyKind(record.CreatedOn, DateTimeKind.Utc),
@@ -90,10 +106,12 @@ public sealed class DataIdempotencyStore : IIdempotencyStore
 	}
 
 	/// <inheritdoc/>
-	/// <remarks>A key already saved for the request fails with the provider's unique-key violation; an expired entry of
-	/// the key is deleted by <see cref="FindAsync"/>, which the idempotency behavior calls first.</remarks>
+	/// <remarks>A key already saved for the request and scope fails with the provider's unique-key violation, an
+	/// expired entry included: <see cref="FindAsync"/>, which the idempotency behavior calls first, deletes
+	/// it.</remarks>
 	/// <exception cref="ArgumentException"><see cref="IdempotencyEntry.CreatedOn"/> or
-	/// <see cref="IdempotencyEntry.ExpiresOn"/> is not a UTC time.</exception>
+	/// <see cref="IdempotencyEntry.ExpiresOn"/> is not a UTC time, or <see cref="IdempotencyEntry.Scope"/> is empty or
+	/// blank.</exception>
 	public async ValueTask SaveAsync(IdempotencyEntry entry, CancellationToken cancellationToken)
 	{
 		ArgumentNullException.ThrowIfNull(entry);
@@ -107,6 +125,7 @@ public sealed class DataIdempotencyStore : IIdempotencyStore
 			{
 				IdempotencyKey = entry.Key,
 				RequestName = entry.RequestName,
+				Scope = ScopeColumn(entry.Scope),
 				StatusCode = entry.StatusCode,
 				ResponseJson = entry.ResponseJson,
 				CreatedOn = entry.CreatedOn,
@@ -149,8 +168,27 @@ public sealed class DataIdempotencyStore : IIdempotencyStore
 		return await _entries.DeleteAsync(batch, cancellationToken).ConfigureAwait(false);
 	}
 
-	private static DataQuery<IdempotencyRecord, IdempotencyRecord> ByKey(string key, string requestName) =>
-		DataQuery.For<IdempotencyRecord>().Where(e => e.IdempotencyKey == key && e.RequestName == requestName).Build();
+	private static DataQuery<IdempotencyRecord, IdempotencyRecord> ByKey(
+		string key,
+		string requestName,
+		string scope) =>
+		DataQuery
+			.For<IdempotencyRecord>()
+			.Where(e => e.IdempotencyKey == key && e.RequestName == requestName && e.Scope == scope)
+			.Build();
+
+	/// <summary>The <c>Scope</c> column of <paramref name="scope"/>: <see cref="Unscoped"/> for
+	/// <see langword="null"/>.</summary>
+	private static string ScopeColumn(string? scope)
+	{
+		if (scope is null)
+		{
+			return Unscoped;
+		}
+
+		ArgumentException.ThrowIfNullOrWhiteSpace(scope);
+		return scope;
+	}
 }
 
 /// <summary>A row of <c>IdempotencyEntries</c>.</summary>
@@ -167,6 +205,11 @@ internal sealed class IdempotencyRecord
 	[Column("RequestName", TypeName = "varchar(400)")]
 	[StringLength(IdempotencyKeys.MaxRequestNameLength)]
 	public required string RequestName { get; init; }
+
+	[Key]
+	[Column("Scope", TypeName = "varchar(200)")]
+	[StringLength(IdempotencyOptions.MaxKeyLength)]
+	public required string Scope { get; init; }
 
 	[Column("StatusCode")]
 	public required int StatusCode { get; init; }

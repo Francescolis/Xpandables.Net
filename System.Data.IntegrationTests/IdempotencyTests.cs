@@ -111,6 +111,40 @@ public abstract class IdempotencyTests<TFixture>(TFixture db) : IClassFixture<TF
 		}
 	}
 
+	/// <summary>Two callers choosing one key: the scope keeps their entries apart.</summary>
+	[Fact]
+	public async Task SameKey_DifferentScope_RunsTheHandlerAgain()
+	{
+		var gate = new OrderGate(expected: 1);
+		await using ServiceProvider provider = CreateProvider(gate);
+
+		Result<Guid> ada = await SendAsync(
+			provider, new PlaceOrder("ada") { IdempotencyKey = "key-s1", IdempotencyScope = "tenant-a" });
+		Result<Guid> bob = await SendAsync(
+			provider, new PlaceOrder("bob") { IdempotencyKey = "key-s1", IdempotencyScope = "tenant-b" });
+		Result<Guid> unscoped = await SendAsync(provider, new PlaceOrder("cy") { IdempotencyKey = "key-s1" });
+
+		Assert.Equal(3, gate.Runs);
+		Assert.Equal(3, new[] { ada.Value, bob.Value, unscoped.Value }.Distinct().Count());
+		Assert.Equal(3L, await CountOrdersAsync());
+	}
+
+	[Fact]
+	public async Task SameKey_SameScope_Replays()
+	{
+		var gate = new OrderGate(expected: 1);
+		await using ServiceProvider provider = CreateProvider(gate);
+
+		Result<Guid> first = await SendAsync(
+			provider, new PlaceOrder("ada") { IdempotencyKey = "key-s2", IdempotencyScope = "tenant-a" });
+		Result<Guid> replay = await SendAsync(
+			provider, new PlaceOrder("ada") { IdempotencyKey = "key-s2", IdempotencyScope = "tenant-a" });
+
+		Assert.Equal(1, gate.Runs);
+		Assert.Equal(first.Value, replay.Value);
+		Assert.Equal(1L, await CountOrdersAsync());
+	}
+
 	/// <summary>
 	/// The store deletes an entry it read as expired only while it is still expired: request 2 reads the expired entry;
 	/// request 1 deletes it and saves a live one for the key, holding its locks; request 2's delete waits for them and,
@@ -142,13 +176,13 @@ public abstract class IdempotencyTests<TFixture>(TFixture db) : IClassFixture<TF
 		try
 		{
 			Task<IdempotencyEntry?> find =
-				Store(second).FindAsync("key-3", RequestName, CancellationToken.None).AsTask();
+				Store(second).FindAsync("key-3", RequestName, null, CancellationToken.None).AsTask();
 			await readExpired.Task.WaitAsync(Timeout);
 
 			// Request 1 deletes the expired entry and saves a live one; its transaction holds the locks.
 			await using AsyncServiceScope first = provider.CreateAsyncScope();
 			await using IDataTransaction transaction1 = await UnitOfWork(first).BeginTransactionAsync();
-			Assert.Null(await Store(first).FindAsync("key-3", RequestName, CancellationToken.None));
+			Assert.Null(await Store(first).FindAsync("key-3", RequestName, null, CancellationToken.None));
 			await Store(first).SaveAsync(Entry("key-3", now.AddHours(1), statusCode: 201), CancellationToken.None);
 
 			// Request 2's delete runs and waits for request 1's locks.
@@ -167,7 +201,7 @@ public abstract class IdempotencyTests<TFixture>(TFixture db) : IClassFixture<TF
 		}
 
 		await using AsyncServiceScope check = provider.CreateAsyncScope();
-		IdempotencyEntry? live = await Store(check).FindAsync("key-3", RequestName, CancellationToken.None);
+		IdempotencyEntry? live = await Store(check).FindAsync("key-3", RequestName, null, CancellationToken.None);
 		Assert.Equal(201, live?.StatusCode);
 	}
 
@@ -185,14 +219,16 @@ public abstract class IdempotencyTests<TFixture>(TFixture db) : IClassFixture<TF
 		await using (AsyncServiceScope other = provider.CreateAsyncScope())
 		{
 			string otherName = RequestName.ToUpperInvariant();
-			Assert.Null(await Store(other).FindAsync("CASE-KEY", RequestName, CancellationToken.None));
-			Assert.Null(await Store(other).FindAsync("case-key", otherName, CancellationToken.None));
+			Assert.Null(await Store(other).FindAsync("CASE-KEY", RequestName, null, CancellationToken.None));
+			Assert.Null(await Store(other).FindAsync("case-key", otherName, null, CancellationToken.None));
 			await Store(other).SaveAsync(Entry("CASE-KEY", expiresOn, statusCode: 200), CancellationToken.None);
 		}
 
 		await using AsyncServiceScope check = provider.CreateAsyncScope();
-		Assert.Equal(201, (await Store(check).FindAsync("case-key", RequestName, CancellationToken.None))?.StatusCode);
-		Assert.Equal(200, (await Store(check).FindAsync("CASE-KEY", RequestName, CancellationToken.None))?.StatusCode);
+		Assert.Equal(
+			201, (await Store(check).FindAsync("case-key", RequestName, null, CancellationToken.None))?.StatusCode);
+		Assert.Equal(
+			200, (await Store(check).FindAsync("CASE-KEY", RequestName, null, CancellationToken.None))?.StatusCode);
 	}
 
 	/// <summary>A response past Oracle's string bind limits (4,000 and 32,767 bytes) round-trips whole.</summary>
@@ -215,7 +251,7 @@ public abstract class IdempotencyTests<TFixture>(TFixture db) : IClassFixture<TF
 		}
 
 		await using AsyncServiceScope find = provider.CreateAsyncScope();
-		Assert.Equal(json, (await Store(find).FindAsync(key, RequestName, CancellationToken.None))?.ResponseJson);
+		Assert.Equal(json, (await Store(find).FindAsync(key, RequestName, null, CancellationToken.None))?.ResponseJson);
 	}
 
 	private static IIdempotencyStore Store(AsyncServiceScope scope) =>
@@ -280,6 +316,8 @@ public sealed class OracleIdempotencyTests(OracleFixture db) : IdempotencyTests<
 public sealed record PlaceOrder(string Name) : IRequest<Result<Guid>>, IIdempotentRequest, IRequiresDataUnitOfWork
 {
 	public string IdempotencyKey { get; init; } = "";
+
+	public string? IdempotencyScope { get; init; }
 }
 
 /// <summary>Holds every handler run until <c>expected</c> runs arrived: both concurrent requests are inside their

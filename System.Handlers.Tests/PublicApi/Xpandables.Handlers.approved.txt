@@ -155,13 +155,14 @@ namespace System.Handlers
     }
     public interface IIdempotencyStore
     {
-        System.Threading.Tasks.ValueTask<System.Handlers.IdempotencyEntry?> FindAsync(string key, string requestName, System.Threading.CancellationToken cancellationToken);
+        System.Threading.Tasks.ValueTask<System.Handlers.IdempotencyEntry?> FindAsync(string key, string requestName, string? scope, System.Threading.CancellationToken cancellationToken);
         System.Threading.Tasks.ValueTask<int> PurgeExpiredAsync(int batchSize, System.Threading.CancellationToken cancellationToken);
         System.Threading.Tasks.ValueTask SaveAsync(System.Handlers.IdempotencyEntry entry, System.Threading.CancellationToken cancellationToken);
     }
     public interface IIdempotentRequest
     {
         string IdempotencyKey { get; }
+        string? IdempotencyScope { get; }
     }
     public interface IMediator
     {
@@ -295,6 +296,7 @@ namespace System.Handlers
         public required string Key { get; init; }
         public required string RequestName { get; init; }
         public string? ResponseJson { get; init; }
+        public string? Scope { get; init; }
         public required int StatusCode { get; init; }
     }
     public sealed class PagedAuthorizationBehavior<TRequest, TResponse> : System.Handlers.IStreamPagedPipelineBehavior<TRequest, TResponse>

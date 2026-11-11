@@ -298,16 +298,18 @@ internal sealed class PaymentHandler(PaymentLog log) : IRequestHandler<Payment, 
 /// </summary>
 internal sealed class ProbeIdempotencyStore : IIdempotencyStore
 {
-	private readonly ConcurrentDictionary<(string, string), IdempotencyEntry> _entries = new();
+	private readonly ConcurrentDictionary<(string, string, string?), IdempotencyEntry> _entries = new();
 
 	public ValueTask<IdempotencyEntry?> FindAsync(
 		string key,
 		string requestName,
+		string? scope,
 		CancellationToken cancellationToken) =>
-		ValueTask.FromResult(_entries.TryGetValue((key, requestName), out IdempotencyEntry? entry) ? entry : null);
+		ValueTask.FromResult(
+			_entries.TryGetValue((key, requestName, scope), out IdempotencyEntry? entry) ? entry : null);
 
 	public ValueTask SaveAsync(IdempotencyEntry entry, CancellationToken cancellationToken) =>
-		_entries.TryAdd((entry.Key, entry.RequestName), entry)
+		_entries.TryAdd((entry.Key, entry.RequestName, entry.Scope), entry)
 			? ValueTask.CompletedTask
 			: throw new InvalidOperationException("The key is taken.");
 

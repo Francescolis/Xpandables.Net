@@ -17,18 +17,31 @@
 namespace System.Handlers;
 
 /// <summary>
-/// Marker interface for a command that runs at most once per key: a second request with the same
-/// <see cref="IdempotencyKey"/> returns the response the first one stored, without running the handler.
+/// Marker interface for a command that commits at most once per key: a request repeating a stored
+/// <see cref="IdempotencyKey"/> returns the stored response without running the handler.
 /// </summary>
-/// <remarks>The idempotency behavior of Xpandables.AspNetCore.Net serves void and response requests that also
-/// implement <c>IRequiresDataUnitOfWork</c>: the response is stored in the transaction of the handler's writes.
-/// Declare <see cref="IdempotencyKey"/> settable (an accessible <c>set</c>, or an accessible <c>init</c> on a record)
-/// to have the endpoint filter of Xpandables.AspNetCore.Net read it from the <c>Idempotency-Key</c> header; another
-/// key (an <c>init</c> on a class, a <c>private set</c>) gets no setter: the request carries the key it sets itself,
-/// and an empty one is refused with 400.</remarks>
+/// <remarks>
+/// <para>The idempotency behavior of Xpandables.AspNetCore.Net serves void and response requests that also implement
+/// <c>IRequiresDataUnitOfWork</c>: the response is stored in the transaction of the handler's writes. A concurrent
+/// duplicate — a client retrying while its first request still runs — runs its handler too, and only its database
+/// writes are rolled back (409 Conflict): keep side effects outside the database (a payment API, an e-mail) in the
+/// transaction, through the outbox, so that they leave with the commit.</para>
+/// <para>Declare <see cref="IdempotencyKey"/> settable (an accessible <c>set</c>, or an accessible <c>init</c> on a
+/// record) to have the endpoint filter of Xpandables.AspNetCore.Net read it from the <c>Idempotency-Key</c> header;
+/// another key (an <c>init</c> on a class, a <c>private set</c>) gets no setter: the request carries the key it sets
+/// itself, and an empty one is refused with 400.</para>
+/// </remarks>
 public interface IIdempotentRequest
 {
 	/// <summary>Gets the key, chosen by the client, that identifies one execution of the command: 1 to 200 visible
 	/// ASCII characters.</summary>
 	string IdempotencyKey { get; }
+
+	/// <summary>
+	/// Gets the scope of <see cref="IdempotencyKey"/>: <see langword="null"/> (the default) when one key space serves
+	/// every caller; the caller's identity — a user id, a tenant id — when callers choose their keys independently, so
+	/// that a caller is never answered with the response stored for another caller's key. Entries are keyed by request
+	/// type, scope and key; a scope is 1 to 200 visible ASCII characters, as the key is.
+	/// </summary>
+	string? IdempotencyScope => null;
 }

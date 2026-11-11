@@ -74,10 +74,10 @@ public sealed class DataIdempotencyStoreTests : IAsyncLifetime
 
 		await WithStoreAsync(store => store.SaveAsync(entry, CancellationToken.None));
 		IdempotencyEntry? found = await WithStoreAsync(store =>
-			store.FindAsync("k1", entry.RequestName, CancellationToken.None));
+			store.FindAsync("k1", entry.RequestName, null, CancellationToken.None));
 
 		Assert.Equal(entry, found);
-		Assert.Null(await WithStoreAsync(store => store.FindAsync("k1", "Shop.Other", CancellationToken.None)));
+		Assert.Null(await FindAsync("k1", requestName: "Shop.Other"));
 	}
 
 	[Fact]
@@ -95,7 +95,7 @@ public sealed class DataIdempotencyStoreTests : IAsyncLifetime
 		await WithStoreAsync(store => store.SaveAsync(Entry("k3", TimeSpan.FromMinutes(5)), CancellationToken.None));
 		_clock.Advance(TimeSpan.FromMinutes(6));
 
-		Assert.Null(await WithStoreAsync(store => store.FindAsync("k3", "Shop.PayInvoice", CancellationToken.None)));
+		Assert.Null(await FindAsync("k3"));
 		await WithStoreAsync(store => store.SaveAsync(Entry("k3", TimeSpan.FromMinutes(5)), CancellationToken.None));
 	}
 
@@ -114,7 +114,7 @@ public sealed class DataIdempotencyStoreTests : IAsyncLifetime
 			_ = await renew.ExecuteNonQueryAsync();
 		};
 
-		Assert.Null(await WithStoreAsync(store => store.FindAsync("k4", "Shop.PayInvoice", CancellationToken.None)));
+		Assert.Null(await FindAsync("k4"));
 		Assert.Null(_beforeDelete.Action);
 		Assert.Equal(1L, await CountAsync());
 	}
@@ -213,6 +213,53 @@ public sealed class DataIdempotencyStoreTests : IAsyncLifetime
 		Assert.Equal(1, _provider.GetRequiredService<InvoiceRuns>().Count);
 		Assert.Equal(1L, await CountAsync());
 	}
+
+	[Fact] // a unit-of-work command dispatching an idempotent one is retried: the replay leaves its commit alone
+	public async Task Mediator_Replay_InsideAnOuterTransaction_LetsTheOuterCommit()
+	{
+		Result<string> first = await SendAsync(new PayInvoice("inv-2") { IdempotencyKey = "pay-2" });
+
+		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
+		await using IDataTransaction outer =
+			await scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>().BeginTransactionAsync();
+		Result<string> replay = await scope.ServiceProvider.GetRequiredService<IMediator>()
+			.SendAsync<PayInvoice, Result<string>>(new PayInvoice("inv-2") { IdempotencyKey = "pay-2" });
+		await outer.CommitAsync();
+
+		Assert.Equal(first.Value, replay.Value);
+		Assert.True(outer.IsCommitted);
+	}
+
+	[Fact] // the scope is part of the primary key: one key of two callers is two entries
+	public async Task SameKey_DifferentScope_AreTwoEntries()
+	{
+		await WithStoreAsync(store => store.SaveAsync(Entry("sk", TimeSpan.FromHours(1)), CancellationToken.None));
+		IdempotencyEntry ada = Entry("sk", TimeSpan.FromHours(1)) with { Scope = "tenant-a", StatusCode = 200 };
+		await WithStoreAsync(store => store.SaveAsync(ada, CancellationToken.None));
+
+		Assert.Null(await FindAsync("sk", "tenant-b"));
+		Assert.Equal(ada, await FindAsync("sk", "tenant-a"));
+		Assert.Null((await FindAsync("sk"))?.Scope);
+		Assert.Equal(201, (await FindAsync("sk"))?.StatusCode);
+		await Assert.ThrowsAnyAsync<DbException>(async () =>
+			await WithStoreAsync(store => store.SaveAsync(ada, CancellationToken.None)));
+	}
+
+	[Theory] // a blank scope would be read as the unscoped key
+	[InlineData("")]
+	[InlineData(" ")]
+	public async Task BlankScope_IsRefused(string scope)
+	{
+		await Assert.ThrowsAnyAsync<ArgumentException>(async () => await FindAsync("bk", scope));
+		await Assert.ThrowsAnyAsync<ArgumentException>(async () => await WithStoreAsync(store =>
+			store.SaveAsync(Entry("bk", TimeSpan.FromHours(1)) with { Scope = scope }, CancellationToken.None)));
+	}
+
+	private async Task<IdempotencyEntry?> FindAsync(
+		string key,
+		string? scope = null,
+		string requestName = "Shop.PayInvoice") =>
+		await WithStoreAsync(store => store.FindAsync(key, requestName, scope, CancellationToken.None));
 
 	private IdempotencyEntry Entry(string key, TimeSpan lifetime) => new()
 	{

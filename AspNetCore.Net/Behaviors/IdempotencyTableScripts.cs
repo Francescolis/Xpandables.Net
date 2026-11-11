@@ -22,11 +22,12 @@ namespace System.Handlers;
 
 /// <summary>
 /// The table <see cref="DataIdempotencyStore"/> keeps its entries in — <c>IdempotencyEntries</c>, in the
-/// connection's default schema, keyed by idempotency key and request name, indexed by expiry — for each dialect of
-/// Xpandables.Data.
+/// connection's default schema, keyed by idempotency key, request name and scope, indexed by expiry — for each dialect
+/// of Xpandables.Data.
 /// </summary>
-/// <remarks>Keys and request names compare case-sensitively on every dialect: SQL Server and MySQL declare binary
-/// collations on both columns, where their default collations ignore case.</remarks>
+/// <remarks>Keys, request names and scopes compare case-sensitively on every dialect: SQL Server and MySQL declare
+/// binary collations on these columns, where their default collations ignore case. The <c>Scope</c> column is never
+/// <c>NULL</c> (a primary key column): an unscoped key is stored with a single space.</remarks>
 public static class IdempotencyTableScripts
 {
 	/// <summary>The table name.</summary>
@@ -36,11 +37,12 @@ public static class IdempotencyTableScripts
 CREATE TABLE [IdempotencyEntries] (
     [IdempotencyKey] VARCHAR(200) COLLATE Latin1_General_100_BIN2 NOT NULL,
     [RequestName] VARCHAR(400) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    [Scope] VARCHAR(200) COLLATE Latin1_General_100_BIN2 NOT NULL,
     [StatusCode] INT NOT NULL,
     [ResponseJson] NVARCHAR(MAX) NULL,
     [CreatedOn] DATETIME2 NOT NULL,
     [ExpiresOn] DATETIME2 NOT NULL,
-    CONSTRAINT [PK_IdempotencyEntries] PRIMARY KEY ([IdempotencyKey], [RequestName])
+    CONSTRAINT [PK_IdempotencyEntries] PRIMARY KEY ([IdempotencyKey], [RequestName], [Scope])
 );
 CREATE INDEX [IX_IdempotencyEntries_ExpiresOn] ON [IdempotencyEntries] ([ExpiresOn]);
 """;
@@ -49,11 +51,12 @@ CREATE INDEX [IX_IdempotencyEntries_ExpiresOn] ON [IdempotencyEntries] ([Expires
 CREATE TABLE "IdempotencyEntries" (
     "IdempotencyKey" VARCHAR(200) NOT NULL,
     "RequestName" VARCHAR(400) NOT NULL,
+    "Scope" VARCHAR(200) NOT NULL,
     "StatusCode" INTEGER NOT NULL,
     "ResponseJson" TEXT NULL,
     "CreatedOn" TIMESTAMPTZ NOT NULL,
     "ExpiresOn" TIMESTAMPTZ NOT NULL,
-    CONSTRAINT "PK_IdempotencyEntries" PRIMARY KEY ("IdempotencyKey", "RequestName")
+    CONSTRAINT "PK_IdempotencyEntries" PRIMARY KEY ("IdempotencyKey", "RequestName", "Scope")
 );
 CREATE INDEX "IX_IdempotencyEntries_ExpiresOn" ON "IdempotencyEntries" ("ExpiresOn");
 """;
@@ -62,18 +65,19 @@ CREATE INDEX "IX_IdempotencyEntries_ExpiresOn" ON "IdempotencyEntries" ("Expires
 CREATE TABLE `IdempotencyEntries` (
     `IdempotencyKey` VARCHAR(200) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     `RequestName` VARCHAR(400) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+    `Scope` VARCHAR(200) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     `StatusCode` INT NOT NULL,
     `ResponseJson` LONGTEXT NULL,
     `CreatedOn` DATETIME(6) NOT NULL,
     `ExpiresOn` DATETIME(6) NOT NULL,
-    PRIMARY KEY (`IdempotencyKey`, `RequestName`),
+    PRIMARY KEY (`IdempotencyKey`, `RequestName`, `Scope`),
     INDEX `IX_IdempotencyEntries_ExpiresOn` (`ExpiresOn`)
 );
 """;
 
 	private const string OracleCreate = """
 BEGIN
-    EXECUTE IMMEDIATE 'CREATE TABLE "IdempotencyEntries" ("IdempotencyKey" VARCHAR2(200) NOT NULL, "RequestName" VARCHAR2(400) NOT NULL, "StatusCode" NUMBER(10) NOT NULL, "ResponseJson" CLOB NULL, "CreatedOn" TIMESTAMP NOT NULL, "ExpiresOn" TIMESTAMP NOT NULL, CONSTRAINT "PK_IdempotencyEntries" PRIMARY KEY ("IdempotencyKey", "RequestName"))';
+    EXECUTE IMMEDIATE 'CREATE TABLE "IdempotencyEntries" ("IdempotencyKey" VARCHAR2(200) NOT NULL, "RequestName" VARCHAR2(400) NOT NULL, "Scope" VARCHAR2(200) NOT NULL, "StatusCode" NUMBER(10) NOT NULL, "ResponseJson" CLOB NULL, "CreatedOn" TIMESTAMP NOT NULL, "ExpiresOn" TIMESTAMP NOT NULL, CONSTRAINT "PK_IdempotencyEntries" PRIMARY KEY ("IdempotencyKey", "RequestName", "Scope"))';
     EXECUTE IMMEDIATE 'CREATE INDEX "IX_IdempotencyEntries_ExpiresOn" ON "IdempotencyEntries" ("ExpiresOn")';
 END;
 """;
@@ -82,11 +86,12 @@ END;
 CREATE TABLE IF NOT EXISTS "IdempotencyEntries" (
     "IdempotencyKey" TEXT NOT NULL,
     "RequestName" TEXT NOT NULL,
+    "Scope" TEXT NOT NULL,
     "StatusCode" INTEGER NOT NULL,
     "ResponseJson" TEXT NULL,
     "CreatedOn" TEXT NOT NULL,
     "ExpiresOn" TEXT NOT NULL,
-    PRIMARY KEY ("IdempotencyKey", "RequestName")
+    PRIMARY KEY ("IdempotencyKey", "RequestName", "Scope")
 );
 CREATE INDEX IF NOT EXISTS "IX_IdempotencyEntries_ExpiresOn" ON "IdempotencyEntries" ("ExpiresOn");
 """;

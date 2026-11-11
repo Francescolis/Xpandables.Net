@@ -168,7 +168,9 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 	/// registration adds the behavior once per idempotent request.</summary>
 	private static void AddIdempotencyOptions(IServiceCollection services)
 	{
-		if (services.Any(static descriptor => descriptor.ImplementationType == typeof(IdempotencyOptionsValidator)))
+		// A keyed descriptor has no implementation for the unkeyed getters: it is skipped first.
+		if (services.Any(static descriptor =>
+			!descriptor.IsKeyedService && descriptor.ImplementationType == typeof(IdempotencyOptionsValidator)))
 		{
 			return;
 		}
@@ -197,7 +199,9 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 
 		services.TryAddSingleton<IdempotencyKeySetters>();
 		if (!services.Any(static descriptor =>
-			descriptor.ImplementationInstance is IdempotencyKeySetter setter && setter.RequestType == typeof(TRequest)))
+			!descriptor.IsKeyedService
+			&& descriptor.ImplementationInstance is IdempotencyKeySetter setter
+			&& setter.RequestType == typeof(TRequest)))
 		{
 			services.AddSingleton(new IdempotencyKeySetter(
 				typeof(TRequest),
