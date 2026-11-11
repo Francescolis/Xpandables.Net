@@ -66,6 +66,12 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 	// When the next event waiting for its NotBefore is due (UTC ticks, 0 when unknown), as the last run found it.
 	private long _nextDueTicks;
 
+	// The outbox rows are counted at most this often, and only while the xpandables.events.outbox.rows gauge is observed.
+	private static readonly TimeSpan OutboxRowsRefresh = TimeSpan.FromSeconds(30);
+
+	// When the outbox rows may be counted again (UTC ticks).
+	private long _outboxRowsDueTicks;
+
 	// The empty contended claims run again at once in a row: at most MaxContendedReclaims, then the next tick.
 	private const int MaxContendedReclaims = 3;
 	private int _contendedReclaims;
@@ -178,6 +184,8 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 
 		try
 		{
+			await RefreshOutboxRowsAsync(options, cancellationToken).ConfigureAwait(false);
+
 			// The claim has its own scope, disposed before delivering: its connection is not held for the whole run.
 			int batchSize = Math.Min((int)options.BatchSize, SchedulerOptions.MaxBatchSize);
 			TimeSpan lease = GetClaimLease(options);
@@ -217,100 +225,114 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			}
 
 			Interlocked.Exchange(ref _contendedReclaims, 0);
-			var outcomes = new Outcome[claim.Events.Count];
-			string?[] errors = new string?[claim.Events.Count];
-			DateTime?[] retryAfters = new DateTime?[claim.Events.Count];
-
-			// A key's later events start only while they can still end, and the run be completed, within the claim's lease
-			// (a span, not a time: a lease as long as TimeSpan.MaxValue does not overflow).
-			TimeSpan timeout = TimeSpan.FromMilliseconds(options.EventProcessingTimeout);
-			TimeSpan startWithin = lease - timeout - timeout;
+			Activity? relayBatch = EventsTelemetry.StartRelayBatch(claim.Events.Count);
 			try
 			{
-				await Parallel.ForEachAsync(
-					Units(claim.Events),
-					new ParallelOptions
-					{
-						MaxDegreeOfParallelism = Math.Max(1, options.MaxConcurrentProcessors),
-						CancellationToken = cancellationToken
-					},
-					async (unit, token) =>
-					{
-						for (int position = 0; position < unit.Length; position++)
+				var outcomes = new Outcome[claim.Events.Count];
+				string?[] errors = new string?[claim.Events.Count];
+				DateTime?[] retryAfters = new DateTime?[claim.Events.Count];
+
+				// A key's later events start only while they can still end, and the run be completed, within the claim's lease
+				// (a span, not a time: a lease as long as TimeSpan.MaxValue does not overflow).
+				TimeSpan timeout = TimeSpan.FromMilliseconds(options.EventProcessingTimeout);
+				TimeSpan startWithin = lease - timeout - timeout;
+				try
+				{
+					await Parallel.ForEachAsync(
+						Units(claim.Events),
+						new ParallelOptions
 						{
-							// No event starts once stopping began (a new unit included: Parallel.ForEachAsync still hands them
-							// out, on the run's token only, so that the events in flight are not cancelled) or once the run is
-							// cancelled; nor a key's next event once it could outlast the lease. It stays unattempted, and the
-							// end of the run releases it.
-							if (stoppingToken.IsCancellationRequested || token.IsCancellationRequested)
+							MaxDegreeOfParallelism = Math.Max(1, options.MaxConcurrentProcessors),
+							CancellationToken = cancellationToken
+						},
+						async (unit, token) =>
+						{
+							for (int position = 0; position < unit.Length; position++)
 							{
-								return;
-							}
+								// No event starts once stopping began (a new unit included: Parallel.ForEachAsync still hands them
+								// out, on the run's token only, so that the events in flight are not cancelled) or once the run is
+								// cancelled; nor a key's next event once it could outlast the lease. It stays unattempted, and the
+								// end of the run releases it.
+								if (stoppingToken.IsCancellationRequested || token.IsCancellationRequested)
+								{
+									return;
+								}
 
-							if (position > 0 && _clock.GetUtcNow() - claimedAt > startWithin)
-							{
-								LogKeyTailReleasedAtLeaseMargin(_logger, unit.Length - position);
-								return;
-							}
+								if (position > 0 && _clock.GetUtcNow() - claimedAt > startWithin)
+								{
+									LogKeyTailReleasedAtLeaseMargin(_logger, unit.Length - position);
+									return;
+								}
 
-							int index = unit[position];
+								int index = unit[position];
 
-							// Marked before delivering: an exception escaping the delivery records the event failed; a
-							// cancellation releases it (below).
-							outcomes[index] = Outcome.Failed;
-							errors[index] = "Event processing did not complete";
-							try
-							{
-								(outcomes[index], errors[index], retryAfters[index]) = await ProcessEventAsync(claim.Events[index], options, token)
-									.ConfigureAwait(false);
-							}
-							catch (OperationCanceledException) when (token.IsCancellationRequested)
-							{
-								// Cancelled in flight (shutdown past the drain timeout): released without counting an attempt.
-								outcomes[index] = Outcome.NotAttempted;
-								throw;
-							}
+								// Marked before delivering: an exception escaping the delivery records the event failed; a
+								// cancellation releases it (below).
+								outcomes[index] = Outcome.Failed;
+								errors[index] = "Event processing did not complete";
+								try
+								{
+									(outcomes[index], errors[index], retryAfters[index]) = await ProcessEventAsync(claim.Events[index], options, token)
+										.ConfigureAwait(false);
+								}
+								catch (OperationCanceledException) when (token.IsCancellationRequested)
+								{
+									// Cancelled in flight (shutdown past the drain timeout): released without counting an attempt.
+									outcomes[index] = Outcome.NotAttempted;
+									throw;
+								}
 
-							// A failed event holds its key back: the key's later events wait for its retry.
-							if (outcomes[index] != Outcome.Published)
-							{
-								return;
+								// A failed event holds its key back: the key's later events wait for its retry.
+								if (outcomes[index] != Outcome.Published)
+								{
+									return;
+								}
 							}
-						}
-					})
-					.ConfigureAwait(false);
-			}
-			catch
-			{
-				// Cancelled, or failed outside an event's own handling: what was delivered is completed, what failed is
-				// recorded and what was never attempted is released, instead of all waiting for the lease to expire.
+						})
+						.ConfigureAwait(false);
+				}
+				catch
+				{
+					// Cancelled, or failed outside an event's own handling: what was delivered is completed, what failed is
+					// recorded and what was never attempted is released, instead of all waiting for the lease to expire.
+					await CompletePublishedAsync(claim, outcomes).ConfigureAwait(false);
+					await RecordFailuresAsync(claim, outcomes, errors, options).ConfigureAwait(false);
+					await RecordDeferralsAsync(claim, outcomes, errors, retryAfters, options).ConfigureAwait(false);
+					await ReleaseUnattemptedAsync(claim, outcomes).ConfigureAwait(false);
+
+					// The recorded failures wait for their retry: an empty poll before then is no recovery.
+					ExtendRetriesDue(RetriesDueTicks(claim, outcomes, options));
+					throw;
+				}
+
 				await CompletePublishedAsync(claim, outcomes).ConfigureAwait(false);
 				await RecordFailuresAsync(claim, outcomes, errors, options).ConfigureAwait(false);
 				await RecordDeferralsAsync(claim, outcomes, errors, retryAfters, options).ConfigureAwait(false);
-				await ReleaseUnattemptedAsync(claim, outcomes).ConfigureAwait(false);
 
-				// The recorded failures wait for their retry: an empty poll before then is no recovery.
-				ExtendRetriesDue(RetriesDueTicks(claim, outcomes, options));
+				// The key's events not started (behind a failure, or past the lease's margin) go back without an attempt.
+				await ReleaseUnattemptedAsync(claim, outcomes).ConfigureAwait(false);
+				RecordRun(claim, outcomes, options, stopwatch);
+
+				// A full batch, or a claim another worker cut short, runs again at once. Otherwise the next due time is read now,
+				// after the consumers ran: it covers the next occurrence a consumer of this run has just written.
+				if (claim.Events.Count >= batchSize || claim.Contended)
+				{
+					return true;
+				}
+
+				await ReadNextDueOnAsync(options, cancellationToken).ConfigureAwait(false);
+				return false;
+			}
+			catch (Exception exception)
+			{
+				EventsTelemetry.Stop(relayBatch, exception);
+				relayBatch = null;
 				throw;
 			}
-
-			await CompletePublishedAsync(claim, outcomes).ConfigureAwait(false);
-			await RecordFailuresAsync(claim, outcomes, errors, options).ConfigureAwait(false);
-			await RecordDeferralsAsync(claim, outcomes, errors, retryAfters, options).ConfigureAwait(false);
-
-			// The key's events not started (behind a failure, or past the lease's margin) go back without an attempt.
-			await ReleaseUnattemptedAsync(claim, outcomes).ConfigureAwait(false);
-			RecordRun(claim, outcomes, options, stopwatch);
-
-			// A full batch, or a claim another worker cut short, runs again at once. Otherwise the next due time is read now,
-			// after the consumers ran: it covers the next occurrence a consumer of this run has just written.
-			if (claim.Events.Count >= batchSize || claim.Contended)
+			finally
 			{
-				return true;
+				EventsTelemetry.Stop(relayBatch, failure: null);
 			}
-
-			await ReadNextDueOnAsync(options, cancellationToken).ConfigureAwait(false);
-			return false;
 		}
 		catch (Exception exception) when (exception is not OperationCanceledException)
 		{
@@ -384,6 +406,14 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			IIntegrationEventReceiver? receiver = bus is null
 				? eventScope.ServiceProvider.GetRequiredService<IIntegrationEventReceiver>()
 				: null;
+
+			// Traced as `publish {EventName}` under the trace the event was enqueued with: the target gets the envelope with the
+			// publish span's context, so that its consumers continue the trace.
+			Activity? publish = EventsTelemetry.StartPublish(envelope.EventName, envelope.EventId, envelope.TraceParent, envelope.TraceState);
+			IntegrationEventEnvelope delivered = publish is null
+				? envelope
+				: envelope with { TraceParent = publish.Id, TraceState = publish.TraceStateString };
+
 			TimeSpan timeout = TimeSpan.FromMilliseconds(options.EventProcessingTimeout);
 
 			try
@@ -393,29 +423,39 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 
 				// WaitAsync bounds a consumer, or a bus, that ignores its token as well.
 				Task delivery = bus is not null
-					? bus.PublishAsync(envelope, linked.Token)
-					: receiver!.ReceiveAsync(envelope, linked.Token);
+					? bus.PublishAsync(delivered, linked.Token)
+					: receiver!.ReceiveAsync(delivered, linked.Token);
 				await delivery.WaitAsync(timeout, _clock, cancellationToken).ConfigureAwait(false);
 
+				EventsTelemetry.Stop(publish, failure: null);
+				EventsTelemetry.Count(EventsTelemetry.OutboxDelivered, EventsTelemetry.EventNameTag, envelope.EventName);
+				EventsTelemetry.RecordLag(envelope.EventName, _clock.GetUtcNow().UtcDateTime - envelope.OccurredOn);
 				return (Outcome.Published, null, null);
 			}
-			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			catch (OperationCanceledException exception) when (cancellationToken.IsCancellationRequested)
 			{
+				EventsTelemetry.Stop(publish, exception);
 				LogEventCancelled(_logger, envelope.EventId);
 				throw;
 			}
 			catch (InboxEventDeferredException deferred)
 			{
+				// A consumer asked for later: neither delivered nor failed.
+				EventsTelemetry.Stop(publish, failure: null);
 				LogEventDeferred(_logger, envelope.EventId, envelope.EventName, deferred.Status);
 				return (Outcome.Deferred, deferred.Message, deferred.RetryAfter);
 			}
 			catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
 			{
+				EventsTelemetry.Stop(publish, exception);
+				EventsTelemetry.Count(EventsTelemetry.OutboxFailed, EventsTelemetry.EventNameTag, envelope.EventName);
 				LogEventProcessingFailed(_logger, exception, envelope.EventId, envelope.EventName);
 				return (Outcome.Failed, "Event processing timeout exceeded" + Environment.NewLine + EventErrors.Describe(exception), null);
 			}
 			catch (Exception exception)
 			{
+				EventsTelemetry.Stop(publish, exception);
+				EventsTelemetry.Count(EventsTelemetry.OutboxFailed, EventsTelemetry.EventNameTag, envelope.EventName);
 				LogEventProcessingFailed(_logger, exception, envelope.EventId, envelope.EventName);
 				return (Outcome.Failed, EventErrors.Describe(exception), null);
 			}
@@ -510,6 +550,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 				outcomes[index] = Outcome.Parked;
 				_ = Interlocked.Increment(ref _parkedEvents);
 				LogEventParked(_logger, @event.EventId, @event.EventName, attempts);
+				EventsTelemetry.Count(EventsTelemetry.OutboxParked, EventsTelemetry.EventNameTag, @event.EventName);
 			}
 		}
 	}
@@ -563,6 +604,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			{
 				_ = Interlocked.Increment(ref _parkedEvents);
 				LogEventParked(_logger, @event.EventId, @event.EventName, attempts);
+				EventsTelemetry.Count(EventsTelemetry.OutboxParked, EventsTelemetry.EventNameTag, @event.EventName);
 			}
 		}
 	}
@@ -587,6 +629,35 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		catch (Exception exception) when (exception is not OperationCanceledException)
 		{
 			LogNextDueOnNotRead(_logger, exception);
+		}
+	}
+
+	// The pending and parked rows behind the xpandables.events.outbox.rows gauge: counted only while the gauge is observed,
+	// at most every 30 seconds. A failing count is logged; the last counts stay.
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Logged: a telemetry count must not fail the run.")]
+	private async Task RefreshOutboxRowsAsync(SchedulerOptions options, CancellationToken cancellationToken)
+	{
+		long now = _clock.GetUtcNow().UtcTicks;
+		if (!EventsTelemetry.OutboxRows.Enabled || now < Interlocked.Read(ref _outboxRowsDueTicks))
+		{
+			return;
+		}
+
+		Interlocked.Exchange(ref _outboxRowsDueTicks, now + OutboxRowsRefresh.Ticks);
+		try
+		{
+			AsyncServiceScope scope = _serviceScopeFactory.CreateAsyncScope();
+			await using (scope.ConfigureAwait(false))
+			{
+				IOutboxStore outbox = scope.ServiceProvider.GetRequiredService<IOutboxStore>();
+				long pending = await outbox.CountPendingAsync((int)options.MaxSchedulerRetries, cancellationToken).ConfigureAwait(false);
+				long parked = await outbox.CountParkedAsync((int)options.MaxSchedulerRetries, cancellationToken).ConfigureAwait(false);
+				EventsTelemetry.SetOutboxRows(pending, parked);
+			}
+		}
+		catch (Exception exception) when (exception is not OperationCanceledException)
+		{
+			LogOutboxRowsNotCounted(_logger, exception);
 		}
 	}
 

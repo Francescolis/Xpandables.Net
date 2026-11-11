@@ -171,16 +171,7 @@ internal static class EventsTelemetry
 	{
 		if (activity is not null)
 		{
-			End(activity, failure?.GetType().FullName, failure);
-		}
-	}
-
-	/// <summary>Ends a span that failed without an exception, with <paramref name="errorType"/> as <c>error.type</c>.</summary>
-	internal static void StopFailed(Activity? activity, string errorType)
-	{
-		if (activity is not null)
-		{
-			End(activity, errorType, failure: null);
+			End(activity, failure);
 		}
 	}
 
@@ -265,18 +256,16 @@ internal static class EventsTelemetry
 
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
 		Justification = "A telemetry listener must not change the outcome of what it observes.")]
-	private static void End(Activity activity, string? errorType, Exception? failure)
+	private static void End(Activity activity, Exception? failure)
 	{
 		try
 		{
-			if (errorType is not null)
+			if (failure is not null)
 			{
+				string? errorType = failure.GetType().FullName;
 				activity.SetStatus(ActivityStatusCode.Error, errorType);
 				activity.SetTag("error.type", errorType);
-				if (failure is not null)
-				{
-					activity.AddException(failure);
-				}
+				activity.AddException(failure);
 			}
 
 			activity.Dispose();

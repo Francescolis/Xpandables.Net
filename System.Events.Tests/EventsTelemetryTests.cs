@@ -18,10 +18,12 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Events.DomainEvents;
+using System.Events.IntegrationEvents;
 using System.Events.Tests.Support;
 using System.Reflection;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 
 namespace System.Events.Tests;
 
@@ -124,7 +126,6 @@ public sealed class EventsTelemetryTests : IDisposable
 		Func<string, Guid, string, string?, string?, Activity?> consume = Method<Func<string, Guid, string, string?, string?, Activity?>>("StartConsume");
 		Func<string, int, Activity?> poll = Method<Func<string, int, Activity?>>("StartSubscriptionPoll");
 		Action<Activity?, Exception?> stop = Method<Action<Activity?, Exception?>>("Stop");
-		Action<Activity?, string> stopFailed = Method<Action<Activity?, string>>("StopFailed");
 		Action<Counter<long>, string, string> count = Method<Action<Counter<long>, string, string>>("Count");
 		Action<string, TimeSpan> lag = Method<Action<string, TimeSpan>>("RecordLag");
 		TraceContextReader trace = Method<TraceContextReader>("CurrentTraceContext");
@@ -141,7 +142,6 @@ public sealed class EventsTelemetryTests : IDisposable
 			_ = consume("Shipped", id, "billing", Parent, "k=v");
 			_ = poll("projection", 4);
 			stop(null, failure);
-			stopFailed(null, "_OTHER");
 			count(delivered, "xpandables.event.name", "Shipped");
 			lag("Shipped", TimeSpan.FromSeconds(1));
 			trace(out _, out _);
@@ -225,5 +225,75 @@ public sealed class EventsTelemetryTests : IDisposable
 		});
 
 		Assert.Equal(0, await store.GetStreamVersionAsync(streamId));
+	}
+
+	[Fact]
+	public async Task Relay_TracesTheBatch_PublishesUnderTheStoredTrace_AndCountsTheDelivery()
+	{
+		using var spans = new Spans();
+		using var meters = new Measurements();
+		await using ServiceProvider provider = RelayHost.CreateProvider(_database);
+		ActivityTraceId requestTrace;
+		ActivitySpanId requestSpan;
+		using (Activity request = Caller.StartActivity("request")!)
+		{
+			requestTrace = request.TraceId;
+			requestSpan = request.SpanId;
+			await RelayHost.EnqueueAsync(provider, new SqliteShipped { Reference = "R-1" });
+		}
+
+		await RelayHost.RunAsync(provider);
+
+		Activity batch = Assert.Single(spans.Named("relay batch"));
+		Activity publish = Assert.Single(spans.Named("publish SqliteShipped"));
+		Assert.Equal(ActivityKind.Producer, publish.Kind);
+		Assert.Equal(requestTrace, publish.TraceId);
+		Assert.Equal(requestSpan, publish.ParentSpanId);
+		Assert.Contains(publish.Links, link => link.Context.SpanId == batch.SpanId);
+		Assert.Equal("SqliteShipped", publish.GetTagItem("messaging.destination.name"));
+		Assert.Equal(1, meters.Sum("xpandables.events.outbox.delivered"));
+		Assert.Equal(1, meters.CountOf("xpandables.events.outbox.lag"));
+	}
+
+	[Fact]
+	public async Task Relay_FailedDelivery_CountsTheFailureAndTheParking()
+	{
+		using var spans = new Spans();
+		using var meters = new Measurements();
+		await using ServiceProvider provider = RelayHost.CreateProvider(_database,
+			services => services.Configure<SchedulerOptions>(options => options.MaxSchedulerRetries = 1));
+		provider.GetRequiredService<ShippedProbe.Seen>().Fail = true;
+		await RelayHost.EnqueueAsync(provider, new SqliteShipped { Reference = "F-1" });
+
+		await RelayHost.RunAsync(provider);
+
+		Assert.Equal(ActivityStatusCode.Error, Assert.Single(spans.Named("publish SqliteShipped")).Status);
+		Assert.Equal(1, meters.Sum("xpandables.events.outbox.failed"));
+		Assert.Equal(1, meters.Sum("xpandables.events.outbox.parked"));
+		Assert.Equal(0, meters.Sum("xpandables.events.outbox.delivered"));
+	}
+
+	[Fact]
+	public async Task Relay_WhileObserved_CountsThePendingAndParkedRows()
+	{
+		using var meters = new Measurements();
+		var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+		await using ServiceProvider provider = RelayHost.CreateProvider(_database, services => services
+			.AddSingleton<TimeProvider>(clock)
+			.Configure<SchedulerOptions>(options => options.MaxSchedulerRetries = 1));
+		provider.GetRequiredService<ShippedProbe.Seen>().Fail = true;
+		DateTimeOffset later = clock.GetUtcNow().AddDays(1);
+		await RelayHost.EnqueueAsync(provider,
+			new SqliteShipped { Reference = "G-1" },
+			new SqliteShipped { Reference = "G-2", NotBefore = later },
+			new SqliteShipped { Reference = "G-3", NotBefore = later });
+
+		await RelayHost.RunAsync(provider);          // counts 3 pending, then parks G-1
+		clock.Advance(TimeSpan.FromSeconds(31));
+		await RelayHost.RunAsync(provider);          // counts again: 2 pending, 1 parked
+		meters.Observe();
+
+		Assert.Equal(2, meters.Last("xpandables.events.outbox.rows", "pending"));
+		Assert.Equal(1, meters.Last("xpandables.events.outbox.rows", "parked"));
 	}
 }

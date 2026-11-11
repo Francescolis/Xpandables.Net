@@ -440,6 +440,17 @@ public sealed class OutboxStore<
 			.ConfigureAwait(false);
 
 	/// <inheritdoc />
+	/// <remarks>The active rows that are not parked (<see cref="CountParkedAsync"/>), on the database's clock.</remarks>
+	public async Task<long> CountPendingAsync(int maxAttempts, CancellationToken cancellationToken = default) =>
+		await _outboxRepository
+			.CountAsync(DataQuery.For<TDataEventOutbox>().Where(e =>
+				(e.Status == nameof(EventStatus.PENDING) || e.Status == nameof(EventStatus.ONERROR) || e.Status == nameof(EventStatus.PROCESSING))
+				&& (e.AttemptCount < maxAttempts
+					|| (e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn > DataFunctions.UtcNow())))
+				.Build(), cancellationToken)
+			.ConfigureAwait(false);
+
+	/// <inheritdoc />
 	/// <remarks>Parked against the scheduler's <see cref="SchedulerOptions.MaxSchedulerRetries"/>, on the database's clock: an
 	/// event held under a live lease is not listed.</remarks>
 	public async Task<IReadOnlyList<ParkedOutboxEvent>> ListParkedAsync(int skip, int take, CancellationToken cancellationToken = default)
