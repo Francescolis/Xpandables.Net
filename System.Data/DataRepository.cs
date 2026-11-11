@@ -1737,7 +1737,7 @@ public class DataRepository<TData>(
 	/// <summary>The database's code of a failure (<c>db.response.status_code</c>), by the scope's dialect.</summary>
 	private string? StatusCode(Exception exception) =>
 		exception is DbException failure
-			? ((ConnectionScope as DataConnectionScope)?.Definition ?? SqlDialectDefinition.Of(ConnectionScope.Dialect)).GetErrorCode(failure)
+			? ConnectionScope.Definition.GetErrorCode(failure)
 			: null;
 
 	/// <summary>

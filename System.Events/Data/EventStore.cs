@@ -14,7 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Collections.Concurrent;
 using System.Data;
 using System.Events.DomainEvents;
 using System.Runtime.CompilerServices;
@@ -59,8 +58,9 @@ public sealed class EventStore<
 	// A global read is paged: each page is one statement.
 	private const int ReadAllPageSize = 1000;
 
-	// The quoted names of the domain record's table, per database the store runs on.
-	private static readonly ConcurrentDictionary<SqlDialect, EventTable> Tables = new();
+	// The quoted names of the domain record's table, per dialect definition the store's databases are written with: a
+	// definition set with DataBuilder.UseSqlDialect qualifies them as the repositories do.
+	private static readonly ConditionalWeakTable<SqlDialectDefinition, EventTable> Tables = new();
 
 	// The statements of a fixed shape are compiled once: their SQL is built once per builder, only the arguments change.
 
@@ -410,7 +410,7 @@ public sealed class EventStore<
 
 	/// <summary>The quoted names of the domain record's table on the store's database.</summary>
 	internal EventTable Table =>
-		Tables.GetOrAdd(_unitOfWork.ConnectionScope.Dialect, static dialect => EventTable.Of(DataRecords.Get<TDataEventDomain>(), dialect));
+		Tables.GetValue(_unitOfWork.ConnectionScope.Definition, static sql => EventTable.Of(DataRecords.Get<TDataEventDomain>(), sql));
 
 	/// <summary>One page of the global read: the committed rows after <paramref name="after"/>, in commit order.</summary>
 	internal async Task<List<GlobalRow<TDataEventDomain>>> ReadAllPageAsync(EventPosition after, int take, CancellationToken cancellationToken)

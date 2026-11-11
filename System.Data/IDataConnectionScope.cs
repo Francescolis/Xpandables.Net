@@ -66,6 +66,19 @@ public interface IDataConnectionScope : IDisposable, IAsyncDisposable
 	SqlDialect Dialect { get; }
 
 	/// <summary>
+	/// Gets the dialect definition the scope's database is written with: the one set with <c>DataBuilder.UseSqlDialect</c>
+	/// (a <see cref="SqliteDialect"/> with <see cref="SqliteDialect.SchemaAsAttachedDatabase"/>, for instance), otherwise
+	/// the built-in definition of <see cref="Dialect"/>.
+	/// </summary>
+	/// <remarks>
+	/// SQL written by hand for the scope's connection quotes and qualifies its names with this definition
+	/// (<see cref="SqlDialectDefinition.QuoteIdentifier"/>, <see cref="SqlDialectDefinition.QualifyTable"/>), so that it
+	/// names the same tables as the repositories of the database. Its <see cref="SqlDialectDefinition.Dialect"/> is
+	/// <see cref="Dialect"/>.
+	/// </remarks>
+	SqlDialectDefinition Definition { get; }
+
+	/// <summary>
 	/// Gets the current active transaction, if any.
 	/// </summary>
 	/// <remarks>

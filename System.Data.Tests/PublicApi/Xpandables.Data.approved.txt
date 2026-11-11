@@ -434,6 +434,7 @@ namespace System.Data
         public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialectDefinition definition, System.Data.DataConnectionScopeOptions? options = null) { }
         public System.Data.Common.DbConnection Connection { get; }
         public System.Data.IDataTransaction? CurrentTransaction { get; }
+        public System.Data.SqlDialectDefinition Definition { get; }
         public System.Data.SqlDialect Dialect { get; }
         public bool HasActiveTransaction { get; }
         public System.Data.IDataTransaction BeginSavepoint(string? name = null) { }
@@ -1145,6 +1146,7 @@ namespace System.Data
     {
         System.Data.Common.DbConnection Connection { get; }
         System.Data.IDataTransaction? CurrentTransaction { get; }
+        System.Data.SqlDialectDefinition Definition { get; }
         System.Data.SqlDialect Dialect { get; }
         bool HasActiveTransaction { get; }
         System.Data.IDataTransaction BeginSavepoint(string? name = null);

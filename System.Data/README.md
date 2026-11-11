@@ -1046,6 +1046,8 @@ its dialect and its current transaction:
 - A connection whose state is `Broken` is closed and reopened by `EnsureOpen(Async)`.
 - `DataBuilder.CommandTimeout(TimeSpan)` sets one timeout for every command and batch of the database, including the scopes `IDataConnectionScopeFactoryProvider` creates for the connection named by `UseConnectionStringName`.
 - `CreateCommand(SqlQueryResult)` creates a command bound to the scope's transaction, with the statement's parameters.
+- `Definition` is the dialect definition the database is written with (the one of `UseSqlDialect`, otherwise the
+  built-in one): SQL written by hand quotes and qualifies names with it to reach the tables the repositories use.
 
 A scope gives the connection it opened back to the pool after each command run outside a transaction, and opens it again
 for the next command (`DataConnectionRelease.AfterCommand`, the default): a request that waits between commands holds no

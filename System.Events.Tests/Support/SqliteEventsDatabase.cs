@@ -40,19 +40,23 @@ internal sealed class SqliteEventsDatabase : IDisposable
 	/// <paramref name="types"/> (the generated one when null), the generated event registry and a JSON context over
 	/// <paramref name="json"/> (the SQLite test events' context when null); <paramref name="configure"/> adds or overrides
 	/// registrations and <paramref name="configureData"/> configures the database (interceptors);
-	/// <paramref name="connectionStringSuffix"/> is appended to the connection string, e.g. <c>;Default Timeout=1</c>.
+	/// <paramref name="connectionStringSuffix"/> is appended to the connection string, e.g. <c>;Default Timeout=1</c>;
+	/// <paramref name="dataSource"/>, when given, replaces the data source over this database.
 	/// </summary>
 	public ServiceProvider CreateProvider(
 		IReadOnlyDictionary<string, Type>? types = null,
 		IJsonTypeInfoResolver? json = null,
 		Action<IServiceCollection>? configure = null,
 		Action<DataBuilder>? configureData = null,
-		string? connectionStringSuffix = null)
+		string? connectionStringSuffix = null,
+		DbDataSource? dataSource = null)
 	{
 		var services = new ServiceCollection();
 		services.AddXData(data =>
 		{
-			_ = data.UseDataSource(SqliteFactory.Instance.CreateDataSource($"Data Source={_main};Pooling=False{connectionStringSuffix}"), SqlDialect.SQLite);
+			_ = data.UseDataSource(
+				dataSource ?? SqliteFactory.Instance.CreateDataSource($"Data Source={_main};Pooling=False{connectionStringSuffix}"),
+				SqlDialect.SQLite);
 			configureData?.Invoke(data);
 		});
 		if (types is not null)

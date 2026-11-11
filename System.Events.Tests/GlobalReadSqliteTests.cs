@@ -15,12 +15,15 @@
  *
 ********************************************************************************/
 using System.Data;
+using System.Data.Common;
+using System.Events.Data.Scripts;
 using System.Events.DomainEvents;
 using System.Events.Tests.Support;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Events.Tests;
@@ -104,6 +107,47 @@ public sealed class GlobalReadSqliteTests : IDisposable
 	}
 
 	[Fact]
+	public async Task ReadAll_AndSoftDelete_UseTheDatabasesOwnDefinition_ForAnAttachedSchema()
+	{
+		// The event tables exist twice: in the main database (the fixture's) and in a database attached as "Event". The
+		// definition set with UseSqlDialect qualifies every name with the schema, so only the attached tables are used.
+		string attached = Path.Combine(Path.GetTempPath(), $"events-attached-{Guid.NewGuid():N}.db");
+		string main;
+		using (SqliteConnection connection = _database.OpenEventDatabase())
+		{
+			main = connection.ConnectionString;
+		}
+
+		try
+		{
+			_ = await ExecuteAsync($"Data Source={attached};Pooling=False", new SqliteEventTableScripts().GetCreateAllTablesScript());
+			await using var source = new AttachingDataSource(main, attached);
+			await using ServiceProvider provider = _database.CreateProvider(
+				configureData: data => data.UseSqlDialect(new SqliteDialect { SchemaAsAttachedDatabase = true }),
+				dataSource: source);
+			Guid deleted = await SqliteEventsDatabase.AppendAsync(provider, Guid.CreateVersion7(), 2);
+			Guid kept = await SqliteEventsDatabase.AppendAsync(provider, Guid.CreateVersion7(), 1);
+			await using (AsyncServiceScope scope = provider.CreateAsyncScope())
+			{
+				await scope.ServiceProvider.GetRequiredService<IEventStore>()
+					.DeleteStreamAsync(new DeleteStreamRequest { StreamId = deleted, HardDelete = false });
+			}
+
+			List<EnvelopeResult> all = await SqliteEventsDatabase.ReadAllAsync(provider, new ReadAllStreamsRequest());
+
+			Assert.Equal([kept], all.Select(envelope => envelope.StreamId!.Value));
+			Assert.Equal(2L, await ExecuteAsync(
+				$"Data Source={attached};Pooling=False", "SELECT COUNT(*) FROM \"EventDomain\" WHERE \"Status\" = 'DELETED'"));
+			Assert.Equal(0L, await ExecuteAsync(main, "SELECT COUNT(*) FROM \"EventDomain\""));
+		}
+		finally
+		{
+			SqliteConnection.ClearAllPools();
+			File.Delete(attached);
+		}
+	}
+
+	[Fact]
 	public async Task Position_RoundTripsThroughItsString()
 	{
 		await using ServiceProvider provider = _database.CreateProvider();
@@ -138,6 +182,39 @@ public sealed class GlobalReadSqliteTests : IDisposable
 	[InlineData(SqlDialect.Oracle)]
 	public void ReadAll_OnMySqlOrOracle_IsNotSupported(SqlDialect dialect) =>
 		Assert.Throws<NotSupportedException>(() => DialectFor(null, dialect));
+
+	/// <summary>Runs <paramref name="sql"/> on <paramref name="connectionString"/> and returns its scalar.</summary>
+	private static async Task<object?> ExecuteAsync(string connectionString, string sql)
+	{
+		await using var connection = new SqliteConnection(connectionString);
+		await connection.OpenAsync();
+		await using SqliteCommand command = connection.CreateCommand();
+		command.CommandText = sql;
+		return await command.ExecuteScalarAsync();
+	}
+
+	/// <summary>Connections to <paramref name="connectionString"/> with the database file <paramref name="attached"/>
+	/// attached as <c>Event</c> on every open.</summary>
+	private sealed class AttachingDataSource(string connectionString, string attached) : DbDataSource
+	{
+		public override string ConnectionString => connectionString;
+
+		protected override DbConnection CreateDbConnection()
+		{
+			var connection = new SqliteConnection(connectionString);
+			connection.StateChange += (_, change) =>
+			{
+				if (change.CurrentState is ConnectionState.Open)
+				{
+					using SqliteCommand attach = connection.CreateCommand();
+					attach.CommandText = "ATTACH DATABASE $file AS \"Event\"";
+					_ = attach.Parameters.AddWithValue("$file", attached);
+					_ = attach.ExecuteNonQuery();
+				}
+			};
+			return connection;
+		}
+	}
 
 	[UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "For")]
 	[return: UnsafeAccessorType("System.Events.Data.IEventStoreDialect, Xpandables.Events")]

@@ -155,8 +155,9 @@ internal sealed class SqliteEventStoreDialect : IEventStoreDialect
 /// <summary>
 /// The quoted names of an event record's table for one database, from the record's generated metadata.
 /// </summary>
-/// <remarks>Quoted and qualified by the built-in definition of the database (<see cref="SqlDialectDefinition"/>): on SQLite
-/// the bare table name, as the default SQLite dialect writes it.</remarks>
+/// <remarks>Quoted and qualified by the definition the database is written with (<see cref="IDataConnectionScope.Definition"/>),
+/// as its repositories write them: on SQLite the bare table name, or the schema as an attached database with
+/// <see cref="SqliteDialect.SchemaAsAttachedDatabase"/>.</remarks>
 /// <param name="Table">The qualified table.</param>
 /// <param name="Columns">The record's columns, comma-separated.</param>
 /// <param name="CommitToken">The commit-token column (not mapped by the record).</param>
@@ -164,19 +165,8 @@ internal sealed class SqliteEventStoreDialect : IEventStoreDialect
 /// <param name="Status">The status column.</param>
 internal sealed record EventTable(string Table, string Columns, string CommitToken, string Sequence, string Status)
 {
-	public static EventTable Of(DataRecordMetadata metadata, SqlDialect dialect)
+	public static EventTable Of(DataRecordMetadata metadata, SqlDialectDefinition sql)
 	{
-		// System.Data's own SqlDialect -> definition mapping (SqlDialectDefinition.Of) is internal and System.Events has no
-		// InternalsVisibleTo: the same mapping, over the public definitions.
-		SqlDialectDefinition sql = dialect switch
-		{
-			SqlDialect.SqlServer => SqlDialectDefinition.SqlServer,
-			SqlDialect.PostgreSql => SqlDialectDefinition.PostgreSql,
-			SqlDialect.MySql => SqlDialectDefinition.MySql,
-			SqlDialect.Oracle => SqlDialectDefinition.Oracle,
-			_ => SqlDialectDefinition.Sqlite,
-		};
-
 		string Column(string property) =>
 			sql.QuoteIdentifier(metadata.Columns.First(column => column.PropertyName == property).ColumnName);
 
