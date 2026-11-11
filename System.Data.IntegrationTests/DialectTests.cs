@@ -327,7 +327,7 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 	private async Task<DataRepository<Counter>> CountersAsync()
 	{
 		Func<string, string> q = Db.Q;
-		// PostgreSQL: DataFunctions.UtcNow() is now(), a timestamptz; the columns compared with it are timestamptz.
+		// PostgreSQL: DataFunctions.UtcNow() is statement_timestamp(), a timestamptz; the columns compared with it are timestamptz.
 		string stamp = Db.Dialect == SqlDialect.PostgreSql ? "timestamptz" : Db.Ddl.DateTime;
 		await Db.RecreateAsync("Counters", $"CREATE TABLE {q("Counters")} ({q("Id")} {Db.Ddl.Int} PRIMARY KEY, {q("V")} {Db.Ddl.Int} NOT NULL, {q("Stamp")} {stamp} NULL)");
 		foreach (int id in new[] { 1, 2, 3 })

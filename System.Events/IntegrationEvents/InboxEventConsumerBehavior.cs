@@ -39,7 +39,8 @@ namespace System.Events.IntegrationEvents;
 /// <para>With the events unit of work (<see cref="EventStoreServiceKeys.UnitOfWork"/>), the receipt, the consumer and the
 /// completion run in one transaction, committed once: the consumer's writes through that unit of work and the inbox row
 /// are kept or lost together. A failing consumer is rolled back to a savepoint and its failure recorded in the same
-/// transaction; a failing completion or commit throws, and the event is delivered again.</para></remarks>
+/// transaction; a consumer cancelled through its token (a host stopping) is rolled back the same way and its receipt
+/// released instead: the attempt is not counted and the event is received again at once; a failing completion or commit throws, and the event is delivered again.</para></remarks>
 public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 	TEventConsumer inner,
 	IInboxStore inbox,
@@ -106,7 +107,7 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 					}
 					catch (Exception exception)
 					{
-						await RecordFailureAsync(@event, consumer, receiveResult, exception, savepoint, transaction).ConfigureAwait(false);
+						await RecordFailureAsync(@event, consumer, receiveResult, exception, savepoint, transaction, cancellationToken).ConfigureAwait(false);
 						throw;
 					}
 
@@ -123,8 +124,8 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 		}
 	}
 
-	// The consumer's writes are rolled back to the savepoint, its failure recorded and committed; a failing recording is
-	// logged, the consumer's failure is the one rethrown.
+	// The consumer's writes are rolled back to the savepoint, its failure recorded (or its receipt released, when its caller
+	// cancelled it) and committed; a failing recording is logged, the consumer's exception is the one rethrown.
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Logged: the consumer's failure is the one rethrown.")]
 	private async Task RecordFailureAsync(
 		TEvent @event,
@@ -132,14 +133,13 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 		InboxReceiveResult receiveResult,
 		Exception exception,
 		IDataTransaction savepoint,
-		IDataTransaction transaction)
+		IDataTransaction transaction,
+		CancellationToken cancellationToken)
 	{
 		try
 		{
 			await savepoint.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
-			await _inbox.FailAsync(
-				CancellationToken.None,
-				new FailedInboxEvent(@event.EventId, consumer, exception.ToString()) { ClaimId = receiveResult.ClaimId }).ConfigureAwait(false);
+			await SettleAsync(@event, consumer, receiveResult, exception, cancellationToken).ConfigureAwait(false);
 			await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
 		}
 		catch (Exception failException)
@@ -147,6 +147,18 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 			LogInboxFailError(_logger, failException, @event.EventId, consumer);
 		}
 	}
+
+	// The consumer threw. Cancelled through its caller's token (a host stopping), its receipt is released: the attempt is
+	// taken back and the event is received again at once, as the outbox releases an event cancelled in flight. Any other
+	// exception is a failed attempt. CancellationToken.None: the caller's token may be the cancelled one.
+	private Task SettleAsync(TEvent @event, string consumer, InboxReceiveResult receiveResult, Exception exception, CancellationToken cancellationToken) =>
+		exception is OperationCanceledException && cancellationToken.IsCancellationRequested
+			? _inbox.ReleaseAsync(
+				CancellationToken.None,
+				new ReleasedInboxEvent(@event.EventId, consumer, receiveResult.ClaimId ?? Guid.Empty))
+			: _inbox.FailAsync(
+				CancellationToken.None,
+				new FailedInboxEvent(@event.EventId, consumer, exception.ToString()) { ClaimId = receiveResult.ClaimId });
 
 	// Without the events unit of work: the receipt, the consumer's writes and the completion commit one by one.
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A consumer failure is recorded before it is rethrown; a failing recording or completion is logged, the claim expires.")]
@@ -168,11 +180,7 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 		{
 			try
 			{
-				// CancellationToken.None: when the failure is the cancellation, the caller's token would fail the
-				// recording too, leaving the row in PROCESSING until its lease expires.
-				await _inbox.FailAsync(
-					CancellationToken.None,
-					new FailedInboxEvent(@event.EventId, consumer, exception.ToString()) { ClaimId = receiveResult.ClaimId }).ConfigureAwait(false);
+				await SettleAsync(@event, consumer, receiveResult, exception, cancellationToken).ConfigureAwait(false);
 			}
 			catch (Exception failException)
 			{

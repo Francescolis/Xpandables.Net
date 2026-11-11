@@ -28,7 +28,7 @@ public sealed class RowLockAndDatabaseTimeTests
 	}
 
 	[Theory]
-	[InlineData("Postgre", "now()", "LIMIT")]
+	[InlineData("Postgre", "statement_timestamp()", "LIMIT")]
 	[InlineData("My", "UTC_TIMESTAMP(6)", "LIMIT")]
 	[InlineData("Oracle", "SYS_EXTRACT_UTC(SYSTIMESTAMP)", "FETCH NEXT")]
 	public void ForUpdateDialects_LockAtTheEnd_AfterThePaging(string dialect, string clock, string paging)

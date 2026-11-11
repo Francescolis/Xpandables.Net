@@ -47,6 +47,15 @@ public readonly record struct CompletedInboxEvent(Guid EventId, string Consumer)
 }
 
 /// <summary>
+/// Represents an inbox event whose receipt is given back without processing it, because its consumer was cancelled.
+/// </summary>
+/// <param name="EventId">The unique identifier of the released event.</param>
+/// <param name="Consumer">The name of the consumer that received it.</param>
+/// <param name="ClaimId">The claim it was received under (<see cref="InboxReceiveResult.ClaimId"/>): only a row still
+/// holding that claim is released; <see cref="Guid.Empty"/> releases nothing.</param>
+public readonly record struct ReleasedInboxEvent(Guid EventId, string Consumer, Guid ClaimId);
+
+/// <summary>
 /// Represents the result of an inbox event, including its unique identifier and current processing state.
 /// </summary>
 /// <param name="EventId">The unique identifier of the event associated with this status.</param>
@@ -54,7 +63,7 @@ public readonly record struct CompletedInboxEvent(Guid EventId, string Consumer)
 public readonly record struct InboxReceiveResult(Guid EventId, EventStatus Status)
 {
 	/// <summary>
-	/// Gets when the event can be received again: the lease expiry for <see cref="EventStatus.PROCESSING"/>, the retry
+	/// Gets when the event can be received again (UTC, on the database's clock): the lease expiry for <see cref="EventStatus.PROCESSING"/>, the retry
 	/// time for <see cref="EventStatus.ONERROR"/>; <see langword="null"/> otherwise or when unknown.
 	/// </summary>
 	public DateTime? RetryAfter { get; init; }
@@ -106,4 +115,13 @@ public interface IInboxStore
 	/// <param name="failures">An array of failed inbox events to be marked as failed. Cannot be null or empty.</param>
 	/// <returns>A task that represents the asynchronous operation.</returns>
 	Task FailAsync(CancellationToken cancellationToken, params FailedInboxEvent[] failures);
+
+	/// <summary>
+	/// Gives back the receipts of events whose consumers were cancelled before they ended, without counting the attempt:
+	/// each event can be received again at once.
+	/// </summary>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <param name="events">The released events. Cannot be null or empty.</param>
+	/// <returns>A task that represents the asynchronous operation.</returns>
+	Task ReleaseAsync(CancellationToken cancellationToken, params ReleasedInboxEvent[] events);
 }

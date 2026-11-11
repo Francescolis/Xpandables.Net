@@ -76,6 +76,8 @@ public sealed class EventsReflectionFreeTests
 		public Task CompleteAsync(CancellationToken cancellationToken, params CompletedInboxEvent[] events) => throw new NotSupportedException();
 
 		public Task FailAsync(CancellationToken cancellationToken, params FailedInboxEvent[] failures) => throw new NotSupportedException();
+
+		public Task ReleaseAsync(CancellationToken cancellationToken, params ReleasedInboxEvent[] events) => throw new NotSupportedException();
 	}
 }
 

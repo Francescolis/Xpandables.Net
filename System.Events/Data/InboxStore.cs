@@ -65,8 +65,9 @@ public sealed partial class InboxStore<
 	/// <param name="schedulerOptions">The options supplying the retry delays
 	/// (<see cref="SchedulerOptions.EventRetryBaseDelay"/>, <see cref="SchedulerOptions.EventRetryMaxDelay"/>); the defaults
 	/// when <see langword="null"/>.</param>
-	/// <param name="timeProvider">The clock for leases, retry times and the <c>CreatedOn</c> and <c>UpdatedOn</c> stamps;
-	/// <see cref="TimeProvider.System"/> when <see langword="null"/>.</param>
+	/// <param name="timeProvider">The clock of the <c>CreatedOn</c> and <c>UpdatedOn</c> stamps (and of a first receipt's
+	/// provisional lease); leases and retry times are on the database's clock. <see cref="TimeProvider.System"/> when
+	/// <see langword="null"/>.</param>
 	/// <param name="logger">The logger reporting suspended events; none when <see langword="null"/>.</param>
 	public InboxStore(
 		[FromKeyedServices(EventStoreServiceKeys.UnitOfWork)] IDataUnitOfWork unitOfWork,
@@ -100,6 +101,7 @@ public sealed partial class InboxStore<
 
 		DateTime now = UtcNow;
 		TimeSpan lease = visibilityTimeout ?? Options.Lease;
+		int leaseMs = LeaseMs(lease);
 		Guid eventId = @event.EventId;
 
 		IDataQuery<TDataEventInbox, TDataEventInbox> query = RowOf.Bind(eventId, consumer);
@@ -113,16 +115,17 @@ public sealed partial class InboxStore<
 			return await InsertAsync(@event, consumer, now, lease, query, cancellationToken).ConfigureAwait(false);
 		}
 
-		if (NotDue(existing, eventId, now) is { } notDue)
+		// Settled rows answer at once; a held or failed row is tried below, on the database's clock.
+		if (Settled(existing, eventId) is { } settled)
 		{
-			return notDue;
+			return settled;
 		}
 
 		// Due: a failed event whose retry time has come, or one whose receiver's lease expired (it died or hung).
 		DataQuery<TDataEventInbox, TDataEventInbox> dueQuery = DataQuery
 			.For<TDataEventInbox>()
 			.Where(e => e.KeyId == eventId && e.Consumer == consumer)
-			.Where(Due(now))
+			.Where(Due())
 			.Build();
 
 		int maxAttempts = MaxAttempts;
@@ -137,8 +140,9 @@ public sealed partial class InboxStore<
 				.SetProperty(e => e.UpdatedOn, now);
 			if (await _inboxRepository.UpdateAsync(dueQuery, suspend, cancellationToken).ConfigureAwait(false) == 0)
 			{
-				// The row changed since it was read (its holder completed or failed it): nothing was suspended.
-				return new InboxReceiveResult(eventId, EventStatus.PROCESSING);
+				// Not due on the database's clock, or the row changed since it was read (its holder completed or failed
+				// it): report it as it is now.
+				return await StateAsync(query, eventId, cancellationToken).ConfigureAwait(false);
 			}
 
 			LogSuspended(_logger, eventId, consumer, existing.AttemptCount);
@@ -152,7 +156,7 @@ public sealed partial class InboxStore<
 			.SetProperty(e => e.Status, nameof(EventStatus.PROCESSING))
 			.SetProperty(e => e.ErrorMessage, (string?)null)
 			.SetProperty(e => e.ClaimId, claimId)
-			.SetProperty(e => e.NextAttemptOn, now.Add(lease))
+			.SetProperty(e => e.NextAttemptOn, e => (DateTime?)DataFunctions.UtcNow().AddMilliseconds(leaseMs))
 			.SetProperty(e => e.AttemptCount, e => e.AttemptCount + 1)
 			.SetProperty(e => e.UpdatedOn, now);
 
@@ -162,7 +166,7 @@ public sealed partial class InboxStore<
 
 		return claimed == 1
 			? new InboxReceiveResult(eventId, EventStatus.ACCEPTED) { ClaimId = claimId }
-			: new InboxReceiveResult(eventId, EventStatus.PROCESSING);
+			: await StateAsync(query, eventId, cancellationToken).ConfigureAwait(false);
 	}
 
 	/// <inheritdoc />
@@ -197,7 +201,7 @@ public sealed partial class InboxStore<
 	/// <remarks>The attempt was counted when the event was received. Past <see cref="InboxOptions.MaxAttempts"/> the event
 	/// is suspended (a warning is logged); otherwise its retry is scheduled after
 	/// <see cref="SchedulerOptions.EventRetryBaseDelay"/>, doubled per attempt up to
-	/// <see cref="SchedulerOptions.EventRetryMaxDelay"/>.</remarks>
+	/// <see cref="SchedulerOptions.EventRetryMaxDelay"/>. The retry time is on the database's clock.</remarks>
 	public async Task FailAsync(
 		CancellationToken cancellationToken,
 		params FailedInboxEvent[] failures)
@@ -229,9 +233,12 @@ public sealed partial class InboxStore<
 				.For<TDataEventInbox>()
 				.SetProperty(e => e.Status, suspended ? nameof(EventStatus.SUSPENDED) : nameof(EventStatus.ONERROR))
 				.SetProperty(e => e.ErrorMessage, failure.Error)
-				.SetProperty(e => e.NextAttemptOn, suspended ? (DateTime?)null : now.Add(RetryDelay(attempts, retry)))
 				.SetProperty(e => e.ClaimId, (Guid?)null)
 				.SetProperty(e => e.UpdatedOn, now);
+			double delayMs = RetryDelay(attempts, retry).TotalMilliseconds;
+			updater = suspended
+				? updater.SetProperty(e => e.NextAttemptOn, (DateTime?)null)
+				: updater.SetProperty(e => e.NextAttemptOn, e => (DateTime?)DataFunctions.UtcNow().AddMilliseconds(delayMs));
 
 			await _inboxRepository
 				.UpdateAsync(query, updater, cancellationToken)
@@ -244,6 +251,40 @@ public sealed partial class InboxStore<
 		}
 	}
 
+	/// <inheritdoc />
+	/// <remarks>The row stays held with its lease expired now, on the database's clock, so the next receive claims it;
+	/// the attempt counted when it was received is taken back. A release without a claim (<see cref="Guid.Empty"/>), or
+	/// under a claim the row no longer holds, changes nothing.</remarks>
+	public async Task ReleaseAsync(
+		CancellationToken cancellationToken,
+		params ReleasedInboxEvent[] events)
+	{
+		ArgumentNullException.ThrowIfNull(events);
+		ArgumentOutOfRangeException.ThrowIfEqual(events.Length, 0);
+
+		DateTime now = UtcNow;
+
+		foreach (ReleasedInboxEvent released in events)
+		{
+			// Fenced does not fence on Guid.Empty: a release always needs the row's claim.
+			if (released.ClaimId == Guid.Empty)
+			{
+				continue;
+			}
+
+			DataUpdater<TDataEventInbox> updater = DataUpdater
+				.For<TDataEventInbox>()
+				.SetProperty(e => e.ClaimId, (Guid?)null)
+				.SetProperty(e => e.NextAttemptOn, e => (DateTime?)DataFunctions.UtcNow())
+				.SetProperty(e => e.AttemptCount, e => e.AttemptCount - 1)
+				.SetProperty(e => e.UpdatedOn, now);
+
+			await _inboxRepository
+				.UpdateAsync(Fenced(released.EventId, released.Consumer, released.ClaimId), updater, cancellationToken)
+				.ConfigureAwait(false);
+		}
+	}
+
 	private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
 
 	// Doubled per attempt from the base delay, capped, then spread over ±20 % unless jitter is off.
@@ -252,6 +293,9 @@ public sealed partial class InboxStore<
 		TimeSpan delay = SchedulerBackoff.GetRetryDelay(Math.Max(attempts, 1), retry.EventRetryBaseDelay, retry.EventRetryMaxDelay);
 		return retry.UseBackoffJitter ? SchedulerBackoff.Jitter(delay) : delay;
 	}
+
+	// A lease in whole milliseconds, at most int.MaxValue (about 24.8 days): SQL Server's DATEADD takes an int.
+	private static int LeaseMs(TimeSpan lease) => (int)Math.Min(int.MaxValue, Math.Ceiling(lease.TotalMilliseconds));
 
 	// The row of the event for the consumer, restricted to the one still holding the claim when one is given.
 	private static DataQuery<TDataEventInbox, TDataEventInbox> Fenced(Guid eventId, string consumer, Guid? claimId)
@@ -268,20 +312,30 @@ public sealed partial class InboxStore<
 		return builder.Build();
 	}
 
-	// The result for a row that is not due: settled (processed, suspended, an unrecognized status, treated as processed
-	// rather than run again), or held or failed with a retry time to come. Null when the row is due: the receive claims it.
-	private static InboxReceiveResult? NotDue(TDataEventInbox row, Guid eventId, DateTime now) =>
+	// The result for a settled row: processed, suspended, or an unrecognized status (treated as processed rather than run
+	// again). Null for a held or failed row, which the receive tries to claim.
+	private static InboxReceiveResult? Settled(TDataEventInbox row, Guid eventId) =>
 		row.Status switch
 		{
-			nameof(EventStatus.PROCESSED) => new InboxReceiveResult(eventId, EventStatus.DUPLICATE),
-			nameof(EventStatus.SUSPENDED) => new InboxReceiveResult(eventId, EventStatus.SUSPENDED),
-			nameof(EventStatus.PROCESSING) when row.NextAttemptOn is null || row.NextAttemptOn > now =>
-				new InboxReceiveResult(eventId, EventStatus.PROCESSING) { RetryAfter = StoredTime.AsUtc(row.NextAttemptOn) },
-			nameof(EventStatus.ONERROR) when row.NextAttemptOn > now =>
-				new InboxReceiveResult(eventId, EventStatus.ONERROR) { RetryAfter = StoredTime.AsUtc(row.NextAttemptOn) },
 			nameof(EventStatus.PROCESSING) or nameof(EventStatus.ONERROR) => null,
-			_ => new InboxReceiveResult(eventId, EventStatus.DUPLICATE)
+			nameof(EventStatus.SUSPENDED) => new InboxReceiveResult(eventId, EventStatus.SUSPENDED),
+			_ => new InboxReceiveResult(eventId, EventStatus.DUPLICATE),
 		};
+
+	// The row as it is: settled, or held or failed until its NextAttemptOn (the retry time to report).
+	private static InboxReceiveResult StateOf(TDataEventInbox row, Guid eventId) =>
+		Settled(row, eventId)
+			?? new InboxReceiveResult(eventId, row.Status == nameof(EventStatus.ONERROR) ? EventStatus.ONERROR : EventStatus.PROCESSING)
+			{
+				RetryAfter = StoredTime.AsUtc(row.NextAttemptOn),
+			};
+
+	// A conditional update matched no row: not due on the database's clock, or another receiver changed the row. Read again,
+	// it says which (a row gone is another receiver's).
+	private async Task<InboxReceiveResult> StateAsync(IDataQuery<TDataEventInbox, TDataEventInbox> query, Guid eventId, CancellationToken cancellationToken) =>
+		await _inboxRepository.QueryFirstOrDefaultAsync(query, cancellationToken).ConfigureAwait(false) is { } row
+			? StateOf(row, eventId)
+			: new InboxReceiveResult(eventId, EventStatus.PROCESSING);
 
 	private int MaxAttempts => Math.Max(1, Options.MaxAttempts);
 
@@ -291,10 +345,10 @@ public sealed partial class InboxStore<
 	private InboxOptions Options => _inboxOptions?.CurrentValue ?? DefaultOptions;
 
 	// Due for a new attempt: failed with its retry time reached (or unknown: a null NextAttemptOn), or processing
-	// with an expired lease.
-	private static Expression<Func<TDataEventInbox, bool>> Due(DateTime now) =>
-		e => (e.Status == nameof(EventStatus.ONERROR) && (e.NextAttemptOn == null || e.NextAttemptOn <= now))
-			|| (e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn <= now);
+	// with an expired lease, on the database's clock.
+	private static Expression<Func<TDataEventInbox, bool>> Due() =>
+		e => (e.Status == nameof(EventStatus.ONERROR) && (e.NextAttemptOn == null || e.NextAttemptOn <= DataFunctions.UtcNow()))
+			|| (e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn <= DataFunctions.UtcNow());
 
 	private async Task<InboxReceiveResult> InsertAsync(
 		IIntegrationEvent @event,
@@ -320,6 +374,17 @@ public sealed partial class InboxStore<
 
 		if (failure is null)
 		{
+			// The lease on the database's clock. The instance's own clock wrote a provisional one with the row: it stands only
+			// when this update does not run (the receiver died in between), so the row still expires. Not cancellable: the
+			// row is inserted, and a cancellation now would leave the provisional lease, its attempt counted and no claim
+			// returned to release it.
+			int leaseMs = LeaseMs(lease);
+			_ = await _inboxRepository
+				.UpdateAsync(
+					Fenced(@event.EventId, consumer, claimId),
+					DataUpdater.For<TDataEventInbox>().SetProperty(e => e.NextAttemptOn, e => (DateTime?)DataFunctions.UtcNow().AddMilliseconds(leaseMs)),
+					CancellationToken.None)
+				.ConfigureAwait(false);
 			return new InboxReceiveResult(@event.EventId, EventStatus.ACCEPTED) { ClaimId = claimId };
 		}
 
@@ -338,8 +403,7 @@ public sealed partial class InboxStore<
 		{
 			// The winner's state, as a receive that reads the row reports it (a settled event is no redelivery); a row
 			// that is already due again is the winner's to claim.
-			return NotDue(winner, @event.EventId, now)
-				?? new InboxReceiveResult(@event.EventId, EventStatus.PROCESSING) { RetryAfter = StoredTime.AsUtc(winner.NextAttemptOn) };
+			return StateOf(winner, @event.EventId);
 		}
 
 		// Under a snapshot the re-read cannot see the winner (see LostRace): the error itself says it.

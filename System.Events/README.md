@@ -805,8 +805,8 @@ if (result.Status == EventStatus.ACCEPTED)
 |---|---|
 | `ACCEPTED` | Process it, then `CompleteAsync` (or `FailAsync`). |
 | `DUPLICATE` | Already processed by this consumer (a row with an unknown status is reported the same way). |
-| `PROCESSING` | Another receiver holds it; `RetryAfter` is its lease expiry. An expired lease is reclaimed. |
-| `ONERROR` | It failed and waits for its retry at `RetryAfter`. |
+| `PROCESSING` | Another receiver holds it; `RetryAfter` is its lease expiry (on the database's clock). An expired lease is reclaimed. |
+| `ONERROR` | It failed and waits for its retry at `RetryAfter` (on the database's clock). |
 | `SUSPENDED` | It failed `InboxOptions.MaxAttempts` times (default 10); a warning is logged and it is not processed again. |
 
 A blank consumer name throws `ArgumentException`; `CompleteAsync` and `FailAsync` with no event throw
@@ -821,8 +821,11 @@ a `RetryAfter`, and the transaction scope must be disposed without completing it
 An `ACCEPTED` result carries a `ClaimId`: pass it to `CompletedInboxEvent`/`FailedInboxEvent` so that a receiver whose
 lease expired cannot overwrite the row another receiver now owns. The lease is the visibility timeout, else
 `InboxOptions.Lease` (default 5 minutes): set it above the longest time a consumer takes. A failure retries after the
-scheduler's `EventRetryBaseDelay`, doubled per attempt up to `EventRetryMaxDelay` ±20 % (`UseBackoffJitter`). Every receive that reclaims an
-event counts as an attempt, so an event whose receivers keep dying is suspended too.
+scheduler's `EventRetryBaseDelay`, doubled per attempt up to `EventRetryMaxDelay` ±20 % (`UseBackoffJitter`). Leases and
+retry times are written and compared on the database's clock, as the outbox's are (a lease is capped at about 24.8
+days). Every receive that reclaims an event counts as an attempt, so an event whose receivers keep dying is suspended
+too. `ReleaseAsync` gives back the receipt of a consumer that was cancelled (pass its `ClaimId` in a
+`ReleasedInboxEvent`): the attempt is not counted and the event can be received again at once.
 
 ```csharp
 services.Configure<InboxOptions>(options => { options.MaxAttempts = 5; options.Lease = TimeSpan.FromMinutes(2); });
@@ -861,7 +864,9 @@ its type): an abstract or interface consumer type throws `InvalidOperationExcept
 registered directly.
 
 The behavior receives the event with the inbox's lease, runs the consumer on `ACCEPTED` and completes it, or records the
-failure (with `CancellationToken.None`, so a cancellation is recorded too) and rethrows. It returns for a `DUPLICATE`
+failure (with `CancellationToken.None`) and rethrows. A consumer cancelled through its token (the host stopping, or the
+relay's `EventProcessingTimeout`) releases its receipt instead: the inbox counts no attempt and the event is received
+again (the relay still counts a timeout as an outbox attempt). It returns for a `DUPLICATE`
 and throws `InboxEventDeferredException` (`EventId`, `Consumer`, `Status`, `RetryAfter`) for `PROCESSING`, `ONERROR`
 and `SUSPENDED`: the event was not processed, so the message must not be acknowledged.
 
@@ -981,10 +986,10 @@ once the failed events' retries are due). A run that throws also counts. Retries
   wakes it sooner). A failing read is logged and leaves the events to the next tick.
 - **Options.** Both the scheduler and the host read the options monitor: a configuration change applies from the next
   run.
-- **Clock.** Leases, retry times and due times of the outbox are written and compared on the database's clock (SQL
-  Server `SYSUTCDATETIME()`, PostgreSQL `now()`, SQLite `strftime('now')`), so instances whose clocks differ agree on
-  them. A registered `TimeProvider` drives the timeouts, the breaker, the polling timer, the backoff wait, the inbox's
-  leases and the `CreatedOn`, `UpdatedOn` and `DeletedOn` stamps. Times read back are UTC, whatever kind the provider
+- **Clock.** Leases, retry times and due times of the outbox and the inbox are written and compared on the database's
+  clock (SQL Server `SYSUTCDATETIME()`, PostgreSQL `statement_timestamp()`, SQLite `strftime('now')`), so instances
+  whose clocks differ agree on them. A registered `TimeProvider` drives the timeouts, the breaker, the polling timer, the
+  backoff wait and the `CreatedOn`, `UpdatedOn` and `DeletedOn` stamps. Times read back are UTC, whatever kind the provider
   returns.
 
 ### Health check
@@ -1184,7 +1189,7 @@ constraints.
 | `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameAliasAttribute`, `EventTypeInfo`, `EventTypeRegistry`, `UnknownEventTypeException`, `EventSerializer`, `SerializedEvent`, `IEventUpcaster`, `EventUpcastException`, `EventStatus`, `IEventPublisher`, `IEventPublisherExtensions`, `IEventSubscriber`, `IEventConsumer<T>`, `EventPublisherSubscriber`, `EventRegistryMode`, `IEventConsumerRegistry`, `StaticEventConsumerRegistry`, `DynamicEventConsumerRegistry`, `CompositeEventConsumerRegistry`, `IEventConsumerWrapper`, `EventConsumerWrapper<T>`, `HostedScheduler`, `EventStoreServiceKeys` |
 | `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `IEventSourcingExtensions`, `IDomainEventEnricher`, `DefaultDomainEventEnricher`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `EventPosition`, `EventPositionJsonConverter`, `ReadStreamRequest`, `ReadAllStreamsRequest`, `SubscribeToStreamRequest`, `SubscribeToAllStreamsRequest`, `SubscriptionStartFrom`, `SubscriptionOptions`, `SubscriptionErrorPolicy`, `EventEnvelope`, `IEventSubscriptionStore`, `EventSubscriptionInfo`, `EventSubscriptionStatus`, `DeleteStreamRequest`, `TruncateStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `EventStreamCorruptedException`, `DomainEventMetaDataJsonStringConverter` |
 | `System.Events.Domain` | `IAggregate`, `Aggregate`, `IAggregateFactory`, `IAggregateFactory<T>`, `CreateArgs`, `IAggregateStore`, `IAggregateStore<T>`, `AggregateStore<TAggregate>`, `AggregateStateContext<TState>`, `SnapshotOptions` |
-| `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IIntegrationEvent<T>`, `IntegrationEvent`, `IntegrationEvent<T>`, `IIntegrationEventEnricher`, `IntegrationEventEnricher`, `IEventBus`, `IntegrationEventEnvelope`, `IIntegrationEventReceiver`, `IntegrationEventReceiver`, `IOutboxStore`, `OutboxClaim`, `CompletedOutboxEvent`, `FailedOutboxEvent`, `IInboxStore`, `IInboxConsumer`, `InboxReceiveResult`, `CompletedInboxEvent`, `FailedInboxEvent`, `InboxOptions`, `InboxEventConsumerBehavior<TEvent, TConsumer>`, `InboxEventDeferredException`, `IPendingIntegrationEvents`, `PendingIntegrationEvents`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `EventSchedulerTrigger`, `SchedulerOptions`, `SchedulerBackoff`, `SchedulerHealthCheck` |
+| `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IIntegrationEvent<T>`, `IntegrationEvent`, `IntegrationEvent<T>`, `IIntegrationEventEnricher`, `IntegrationEventEnricher`, `IEventBus`, `IntegrationEventEnvelope`, `IIntegrationEventReceiver`, `IntegrationEventReceiver`, `IOutboxStore`, `OutboxClaim`, `CompletedOutboxEvent`, `FailedOutboxEvent`, `IInboxStore`, `IInboxConsumer`, `InboxReceiveResult`, `CompletedInboxEvent`, `FailedInboxEvent`, `ReleasedInboxEvent`, `InboxOptions`, `InboxEventConsumerBehavior<TEvent, TConsumer>`, `InboxEventDeferredException`, `IPendingIntegrationEvents`, `PendingIntegrationEvents`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `EventSchedulerTrigger`, `SchedulerOptions`, `SchedulerBackoff`, `SchedulerHealthCheck` |
 | `System.Events.Integration` | `Scheduler` |
 | `System.Events.Data` | `EventStore<TDomain, TSnapshot>`, `OutboxStore<T>`, `InboxStore<T>`, `IDataEvent`, `IDataEventDomain`, `IDataEventSnapshot`, `IDataEventOutbox`, `IDataEventInbox`, `DataEvent`, `DataEventDomain`, `DataEventSnapshot`, `DataEventOutbox`, `DataEventInbox`, `IEventConverter`, `IEventConverter<TDataEvent, TEvent>`, `JsonEventConverter<TDataEvent, TEvent>`, `EventConverterDomain`, `EventConverterSnapshot`, `EventConverterOutbox`, `EventConverterInbox`, `IEventConverterProvider`, `EventConverterProvider`, `EventConverterFactoryExtensions` |
 | `System.Events.Data.Scripts` | `IEventTableScriptProvider`, `EventTableScriptProviders`, `SqlServerEventTableScripts`, `PostgreSqlEventTableScripts`, `SqliteEventTableScripts`, `EventTableScriptExporter` |

@@ -83,6 +83,6 @@ public sealed class InboxEventDeferredException : Exception
 	/// <see cref="EventStatus.ONERROR"/> or <see cref="EventStatus.SUSPENDED"/>.</summary>
 	public EventStatus Status { get; }
 
-	/// <summary>Gets when the event can be received again, when known.</summary>
+	/// <summary>Gets when the event can be received again (UTC, on the inbox database's clock), when known.</summary>
 	public DateTime? RetryAfter { get; }
 }

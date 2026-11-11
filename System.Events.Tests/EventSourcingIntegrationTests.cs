@@ -681,5 +681,17 @@ public sealed class EventSourcingIntegrationTests
 
             return Task.CompletedTask;
         }
+
+        public Task ReleaseAsync(
+            CancellationToken cancellationToken,
+            params ReleasedInboxEvent[] events)
+        {
+            foreach (ReleasedInboxEvent released in events)
+            {
+                _store.TryRemove($"{released.EventId}:{released.Consumer}", out _);
+            }
+
+            return Task.CompletedTask;
+        }
     }
 }

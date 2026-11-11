@@ -174,8 +174,9 @@ internal sealed class OutboxSql
 
 	private static (string Claim, string AnyClaimable) PostgreSql(string table, Func<string, string> q, Placeholders claim, Placeholders any)
 	{
-		// timestamptz, as the event tables' times (DataFunctions.UtcNow() writes the same).
-		const string Now = "now()";
+		// timestamptz, as the event tables' times, at the statement's start (not the caller's transaction's): DataFunctions.UtcNow()
+		// writes the same.
+		const string Now = "statement_timestamp()";
 
 		string claimSql = $"""
 			WITH candidates AS (

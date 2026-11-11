@@ -95,6 +95,17 @@ internal sealed class SqliteEventsDatabase : IDisposable
 	/// </summary>
 	public Task ShiftOutboxAsync(TimeSpan by) => ShiftAsync("EventOutbox", by);
 
+	/// <summary>SQLite's clock, as <c>DataFunctions.UtcNow()</c> reads it, to the millisecond (UTC).</summary>
+	public DateTime DatabaseNow()
+	{
+		using SqliteConnection connection = OpenEventDatabase();
+		using SqliteCommand now = connection.CreateCommand();
+		now.CommandText = "SELECT strftime('%Y-%m-%d %H:%M:%f', 'now')";
+		return DateTime.SpecifyKind(
+			DateTime.ParseExact((string)now.ExecuteScalar()!, "yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture),
+			DateTimeKind.Utc);
+	}
+
 	// Rewrites the due times in the text Microsoft.Data.Sqlite writes for a DateTime (milliseconds, no trailing fractional
 	// zeros), the text DataFunctions.UtcNow() and its date arithmetic produce on SQLite, so they still compare as dates.
 	private async Task ShiftAsync(string table, TimeSpan by)
