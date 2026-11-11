@@ -155,28 +155,33 @@ public sealed class UpsertTests
 			(Expression<Func<ScopedItem, object?>>)(item => new { item.Tenant, item.Code })).Sql);
 
 	[Fact]
-	public async Task Upsert_PastTheParameterLimit_RunsSeveralStatementsAsOneWrite()
+	public async Task Upsert_PastTheLimits_RunsSeveralStatementsAsOneWrite()
 	{
-		await using SqliteDb db = await StockAsync();
-		DataRepository<StockItem> stock = db.Repository<StockItem>();
-		await stock.UpsertAsync(Item("k00000", 1));
+		await using SqliteDb db = await SqliteDb.CreateAsync(TinyBuilder(), StockTable);
+		var upserts = new UpsertCounter();
+		DataRepository<StockItem> stock = db.Repository<StockItem>(upserts);
+		await stock.UpsertAsync(Item("k0", 1));
+		upserts.Count = 0;
 
-		// Three columns per row: 33000 parameters, over SQLite's 32766, so two statements in a transaction the call owns.
-		Assert.Equal(11000, await stock.UpsertAsync([.. Enumerable.Range(0, 11000).Select(i => Item($"k{i:00000}", 7))]));
+		// Two rows per statement: five rows are three statements, in a transaction the call owns.
+		Assert.Equal(5, await stock.UpsertAsync([.. Enumerable.Range(0, 5).Select(i => Item($"k{i}", 7))]));
 
-		Assert.Equal(11000, await stock.CountAsync(DataQuery.For<StockItem>().Build()));
-		Assert.Equal(11000, await stock.CountAsync(DataQuery.For<StockItem>().Where(item => item.Qty == 7).Build()));
+		Assert.Equal(3, upserts.Count);
+		Assert.Equal(5, await stock.CountAsync(DataQuery.For<StockItem>().Build()));
+		Assert.Equal(5, await stock.CountAsync(DataQuery.For<StockItem>().Where(item => item.Qty == 7).Build()));
+		Assert.Equal(1, (await stock.QuerySingleAsync(DataQuery.For<StockItem>().Where(item => item.Sku == "k0").Build())).Version);
 		Assert.False(db.Scope.HasActiveTransaction);
 	}
 
 	[Fact]
-	public async Task Upsert_FailingLaterStatement_RollsEverythingBack()
+	public async Task Upsert_FailingLastStatement_RollsEverythingBack()
 	{
 		await using SqliteDb db = await SqliteDb.CreateAsync(
+			TinyBuilder(),
 			"CREATE TABLE StockItems (Sku TEXT PRIMARY KEY, Qty INTEGER NOT NULL CHECK (Qty >= 0), Version INTEGER NOT NULL)");
 		DataRepository<StockItem> stock = db.Repository<StockItem>();
-		StockItem[] rows = [.. Enumerable.Range(0, 11000).Select(i => Item($"k{i:00000}", 1))];
-		rows[^1].Qty = -1;
+		StockItem[] rows = [.. Enumerable.Range(0, 5).Select(i => Item($"k{i}", 1))];
+		rows[^1].Qty = -1;   // the fifth row is the third statement
 
 		await Assert.ThrowsAnyAsync<Common.DbException>(() => stock.UpsertAsync(rows));
 
@@ -184,8 +189,34 @@ public sealed class UpsertTests
 		Assert.False(db.Scope.HasActiveTransaction);
 	}
 
-	private static Task<SqliteDb> StockAsync() =>
-		SqliteDb.CreateAsync("CREATE TABLE StockItems (Sku TEXT PRIMARY KEY, Qty INTEGER NOT NULL, Version INTEGER NOT NULL)");
+	private const string StockTable = "CREATE TABLE StockItems (Sku TEXT PRIMARY KEY, Qty INTEGER NOT NULL, Version INTEGER NOT NULL)";
+
+	private static DataSqlBuilder TinyBuilder() => new(new TinySqliteDialect());
+
+	/// <summary>SQLite with tiny limits: two three-column rows per statement.</summary>
+	private sealed class TinySqliteDialect : SqliteDialect
+	{
+		public override int MaxParametersPerCommand => 7;
+
+		public override int MaxRowsPerInsert => 2;
+	}
+
+	private sealed class UpsertCounter : DataCommandInterceptor
+	{
+		public int Count { get; set; }
+
+		public override ValueTask CommandExecutingAsync(DataCommandContext context, CancellationToken cancellationToken = default)
+		{
+			if (context.CommandText.Contains("ON CONFLICT", StringComparison.Ordinal))
+			{
+				Count++;
+			}
+
+			return ValueTask.CompletedTask;
+		}
+	}
+
+	private static Task<SqliteDb> StockAsync() => SqliteDb.CreateAsync(StockTable);
 
 	private static Task<SqliteDb> TagsAsync() =>
 		SqliteDb.CreateAsync("CREATE TABLE TaggedItems (Id INTEGER PRIMARY KEY AUTOINCREMENT, Code TEXT NOT NULL UNIQUE, Label TEXT NULL, Tag TEXT NULL)");

@@ -13,9 +13,10 @@ namespace System.Data.Tests.Support;
 [RequiresDynamicCode("Test helper over the reflection mapper.")]
 internal sealed class SqliteDb : IAsyncDisposable
 {
-	private SqliteDb(SqliteConnection connection)
+	private SqliteDb(SqliteConnection connection, DataSqlBuilder? builder)
 	{
 		Connection = connection;
+		Builder = builder ?? new LiteDataSqlBuilder();
 		Scope = new DataConnectionScope(connection, SqlDialect.SQLite);
 		Accessor = new DataSqlServiceAccessor(Builder, Mapper);
 	}
@@ -24,20 +25,23 @@ internal sealed class SqliteDb : IAsyncDisposable
 
 	public IDataConnectionScope Scope { get; }
 
-	public LiteDataSqlBuilder Builder { get; } = new();
+	public DataSqlBuilder Builder { get; }
 
 	public DataSqlMapper Mapper { get; } = new();
 
 	public IDataSqlServiceAccessor Accessor { get; }
 
 	/// <summary>Opens a new in-memory database and runs the DDL statements.</summary>
-	public static async Task<SqliteDb> CreateAsync(params string[] ddl)
+	public static Task<SqliteDb> CreateAsync(params string[] ddl) => CreateAsync(null, ddl);
+
+	/// <summary>Opens a new in-memory database whose repositories write with <paramref name="builder"/>, and runs the DDL statements.</summary>
+	public static async Task<SqliteDb> CreateAsync(DataSqlBuilder? builder, params string[] ddl)
 	{
 		DbProviders.RegisterIfNotExists("Microsoft.Data.Sqlite", SqliteFactory.Instance);
 
 		var connection = new SqliteConnection("Data Source=:memory:");
 		await connection.OpenAsync();
-		var db = new SqliteDb(connection);
+		var db = new SqliteDb(connection, builder);
 
 		foreach (string statement in ddl)
 		{
