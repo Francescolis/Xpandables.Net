@@ -18,6 +18,10 @@ internal sealed class CommandHook
 		}
 	}
 
+	public static bool IsInsertInto(DataCommandContext context, string table) =>
+		context.CommandText.TrimStart().StartsWith("INSERT", StringComparison.OrdinalIgnoreCase)
+		&& context.CommandText.Contains(table, StringComparison.Ordinal);
+
 	public static bool IsUpdateOf(DataCommandContext context, string table) =>
 		context.CommandText.TrimStart().StartsWith("UPDATE", StringComparison.OrdinalIgnoreCase)
 		&& context.CommandText.Contains(table, StringComparison.Ordinal);

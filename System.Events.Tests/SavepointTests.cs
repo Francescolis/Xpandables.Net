@@ -14,7 +14,7 @@ public sealed class SavepointTests
 	[Fact]
 	public async Task FailedSavepointRollback_KeepsTheInsertFailure()
 	{
-		var failure = new SqliteException("UNIQUE constraint failed", 19);
+		var failure = new SqliteException("NOT NULL constraint failed: EventInbox.Consumer", 19);
 		var rollback = new InvalidOperationException("rollback failed");
 		IDataTransaction savepoint = Stub.Of<IDataTransaction>((method, _) => method.Name switch
 		{

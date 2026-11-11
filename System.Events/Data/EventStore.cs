@@ -243,9 +243,10 @@ public sealed class EventStore<
 				throw new EventStreamConcurrencyException(request.StreamId, request.ExpectedVersion ?? current, actual, failure.Exception);
 			}
 
-			// A re-read sees the winner, except under a snapshot (see LostRace): then the error itself says the version moved,
-			// to a version the snapshot cannot show.
-			if (LostRace.ReadsASnapshot(_unitOfWork) && LostRace.IsReportedBy(failure.Exception, "2601"))
+			// A re-read sees the winner, except under a snapshot or while the winner still holds SQLite's write lock (see
+			// LostRace): then the error itself says the version moved, to a version the re-read cannot show.
+			if ((LostRace.ReadsASnapshot(_unitOfWork) || LostRace.IsBusy(failure.Exception))
+				&& LostRace.IsReportedBy(failure.Exception, "2601"))
 			{
 				throw new EventStreamConcurrencyException(request.StreamId, request.ExpectedVersion ?? current, actualVersion: null, failure.Exception);
 			}

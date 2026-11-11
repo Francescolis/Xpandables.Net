@@ -101,8 +101,14 @@ public sealed class InboxAndScriptTests : IDisposable
 	}
 
 	[Fact]
-	public void SqliteScript_KeysTheInboxPerConsumer() =>
-		Assert.Contains("PRIMARY KEY (\"KeyId\", \"Consumer\")", new SqliteEventTableScripts().GetCreateAllTablesScript(), StringComparison.Ordinal);
+	public void SqliteScript_KeysTheInboxPerConsumer_AndNumbersEveryRowOnce()
+	{
+		string script = new SqliteEventTableScripts().GetCreateAllTablesScript();
+
+		Assert.Contains("UNIQUE (\"KeyId\", \"Consumer\")", script, StringComparison.Ordinal);
+		Assert.Equal(4, script.Split("\"Sequence\" INTEGER PRIMARY KEY AUTOINCREMENT").Length - 1);
+		Assert.DoesNotContain("TRIGGER", script, StringComparison.Ordinal);
+	}
 
 	[Theory]
 	[InlineData("SqlServer")]

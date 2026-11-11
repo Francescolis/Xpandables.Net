@@ -39,13 +39,15 @@ internal sealed class SqliteEventsDatabase : IDisposable
 	/// Registers Xpandables.Data over this database, the event stores and converters, a type resolver for
 	/// <paramref name="types"/> (plus the SQLite test events) and a JSON context over <paramref name="json"/> (the SQLite
 	/// test events' context when null); <paramref name="configure"/> adds or overrides registrations and
-	/// <paramref name="configureData"/> configures the database (interceptors).
+	/// <paramref name="configureData"/> configures the database (interceptors); <paramref name="connectionStringSuffix"/> is
+	/// appended to the connection string, e.g. <c>;Default Timeout=1</c>.
 	/// </summary>
 	public ServiceProvider CreateProvider(
 		IReadOnlyDictionary<string, Type>? types = null,
 		IJsonTypeInfoResolver? json = null,
 		Action<IServiceCollection>? configure = null,
-		Action<DataBuilder>? configureData = null)
+		Action<DataBuilder>? configureData = null,
+		string? connectionStringSuffix = null)
 	{
 		var resolved = new Dictionary<string, Type>
 		{
@@ -60,7 +62,7 @@ internal sealed class SqliteEventsDatabase : IDisposable
 		var services = new ServiceCollection();
 		services.AddXData(data =>
 		{
-			_ = data.UseDataSource(SqliteFactory.Instance.CreateDataSource($"Data Source={_main};Pooling=False"), SqlDialect.SQLite);
+			_ = data.UseDataSource(SqliteFactory.Instance.CreateDataSource($"Data Source={_main};Pooling=False{connectionStringSuffix}"), SqlDialect.SQLite);
 			configureData?.Invoke(data);
 		});
 		services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(resolved));
@@ -75,6 +77,34 @@ internal sealed class SqliteEventsDatabase : IDisposable
 		services.AddXInboxStore();
 		configure?.Invoke(services);
 		return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+	}
+
+	/// <summary>Appends <paramref name="count"/> <see cref="SqliteDeposited"/> of 1 to <paramref name="id"/>, in a scope of
+	/// its own; returns the id.</summary>
+	public static async Task<Guid> AppendAsync(ServiceProvider provider, Guid id, int count = 1, long? expectedVersion = null)
+	{
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		await scope.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(new AppendRequest
+		{
+			StreamId = id,
+			Events = [.. Enumerable.Range(0, count).Select(_ => new SqliteDeposited { StreamId = id, Amount = 1m })],
+			ExpectedVersion = expectedVersion,
+		});
+		return id;
+	}
+
+	/// <summary>Reads the whole of stream <paramref name="id"/>, in a scope of its own.</summary>
+	public static async Task<List<EnvelopeResult>> ReadStreamAsync(ServiceProvider provider, Guid id)
+	{
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		List<EnvelopeResult> read = [];
+		await foreach (EnvelopeResult envelope in scope.ServiceProvider.GetRequiredService<IEventStore>()
+			.ReadStreamAsync(new ReadStreamRequest { StreamId = id, FromVersion = 0, MaxCount = 0 }))
+		{
+			read.Add(envelope);
+		}
+
+		return read;
 	}
 
 	public void Dispose()
