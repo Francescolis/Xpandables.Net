@@ -27,6 +27,8 @@ public sealed class PaginationOptions
 
 	/// <summary>Gets a value indicating whether the total is left unknown: no count runs, <see cref="Pagination.TotalCount"/>
 	/// is <see langword="null"/>. Required for a query of a provider that is not in memory when no asynchronous count is given.</summary>
+	/// <remarks>An offset page with a positive <c>Take</c> is then read once as <c>Skip(skip).Take(take + 1)</c>: the extra
+	/// row is not yielded, and the continuation token, the offset of the next page, is written only when it exists.</remarks>
 	public bool SkipTotal { get; init; }
 
 	/// <summary>Gets the protector that signs the continuation token of the page; <see langword="null"/> writes it unsigned.</summary>

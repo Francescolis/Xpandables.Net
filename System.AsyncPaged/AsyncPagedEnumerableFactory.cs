@@ -51,7 +51,8 @@ public static class AsyncPagedEnumerable
 	/// Creates an asynchronous paged enumerable over one page of a query.
 	/// </summary>
 	/// <remarks>Without <paramref name="cursorOptions"/> the page is the query's <c>Skip</c>/<c>Take</c> and the query is
-	/// enumerated as written; with them it is a keyset page (see <see cref="CursorOptions{TSource}"/>). The total is the
+	/// enumerated as written, or, when the total is not counted (<see cref="PaginationOptions.SkipTotal"/>), read once with
+	/// one extra row that proves the next page and is not yielded; with them it is a keyset page (see <see cref="CursorOptions{TSource}"/>). The total is the
 	/// count of the query without its page: an in-memory query (<c>AsQueryable()</c>) is counted with <c>LongCount()</c>;
 	/// any other provider needs
 	/// <see cref="Create{T}(IQueryable{T}, Func{IQueryable{T}, CancellationToken, ValueTask{long}}, CursorOptions{T}?, PaginationOptions?, PaginationStrategy)"/>

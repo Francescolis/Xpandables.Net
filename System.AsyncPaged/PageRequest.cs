@@ -41,8 +41,8 @@ public readonly record struct PageRequest(int PageSize, ContinuationToken? Token
 {
 	/// <summary>Gets the offset of an offset page: 0 for the first page, else the offset of the token.</summary>
 	/// <returns>The number of rows to skip.</returns>
-	/// <exception cref="CursorTokenException">The token is a cursor token (it positions a keyset page), or its offset
-	/// is beyond what <c>Skip</c> accepts.</exception>
+	/// <exception cref="CursorTokenException">The token is a cursor token (it positions a keyset page), a
+	/// <see langword="default"/> token (it has no position), or its offset is beyond what <c>Skip</c> accepts.</exception>
 	[Diagnostics.CodeAnalysis.SuppressMessage(
 		"Design",
 		"CA1024:Use properties where appropriate",
@@ -52,6 +52,7 @@ public readonly record struct PageRequest(int PageSize, ContinuationToken? Token
 		null => 0,
 		{ Kind: ContinuationTokenKind.Offset, Offset: <= int.MaxValue } token => (int)token.Offset,
 		{ Kind: ContinuationTokenKind.Offset } => throw new CursorTokenException("The offset of the continuation token is beyond the largest offset a page accepts."),
+		{ Kind: ContinuationTokenKind.None } => throw new CursorTokenException("A default continuation token has no position: it is neither an offset nor a cursor."),
 		_ => throw new CursorTokenException("A cursor continuation token positions a keyset page, not an offset page.")
 	};
 }

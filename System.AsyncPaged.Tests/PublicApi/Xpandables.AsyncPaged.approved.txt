@@ -123,9 +123,11 @@
     }
     public static class IAsyncPagedEnumerableExtensions
     {
+        public static System.Runtime.CompilerServices.ConfiguredCancelableAsyncEnumerable<T> ConfigureAwait<T>(this System.Collections.Generic.IAsyncPagedEnumerable<T> source, bool continueOnCapturedContext) { }
         public static System.Type get_ArgumentType<T>(System.Collections.Generic.IAsyncPagedEnumerable<T> source)
             where T :  notnull { }
         extension<T>(System.Collections.Generic.IAsyncPagedEnumerable<T> source)
+            where T :  notnull
         {
             public System.Type ArgumentType { get; }
         }
@@ -173,7 +175,9 @@
     }
     public readonly struct Pagination : System.IEquatable<System.Collections.Generic.Pagination>
     {
+        [System.Text.Json.Serialization.JsonPropertyName("continuationToken")]
         public required string? ContinuationToken { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("currentPage")]
         public required int CurrentPage { get; init; }
         [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(true, "ContinuationToken")]
         [System.Text.Json.Serialization.JsonIgnore]
@@ -193,11 +197,13 @@
         [System.Text.Json.Serialization.JsonIgnore]
         [get: System.Diagnostics.CodeAnalysis.MemberNotNullWhen(false, "TotalCount")]
         public bool IsUnknown { get; }
+        [System.Text.Json.Serialization.JsonPropertyName("pageSize")]
         public required int PageSize { get; init; }
         [System.Text.Json.Serialization.JsonIgnore]
         public int Skip { get; }
         [System.Text.Json.Serialization.JsonIgnore]
         public int Take { get; }
+        [System.Text.Json.Serialization.JsonPropertyName("totalCount")]
         public required int? TotalCount { get; init; }
         [System.Text.Json.Serialization.JsonIgnore]
         public int? TotalPages { get; }

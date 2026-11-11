@@ -2,6 +2,21 @@
 
 public sealed class AsyncPagedEnumerableTests
 {
+	[Fact] // ConfigureAwait binds to the paged sequence, not ambiguously to IAsyncEnumerable<T> or IAsyncDisposable
+	public async Task ConfigureAwait_ConfiguresTheEnumeration()
+	{
+		IAsyncPagedEnumerable<int> paged = AsyncPagedEnumerable.Create(AsyncEnumerable.Range(1, 3));
+
+		var items = new List<int>();
+		await foreach (int item in paged.ConfigureAwait(false))
+		{
+			items.Add(item);
+		}
+
+		Assert.Equal([1, 2, 3], items);
+		Assert.Throws<ArgumentNullException>(() => ((IAsyncPagedEnumerable<int>)null!).ConfigureAwait(false));
+	}
+
 	[Fact]
 	public async Task Create_FromAsyncEnumerable_EnumeratesAllItems()
 	{

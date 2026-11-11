@@ -107,4 +107,75 @@ public sealed class PagedJsonReaderHardeningTests
 		Assert.Equal([1, 2], await sut.ToListAsync());
 		await Assert.ThrowsAsync<InvalidOperationException>(() => sut.ToListAsync().AsTask());
 	}
+
+	[Theory] // the header parse resumes where the previous read left it: one byte per read stays linear
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public async Task Header_ReadOneBytePerRead_IsParsedOnce(bool nearTheLimit, bool throughAPipeReader)
+	{
+		StringBuilder header = new("{");
+		for (int index = 0; nearTheLimit && header.Length < PagedJsonReaderOptions.Default.MaxHeaderBytes - 200; index++)
+		{
+			_ = header.Append("\"m").Append(index).Append("\":{\"a\":[1,\"}\"]},");
+		}
+
+		_ = header.Append("\"Pagination\":{\"totalCount\":3},\"items\":");
+		var stream = new OneBytePerRead(Encoding.UTF8.GetBytes(header + "[1,2,3]}"));
+		IAsyncPagedEnumerable<int> sut = throughAPipeReader
+			? JsonSerializer.DeserializeAsyncPagedEnumerable(System.IO.Pipelines.PipeReader.Create(stream), s_int)
+			: JsonSerializer.DeserializeAsyncPagedEnumerable(stream, s_int);
+
+		// The reads complete synchronously: the parse runs on another thread so that the budget can end the test.
+		Pagination pagination = await Task.Run(() => sut.GetPaginationAsync()).WaitAsync(TimeSpan.FromSeconds(20));
+
+		Assert.Equal(3, pagination.TotalCount);
+		Assert.Equal([1, 2, 3], await sut.ToListAsync());
+	}
+
+	// A stream that returns one byte per read.
+	private sealed class OneBytePerRead(byte[] data) : Stream
+	{
+		private int _position;
+
+		public override bool CanRead => true;
+		public override bool CanSeek => false;
+		public override bool CanWrite => false;
+		public override long Length => throw new NotSupportedException();
+		public override long Position
+		{
+			get => throw new NotSupportedException();
+			set => throw new NotSupportedException();
+		}
+
+		public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+		public override int Read(Span<byte> buffer)
+		{
+			if (_position == data.Length || buffer.IsEmpty)
+			{
+				return 0;
+			}
+
+			buffer[0] = data[_position++];
+			return 1;
+		}
+
+		public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+			new(Read(buffer.Span));
+
+		public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+			Task.FromResult(Read(buffer.AsSpan(offset, count)));
+
+		public override void Flush()
+		{
+		}
+
+		public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+		public override void SetLength(long value) => throw new NotSupportedException();
+
+		public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+	}
 }

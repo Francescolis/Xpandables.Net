@@ -70,9 +70,10 @@ await paged.DisposeAsync(); // releases what the sequence reads from
 | `WithStrategy(strategy)` | Returns a view of the same sequence enumerated with another `PaginationStrategy` (`AsyncPagedEnumerable<T>` — also operator results and the `PipeReader` JSON overloads —, ordered sequences and a view of a deferred sequence return the same instance when the strategy is unchanged; the sequence `Create(factory)` or `ReadFromJsonAsAsyncPagedEnumerable` returns, and the `Stream` JSON overloads, always return a new view). |
 | `DisposeAsync()` | Releases what the sequence owns (an HTTP response, a `PipeReader`, a database reader, a wrapped source). |
 
-The interface derives from both `IAsyncEnumerable<T>` and `IAsyncDisposable`, so a bare `paged.ConfigureAwait(false)`
-is ambiguous between the two `ConfigureAwait` extensions. Write `paged.WithCancellation(token).ConfigureAwait(false)`
-or cast to the interface you mean.
+The interface derives from both `IAsyncEnumerable<T>` and `IAsyncDisposable`; `paged.ConfigureAwait(false)` binds to
+`IAsyncPagedEnumerableExtensions.ConfigureAwait`, which configures the enumeration, so
+`await foreach (var item in paged.ConfigureAwait(false))` compiles. The disposal is configured through its interface:
+`((IAsyncDisposable)paged).ConfigureAwait(false)`.
 
 `paged.ArgumentType` (an extension property) returns `typeof(T)` for the call site's `T`, for code that handles paged
 sequences without knowing `T` statically. Because the interface is covariant, a sequence of `string` seen as
@@ -450,13 +451,14 @@ IAsyncPagedEnumerable<Order?> fromArray = JsonSerializer.DeserializeAsyncPagedEn
 - **Empty body.** An empty (or blank) body is an empty page: no items, `Pagination.Empty`.
 - **Errors** are `JsonException`s. A body that is not in this format (two `pagination` members, an `items` value
   that is not an array, a comment in the header), a root array without `topLevelValues: true`, a scalar root, a
-  `pagination` member of the wrong type or a negative count, or content after a body without items is reported by `GetPaginationAsync` and by the enumeration. Truncated or malformed JSON in the
-  items, or content after the items array (a `pagination` placed after the items included), is reported by the
-  enumeration; the header of such a body has no pagination, so `GetPaginationAsync` returns `Pagination.Empty`. A
-  failure of the items is kept and reported to every later enumeration, never turned into an empty page; the
-  pagination read before it stays available. A cancellation of the enumeration while it waits for the header leaves
-  the items to the next enumeration; once the items are being read, it is kept like a failure. An exception other than
-  a `JsonException` raised while a value is deserialized (for example one thrown by an item's own constructor or setter) is kept and reported the same way.
+  `pagination` member of the wrong type or a negative count, or content after a body without items is reported by
+  `GetPaginationAsync` and by the enumeration. Truncated or malformed JSON in the items, or content after the items
+  array (a `pagination` placed after the items included), is reported by the enumeration; the header of such a body
+  has no pagination, so `GetPaginationAsync` returns `Pagination.Empty`. A failure of the items is kept and reported to
+  every later enumeration, never turned into an empty page; the pagination read before it stays available. A
+  cancellation of the enumeration while it waits for the header leaves the items to the next enumeration; once the
+  items are being read, it is kept like a failure. An exception other than a `JsonException` raised while a value is
+  deserialized (for example one thrown by an item's own constructor or setter) is kept and reported the same way.
 - The `cancellationToken` passed at creation is observed by the enumeration together with the enumeration's own
   token; `GetPaginationAsync` observes its own token only.
 
@@ -495,9 +497,18 @@ and reads it.
 | --- | --- |
 | `ContinuationToken.ForOffset(offset)` | The offset of the next page (zero or greater). |
 | `ContinuationToken.ForCursor(key, tieBreaker)` | The key of the last row read and its tie-breaker (`null` for a unique key), as invariant strings. |
-| `Format(protector)` | The token's text; with an `ICursorTokenProtector`, the text of the protected bytes. Throws `InvalidOperationException` when that text would exceed `ContinuationToken.MaxLength`, which `Parse` would refuse (about 3,000 UTF-8 bytes of key and tie-breaker). `ForCursor` throws `ArgumentException` for a key or tie-breaker with a lone surrogate. |
-| `ContinuationToken.Parse(text, protector)` | Reads what `Format` writes. A token that is empty, longer than `ContinuationToken.MaxLength` (4096) characters, not base64url, of another version or an unknown kind (`ContinuationTokenKind.None` is never written), truncated, a varint not in its shortest form, followed by other bytes, or whose signature does not verify throws `CursorTokenException` (a `FormatException`). |
+| `Format(protector)` | The token's text; with an `ICursorTokenProtector`, the text of the protected bytes. |
+| `ContinuationToken.Parse(text, protector)` | Reads what `Format` writes; throws `CursorTokenException` (a `FormatException`) otherwise. |
 | `Kind`, `Offset`, `Key`, `TieBreaker` | The position the token resumes from. |
+
+`Format` throws `InvalidOperationException` when its text would exceed `ContinuationToken.MaxLength` (4096 characters),
+which `Parse` would refuse: a cursor token holds at most 3,067 UTF-8 bytes of key and tie-breaker unsigned (one or two
+fewer with a tie-breaker, for its length prefix), 3,035 with `HmacCursorTokenProtector`, and less with the overhead of
+Data Protection. `ForCursor` throws `ArgumentException` for a key or tie-breaker with a lone surrogate.
+
+`Parse` refuses a token that is empty, longer than `ContinuationToken.MaxLength` characters, not base64url, of another
+version or an unknown kind (`ContinuationTokenKind.None` is never written), truncated, a varint not in its shortest
+form, followed by other bytes, or whose signature does not verify.
 
 `ICursorTokenProtector` (`Protect`/`Unprotect` over the token's bytes) authenticates a token, so a client cannot present
 a position the server did not issue. Tokens are unsigned by default. `HmacCursorTokenProtector(key)` appends a 32-byte
@@ -573,28 +584,30 @@ of a constant, which a provider sends as parameters. A string key is compared wi
 collation), an enum key as its underlying type. An in-memory query is filtered and ordered with the delegates (strings
 ordinally).
 
-**Tokens.** `cursor.FormatToken(row, protector)` writes `ContinuationToken.ForCursor(key, tieBreaker)`; `cursor.ParseToken(text,
-protector)` reads one back and checks its shape (a cursor token, the same tie-breaker presence, a key and tie-breaker
-that parse; a same-shaped token of another cursor is not detected, so sign each cursor's tokens with its own
-protector key to bind them to it); `cursor.WithAppliedToken(token)` positions a copy of the options. The default conversion is
-reflection-free and culture-invariant: strings, the numeric types, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`,
-`TimeOnly`, `TimeSpan` and enums (by name). `DateTime`, `DateTimeOffset` and `TimeOnly` use the round-trip format `"O"`
-(every fraction of a second, a `DateTime`'s kind, an offset).
+**Tokens.** `cursor.FormatToken(row, protector)` writes `ContinuationToken.ForCursor(key, tieBreaker)`;
+`cursor.ParseToken(text, protector)` reads one back and checks its shape (a cursor token, the same tie-breaker
+presence, a key and tie-breaker that parse; a same-shaped token of another cursor is not detected, so sign each
+cursor's tokens with its own protector key to bind them to it); `cursor.WithAppliedToken(token)` positions a copy of
+the options. The default conversion is reflection-free and culture-invariant: strings, the numeric types, `Guid`,
+`DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan` and enums (by name). `DateTime`, `DateTimeOffset` and
+`TimeOnly` use the round-trip format `"O"` (every fraction of a second, a `DateTime`'s kind, an offset).
 
 ---
 
 ## 📚 IQueryable Integration
 
-`query.ToAsyncPagedEnumerable(strategy?, cursorOptions?)`, `query.ToAsyncPagedEnumerable(cursorOptions, options, strategy?)` and `AsyncPagedEnumerable.Create(query, …)` read one
-page of a query. Without cursor options the page is the query's own `Skip`/`Take` (offset paging) and the query is
-enumerated as written; with cursor options it is a keyset page ([Cursor](#-cursor-pagination)).
+`query.ToAsyncPagedEnumerable(strategy?, cursorOptions?)`, `query.ToAsyncPagedEnumerable(cursorOptions, options,
+strategy?)` and `AsyncPagedEnumerable.Create(query, …)` read one page of a query. Without cursor options the page is the
+query's own `Skip`/`Take` (offset paging): the query is enumerated as written, or, with `SkipTotal` and a positive
+`Take`, read once with one extra row (`Skip(skip).Take(take + 1)`, the extra row not yielded) together with its
+pagination. With cursor options it is a keyset page ([Cursor](#-cursor-pagination)).
 
 | Pagination | Value |
 | --- | --- |
 | `PageSize` | The `Take` count, or 0. |
 | `CurrentPage` | `skip / take + 1` (at most `int.MaxValue`) with a `Take`; 0 without one. |
 | `TotalCount` | The count of the query without its `Skip`/`Take` (clamped to `int.MaxValue`; a negative count is unknown), or `null` with `PaginationOptions.SkipTotal`. |
-| `ContinuationToken` | `ContinuationToken.ForOffset(skip + take)` (a missing or negative `Skip` counts as 0), formatted with `PaginationOptions.Protector`, when `Take` is positive and a next page exists (the total is unknown or larger than that offset); otherwise `null`. |
+| `ContinuationToken` | `ContinuationToken.ForOffset(skip + take)` (a missing or negative `Skip` counts as 0), formatted with `PaginationOptions.Protector`, when `Take` is positive and a next page exists; otherwise `null`. A counted total proves it when the offset is smaller than the total (a negative count proves nothing); with `SkipTotal` the extra row read with the page proves it. An empty page has no token. |
 
 ### Counting
 

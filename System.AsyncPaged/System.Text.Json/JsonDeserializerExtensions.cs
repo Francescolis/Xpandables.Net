@@ -297,6 +297,8 @@ public static class JsonDeserializerExtensions
 
 		private async Task<Header> ReadHeaderCoreAsync(CancellationToken cancellationToken)
 		{
+			// The parse resumes after the last complete token of the previous attempt: each byte is parsed once.
+			HeaderParser parser = new(topLevelValues);
 			_buffer = ArrayPool<byte>.Shared.Rent(InitialHeaderBufferSize);
 			while (true)
 			{
@@ -321,14 +323,9 @@ public static class JsonDeserializerExtensions
 				}
 
 				bool parsed;
-				Pagination pagination;
-				int itemsStart;
-				bool itemsCloseTheRoot;
-				int bodyEnd;
 				try
 				{
-					parsed = TryParseHeader(_buffer.AsSpan(0, _length), isFinalBlock: read == 0, topLevelValues,
-						out pagination, out itemsStart, out itemsCloseTheRoot, out bodyEnd);
+					parsed = parser.TryParse(_buffer.AsSpan(0, _length), isFinalBlock: read == 0);
 				}
 				catch (JsonException exception) when (exception.GetType() != typeof(JsonException))
 				{
@@ -338,15 +335,16 @@ public static class JsonDeserializerExtensions
 
 				if (parsed)
 				{
-					ThrowIfTheHeaderIsLongerThan((itemsStart >= 0 ? itemsStart : bodyEnd) - ByteOrderMarkLength(_buffer.AsSpan(0, _length)));
+					int itemsStart = parser.ItemsStart;
+					ThrowIfTheHeaderIsLongerThan((itemsStart >= 0 ? itemsStart : parser.BodyEnd) - ByteOrderMarkLength(_buffer.AsSpan(0, _length)));
 					if (itemsStart >= 0)
 					{
-						return new Header(pagination, new ItemsArrayStream(this, itemsStart, itemsCloseTheRoot));
+						return new Header(parser.Pagination, new ItemsArrayStream(this, itemsStart, parser.ItemsCloseTheRoot));
 					}
 
-					await EnsureTheBodyEndsAsync(bodyEnd, read == 0, cancellationToken).ConfigureAwait(false);
+					await EnsureTheBodyEndsAsync(parser.BodyEnd, read == 0, cancellationToken).ConfigureAwait(false);
 					ReturnBuffer();
-					return new Header(pagination, null);
+					return new Header(parser.Pagination, null);
 				}
 
 				if (read == 0)
@@ -782,126 +780,165 @@ public static class JsonDeserializerExtensions
 	}
 
 	/// <summary>
-	/// Reads the header of a paged body up to its items array: the root properties before it are read (pagination) or
-	/// skipped (any other); false when <paramref name="body"/> ends inside the header and more data may follow.
+	/// Reads the header of a paged body up to its items array, resumably: the root properties before it are read
+	/// (pagination) or skipped (any other). Each call reads the bytes after the last complete token of the previous one,
+	/// with the reader state it left, so a header that arrives in many small reads is parsed once.
 	/// </summary>
-	/// <param name="body">The bytes read so far, from the start of the body.</param>
-	/// <param name="isFinalBlock">Whether the body ends with <paramref name="body"/>.</param>
-	/// <param name="topLevelValues">Whether a root array is read as the items.</param>
-	/// <param name="pagination">The pagination of the body; <see cref="Pagination.Empty"/> when it has none.</param>
-	/// <param name="itemsStart">The offset of the items array's opening bracket; -1 when the body has no items.</param>
-	/// <param name="itemsCloseTheRoot">Whether the root object's closing brace follows the items array.</param>
-	/// <param name="bodyEnd">When the body has no items, the offset that follows it.</param>
-	private static bool TryParseHeader(ReadOnlySpan<byte> body, bool isFinalBlock, bool topLevelValues,
-		out Pagination pagination, out int itemsStart, out bool itemsCloseTheRoot, out int bodyEnd)
+	private sealed class HeaderParser(bool topLevelValues)
 	{
-		pagination = Pagination.Empty;
-		itemsStart = -1;
-		itemsCloseTheRoot = false;
-		bodyEnd = body.Length;
+		private JsonReaderState _state;
+		private Phase _phase;
+		private int _origin = -1;
+		private int _position;
+		private int _valueStart;
+		private bool _isPagination;
+		private bool _paginationRead;
 
-		// A UTF-8 byte order mark is skipped, as System.Text.Json's stream readers do.
-		int origin = 0;
-		if (body.StartsWith(Utf8ByteOrderMark))
+		private enum Phase
 		{
-			origin = Utf8ByteOrderMark.Length;
-		}
-		else if (!isFinalBlock && body.Length < Utf8ByteOrderMark.Length && Utf8ByteOrderMark.StartsWith(body))
-		{
-			return false;
-		}
-
-		ReadOnlySpan<byte> json = body[origin..];
-
-		// An empty body is an empty page: no items, no pagination (a 200 with an empty chunked body).
-		if (json.TrimStart(JsonWhitespace).IsEmpty)
-		{
-			return isFinalBlock;
+			Root,
+			PropertyName,
+			PropertyValue,
+			InPropertyValue,
+			ItemsValue
 		}
 
-		// Comments are not part of the format: the reader's defaults reject them.
-		var reader = new Utf8JsonReader(json, isFinalBlock, state: default);
+		/// <summary>Gets the pagination of the body; <see cref="Pagination.Empty"/> when it has none.</summary>
+		public Pagination Pagination { get; private set; } = Pagination.Empty;
 
-		if (!reader.Read())
-		{
-			return false;
-		}
+		/// <summary>Gets the offset of the items array's opening bracket; -1 when the body has no items.</summary>
+		public int ItemsStart { get; private set; } = -1;
 
-		if (reader.TokenType == JsonTokenType.StartArray)
+		/// <summary>Gets a value indicating whether the root object's closing brace follows the items array.</summary>
+		public bool ItemsCloseTheRoot { get; private set; }
+
+		/// <summary>Gets, when the body has no items, the offset that follows it.</summary>
+		public int BodyEnd { get; private set; }
+
+		/// <summary>Reads the header further; false when <paramref name="body"/> ends inside it and more data may follow.</summary>
+		/// <param name="body">The bytes read so far, from the start of the body: the bytes of the previous call and the
+		/// ones read since.</param>
+		/// <param name="isFinalBlock">Whether the body ends with <paramref name="body"/>.</param>
+		public bool TryParse(ReadOnlySpan<byte> body, bool isFinalBlock)
 		{
-			if (!topLevelValues)
+			// A UTF-8 byte order mark is skipped, as System.Text.Json's stream readers do.
+			if (_origin < 0)
 			{
-				throw new JsonException(
-					"A paged JSON body must be an object with an \"items\" array (and an optional \"pagination\"); " +
-					"its root is an array. Read a root array with topLevelValues: true.");
-			}
-
-			itemsStart = origin + (int)reader.TokenStartIndex;
-			return true;
-		}
-
-		if (reader.TokenType != JsonTokenType.StartObject)
-		{
-			throw new JsonException(
-				$"A paged JSON body must be an object with an \"items\" array; its root is a {reader.TokenType} value.");
-		}
-
-		bool paginationRead = false;
-		while (true)
-		{
-			if (!reader.Read())
-			{
-				return false;
-			}
-
-			if (reader.TokenType == JsonTokenType.EndObject)
-			{
-				bodyEnd = origin + (int)reader.BytesConsumed;
-				return true;
-			}
-
-			// A property of the root object: the items end the header; the pagination is read; any other is skipped.
-			if (NameIs(ref reader, ItemsPropertyNameUtf8, "items"))
-			{
-				if (!reader.Read())
+				if (!isFinalBlock && body.Length < Utf8ByteOrderMark.Length && Utf8ByteOrderMark.StartsWith(body))
 				{
 					return false;
 				}
 
-				if (reader.TokenType != JsonTokenType.StartArray)
+				_origin = _position = body.StartsWith(Utf8ByteOrderMark) ? Utf8ByteOrderMark.Length : 0;
+			}
+
+			// An empty body is an empty page: no items, no pagination (a 200 with an empty chunked body).
+			if (_phase == Phase.Root && body[_position..].TrimStart(JsonWhitespace).IsEmpty)
+			{
+				BodyEnd = body.Length;
+				return isFinalBlock;
+			}
+
+			// Comments are not part of the format: the reader's defaults reject them.
+			int start = _position;
+			var reader = new Utf8JsonReader(body[start..], isFinalBlock, _state);
+			while (reader.Read())
+			{
+				if (Accept(ref reader, body, start))
 				{
-					throw new JsonException($"The \"items\" of a paged JSON body must be an array; found a {reader.TokenType} value.");
+					return true;
 				}
-
-				itemsStart = origin + (int)reader.TokenStartIndex;
-				itemsCloseTheRoot = true;
-				return true;
 			}
 
-			bool isPagination = NameIs(ref reader, PaginationPropertyNameUtf8, "pagination");
-			if (isPagination && paginationRead)
+			// The next call resumes after the last complete token.
+			_state = reader.CurrentState;
+			_position = start + (int)reader.BytesConsumed;
+			return false;
+		}
+
+		// One token of the header; true when the header ends with it. start: the offset in the body the reader reads from.
+		private bool Accept(ref Utf8JsonReader reader, ReadOnlySpan<byte> body, int start)
+		{
+			switch (_phase)
 			{
-				throw new JsonException("A paged JSON body holds one \"pagination\"; this one holds two.");
-			}
+				case Phase.Root when reader.TokenType == JsonTokenType.StartArray:
+					if (!topLevelValues)
+					{
+						throw new JsonException(
+							"A paged JSON body must be an object with an \"items\" array (and an optional \"pagination\"); " +
+							"its root is an array. Read a root array with topLevelValues: true.");
+					}
 
-			if (!reader.Read())
+					ItemsStart = start + (int)reader.TokenStartIndex;
+					return true;
+
+				case Phase.Root:
+					_phase = reader.TokenType == JsonTokenType.StartObject
+						? Phase.PropertyName
+						: throw new JsonException(
+							$"A paged JSON body must be an object with an \"items\" array; its root is a {reader.TokenType} value.");
+					return false;
+
+				case Phase.PropertyName when reader.TokenType == JsonTokenType.EndObject:
+					BodyEnd = start + (int)reader.BytesConsumed;
+					return true;
+
+				// A property of the root object: the items end the header; the pagination is read; any other is skipped.
+				case Phase.PropertyName when NameIs(ref reader, ItemsPropertyNameUtf8, "items"):
+					_phase = Phase.ItemsValue;
+					return false;
+
+				case Phase.PropertyName:
+					_isPagination = NameIs(ref reader, PaginationPropertyNameUtf8, "pagination");
+					if (_isPagination && _paginationRead)
+					{
+						throw new JsonException("A paged JSON body holds one \"pagination\"; this one holds two.");
+					}
+
+					_phase = Phase.PropertyValue;
+					return false;
+
+				case Phase.ItemsValue:
+					if (reader.TokenType != JsonTokenType.StartArray)
+					{
+						throw new JsonException($"The \"items\" of a paged JSON body must be an array; found a {reader.TokenType} value.");
+					}
+
+					ItemsStart = start + (int)reader.TokenStartIndex;
+					ItemsCloseTheRoot = true;
+					return true;
+
+				case Phase.PropertyValue:
+					_valueStart = start + (int)reader.TokenStartIndex;
+					if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+					{
+						_phase = Phase.InPropertyValue;
+						return false;
+					}
+
+					EndPropertyValue(body, start + (int)reader.BytesConsumed);
+					return false;
+
+				// Inside an object or array value: it ends with the closing token at the depth of the root's properties.
+				default:
+					if (reader.TokenType is JsonTokenType.EndObject or JsonTokenType.EndArray && reader.CurrentDepth == 1)
+					{
+						EndPropertyValue(body, start + (int)reader.BytesConsumed);
+					}
+
+					return false;
+			}
+		}
+
+		private void EndPropertyValue(ReadOnlySpan<byte> body, int end)
+		{
+			if (_isPagination)
 			{
-				return false;
+				Pagination = PaginationJson.Read(body[_valueStart..end]);
+				_paginationRead = true;
 			}
 
-			Utf8JsonReader end = reader;
-			if (!end.TrySkip())
-			{
-				return false;
-			}
-
-			if (isPagination)
-			{
-				pagination = PaginationJson.Read(json[(int)reader.TokenStartIndex..(int)end.BytesConsumed]);
-				paginationRead = true;
-			}
-
-			reader = end;
+			_phase = Phase.PropertyName;
 		}
 	}
 

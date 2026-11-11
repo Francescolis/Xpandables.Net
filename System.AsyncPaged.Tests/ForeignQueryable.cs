@@ -6,7 +6,7 @@ namespace System.AsyncPaged.Tests;
 /// <summary>
 /// A query whose provider is not <see cref="EnumerableQuery"/>: it runs on LINQ to Objects, but the library sees a
 /// database-like provider (its keyset filter is an expression, its count is not synchronous). The provider counts the
-/// scalar queries it executes (a count, a <c>First</c>) and records the last expression it created or executed.
+/// scalar queries it executes (a count, a <c>First</c>) and the queries it enumerates, and records the last expression it created or executed.
 /// </summary>
 internal sealed class ForeignQueryable<T> : IOrderedQueryable<T>
 {
@@ -31,7 +31,11 @@ internal sealed class ForeignQueryable<T> : IOrderedQueryable<T>
 
 	public IQueryProvider Provider => ForeignProvider;
 
-	public IEnumerator<T> GetEnumerator() => _inner.GetEnumerator();
+	public IEnumerator<T> GetEnumerator()
+	{
+		ForeignProvider.Enumerations++;
+		return _inner.GetEnumerator();
+	}
 
 	IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
@@ -39,6 +43,9 @@ internal sealed class ForeignQueryable<T> : IOrderedQueryable<T>
 internal sealed class ForeignQueryProvider(IQueryProvider inner) : IQueryProvider
 {
 	public int Executions { get; private set; }
+
+	/// <summary>The queries enumerated (a page read).</summary>
+	public int Enumerations { get; set; }
 
 	public IQueryable CreateQuery(Expression expression) => throw new NotSupportedException();
 

@@ -14,7 +14,7 @@ public sealed class PageRequestTests
 	public void PageSize_IsDefaultedAndClamped(int? requested, int expected) =>
 		Assert.Equal(expected, Pagination.FromRequest(requested, null, s_limits).PageSize);
 
-	[Theory] // the defect: a negative size reached Take() and answered 500
+	[Theory] // a size of zero or less is the client's error (400), never a Take() that fails with 500
 	[InlineData(0)]
 	[InlineData(-1)]
 	public void PageSize_ZeroOrNegative_IsAPageSizeOutOfRangeException(int requested)
@@ -63,6 +63,14 @@ public sealed class PageRequestTests
 		PageRequest page = Pagination.FromRequest(10, ContinuationToken.ForOffset(30).Format(), s_limits);
 
 		Assert.Equal((10, 30), (page.PageSize, page.GetOffset()));
+	}
+
+	[Fact] // the public constructor accepts a default token: it positions no page
+	public void DefaultToken_IsACursorTokenException_ThatSaysItHasNoPosition()
+	{
+		CursorTokenException exception = Assert.Throws<CursorTokenException>(() => new PageRequest(10, default(ContinuationToken)).GetOffset());
+
+		Assert.Contains("no position", exception.Message, StringComparison.Ordinal);
 	}
 
 	[Fact]

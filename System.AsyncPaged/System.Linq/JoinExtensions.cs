@@ -22,6 +22,11 @@ namespace System.Linq;
 /// <summary>
 /// Provides join extension methods for <see cref="IAsyncPagedEnumerable{TSource}"/>.
 /// </summary>
+/// <remarks>
+/// <b>Pagination Note:</b> <c>Join</c> reports the source's page size and current page only, without a total count or a
+/// continuation token: an outer element yields as many rows as it has matches. <c>GroupJoin</c> yields one result per
+/// outer element and keeps the source's pagination, total and continuation token included.
+/// </remarks>
 [OwnsPagedOperators("GroupJoin", "Join")]
 public static partial class JoinExtensions
 {

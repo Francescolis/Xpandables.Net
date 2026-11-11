@@ -143,11 +143,10 @@ public readonly record struct ContinuationToken
 				throw new InvalidOperationException("A default ContinuationToken has no position: create one with ForOffset or ForCursor.");
 		}
 
-		ReadOnlySpan<byte> token = buffer.WrittenSpan;
-		byte[] bytes = protector is null ? token.ToArray() : protector.Protect(token);
-		return Base64Url.GetEncodedLength(bytes.Length) > MaxLength
+		ReadOnlySpan<byte> token = protector is null ? buffer.WrittenSpan : protector.Protect(buffer.WrittenSpan);
+		return Base64Url.GetEncodedLength(token.Length) > MaxLength
 			? throw new InvalidOperationException($"The cursor is too long for a continuation token: a token has at most {MaxLength} characters.")
-			: Base64Url.EncodeToString(bytes);
+			: Base64Url.EncodeToString(token);
 	}
 
 	private static bool IsValidUtf16(string value)

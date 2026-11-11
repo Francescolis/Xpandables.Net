@@ -31,18 +31,23 @@ public sealed class QueryCountingTests
 		Assert.Equal([4, 5, 6], await paged.ToListAsync());
 	}
 
-	[Fact]
-	public async Task SkipTotal_RunsNoCount_AndOffersTheNextOffset()
+	[Theory] // an unknown total reads one look-ahead row: the offset token says a next page exists, so the chain ends
+	[InlineData(10, 0, new[] { 1, 2, 3 }, true)]   // more rows than the page
+	[InlineData(10, 9, new[] { 10 }, false)]       // a last page with no extra row
+	[InlineData(9, 6, new[] { 7, 8, 9 }, false)]   // an exactly-full last page
+	[InlineData(10, 12, new int[0], false)]        // an empty page
+	public async Task SkipTotal_RunsNoCount_AndOffersTheNextOffsetOnlyWhenARowFollows(int count, int skip, int[] expected, bool next)
 	{
-		ForeignQueryable<int> foreign = Foreign(10);
+		ForeignQueryable<int> foreign = Foreign(count);
 
-		Pagination pagination = await foreign.Take(3)
-			.ToAsyncPagedEnumerable(null, new PaginationOptions { SkipTotal = true })
-			.GetPaginationAsync();
+		IAsyncPagedEnumerable<int> paged = foreign.Skip(skip).Take(3)
+			.ToAsyncPagedEnumerable(null, new PaginationOptions { SkipTotal = true });
+		Pagination pagination = await paged.GetPaginationAsync();
 
 		Assert.Null(pagination.TotalCount);
-		Assert.Equal(0, foreign.ForeignProvider.Executions);
-		Assert.Equal(ContinuationToken.ForOffset(3).Format(), pagination.ContinuationToken);
+		Assert.Equal(next ? ContinuationToken.ForOffset(skip + 3).Format() : null, pagination.ContinuationToken);
+		Assert.Equal(expected, await paged.ToListAsync());
+		Assert.Equal((0, 1), (foreign.ForeignProvider.Executions, foreign.ForeignProvider.Enumerations));
 	}
 
 	[Fact] // SkipTotal wins over a given count delegate

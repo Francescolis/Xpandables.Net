@@ -100,9 +100,11 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 		options ??= PaginationOptions.Default;
 		Func<IQueryable<T>, CancellationToken, ValueTask<long?>> count = Counter(query, totalCountAsync, options);
-		_core = cursorOptions is null
-			? new Core(null, query, QueryablePaginationFactory(query, options, count), null, null, null)
-			: new Core(null, null, null, null, KeysetPageReader(query, cursorOptions, options, count), null);
+		_core = cursorOptions is not null
+			? new Core(null, null, null, null, KeysetPageReader(query, cursorOptions, options, count), null)
+			: options.SkipTotal && OffsetPageReader(query, options) is { } offsetPage
+				? new Core(null, null, null, null, offsetPage, null)
+				: new Core(null, query, QueryablePaginationFactory(query, options, count), null, null, null);
 		_strategy = strategy;
 	}
 
@@ -151,7 +153,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 		IAsyncEnumerator<T> enumerator = _core switch
 		{
-			// A keyset page is read with its pagination, once, and its rows yielded from that read.
+			// A keyset page, or an offset page whose total is not counted, is read with its pagination, once, and its rows
+			// yielded from that read.
 			{ ReadsPage: true } => EnumeratePageAsync(_core, cancellationToken).GetAsyncEnumerator(cancellationToken),
 			// A query that is asynchronous itself (EF Core) is read asynchronously, with the token.
 			{ Queryable: { } query } => (query as IAsyncEnumerable<T> ?? query.ToAsyncEnumerable()).GetAsyncEnumerator(cancellationToken),
@@ -271,24 +274,55 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			cancellationToken.ThrowIfCancellationRequested();
 
 			int? totalCount = Total(await count(normalizedQuery, cancellationToken).ConfigureAwait(false));
-
-			int pageSize = take ?? 0;
-			// The offset token says a next page exists: it is the offset of that page, emitted while the total is unknown
-			// or larger than it.
-			// Queryable.Skip reads a negative count as 0.
-			long nextOffset = take is > 0 ? (long)Math.Max(skip ?? 0, 0) + take.Value : 0;
-			string? continuationToken = nextOffset > 0 && (totalCount is null || nextOffset < totalCount.Value)
-				? ContinuationToken.ForOffset(nextOffset).Format(options.Protector)
-				: null;
-
-			int currentPage = (take, skip) switch
-			{
-				(not null and > 0, not null and >= 0) => (int)Math.Min(((long)skip.Value / take.Value) + 1, int.MaxValue),
-				_ => pageSize > 0 ? 1 : 0
-			};
-
-			return Pagination.Create(pageSize, currentPage, continuationToken: continuationToken, totalCount);
+			return OffsetPagination(skip, take, totalCount, hasNextRow: false, options.Protector);
 		};
+	}
+
+	// An offset page whose total is not counted: Skip(skip).Take(take + 1), read once with the pagination it proves. The
+	// extra row says a next page exists and is not yielded. Null without a positive Take: no next page can be proven.
+	private static Func<CancellationToken, ValueTask<State>>? OffsetPageReader(IQueryable<T> query, PaginationOptions options)
+	{
+		(IQueryable<T> normalized, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
+		if (take is not > 0)
+		{
+			return null;
+		}
+
+		int pageSize = take.Value;
+		IQueryable<T> page = (skip is { } offset ? normalized.Skip(offset) : normalized)
+			.Take(pageSize == int.MaxValue ? pageSize : pageSize + 1);
+
+		return async cancellationToken =>
+		{
+			List<T> rows = await ReadPageAsync(page, cancellationToken).ConfigureAwait(false);
+			bool hasNextRow = rows.Count > pageSize;
+			if (hasNextRow)
+			{
+				rows.RemoveRange(pageSize, rows.Count - pageSize);
+			}
+
+			return new State(OffsetPagination(skip, take, null, hasNextRow, options.Protector), rows);
+		};
+	}
+
+	// The pagination of an offset page. The token, the offset of the next page, says that page exists: proven by the
+	// extra row read with the page, or by a counted total larger than that offset. An unknown total proves nothing.
+	private static Pagination OffsetPagination(int? skip, int? take, int? totalCount, bool hasNextRow, ICursorTokenProtector? protector)
+	{
+		int pageSize = take ?? 0;
+		// Queryable.Skip reads a negative count as 0.
+		long nextOffset = take is > 0 ? (long)Math.Max(skip ?? 0, 0) + take.Value : 0;
+		string? continuationToken = nextOffset > 0 && (hasNextRow || nextOffset < totalCount)
+			? ContinuationToken.ForOffset(nextOffset).Format(protector)
+			: null;
+
+		int currentPage = (take, skip) switch
+		{
+			(not null and > 0, not null and >= 0) => (int)Math.Min(((long)skip.Value / take.Value) + 1, int.MaxValue),
+			_ => pageSize > 0 ? 1 : 0
+		};
+
+		return Pagination.Create(pageSize, currentPage, continuationToken: continuationToken, totalCount);
 	}
 
 	// A keyset page: pageSize + 1 rows after the applied cursor, read once with the pagination they prove. The extra row
@@ -365,8 +399,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		}
 	}
 
-	// The computed pagination, published as one task shared by every caller; Items holds the rows of a keyset page,
-	// read with its pagination.
+	// The computed pagination, published as one task shared by every caller; Items holds the rows of a page read with it
+	// (a keyset page, or an offset page whose total is not counted).
 	private sealed record State(Pagination Pagination, List<T>? Items);
 
 	/// <summary>
