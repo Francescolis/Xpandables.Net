@@ -512,6 +512,41 @@ public sealed class SchedulerDeliveryTests
 		Assert.Equal(3, outbox.Failures.Count);
 	}
 
+	[Fact] // G.4 m2: an event no type is registered under fails at the real receiver, and at the retry limit is parked
+	public async Task UnreadableEvent_ThroughTheRealReceiver_IsParkedNamingIt_AndNeverProcessed()
+	{
+		using var database = new SqliteEventsDatabase();
+		await using ServiceProvider provider = database.CreateProvider(configure: services => services.AddXIntegrationEventReceiver());
+		var shipped = new SqliteShipped { Reference = "unreadable" };
+		await using (AsyncServiceScope seed = provider.CreateAsyncScope())
+		{
+			await seed.ServiceProvider.GetRequiredService<IOutboxStore>().EnqueueAsync([shipped]);
+		}
+
+		await using (Microsoft.Data.Sqlite.SqliteConnection connection = database.OpenEventDatabase())
+		await using (Microsoft.Data.Sqlite.SqliteCommand rename = connection.CreateCommand())
+		{
+			rename.CommandText = """UPDATE "EventOutbox" SET "EventName" = 'NoSuchEvent'""";
+			Assert.Equal(1, await rename.ExecuteNonQueryAsync());
+		}
+
+		using var scheduler = new Scheduler(
+			provider.GetRequiredService<IServiceScopeFactory>(),
+			new ChangeableOptionsMonitor(new SchedulerOptions { MaxSchedulerRetries = 1 }),
+			new ListLogger<Scheduler>());
+		await scheduler.ScheduleAsync();
+
+		await using AsyncServiceScope check = provider.CreateAsyncScope();
+		ParkedOutboxEvent parked = Assert.Single(await check.ServiceProvider.GetRequiredService<IOutboxStore>().ListParkedAsync(0, 10));
+		Assert.Equal(shipped.EventId, parked.EventId);
+		Assert.Contains("NoSuchEvent", parked.ErrorMessage, StringComparison.Ordinal);
+		Assert.Equal(1, scheduler.ParkedEvents);
+		await using Microsoft.Data.Sqlite.SqliteConnection read = database.OpenEventDatabase();
+		await using Microsoft.Data.Sqlite.SqliteCommand status = read.CreateCommand();
+		status.CommandText = """SELECT "Status" FROM "EventOutbox" """;
+		Assert.NotEqual(nameof(EventStatus.PROCESSED), (string?)await status.ExecuteScalarAsync());
+	}
+
 	[Fact]
 	public async Task LostLease_IsNotCountedAsParked()
 	{

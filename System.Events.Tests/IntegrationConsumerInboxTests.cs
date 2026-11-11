@@ -115,6 +115,33 @@ public sealed class IntegrationConsumerInboxTests : IDisposable
 		Assert.Equal(2, (await InboxConsumersAsync()).Count);
 	}
 
+	[Fact] // G.3 R3: a consumer of an abstract base contract receives the derived event through the inbox, once per event
+	public async Task AConsumerOfAnAbstractBaseContract_RunsOnce_WhenTheDerivedEventIsRedelivered()
+	{
+		var runs = new ConsumerRuns();
+		await using ServiceProvider provider = _database.CreateProvider(configure: services => services
+			.AddSingleton(runs)
+			.AddLogging()
+			.AddXEventPublisher()
+			.AddXIntegrationEventConsumer<SqliteParcelEvent, ParcelEventConsumer>());
+		IIntegrationEventReceiver receiver = provider.GetRequiredService<IIntegrationEventReceiver>();
+		var lost = new SqliteParcelLost { Reference = "redelivered" };
+		var envelope = new IntegrationEventEnvelope
+		{
+			EventId = lost.EventId,
+			EventName = nameof(SqliteParcelLost),
+			PartitionKey = lost.PartitionKey,
+			Payload = Text.Json.JsonSerializer.SerializeToUtf8Bytes(lost, SqliteEventsJsonContext.Default.SqliteParcelLost),
+			OccurredOn = lost.OccurredOn,
+		};
+
+		await receiver.ReceiveAsync(envelope);
+		await receiver.ReceiveAsync(envelope);   // redelivered, same EventId
+
+		Assert.Equal(1, runs.Of("parcel"));
+		Assert.Single(await InboxConsumersAsync());
+	}
+
 	[Fact] // the default inbox name has no assembly qualification: it does not change with the assembly version
 	public async Task AGenericConsumer_DefaultName_IsAssemblyNeutral()
 	{
@@ -251,6 +278,15 @@ public sealed class GenericShippedConsumer<TPad>(ConsumerRuns runs) : IEventCons
 }
 
 public sealed class Pad<T>;
+
+public sealed class ParcelEventConsumer(ConsumerRuns runs) : IEventConsumer<SqliteParcelEvent>
+{
+	public Task ConsumeAsync(SqliteParcelEvent @event, CancellationToken cancellationToken = default)
+	{
+		runs.Add("parcel");
+		return Task.CompletedTask;
+	}
+}
 
 public sealed class ConsumerRuns
 {

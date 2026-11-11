@@ -1,5 +1,9 @@
-﻿using System.Events.IntegrationEvents;
+﻿using System.Collections.Concurrent;
+using System.Events.Integration;
+using System.Events.IntegrationEvents;
+using System.Events.Tests.Support;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -126,6 +130,108 @@ public sealed class HostedSchedulerTests
 	[Fact]
 	public void DrainTimeout_MustBeZeroOrPositive() =>
 		Assert.Throws<ArgumentOutOfRangeException>(() => new SchedulerOptions { DrainTimeout = TimeSpan.FromSeconds(-1) });
+
+	[Theory] // G.7 m8: CancelAfter takes at most uint.MaxValue - 1 ms; -1 ms is Timeout.InfiniteTimeSpan, -2 ms is refused
+	[InlineData(-2d)]
+	[InlineData(4_294_967_295d)]
+	public void DrainTimeout_OutOfRange_IsRefused(double milliseconds) =>
+		Assert.Throws<ArgumentOutOfRangeException>(() => new SchedulerOptions { DrainTimeout = TimeSpan.FromMilliseconds(milliseconds) });
+
+	[Theory]
+	[InlineData(-1d)]
+	[InlineData(0d)]
+	[InlineData(4_294_967_294d)]
+	public void DrainTimeout_AtItsBounds_IsAccepted(double milliseconds) =>
+		Assert.Equal(TimeSpan.FromMilliseconds(milliseconds), new SchedulerOptions { DrainTimeout = TimeSpan.FromMilliseconds(milliseconds) }.DrainTimeout);
+
+	[Fact] // G.7 m8: with no drain, stopping cancels the run at once; the event in flight is released, not failed
+	public async Task Stop_WithoutDrain_CancelsTheRunAtOnce_AndReleasesTheEventInFlight()
+	{
+		using var database = new SqliteEventsDatabase();
+		var receiving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		await using ServiceProvider provider = database.CreateProvider(configure: services => services
+			.AddSingleton<IIntegrationEventReceiver>(new BlockingReceiver(receiving)));
+		var shipped = new SqliteShipped { Reference = "in flight" };
+		await using (AsyncServiceScope seed = provider.CreateAsyncScope())
+		{
+			await seed.ServiceProvider.GetRequiredService<IOutboxStore>().EnqueueAsync([shipped]);
+		}
+
+		var options = new Monitor(LongBackoff with { DrainTimeout = TimeSpan.Zero });
+		using var scheduler = new Scheduler(provider.GetRequiredService<IServiceScopeFactory>(), options, NullLogger<Scheduler>.Instance);
+		using var trigger = new EventSchedulerTrigger();
+		using var hosted = new HostedScheduler(scheduler, trigger, options, NullLogger<HostedScheduler>.Instance);
+
+		await hosted.StartAsync(CancellationToken.None);
+		trigger.Signal();
+		await receiving.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		await hosted.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));   // the default 20 s drain would not end here
+
+		await using AsyncServiceScope check = provider.CreateAsyncScope();
+		IOutboxStore outbox = check.ServiceProvider.GetRequiredService<IOutboxStore>();
+		Assert.Empty(await outbox.ListParkedAsync(0, 10));
+		OutboxClaim again = await outbox.ClaimAsync(10, TimeSpan.FromMinutes(1));
+		Assert.Equal(shipped.EventId, Assert.Single(again.Events).EventId);   // claimable at once: a failure waits for its retry
+		Assert.Equal(1, again.AttemptCounts[shipped.EventId]);   // no attempt counted
+	}
+
+	[Theory] // G.7 m2: started again after a stop, the loop runs with a live run token, whether the drain timeout passed or not
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task Restart_AfterAStop_RunsWithALiveRunToken(bool drainTimeoutPassedBeforeTheRestart)
+	{
+		var clock = new FakeTimeProvider();
+		var scheduler = new RecordingScheduler();
+		using var trigger = new EventSchedulerTrigger();
+		using var hosted = new HostedScheduler(scheduler, trigger, new Monitor(LongBackoff), NullLogger<HostedScheduler>.Instance, clock);
+
+		await hosted.StartAsync(CancellationToken.None);
+		trigger.Signal();
+		Assert.True(await scheduler.Ran.WaitAsync(TimeSpan.FromSeconds(5)));
+		await hosted.StopAsync(CancellationToken.None);   // no run in flight: returns before the 20 s drain timeout
+
+		if (drainTimeoutPassedBeforeTheRestart)
+		{
+			clock.Advance(TimeSpan.FromSeconds(20));
+		}
+
+		await hosted.StartAsync(CancellationToken.None);
+		clock.Advance(TimeSpan.FromSeconds(20));   // the old token's cancellation, if it were kept, fires now
+		trigger.Signal();
+		Assert.True(await scheduler.Ran.WaitAsync(TimeSpan.FromSeconds(5)));
+		await hosted.StopAsync(CancellationToken.None);
+
+		Assert.Equal([false, false], scheduler.CancelledAtStart);
+	}
+
+	// Records, for each run, whether its run token was already cancelled.
+	private sealed class RecordingScheduler : IScheduler
+	{
+		public SemaphoreSlim Ran { get; } = new(0);
+
+		public ConcurrentQueue<bool> CancelledAtStart { get; } = new();
+
+		public int ConsecutiveFailures => 0;
+
+		public Task<bool> ScheduleAsync(CancellationToken cancellationToken = default, CancellationToken stoppingToken = default)
+		{
+			CancelledAtStart.Enqueue(cancellationToken.IsCancellationRequested);
+			Ran.Release();
+			return Task.FromResult(false);
+		}
+
+		public void Dispose() => Ran.Dispose();
+	}
+
+	// Delivers nothing: waits on its token, as an event in flight does.
+	private sealed class BlockingReceiver(TaskCompletionSource receiving) : IIntegrationEventReceiver
+	{
+		public async Task ReceiveAsync(IntegrationEventEnvelope envelope, CancellationToken cancellationToken = default)
+		{
+			receiving.TrySetResult();
+			await Task.Delay(Timeout.Infinite, cancellationToken);
+		}
+	}
 
 	// Runs for duration, honouring its token; a cancelled run then takes cleanup to record what it cancelled, as the scheduler
 	// releases its events with CancellationToken.None.
