@@ -492,6 +492,63 @@ public sealed class OutboxClaimTests : IDisposable
 		await Assert.ThrowsAsync<ArgumentException>(() => WithOutboxAsync(outbox =>
 			outbox.EnqueueAsync([new SqliteShipped { Reference = "long", PartitionKey = new string('k', 101) }])));
 
+	[Fact] // review minor: a RetryAfter later than EventRetryMaxDelay (10 min) waits that delay, so it neither hides the event nor holds its key back
+	public async Task Defer_AFarRetryTime_IsBoundedByTheLongestRetryDelay()
+	{
+		SqliteShipped shipped = await EnqueueAsync();
+		OutboxClaim claim = await ClaimAsync();
+
+		await WithOutboxAsync(outbox => outbox.DeferAsync([new DeferredOutboxEvent(shipped.EventId, DateTime.UtcNow.AddDays(2), "busy") { ClaimId = claim.ClaimId }]));
+
+		DateTime due = DateTime.SpecifyKind((await RowAsync(shipped.EventId)).NextAttemptOn!.Value, DateTimeKind.Utc);
+		Assert.InRange(due, DateTime.UtcNow.AddMinutes(9), DateTime.UtcNow.AddMinutes(11));
+	}
+
+	[Fact] // review minor: a RetryAfter already past waits the retry delay, rather than redelivering at every tick
+	public async Task Defer_ARetryTimeAlreadyPast_WaitsTheRetryDelay()
+	{
+		SqliteShipped shipped = await EnqueueAsync();
+		OutboxClaim claim = await ClaimAsync();
+
+		await WithOutboxAsync(outbox => outbox.DeferAsync([new DeferredOutboxEvent(shipped.EventId, DateTime.UtcNow.AddHours(-1), "busy") { ClaimId = claim.ClaimId }]));
+
+		Assert.Empty((await ClaimAsync()).Events);
+		await _database.ShiftOutboxAsync(TimeSpan.FromSeconds(25));
+		Assert.Equal(shipped.EventId, Assert.Single((await ClaimAsync()).Events).EventId);
+	}
+
+	[Fact] // review minor: DeferAsync returns the deferrals that counted as an attempt (past MaxDeferrals), for the parked count
+	public async Task Defer_ReturnsTheDeferralsThatCounted()
+	{
+		await using ServiceProvider bounded = _database.CreateProvider(configure: services =>
+			services.Configure<SchedulerOptions>(options => options.MaxDeferrals = 1));
+		SqliteShipped shipped = await EnqueueAsync();
+		var counted = new List<IReadOnlyCollection<Guid>>();
+		for (int i = 0; i < 2; i++)
+		{
+			await using AsyncServiceScope scope = bounded.CreateAsyncScope();
+			IOutboxStore outbox = scope.ServiceProvider.GetRequiredService<IOutboxStore>();
+			OutboxClaim claim = await outbox.ClaimAsync(10, Lease);
+			counted.Add(await outbox.DeferAsync([new DeferredOutboxEvent(shipped.EventId, null, "busy") { ClaimId = claim.ClaimId }]));
+			await _database.ShiftOutboxAsync(TimeSpan.FromHours(1));
+		}
+
+		Assert.Empty(counted[0]);
+		Assert.Equal(shipped.EventId, Assert.Single(counted[1]));
+	}
+
+	[Fact] // review minor: every NotBefore is stored and compared on the database's clock; one already past is no wait
+	public async Task Enqueue_ANotBeforeAlreadyPast_IsStored_AndTheEventIsClaimable()
+	{
+		DateTimeOffset notBefore = new(DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, TimeSpan.Zero);
+		notBefore = notBefore.AddHours(-1);
+		var shipped = new SqliteShipped { Reference = "past", NotBefore = notBefore };
+		await WithOutboxAsync(outbox => outbox.EnqueueAsync([shipped]));
+
+		Assert.Equal(notBefore.UtcDateTime, DateTime.SpecifyKind((await RowAsync(shipped.EventId)).NextAttemptOn!.Value, DateTimeKind.Utc));
+		Assert.Equal(shipped.EventId, Assert.Single((await ClaimAsync()).Events).EventId);
+	}
+
 	[Fact] // G1: the outbox stores the event's key
 	public async Task Enqueue_StoresThePartitionKey()
 	{

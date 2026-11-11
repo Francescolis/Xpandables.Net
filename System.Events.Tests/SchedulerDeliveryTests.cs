@@ -708,6 +708,61 @@ public sealed class SchedulerDeliveryTests
 		Assert.Equal(b1.EventId, Assert.Single(outbox.Completions).EventId);
 	}
 
+	[Fact] // review minor: keys equal on SQL Server's default collation are one key here too (case, trailing spaces)
+	public async Task KeysDifferingOnlyInCaseOrTrailingSpaces_AreOneKey()
+	{
+		IntegrationEventEnvelope first = TestEnvelopes.Of(new SchedulerTestEvent(), "Order-1");
+		IntegrationEventEnvelope second = TestEnvelopes.Of(new SchedulerTestEvent(), "order-1 ");
+		var outbox = new FakeOutbox([first, second]);
+		using Scheduler scheduler = Create(new Receiver(fail: envelope => envelope.EventId == first.EventId), outbox, o => o.MaxConcurrentProcessors = 2);
+
+		await scheduler.ScheduleAsync();
+
+		Assert.Equal(first.EventId, Assert.Single(outbox.Failures).EventId);
+		Assert.Equal([second.EventId], outbox.Released);   // held back behind the failed event of its key
+	}
+
+	[Fact] // review minor: a bus that throws fails the event; the receiver is never used in its place
+	public async Task ABusThatThrows_FailsTheEvent_WithoutFallingBackToTheReceiver()
+	{
+		var outbox = new FakeOutbox(eventCount: 1);
+		var receiver = new Receiver();
+		ServiceCollection services = new();
+		services.AddSingleton<IOutboxStore>(outbox);
+		services.AddSingleton<IEventBus>(new ThrowingBus());
+		services.AddSingleton<IIntegrationEventReceiver>(receiver);
+		using var scheduler = new Scheduler(
+			services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+			new ChangeableOptionsMonitor(new SchedulerOptions()),
+			NullLogger<Scheduler>.Instance);
+
+		await scheduler.ScheduleAsync();
+
+		Assert.StartsWith("System.InvalidOperationException: broker down", Assert.Single(outbox.Failures).Error, StringComparison.Ordinal);
+		Assert.Equal(0, receiver.Received);
+	}
+
+	[Fact] // review minor: a run whose stop already began claims nothing
+	public async Task ARunStartedWhileStopping_ClaimsNothing()
+	{
+		var outbox = new FakeOutbox(eventCount: 1);
+		var receiver = new Receiver();
+		using Scheduler scheduler = Create(receiver, outbox, o => o.BatchSize = 10);
+		using var stopping = new CancellationTokenSource();
+		await stopping.CancelAsync();
+
+		Assert.False(await scheduler.ScheduleAsync(CancellationToken.None, stopping.Token));
+
+		Assert.Empty(outbox.Claimed);
+		Assert.Equal(0, receiver.Received);
+	}
+
+	private sealed class ThrowingBus : IEventBus
+	{
+		public Task PublishAsync(IntegrationEventEnvelope envelope, CancellationToken cancellationToken = default) =>
+			throw new InvalidOperationException("broker down");
+	}
+
 	[Fact] // G2: a claim cut short by another worker's claim runs again at once
 	public async Task ContendedClaim_RunsAgainAtOnce()
 	{

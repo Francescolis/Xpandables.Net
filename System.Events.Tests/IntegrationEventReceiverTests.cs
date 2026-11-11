@@ -64,6 +64,42 @@ public sealed class IntegrationEventReceiverTests : IDisposable
 		Assert.Equal(2, failure.InnerExceptions.Count);
 	}
 
+	[Fact] // review minor: an envelope naming a domain event is refused with its name and id, not a bare cast failure
+	public async Task Receive_AnEnvelopeNamingADomainEvent_IsRefusedWithItsNameAndId()
+	{
+		await using ServiceProvider provider = Provider(new ReceiverLog());
+		var deposited = new SqliteDeposited { StreamId = Guid.NewGuid(), Amount = 1m };
+		SerializedEvent serialized = provider.GetRequiredService<EventSerializer>().Serialize(deposited);
+		var envelope = new IntegrationEventEnvelope
+		{
+			EventId = deposited.EventId,
+			EventName = serialized.Name,
+			EventVersion = serialized.Version,
+			Payload = Text.Encoding.UTF8.GetBytes(serialized.Data),
+			OccurredOn = deposited.OccurredOn,
+		};
+
+		InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+			provider.GetRequiredService<IIntegrationEventReceiver>().ReceiveAsync(envelope));
+
+		Assert.Contains(serialized.Name, refused.Message, StringComparison.Ordinal);
+		Assert.Contains(deposited.EventId.ToString(), refused.Message, StringComparison.Ordinal);
+	}
+
+	[Fact] // review minor: once the caller cancelled, no further consumer runs
+	public async Task Receive_Cancelled_RunsNoFurtherConsumer()
+	{
+		var log = new ReceiverLog();
+		await using ServiceProvider provider = Provider(log);
+		using var cancelled = new CancellationTokenSource();
+		await cancelled.CancelAsync();
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+			provider.GetRequiredService<IIntegrationEventReceiver>().ReceiveAsync(TestEnvelopes.Serialized(new SqliteShipped { Reference = "R-5" }), cancelled.Token));
+
+		Assert.Empty(log.Entries);
+	}
+
 	[Fact] // G7: consumers that only deferred the event report the deferral with the latest retry time
 	public async Task Receive_OnlyDeferrals_ThrowsTheLatestDeferral()
 	{
