@@ -272,6 +272,7 @@ internal sealed class ProbeTransaction(CommitLog log) : IDataTransaction
 	public bool IsRolledBack { get; private set; }
 
 	public void OnCommitted(Action callback) { }
+	public void OnCommitted(Func<CancellationToken, ValueTask> callback) { }
 
 	public Task CommitAsync(CancellationToken cancellationToken = default)
 	{

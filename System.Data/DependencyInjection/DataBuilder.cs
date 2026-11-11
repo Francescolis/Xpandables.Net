@@ -58,8 +58,10 @@ public sealed class DataBuilder
 	private readonly DataTelemetryOptions _telemetry = new();
 	private Func<IServiceProvider, IDataConnectionFactory>? _connectionFactory;
 	private SqlDialectDefinition? _sqlDialect;
-	private Action<DbCommand>? _configureCommands;
+	private readonly DataConnectionScopeOptions _scopeOptions = new();
+	private string? _connectionName;
 	private bool _readsConfiguration;
+	private bool _validateOnStart = true;
 
 	internal DataBuilder(object? key) => Key = key;
 
@@ -125,10 +127,13 @@ public sealed class DataBuilder
 	/// </summary>
 	/// <param name="name">The connection string name.</param>
 	/// <returns>The builder.</returns>
+	/// <remarks>One connection string name has one set of scope options: two databases that use the same name configure the
+	/// same options, and the last one registered wins.</remarks>
 	public DataBuilder UseConnectionStringName(string name)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(name);
 		_readsConfiguration = true;
+		_connectionName = name;
 		return Use(provider => provider.GetRequiredService<IDataConnectionFactoryProvider>().GetFactory(name));
 	}
 
@@ -171,7 +176,50 @@ public sealed class DataBuilder
 	public DataBuilder ConfigureCommands(Action<DbCommand> configure)
 	{
 		ArgumentNullException.ThrowIfNull(configure);
-		_configureCommands += configure;
+		_scopeOptions.ConfigureCommand += configure;
+		return this;
+	}
+
+	/// <summary>
+	/// Sets the timeout of every command and every batch of this database - the repositories' SQL, raw text, procedures, the
+	/// commands of <see cref="IDataConnectionScope.CreateCommand()"/>, and the scopes <see cref="IDataConnectionScopeFactoryProvider"/>
+	/// creates for its named connection. Rounded up to whole seconds; <see cref="TimeSpan.Zero"/> waits without limit.
+	/// </summary>
+	/// <param name="timeout">The timeout.</param>
+	/// <returns>The builder.</returns>
+	/// <exception cref="ArgumentOutOfRangeException"><paramref name="timeout"/> is negative.</exception>
+	public DataBuilder CommandTimeout(TimeSpan timeout)
+	{
+		ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.Zero);
+		_scopeOptions.CommandTimeout = timeout;
+		return this;
+	}
+
+	/// <summary>
+	/// Sets when this database's scopes give their connection back to the pool: after each command outside a transaction
+	/// (<see cref="DataConnectionRelease.AfterCommand"/>, the default) or when the scope is disposed
+	/// (<see cref="DataConnectionRelease.OnDispose"/>, for session state such as temporary tables).
+	/// </summary>
+	/// <param name="release">When the connection is released.</param>
+	/// <returns>The builder.</returns>
+	/// <exception cref="ArgumentOutOfRangeException"><paramref name="release"/> is not a <see cref="DataConnectionRelease"/> member.</exception>
+	public DataBuilder ConnectionRelease(DataConnectionRelease release)
+	{
+		_scopeOptions.ConnectionRelease = release;
+		return this;
+	}
+
+	/// <summary>
+	/// Configures how this database retries a transient failure (<see cref="SqlDialectDefinition.IsTransient"/>): a command
+	/// run outside a transaction, and the work of <see cref="IDataUnitOfWork.ExecuteInTransactionAsync"/>. On by default:
+	/// 3 retries, from 100 ms, doubling, with jitter.
+	/// </summary>
+	/// <param name="configure">Sets the options.</param>
+	/// <returns>The builder.</returns>
+	public DataBuilder ConfigureRetry(Action<DataRetryOptions> configure)
+	{
+		ArgumentNullException.ThrowIfNull(configure);
+		configure(_scopeOptions.Retry);
 		return this;
 	}
 
@@ -230,6 +278,21 @@ public sealed class DataBuilder
 		return AddInterceptor<DataLoggingCommandInterceptor>();
 	}
 
+	/// <summary>
+	/// Sets whether the host checks this database when it starts (on by default): the connection factory is built and a
+	/// connection created — not opened — so an unregistered provider or a connection string the provider rejects stops the
+	/// application at startup instead of failing its first request. The generic host runs the check
+	/// (<see cref="Microsoft.Extensions.Options.IStartupValidator"/>); a service provider built without the host never runs
+	/// it, unless you call <c>IStartupValidator.Validate()</c>.
+	/// </summary>
+	/// <param name="enabled">Whether the check runs.</param>
+	/// <returns>The builder.</returns>
+	public DataBuilder ValidateOnStart(bool enabled = true)
+	{
+		_validateOnStart = enabled;
+		return this;
+	}
+
 	/// <summary>Registers the database's services; called by <c>AddXData</c> once the builder is configured.</summary>
 	internal void Apply(IServiceCollection services)
 	{
@@ -257,17 +320,29 @@ public sealed class DataBuilder
 
 		DataSqlBuilderOptions sqlBuilderOptions = _sqlBuilderOptions;
 		SqlDialectDefinition? sqlDialect = _sqlDialect;
-		Action<DbCommand>? configureCommands = _configureCommands;
+		DataConnectionScopeOptions scopeOptions = _scopeOptions;
 
 		if (_readsConfiguration)
 		{
 			services.TryAddSingleton<IDataConnectionFactoryProvider, DataConnectionFactoryProvider>();
 		}
 
+		// The scopes the provider creates for this database's named connection run their commands as its own do.
+		if (_connectionName is { } connectionName)
+		{
+			services.AddOptions<DataConnectionScopeOptions>(connectionName)
+				.Configure<IServiceProvider>((options, provider) =>
+				{
+					scopeOptions.ResolveInto(options, provider);
+					options.Definition = sqlDialect;
+				});
+		}
+
 		services.TryAddSingleton<IDataSqlMapper, DataSqlMapper>();
+		Add(services, key, typeof(DataDatabaseDialect), ServiceLifetime.Singleton, _ => new DataDatabaseDialect(sqlDialect));
 		Add(services, key, typeof(IDataConnectionFactory), ServiceLifetime.Singleton, connectionFactory);
 		Add(services, key, typeof(IDataConnectionScopeFactory), ServiceLifetime.Singleton, provider =>
-			new DataConnectionScopeFactory(Required<IDataConnectionFactory>(provider, key), sqlDialect, configureCommands));
+			new DataConnectionScopeFactory(Required<IDataConnectionFactory>(provider, key), sqlDialect, scopeOptions.Resolve(provider)));
 		Add(services, key, typeof(IDataConnectionScope), ServiceLifetime.Scoped, provider =>
 			Required<IDataConnectionScopeFactory>(provider, key).CreateScope());
 		Add(services, key, typeof(IDataSqlServiceAccessor), ServiceLifetime.Singleton, provider =>
@@ -283,6 +358,13 @@ public sealed class DataBuilder
 		foreach (Action<IServiceCollection> registration in _registrations)
 		{
 			registration(services);
+		}
+
+		if (_validateOnStart)
+		{
+			services.AddOptions<DataStartupCheck>(key as string ?? Options.Options.DefaultName)
+				.Configure<IServiceProvider>((_, provider) => DataStartupCheck.Run(key, provider))
+				.ValidateOnStart();
 		}
 
 		// Always registered, even empty: it carries this database's telemetry options.
@@ -336,4 +418,40 @@ public sealed class DataBuilder
 	private static T? Optional<T>(IServiceProvider provider, object? key)
 		where T : class =>
 		key is null ? provider.GetService<T>() : provider.GetKeyedService<T>(key);
+}
+
+/// <summary>The dialect definition a database writes its SQL and its health check's ping with, when it set one.</summary>
+internal sealed record DataDatabaseDialect(SqlDialectDefinition? Definition);
+
+/// <summary>The startup check of a database: the options instance the host validates when it starts.</summary>
+internal sealed class DataStartupCheck
+{
+	/// <summary>Builds the factory and creates a connection without opening it (the provider parses the connection string),
+	/// then the scope factory (a <c>UseSqlDialect</c> definition writes the connection's dialect).</summary>
+	/// <exception cref="Microsoft.Extensions.Options.OptionsValidationException">The database is misconfigured; the message names it.</exception>
+	[SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "Any failure of the database's configuration is reported as the startup check's answer.")]
+	public static void Run(object? key, IServiceProvider provider)
+	{
+		string name = key as string ?? "default";
+		try
+		{
+			IDataConnectionFactory factory = key is null
+				? provider.GetRequiredService<IDataConnectionFactory>()
+				: provider.GetRequiredKeyedService<IDataConnectionFactory>(key);
+			using DbConnection connection = factory.CreateConnection();
+
+			// The scope factory checks the database's UseSqlDialect definition writes the connection's dialect.
+			_ = key is null
+				? provider.GetRequiredService<IDataConnectionScopeFactory>()
+				: provider.GetRequiredKeyedService<IDataConnectionScopeFactory>(key);
+		}
+		catch (Exception exception)
+		{
+			throw new Microsoft.Extensions.Options.OptionsValidationException(
+				key as string ?? Options.Options.DefaultName,
+				typeof(DataStartupCheck),
+				[$"The database '{name}' is misconfigured: {exception.Message}"]);
+		}
+	}
 }

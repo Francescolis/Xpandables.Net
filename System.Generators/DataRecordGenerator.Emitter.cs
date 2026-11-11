@@ -120,7 +120,8 @@ public sealed partial class DataRecordGenerator
 					.Append("global::System.Data.DataColumnGeneration.").Append(column.Generation).Append(", ")
 					.Append(Bool(column.IsConcurrencyToken)).Append(", ")
 					.Append(Bool(column.Setter != SetterKind.None))
-					.Append(column.Value is null ? string.Empty : $", typeof({column.Value.ValueTypeName})").AppendLine("),");
+					.Append(column.Value is null ? string.Empty : $", typeof({column.Value.ValueTypeName})")
+					.Append(column.IsUnicode ? string.Empty : ", IsUnicode: false").AppendLine("),");
 			}
 
 			sb.AppendLine("                },");

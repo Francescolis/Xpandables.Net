@@ -326,7 +326,7 @@ public sealed class DataQueryBuilder<TData>
 	private readonly State _state;
 
 	internal DataQueryBuilder(DataQuerySource? source)
-		: this(new State(source, [], [], [], [], [], null, null, null, false))
+		: this(new State(source, [], [], [], [], [], null, null, null, false, false))
 	{
 	}
 
@@ -758,6 +758,20 @@ public sealed class DataQueryBuilder<TData>
 	}
 
 	/// <summary>
+	/// Locks the rows the query reads for update and skips the rows another transaction has locked: two readers running
+	/// the query at once each get rows the other did not. SQL Server writes <c>WITH (UPDLOCK, READPAST, ROWLOCK)</c>;
+	/// PostgreSQL, MySQL 8 and Oracle write <c>FOR UPDATE SKIP LOCKED</c>; SQLite, which has one writer at a time, writes
+	/// nothing.
+	/// </summary>
+	/// <returns>A new builder with the lock applied.</returns>
+	/// <remarks>The locks last until the transaction ends: the repository runs such a query only inside a transaction and
+	/// throws <see cref="InvalidOperationException"/> otherwise. A count or an existence test of the query takes no lock.
+	/// Oracle rejects a row limit (<c>Take</c>, <c>Top</c>) with <c>FOR UPDATE</c> (ORA-02014); PostgreSQL rejects
+	/// <c>DISTINCT</c>, grouping and a paged total with it.</remarks>
+	[Pure]
+	public DataQueryBuilder<TData> ForUpdateSkipLocked() => new(_state with { IsForUpdateSkipLocked = true });
+
+	/// <summary>
 	/// Adds a grouping expression to the query.
 	/// </summary>
 	/// <remarks>You may use the <see cref="SqlFunctions"/> class to apply aggregate functions in the grouping.</remarks>
@@ -1009,6 +1023,7 @@ public sealed class DataQueryBuilder<TData>
 			_state.Take,
 			_state.Top,
 			_state.IsDistinct,
+			_state.IsForUpdateSkipLocked,
 			SelectorTranslatabilityVisitor.Classify(selector));
 
 	/// <summary>
@@ -1117,7 +1132,8 @@ public sealed class DataQueryBuilder<TData>
 		int? Skip,
 		int? Take,
 		int? Top,
-		bool IsDistinct);
+		bool IsDistinct,
+		bool IsForUpdateSkipLocked);
 }
 
 
@@ -1160,6 +1176,9 @@ public sealed record DataQuery<TData, TResult> : IDataQuery<TData, TResult>
 	public bool IsDistinct { get; }
 
 	/// <inheritdoc />
+	public bool IsForUpdateSkipLocked { get; }
+
+	/// <inheritdoc />
 	public DataQuerySource? Source { get; }
 
 	/// <inheritdoc />
@@ -1177,6 +1196,7 @@ public sealed record DataQuery<TData, TResult> : IDataQuery<TData, TResult>
 		int? take,
 		int? top,
 		bool isDistinct,
+		bool isForUpdateSkipLocked,
 		SelectorEvaluation selectorEvaluation)
 	{
 		Source = source;
@@ -1190,6 +1210,7 @@ public sealed record DataQuery<TData, TResult> : IDataQuery<TData, TResult>
 		Take = take;
 		Top = top;
 		IsDistinct = isDistinct;
+		IsForUpdateSkipLocked = isForUpdateSkipLocked;
 		SelectorEvaluation = selectorEvaluation;
 	}
 }

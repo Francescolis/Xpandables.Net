@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Common;
+using System.Linq.Expressions;
 
 using System.Data.Tests.Support;
 
@@ -361,6 +362,10 @@ public sealed class CompiledDataUpdateTests
 		public Task<int> InsertAsync(CompiledProduct data, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 		public Task<int> InsertAsync(IEnumerable<CompiledProduct> data, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 		public Task<TIdentity> InsertAsync<TIdentity>(CompiledProduct data, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+		public Task<int> UpsertAsync(CompiledProduct data, Expression<Func<CompiledProduct, object?>>? conflictKey = null, CancellationToken cancellationToken = default) =>
+			inner.UpsertAsync(data, conflictKey, cancellationToken);
+		public Task<int> UpsertAsync(IEnumerable<CompiledProduct> data, Expression<Func<CompiledProduct, object?>>? conflictKey = null, CancellationToken cancellationToken = default) =>
+			inner.UpsertAsync(data, conflictKey, cancellationToken);
 		public Task<int> DeleteAsync(IDataQuery<CompiledProduct, CompiledProduct> query, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 		public Task UpdateAsync(CompiledProduct entity, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 		public Task DeleteAsync(CompiledProduct entity, CancellationToken cancellationToken = default) => throw new NotSupportedException();

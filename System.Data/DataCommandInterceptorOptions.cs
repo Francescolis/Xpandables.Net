@@ -48,6 +48,9 @@ public sealed class DataCommandInterceptorOptions
 	/// <strong>Warning:</strong> Enabling this may expose sensitive data (passwords, tokens, PII)
 	/// in log output. Use only in development or controlled environments.
 	/// </para>
+	/// <para>
+	/// A provider exception message is logged as the provider writes it; some providers include values in it.
+	/// </para>
 	/// </remarks>
 	public bool EnableSensitiveDataLogging { get; set; }
 
@@ -64,11 +67,11 @@ public sealed class DataCommandInterceptorOptions
 	/// <summary>
 	/// Gets or sets the duration threshold beyond which a command is logged at
 	/// <see cref="Microsoft.Extensions.Logging.LogLevel.Warning"/> instead of
-	/// <see cref="Microsoft.Extensions.Logging.LogLevel.Information"/>.
+	/// <see cref="Microsoft.Extensions.Logging.LogLevel.Debug"/>.
 	/// </summary>
 	/// <remarks>
 	/// When <see langword="null"/> (default), all successful commands are logged at
-	/// <see cref="Microsoft.Extensions.Logging.LogLevel.Information"/>.
+	/// <see cref="Microsoft.Extensions.Logging.LogLevel.Debug"/>.
 	/// When set, commands exceeding this threshold are logged at
 	/// <see cref="Microsoft.Extensions.Logging.LogLevel.Warning"/> to help identify slow queries.
 	/// </remarks>

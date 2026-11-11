@@ -32,15 +32,14 @@ namespace System.Data;
 /// </remarks>
 /// <param name="connectionFactory">The factory used to create database connections.</param>
 /// <param name="definition">The application's dialect definition (<c>DataBuilder.UseSqlDialect</c>), or <see langword="null"/> for the built-in one; its dialect is the connection's.</param>
-/// <param name="configureCommand">Configures every command of the scopes created (<c>DataBuilder.ConfigureCommands</c>),
-/// or <see langword="null"/>; see <see cref="DataConnectionScope.CreateCommand()"/>.</param>
+/// <param name="options">How the scopes created run their commands, or <see langword="null"/> for the defaults.</param>
 /// <exception cref="ArgumentNullException">Thrown when <paramref name="connectionFactory"/> is null.</exception>
 /// <exception cref="InvalidOperationException">Thrown when <paramref name="definition"/> writes another dialect than the
 /// connection's.</exception>
 public sealed class DataConnectionScopeFactory(
 	IDataConnectionFactory connectionFactory,
 	SqlDialectDefinition? definition = null,
-	Action<DbCommand>? configureCommand = null)
+	DataConnectionScopeOptions? options = null)
 	: IDataConnectionScopeFactory
 {
 	private readonly IDataConnectionFactory _connectionFactory = connectionFactory
@@ -55,8 +54,8 @@ public sealed class DataConnectionScopeFactory(
 
 	private DataConnectionScope Scope(DbConnection connection) =>
 		_definition is null
-			? new DataConnectionScope(connection, _connectionFactory.Dialect, configureCommand)
-			: new DataConnectionScope(connection, _definition, configureCommand);
+			? new DataConnectionScope(connection, _connectionFactory.Dialect, options)
+			: new DataConnectionScope(connection, _definition, options);
 
 	/// <inheritdoc />
 	public async Task<IDataConnectionScope> CreateScopeAsync(CancellationToken cancellationToken = default)
@@ -69,13 +68,20 @@ public sealed class DataConnectionScopeFactory(
 	}
 
 	/// <inheritdoc/>
+	/// <remarks>The scope opens the connection: it is the scope's to give back (<see cref="DataConnectionRelease"/>).</remarks>
 	public async Task<IDataConnectionScope> CreateOpenScopeAsync(CancellationToken cancellationToken = default)
 	{
-		DbConnection connection = await _connectionFactory
-			.CreateOpenConnectionAsync(cancellationToken)
-			.ConfigureAwait(false);
-
-		return Scope(connection);
+		IDataConnectionScope scope = await CreateScopeAsync(cancellationToken).ConfigureAwait(false);
+		try
+		{
+			await scope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
+			return scope;
+		}
+		catch
+		{
+			await scope.DisposeAsync().ConfigureAwait(false);
+			throw;
+		}
 	}
 
 	/// <inheritdoc />
@@ -91,9 +97,19 @@ public sealed class DataConnectionScopeFactory(
 	}
 
 	/// <inheritdoc />
+	/// <remarks>The scope opens the connection: it is the scope's to give back (<see cref="DataConnectionRelease"/>).</remarks>
 	public IDataConnectionScope CreateOpenScope()
 	{
-		DbConnection connection = _connectionFactory.CreateOpenConnection();
-		return Scope(connection);
+		IDataConnectionScope scope = CreateScope();
+		try
+		{
+			scope.EnsureOpen();
+			return scope;
+		}
+		catch
+		{
+			scope.Dispose();
+			throw;
+		}
 	}
 }

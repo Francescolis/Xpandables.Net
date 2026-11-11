@@ -58,7 +58,7 @@ public abstract class SqlDialectDefinition
 	/// <summary>Gets whether a row limit without an offset is written before the columns (SQL Server <c>TOP</c>).</summary>
 	public abstract bool LimitBeforeColumns { get; }
 
-	/// <summary>Gets the most parameters one command may carry. A batch insert is split to stay below it. Default: SQL Server's 2100.</summary>
+	/// <summary>Gets the most parameters one command may carry: a statement carries fewer (SQL Server counts its text as one), a batch insert is split to stay below, and building a statement that would not throws <see cref="InvalidOperationException"/>. Default: SQL Server's 2100.</summary>
 	public virtual int MaxParametersPerCommand => 2100;
 
 	/// <summary>Gets the most rows one multi-row <c>INSERT … VALUES</c> may carry. Default: SQL Server's 1000.</summary>
@@ -96,6 +96,18 @@ public abstract class SqlDialectDefinition
 
 	/// <summary>Gets the longest savepoint name the database accepts.</summary>
 	public virtual int MaxSavepointNameLength => int.MaxValue;
+
+	/// <summary>Gets the statement the health check runs to know the database answers. Default: <c>SELECT 1</c>.</summary>
+	public virtual string PingCommandText => "SELECT 1";
+
+	/// <summary>
+	/// Gets whether a connection opened with <paramref name="connectionString"/> must stay open as long as its scope: a
+	/// database that lives only with its connection (an in-memory or temporary one) would be lost if the scope gave the connection back
+	/// between commands. Such a scope behaves as <see cref="DataConnectionRelease.OnDispose"/>. <see langword="false"/> by default.
+	/// </summary>
+	/// <param name="connectionString">The connection's connection string, or <see langword="null"/>.</param>
+	/// <returns><see langword="true"/> when the connection must not be closed before the scope is disposed.</returns>
+	public virtual bool KeepsConnectionOpen(string? connectionString) => false;
 
 	/// <summary>Gets whether a savepoint and its release are sent with the next command (<c>SAVEPOINT x; ...</c>) instead
 	/// of a round trip each: the provider runs several statements in one command and counts only the rows of the last.</summary>
@@ -249,6 +261,93 @@ public abstract class SqlDialectDefinition
 	}
 
 	/// <summary>
+	/// Writes an upsert: each row of <paramref name="upsert"/> is inserted, or updates the row with its key. The default is
+	/// SQL Server's <c>MERGE … WITH (HOLDLOCK)</c> (without the hint two merges of one new key could both insert), and any
+	/// other dialect must override it.
+	/// </summary>
+	/// <param name="writer">The statement.</param>
+	/// <param name="upsert">The parts of the upsert.</param>
+	/// <exception cref="NotSupportedException">The dialect is not SQL Server and does not override the hook.</exception>
+	public virtual void WriteUpsert(SqlWriter writer, SqlUpsert upsert)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(upsert);
+		if (Dialect is not SqlDialect.SqlServer)
+		{
+			throw new NotSupportedException(
+				$"An upsert has no dialect-agnostic form. The {Dialect} definition must override {nameof(WriteUpsert)} with the syntax that engine uses.");
+		}
+
+		writer.Write("MERGE INTO ").Write(upsert.Table).Write(" WITH (HOLDLOCK) AS target USING (VALUES ");
+		WriteList(writer, upsert.Rows, prefix: null);
+		writer.Write(") AS source (");
+		WriteList(writer, upsert.Columns, prefix: null);
+		writer.Write(')');
+		WriteMergeClauses(writer, upsert);
+		writer.Write(';');
+	}
+
+	/// <summary>Writes the <c>ON … WHEN MATCHED … WHEN NOT MATCHED …</c> clauses of a <c>MERGE</c> between <c>target</c> and <c>source</c>.</summary>
+	private protected static void WriteMergeClauses(SqlWriter writer, SqlUpsert upsert)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(upsert);
+		writer.Write(" ON (");
+		for (int i = 0; i < upsert.KeyColumns.Count; i++)
+		{
+			if (i > 0)
+			{
+				writer.Write(" AND ");
+			}
+
+			writer.Write("target.").Write(upsert.KeyColumns[i]).Write(" = source.").Write(upsert.KeyColumns[i]);
+		}
+
+		writer.Write(')');
+		if (upsert.Updates)
+		{
+			writer.Write(" WHEN MATCHED THEN UPDATE SET ");
+			WriteUpdates(writer, upsert, target: "target.", newRow: "source.", oldRow: "target.");
+		}
+
+		writer.Write(" WHEN NOT MATCHED THEN INSERT (");
+		WriteList(writer, upsert.Columns, prefix: null);
+		writer.Write(") VALUES (");
+		WriteList(writer, upsert.Columns, prefix: "source.");
+		writer.Write(')');
+	}
+
+	/// <summary>Writes the assignments of a matched row: each updated column from the new row, each version incremented.</summary>
+	private protected static void WriteUpdates(SqlWriter writer, SqlUpsert upsert, string? target, string newRow, string? oldRow)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(upsert);
+		bool any = false;
+		foreach (string column in upsert.UpdateColumns)
+		{
+			writer.Write(any ? ", " : string.Empty).Write(target ?? string.Empty).Write(column).Write(" = ").Write(newRow).Write(column);
+			any = true;
+		}
+
+		foreach (string column in upsert.VersionColumns)
+		{
+			writer.Write(any ? ", " : string.Empty).Write(target ?? string.Empty).Write(column).Write(" = ").Write(oldRow ?? string.Empty).Write(column).Write(" + 1");
+			any = true;
+		}
+	}
+
+	/// <summary>Writes the items separated by commas, each after <paramref name="prefix"/>.</summary>
+	private protected static void WriteList(SqlWriter writer, IReadOnlyList<string> items, string? prefix)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(items);
+		for (int i = 0; i < items.Count; i++)
+		{
+			writer.Write(i > 0 ? ", " : string.Empty).Write(prefix ?? string.Empty).Write(items[i]);
+		}
+	}
+
+	/// <summary>
 	/// Writes string concatenation. A NULL operand counts as the empty string, as in C#. Default: <c>CONCAT</c>, which
 	/// ignores NULL arguments on SQL Server and PostgreSQL.
 	/// </summary>
@@ -266,6 +365,36 @@ public abstract class SqlDialectDefinition
 	{
 		ArgumentNullException.ThrowIfNull(writer);
 		writer.Write("LEN(").Write(operand).Write(')');
+	}
+
+	/// <summary>
+	/// Gets whether the lock of a row-locking read is a hint on a table (<see cref="SqlRowLockPosition.AfterTable"/>): a
+	/// read over a source or subquery, which has no table to hint, is then refused. Default: <see langword="false"/>.
+	/// </summary>
+	public virtual bool RowLockNeedsTable => false;
+
+	/// <summary>
+	/// Writes the lock of a read that takes its rows for update and skips the rows another transaction has locked
+	/// (<see cref="DataQueryBuilder{TData}.ForUpdateSkipLocked"/>). The builder calls the hook at both positions of a
+	/// locking SELECT. Default: <c>FOR UPDATE SKIP LOCKED</c> at the end (PostgreSQL, MySQL 8, Oracle).
+	/// </summary>
+	/// <param name="writer">The statement.</param>
+	/// <param name="position">Where the builder is writing.</param>
+	public virtual void WriteRowLock(SqlWriter writer, SqlRowLockPosition position)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		if (position == SqlRowLockPosition.End)
+		{
+			writer.Write("\nFOR UPDATE SKIP LOCKED");
+		}
+	}
+
+	/// <summary>Writes the database's current UTC time (<see cref="DataFunctions.UtcNow"/>). Default: SQL Server's <c>SYSUTCDATETIME()</c>.</summary>
+	/// <param name="writer">The statement.</param>
+	public virtual void WriteUtcNow(SqlWriter writer)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("SYSUTCDATETIME()");
 	}
 
 	/// <summary>Writes a substring. <paramref name="oneBasedStart"/> is already 1-based; a null <paramref name="length"/> means "to the end".</summary>
@@ -474,6 +603,49 @@ public abstract class SqlDialectDefinition
 	{
 		ArgumentNullException.ThrowIfNull(value);
 		return value.Replace("'", "''", StringComparison.Ordinal);
+	}
+
+	/// <summary>
+	/// Returns the database's code of <paramref name="exception"/> as text — an error number, a SQLSTATE, <c>ORA-00060</c> —
+	/// or <see langword="null"/> when the provider reports none. It is the span's <c>db.response.status_code</c> and the input
+	/// of <see cref="IsTransient"/>. Default: <see cref="Common.DbException.SqlState"/>.
+	/// </summary>
+	/// <param name="exception">The provider's exception.</param>
+	/// <returns>The code, or <see langword="null"/>.</returns>
+	public virtual string? GetErrorCode(Common.DbException exception)
+	{
+		ArgumentNullException.ThrowIfNull(exception);
+		return exception.SqlState;
+	}
+
+	/// <summary>
+	/// Returns whether <paramref name="exception"/> is a failure that running the work again can cure — a deadlock, a
+	/// serialization failure, a lost connection — rather than a fault of the statement. A read failing so outside a
+	/// transaction runs again (<see cref="DataRetryOptions"/>), and <see cref="IDataUnitOfWork.ExecuteInTransactionAsync"/>
+	/// runs its transaction again. A write runs again only on <see cref="IsTransientWithoutEffect"/>. Default:
+	/// <see langword="false"/>.
+	/// </summary>
+	/// <param name="exception">The provider's exception.</param>
+	/// <returns>Whether the failure is transient.</returns>
+	public virtual bool IsTransient(Common.DbException exception)
+	{
+		ArgumentNullException.ThrowIfNull(exception);
+		return false;
+	}
+
+	/// <summary>
+	/// Returns whether <paramref name="exception"/> is a transient failure (<see cref="IsTransient"/>) that guarantees the
+	/// statement had no effect — the server chose it as a deadlock victim, refused it as a serialization failure, or was too
+	/// busy to start it. A write failing so outside a transaction runs again; after any other transient failure — a lost
+	/// connection above all, after which the statement may have run — the write surfaces the provider's exception. Default:
+	/// <see langword="false"/>.
+	/// </summary>
+	/// <param name="exception">The provider's exception.</param>
+	/// <returns>Whether the failure is transient and the statement had no effect.</returns>
+	public virtual bool IsTransientWithoutEffect(Common.DbException exception)
+	{
+		ArgumentNullException.ThrowIfNull(exception);
+		return false;
 	}
 
 	/// <summary>Gets the size of one <c>IN</c> list: <see cref="MaxInClauseValues"/>, lowered by <see cref="DataSqlBuilderOptions.InClauseBatchSize"/>.</summary>

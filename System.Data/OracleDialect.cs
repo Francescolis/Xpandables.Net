@@ -43,10 +43,15 @@ public class OracleDialect : SqlDialectDefinition
 	public override int MaxSavepointNameLength => 128;
 
 	/// <inheritdoc/>
-	public override int MaxParametersPerCommand => 1000;
+	public override string PingCommandText => "SELECT 1 FROM DUAL";
 
 	/// <inheritdoc/>
-	public override int MaxRowsPerInsert => int.MaxValue;
+	/// <remarks>Oracle limits one <c>IN</c> list (ORA-01795), which the dialect splits, not the command.</remarks>
+	public override int MaxParametersPerCommand => 65535;
+
+	/// <inheritdoc/>
+	/// <remarks>Each row of an Oracle batch is a <c>SELECT … FROM DUAL</c>: the statement stays a size the parser handles.</remarks>
+	public override int MaxRowsPerInsert => 1000;
 
 	/// <inheritdoc/>
 	public override string ExistsFromClause => " FROM DUAL";
@@ -293,6 +298,42 @@ public class OracleDialect : SqlDialectDefinition
 	}
 
 	/// <inheritdoc/>
+	/// <remarks>Oracle merges rows selected from <c>DUAL</c>; the statement ends without a semicolon, which ODP.NET rejects.</remarks>
+	public override void WriteUpsert(SqlWriter writer, SqlUpsert upsert)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(upsert);
+		writer.Write("MERGE INTO ").Write(upsert.Table).Write(" target USING (");
+		for (int row = 0; row < upsert.Rows.Count; row++)
+		{
+			writer.Write(row == 0 ? "SELECT " : " UNION ALL SELECT ");
+
+			// A row is "(:p0, :p1)": every value is a parameter placeholder, so the list splits on its separators.
+			string[] values = upsert.Rows[row][1..^1].Split(", ");
+			for (int i = 0; i < values.Length; i++)
+			{
+				writer.Write(i > 0 ? ", " : string.Empty).Write(values[i]);
+				if (row == 0)
+				{
+					writer.Write(' ').Write(upsert.Columns[i]);
+				}
+			}
+
+			writer.Write(" FROM DUAL");
+		}
+
+		writer.Write(") source");
+		WriteMergeClauses(writer, upsert);
+	}
+
+	/// <inheritdoc/>
+	public override void WriteUtcNow(SqlWriter writer)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("SYS_EXTRACT_UTC(SYSTIMESTAMP)");
+	}
+
+	/// <inheritdoc/>
 	/// <remarks>Oracle has no default <c>LIKE</c> escape character: <c>ESCAPE '\'</c> is written; case is folded with <c>UPPER</c>.</remarks>
 	public override void WriteLike(SqlWriter writer, SqlLikeKind kind, StringComparison? comparison, SqlFragment operand, SqlFragment pattern, SqlFragment value)
 	{
@@ -306,4 +347,36 @@ public class OracleDialect : SqlDialectDefinition
 			writer.Write('(').Write(operand).Write(" LIKE ").Write(pattern).Write(" ESCAPE '\\')");
 		}
 	}
+
+	/// <inheritdoc/>
+	/// <remarks>The <c>ORA-nnnnn</c> code ODP.NET writes in its message.</remarks>
+	public override string? GetErrorCode(Common.DbException exception)
+	{
+		ArgumentNullException.ThrowIfNull(exception);
+		string message = exception.Message;
+		int start = message.IndexOf("ORA-", StringComparison.Ordinal);
+		if (start < 0)
+		{
+			return null;
+		}
+
+		int end = start + 4;
+		while (end < message.Length && char.IsAsciiDigit(message[end]))
+		{
+			end++;
+		}
+
+		return end > start + 4 ? message[start..end] : null;
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>A deadlock (ORA-00060), a serialization failure (ORA-08177), a lost connection (ORA-03113, ORA-03114) and no
+	/// listener (ORA-12541).</remarks>
+	public override bool IsTransient(Common.DbException exception) =>
+		GetErrorCode(exception) is "ORA-00060" or "ORA-08177" or "ORA-03113" or "ORA-03114" or "ORA-12541";
+
+	/// <inheritdoc/>
+	/// <remarks>A deadlock (ORA-00060) and a serialization failure (ORA-08177) roll the statement back.</remarks>
+	public override bool IsTransientWithoutEffect(Common.DbException exception) =>
+		GetErrorCode(exception) is "ORA-00060" or "ORA-08177";
 }

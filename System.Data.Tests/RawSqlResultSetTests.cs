@@ -22,6 +22,7 @@ using Microsoft.Data.Sqlite;
 namespace System.Data.Tests;
 
 /// <summary>A raw query reads one result set: a second one, or an output parameter, fails instead of being lost.</summary>
+[Collection(nameof(DataTelemetryTests))]
 public sealed class RawSqlResultSetTests
 {
 	[DataRecord]
@@ -232,22 +233,33 @@ public sealed class RawSqlResultSetTests
 	}
 
 	[Fact]
-	public async Task Execute_Command_OfText_EmitsTheEntitySpan_WithoutAProcedureTag()
+	public async Task Execute_Command_OfText_EmitsAnOperationSpan_WithoutATableOrAProcedureTag()
 	{
 		await using SqliteRepositoryFixture fixture = await SqliteRepositoryFixture.CreateAsync();
 		System.Collections.Concurrent.ConcurrentBag<Diagnostics.Activity> stopped = [];
+
+		// The spans of this test only: those of its own trace.
+		using Diagnostics.Activity test = new Diagnostics.Activity(nameof(Execute_Command_OfText_EmitsAnOperationSpan_WithoutATableOrAProcedureTag)).Start();
 		using var listener = new Diagnostics.ActivityListener
 		{
 			ShouldListenTo = source => source.Name == "Xpandables.Data",
 			Sample = (ref Diagnostics.ActivityCreationOptions<Diagnostics.ActivityContext> _) => Diagnostics.ActivitySamplingResult.AllDataAndRecorded,
-			ActivityStopped = stopped.Add,
+			ActivityStopped = span =>
+			{
+				if (span.TraceId == test.TraceId)
+				{
+					stopped.Add(span);
+				}
+			},
 		};
 		Diagnostics.ActivitySource.AddActivityListener(listener);
 
 		_ = await fixture.Repository.ExecuteAsync(DataCommand.Text("SELECT 1"));
 
-		Diagnostics.Activity span = Assert.Single(stopped, a => a.OperationName == $"NonQuery {nameof(Number)}");
+		Diagnostics.Activity span = Assert.Single(stopped);
+		Assert.Equal("SELECT", span.OperationName);
 		Assert.Null(span.GetTagItem("db.stored_procedure.name"));
+		Assert.Null(span.GetTagItem("db.collection.name"));
 	}
 
 	[Fact]

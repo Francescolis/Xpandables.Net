@@ -235,6 +235,15 @@ public class PostgreSqlDialect : SqlDialectDefinition
 	}
 
 	/// <inheritdoc/>
+	/// <remarks><c>now()</c> is a <c>timestamptz</c>, an absolute instant: compared with a <c>timestamptz</c> column it needs no
+	/// time zone. A <c>timestamp</c> (without time zone) column would be compared through the session's <c>TimeZone</c>.</remarks>
+	public override void WriteUtcNow(SqlWriter writer)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("now()");
+	}
+
+	/// <inheritdoc/>
 	/// <remarks>A case-insensitive comparison uses <c>ILIKE</c>.</remarks>
 	public override void WriteLike(SqlWriter writer, SqlLikeKind kind, StringComparison? comparison, SqlFragment operand, SqlFragment pattern, SqlFragment value)
 	{
@@ -271,5 +280,41 @@ public class PostgreSqlDialect : SqlDialectDefinition
 				Values = values.Values,
 			})
 			.Write("))");
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>By the SQLSTATE Npgsql reports: a serialization failure (40001), a deadlock (40P01), a connection exception
+	/// (class 08), and an administrator or crash shutdown (57P01-57P03).</remarks>
+	public override bool IsTransient(Common.DbException exception) =>
+		GetErrorCode(exception) is { } code
+		&& (code is "40001" or "40P01" or "57P01" or "57P02" or "57P03" || code.StartsWith("08", StringComparison.Ordinal));
+
+	/// <inheritdoc/>
+	/// <remarks>A serialization failure (40001) and a deadlock (40P01) are rolled back; a server that cannot accept connections
+	/// yet (57P03) never ran the statement.</remarks>
+	public override bool IsTransientWithoutEffect(Common.DbException exception) =>
+		GetErrorCode(exception) is "40001" or "40P01" or "57P03";
+
+	/// <inheritdoc/>
+	/// <remarks><c>INSERT … ON CONFLICT (key) DO UPDATE</c>: the existing row is read through the table's alias, the new one
+	/// through <c>EXCLUDED</c>. One statement cannot hold two rows with one key.</remarks>
+	public override void WriteUpsert(SqlWriter writer, SqlUpsert upsert)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(upsert);
+		writer.Write("INSERT INTO ").Write(upsert.Table).Write(" AS t0 (");
+		WriteList(writer, upsert.Columns, prefix: null);
+		writer.Write(") VALUES ");
+		WriteList(writer, upsert.Rows, prefix: null);
+		writer.Write(" ON CONFLICT (");
+		WriteList(writer, upsert.KeyColumns, prefix: null);
+		if (!upsert.Updates)
+		{
+			writer.Write(") DO NOTHING");
+			return;
+		}
+
+		writer.Write(") DO UPDATE SET ");
+		WriteUpdates(writer, upsert, target: null, newRow: "EXCLUDED.", oldRow: "t0.");
 	}
 }

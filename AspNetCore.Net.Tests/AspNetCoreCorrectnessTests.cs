@@ -692,6 +692,7 @@ public sealed class AspNetCoreCorrectnessTests
 		public bool IsRolledBack => RolledBack;
 
 		public void OnCommitted(Action callback) => _onCommitted.Add(callback);
+		public void OnCommitted(Func<CancellationToken, ValueTask> callback) => _onCommitted.Add(() => callback(CancellationToken.None).AsTask().GetAwaiter().GetResult());
 
 		public Task CommitAsync(CancellationToken cancellationToken = default)
 		{

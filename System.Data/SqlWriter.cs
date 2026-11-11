@@ -42,6 +42,8 @@ public sealed partial class SqlWriter
 	// discarding cuts the text: the fragments a discard reaches are always the last ones finished.
 	private readonly List<int> _completed = [];
 	private readonly bool _bindsByPosition;
+	private readonly int _maxParameters;
+	private readonly SqlDialect _dialect;
 	private StringBuilder _text;
 
 	/// <summary>Initializes a writer for one statement of the dialect <paramref name="definition"/>.</summary>
@@ -53,6 +55,8 @@ public sealed partial class SqlWriter
 		DataSqlBuilder.ForgetTranslation();
 		ParameterPrefix = definition.ParameterPrefix;
 		_bindsByPosition = definition.BindsParametersByPosition;
+		_maxParameters = definition.MaxParametersPerCommand;
+		_dialect = definition.Dialect;
 		Parameters = [];
 		_text = _cachedText ?? new StringBuilder(256);
 		_cachedText = null;
@@ -332,6 +336,15 @@ public sealed partial class SqlWriter
 	internal SqlQueryResult ToResult()
 	{
 		DataSqlBuilder.ForgetTranslation();
+
+		// SQL Server counts the statement text as one more parameter: a statement carries fewer than the limit.
+		if (Parameters.Count >= _maxParameters)
+		{
+			throw new InvalidOperationException(
+				$"The statement has {Parameters.Count} parameters; the {_dialect} limit is {_maxParameters} per command and a statement must stay below it. " +
+				"Pass fewer values (a Contains list), split the operation, or stage the values in a table.");
+		}
+
 		string sql = _text.ToString();
 		if (_text.Capacity <= 16 * 1024)
 		{

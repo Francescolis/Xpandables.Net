@@ -796,6 +796,12 @@ internal static class Program
 			Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
 			ActivityStopped = activity =>
 			{
+				// Commits and rollbacks have spans of their own, without a duration point.
+				if (activity.GetTagItem("db.operation.name") is "COMMIT" or "ROLLBACK")
+				{
+					return;
+				}
+
 				Interlocked.Increment(ref activities);
 				systemName = activity.GetTagItem("db.system.name") as string;
 				operationName = activity.GetTagItem("db.operation.name") as string;
@@ -829,16 +835,40 @@ internal static class Program
 		DbProviders.RegisterIfNotExists("Microsoft.Data.Sqlite", SqliteFactory.Instance);
 		Require(DbProviders.IsRegistered("Microsoft.Data.Sqlite"), "SQLite provider registered");
 		ServiceCollection services = new();
-		services.AddXData(data => data.UseSqlite(ConnectionString).AddRepository<ProbeDoc>().AddRepository<ProbeProduct>());
+		services.AddLogging();
+		services.AddXData(data => data.UseSqlite(ConnectionString).ValidateOnStart().CommandTimeout(TimeSpan.FromSeconds(30)).ConnectionRelease(DataConnectionRelease.AfterCommand).AddRepository<ProbeDoc>().AddRepository<ProbeProduct>());
+		services.AddXDataHealthCheck();
 		// Validated: every AddXData registration is planned (and its constructor kept) under Native AOT.
 		await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+		provider.GetRequiredService<Microsoft.Extensions.Options.IStartupValidator>().Validate();
+		Microsoft.Extensions.Diagnostics.HealthChecks.HealthReport health = await provider.GetRequiredService<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckService>().CheckHealthAsync().ConfigureAwait(false);
+		Require(health.Status == Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Healthy, "data health check");
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 		IDataRepository<ProbeDoc> docs = scope.ServiceProvider.GetRequiredService<IDataRepository<ProbeDoc>>();
 		IDataRepository<ProbeProduct> products = scope.ServiceProvider.GetRequiredService<IDataRepository<ProbeProduct>>();
 		IDataUnitOfWork unitOfWork = scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>();
+		using (System.Data.Common.DbCommand timed = scope.ServiceProvider.GetRequiredService<IDataConnectionScope>().CreateCommand())
+		{
+			Require(timed.CommandTimeout == 30, "command timeout");
+		}
 
 		// A record inserted, read twice, projected through a constructor, then updated from a stale copy.
 		await docs.InsertAsync(new ProbeDoc { Id = 1, Title = "one" }).ConfigureAwait(false);
+		Require(scope.ServiceProvider.GetRequiredService<IDataConnectionScope>().Connection.State == ConnectionState.Closed, "connection released after the command");
+
+		// An asynchronous callback registered on a transaction runs once it commits.
+		bool committedRan = false;
+		await using (IDataTransaction transaction = await scope.ServiceProvider.GetRequiredService<IDataConnectionScope>().BeginTransactionAsync().ConfigureAwait(false))
+		{
+			transaction.OnCommitted(async _ =>
+			{
+				await Task.Yield();
+				committedRan = true;
+			});
+			await transaction.CommitAsync().ConfigureAwait(false);
+		}
+
+		Require(committedRan, "async after-commit callback");
 		IDataQuery<ProbeDoc, ProbeDoc> byId = DataQuery.For<ProbeDoc>().Where(doc => doc.Id == 1).Build();
 		ProbeDoc mine = await docs.QuerySingleAsync(byId).ConfigureAwait(false);
 		ProbeDoc theirs = await docs.QuerySingleAsync(byId).ConfigureAwait(false);
@@ -970,15 +1000,39 @@ internal static class Program
 			}
 		}
 
+		// A row-locking read inside a transaction, filtered on the database's clock.
+		await using (IDataTransaction locking = await unitOfWork.BeginTransactionAsync().ConfigureAwait(false))
+		{
+			List<ProbeProduct> claimed = await products
+				.QueryAsync(DataQuery.For<ProbeProduct>()
+					.Where(product => product.Id == 1 && DataFunctions.UtcNow() > new DateTime(2000, 1, 1))
+					.ForUpdateSkipLocked()
+					.Build())
+				.ToListAsync()
+				.ConfigureAwait(false);
+			Require(claimed is [{ Id: 1 }], "row lock and database time");
+			await locking.CommitAsync().ConfigureAwait(false);
+		}
+
+		// The whole work in one transaction, run again on a transient failure.
+		int counted = await unitOfWork.ExecuteInTransactionAsync<IDataRepository<ProbeProduct>, int>(products, static async (repository, token) =>
+			(int)await repository.CountAsync(DataQuery.For<ProbeProduct>().Build(), token).ConfigureAwait(false)).ConfigureAwait(false);
+		Require(counted > 0, "ExecuteInTransactionAsync");
+
 		List<int> ids = await products
 			.QueryAsync(DataQuery.For<ProbeProduct>().OrderBy(product => product.Id).Select(product => product.Id))
 			.ToListAsync()
 			.ConfigureAwait(false);
 		Require(ids is [1, 2, 3], $"joined transaction, savepoint and rollback-only participant ({string.Join(", ", ids)})");
 
+		// An upsert: inserted, then updated by its key.
+		Require(await products.UpsertAsync(new ProbeProduct { Id = 6, Price = 60m }).ConfigureAwait(false) == 1, "upsert: insert");
+		Require(await products.UpsertAsync(new ProbeProduct { Id = 6, Price = 61m }).ConfigureAwait(false) == 1, "upsert: update");
+		Require(await products.CountAsync(DataQuery.For<ProbeProduct>().Where(product => product.Id == 6 && product.Price == 61m).Build()).ConfigureAwait(false) == 1, "upsert result");
+
 		// One span and one duration point per command, tagged with the OpenTelemetry database attributes.
 		Require(activities > 0 && activities == measurements, $"Xpandables.Data telemetry ({activities} activities, {measurements} measurements)");
-		Require(systemName == "sqlite" && !string.IsNullOrEmpty(operationName), $"Xpandables.Data tags ({systemName}, {operationName})");
+		Require(systemName == "sqlite" && operationName is "SELECT" or "INSERT" or "UPDATE" or "DELETE" or "MERGE", $"Xpandables.Data tags ({systemName}, {operationName})");
 	}
 
 	private static void Require(bool condition, string what)

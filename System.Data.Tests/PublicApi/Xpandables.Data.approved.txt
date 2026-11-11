@@ -10,9 +10,12 @@
         public Microsoft.Extensions.DependencyInjection.DataBuilder AddRepository<TService, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>()
             where TService :  class, System.Data.IDataRepository
             where TImplementation :  class, TService { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder CommandTimeout(System.TimeSpan timeout) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureCommands(System.Action<System.Data.Common.DbCommand> configure) { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureRetry(System.Action<System.Data.DataRetryOptions> configure) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureSqlBuilder(System.Action<System.Data.DataSqlBuilderOptions> configure) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureTelemetry(System.Action<System.Data.DataTelemetryOptions> configure) { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder ConnectionRelease(System.Data.DataConnectionRelease release) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder UseConnectionStringName(string name) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder UseDataSource(System.Data.Common.DbDataSource dataSource, System.Data.SqlDialect dialect) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder UseMySql(string connectionString) { }
@@ -21,6 +24,7 @@
         public Microsoft.Extensions.DependencyInjection.DataBuilder UseSqlDialect(System.Data.SqlDialectDefinition definition) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder UseSqlServer(string connectionString) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder UseSqlite(string connectionString) { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder ValidateOnStart(bool enabled = true) { }
     }
     public sealed class DataRepositoryRegistration
     {
@@ -53,6 +57,7 @@
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionScopeFactoryProvider(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionScopeFactoryProvider<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TProvider>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TProvider :  class, System.Data.IDataConnectionScopeFactoryProvider { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataHealthCheck(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string name = "data", string? databaseKey = null, Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus? failureStatus = default, System.TimeSpan? timeout = default, [System.Runtime.CompilerServices.ParamCollection] System.Collections.Generic.IEnumerable<string> tags) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataMsSqlBuilder(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataMySqlBuilder(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataPostgreSqlBuilder(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
@@ -322,7 +327,7 @@ namespace System.Data
     }
     public sealed class DataColumnMetadata : System.IEquatable<System.Data.DataColumnMetadata>
     {
-        public DataColumnMetadata(string PropertyName, string ColumnName, System.Type ClrType, string? SqlTypeName, bool IsNullable, bool IsKey, System.Data.DataColumnGeneration Generation, bool IsConcurrencyToken, bool CanWrite, System.Type? ValueType = null) { }
+        public DataColumnMetadata(string PropertyName, string ColumnName, System.Type ClrType, string? SqlTypeName, bool IsNullable, bool IsKey, System.Data.DataColumnGeneration Generation, bool IsConcurrencyToken, bool CanWrite, System.Type? ValueType = null, bool IsUnicode = true) { }
         public bool CanWrite { get; init; }
         public System.Type ClrType { get; init; }
         public string ColumnName { get; init; }
@@ -330,6 +335,7 @@ namespace System.Data
         public bool IsConcurrencyToken { get; init; }
         public bool IsKey { get; init; }
         public bool IsNullable { get; init; }
+        public bool IsUnicode { get; init; }
         public string PropertyName { get; init; }
         public string? SqlTypeName { get; init; }
         public System.Type? ValueType { get; init; }
@@ -344,7 +350,8 @@ namespace System.Data
     }
     public readonly struct DataCommandContext : System.IEquatable<System.Data.DataCommandContext>
     {
-        public DataCommandContext(string CommandText, System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters, System.Data.DataCommandOperationType OperationType, string? EntityTypeName = null, System.Data.CommandType CommandType = 1) { }
+        public DataCommandContext(string CommandText, System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters, System.Data.DataCommandOperationType OperationType, string? EntityTypeName = null, System.Data.CommandType CommandType = 1, string? CollectionName = null) { }
+        public string? CollectionName { get; init; }
         public string CommandText { get; init; }
         public System.Data.CommandType CommandType { get; init; }
         public string? EntityTypeName { get; init; }
@@ -386,6 +393,12 @@ namespace System.Data
         public int RowsAffected { get; }
         public T? GetOutput<T>(string name) { }
     }
+    public sealed class DataCommitOutcomeUnknownException : System.Data.DataException
+    {
+        public DataCommitOutcomeUnknownException() { }
+        public DataCommitOutcomeUnknownException(string message) { }
+        public DataCommitOutcomeUnknownException(string message, System.Exception innerException) { }
+    }
     public sealed class DataConnectionFactory : System.Data.IDataConnectionFactory, System.IAsyncDisposable, System.IDisposable
     {
         public DataConnectionFactory(System.Data.Common.DbDataSource dataSource, System.Data.SqlDialect dialect) { }
@@ -410,10 +423,15 @@ namespace System.Data
         public bool TryGetFactory(string name, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Data.IDataConnectionFactory? factory) { }
         public bool TryGetFactory(string name, string providerInvariantName, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Data.IDataConnectionFactory? factory) { }
     }
+    public enum DataConnectionRelease
+    {
+        AfterCommand = 0,
+        OnDispose = 1,
+    }
     public sealed class DataConnectionScope : System.Data.IDataConnectionScope, System.IAsyncDisposable, System.IDisposable
     {
-        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialect dialect, System.Action<System.Data.Common.DbCommand>? configureCommand = null) { }
-        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialectDefinition definition, System.Action<System.Data.Common.DbCommand>? configureCommand = null) { }
+        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialect dialect, System.Data.DataConnectionScopeOptions? options = null) { }
+        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialectDefinition definition, System.Data.DataConnectionScopeOptions? options = null) { }
         public System.Data.Common.DbConnection Connection { get; }
         public System.Data.IDataTransaction? CurrentTransaction { get; }
         public System.Data.SqlDialect Dialect { get; }
@@ -431,7 +449,7 @@ namespace System.Data
     }
     public sealed class DataConnectionScopeFactory : System.Data.IDataConnectionScopeFactory
     {
-        public DataConnectionScopeFactory(System.Data.IDataConnectionFactory connectionFactory, System.Data.SqlDialectDefinition? definition = null, System.Action<System.Data.Common.DbCommand>? configureCommand = null) { }
+        public DataConnectionScopeFactory(System.Data.IDataConnectionFactory connectionFactory, System.Data.SqlDialectDefinition? definition = null, System.Data.DataConnectionScopeOptions? options = null) { }
         public System.Data.IDataConnectionScope CreateOpenScope() { }
         public System.Threading.Tasks.Task<System.Data.IDataConnectionScope> CreateOpenScopeAsync(System.Threading.CancellationToken cancellationToken = default) { }
         public System.Data.IDataConnectionScope CreateScope() { }
@@ -439,7 +457,7 @@ namespace System.Data
     }
     public sealed class DataConnectionScopeFactoryProvider : System.Data.IDataConnectionScopeFactoryProvider
     {
-        public DataConnectionScopeFactoryProvider(System.Data.IDataConnectionFactoryProvider factoryProvider) { }
+        public DataConnectionScopeFactoryProvider(System.Data.IDataConnectionFactoryProvider factoryProvider, Microsoft.Extensions.Options.IOptionsMonitor<System.Data.DataConnectionScopeOptions>? scopeOptions = null) { }
         public System.Data.IDataConnectionScope CreateScope(string name) { }
         public System.Data.IDataConnectionScope CreateScope(string name, string providerInvariantName) { }
         public System.Threading.Tasks.Task<System.Data.IDataConnectionScope> CreateScopeAsync(string name, System.Threading.CancellationToken cancellationToken = default) { }
@@ -447,11 +465,25 @@ namespace System.Data
         public System.Data.IDataConnectionScopeFactory GetScopeFactory(string name) { }
         public System.Data.IDataConnectionScopeFactory GetScopeFactory(string name, string providerInvariantName) { }
     }
+    public sealed class DataConnectionScopeOptions
+    {
+        public DataConnectionScopeOptions() { }
+        public System.TimeSpan? CommandTimeout { get; set; }
+        public System.Action<System.Data.Common.DbCommand>? ConfigureCommand { get; set; }
+        public System.Data.DataConnectionRelease ConnectionRelease { get; set; }
+        public Microsoft.Extensions.Logging.ILoggerFactory? LoggerFactory { get; set; }
+        public System.Data.DataRetryOptions Retry { get; }
+        public System.TimeProvider TimeProvider { get; set; }
+    }
     public sealed class DataConstructorMetadata : System.IEquatable<System.Data.DataConstructorMetadata>
     {
         public DataConstructorMetadata(System.Collections.Generic.IReadOnlyList<string> ParameterNames, System.Collections.Generic.IReadOnlyList<int> ParameterColumns) { }
         public System.Collections.Generic.IReadOnlyList<int> ParameterColumns { get; init; }
         public System.Collections.Generic.IReadOnlyList<string> ParameterNames { get; init; }
+    }
+    public static class DataFunctions
+    {
+        public static System.DateTime UtcNow() { }
     }
     public sealed class DataLoggingCommandInterceptor : System.Data.DataCommandInterceptor
     {
@@ -589,6 +621,7 @@ namespace System.Data
         public System.Data.DataQueryBuilder<TData> CrossJoin<TJoin>(string? tableAlias = null)
             where TJoin :  class { }
         public System.Data.DataQueryBuilder<TData> Distinct() { }
+        public System.Data.DataQueryBuilder<TData> ForUpdateSkipLocked() { }
         public System.Data.DataQueryBuilder<TData> FullJoin<TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> onExpression, string? tableAlias = null)
             where TJoin :  class { }
         public System.Data.DataQueryBuilder<TData> GroupBy<TKey>(System.Linq.Expressions.Expression<System.Func<TData, TKey>> keySelector) { }
@@ -712,6 +745,7 @@ namespace System.Data
         public System.Collections.Generic.IReadOnlyList<System.Linq.Expressions.LambdaExpression> GroupBy { get; }
         public System.Linq.Expressions.LambdaExpression? Having { get; }
         public bool IsDistinct { get; }
+        public bool IsForUpdateSkipLocked { get; }
         public System.Collections.Generic.IReadOnlyList<System.Data.IJoinClause> Joins { get; }
         public System.Collections.Generic.IReadOnlyList<System.Data.OrderClause> OrderBy { get; }
         public System.Linq.Expressions.LambdaExpression? Predicate { get; }
@@ -814,6 +848,8 @@ namespace System.Data
         public virtual System.Threading.Tasks.Task<int> UpdateAsync(System.Data.BoundDataUpdate<TData> update, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task UpdateAsync(TData entity, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<int> UpdateAsync(System.Data.IDataQuery<TData, TData> query, System.Data.DataUpdater<TData> updater, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<int> UpsertAsync(System.Collections.Generic.IEnumerable<TData> data, System.Linq.Expressions.Expression<System.Func<TData, object?>>? conflictKey = null, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<int> UpsertAsync(TData data, System.Linq.Expressions.Expression<System.Func<TData, object?>>? conflictKey = null, System.Threading.CancellationToken cancellationToken = default) { }
     }
     public sealed class DataResultSets : System.IAsyncDisposable
     {
@@ -827,6 +863,13 @@ namespace System.Data
     {
         public System.Collections.Generic.IReadOnlyList<TResult> Of<TData, TResult>(System.Data.IDataQuery<TData, TResult> query)
             where TData :  class { }
+    }
+    public sealed class DataRetryOptions
+    {
+        public DataRetryOptions() { }
+        public System.TimeSpan BaseDelay { get; set; }
+        public bool Enabled { get; set; }
+        public int MaxRetries { get; set; }
     }
     public class DataSqlBuilder : System.Data.IDataSqlBuilder
     {
@@ -859,6 +902,8 @@ namespace System.Data
             where TEntity :  class { }
         public System.Data.SqlQueryResult BuildUpdateByKey<TEntity>(TEntity entity)
             where TEntity :  class { }
+        public System.Data.SqlQueryResult BuildUpsert<TEntity>(System.Collections.Generic.IReadOnlyList<TEntity> entities, System.Linq.Expressions.LambdaExpression? conflictKey = null)
+            where TEntity :  class { }
         public System.Collections.Generic.IReadOnlyDictionary<string, string> GetColumnMappings<TEntity>()
             where TEntity :  class { }
         public string GetTableName<TEntity>()
@@ -876,6 +921,7 @@ namespace System.Data
     public sealed class DataSqlBuilderOptions
     {
         public DataSqlBuilderOptions() { }
+        public bool AllowUnorderedPaging { get; set; }
         public int CollectionParameterThreshold { get; set; }
         public System.Action<System.Data.Common.DbParameter, string>? ConfigureTableValuedParameter { get; set; }
         public int? InClauseBatchSize { get; set; }
@@ -915,7 +961,7 @@ namespace System.Data
     }
     public sealed class DataTransaction : System.Data.IDataTransaction, System.IAsyncDisposable, System.IDisposable
     {
-        public DataTransaction(System.Data.Common.DbTransaction transaction, System.Action? onCompleted = null) { }
+        public DataTransaction(System.Data.Common.DbTransaction transaction, System.Action? onCompleted = null, Microsoft.Extensions.Logging.ILogger? logger = null) { }
         public System.Data.Common.DbTransaction DbTransaction { get; }
         public bool IsCommitted { get; }
         public bool IsCompleted { get; }
@@ -927,6 +973,7 @@ namespace System.Data
         public void Dispose() { }
         public System.Threading.Tasks.ValueTask DisposeAsync() { }
         public void OnCommitted(System.Action callback) { }
+        public void OnCommitted(System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask> callback) { }
         public void Rollback() { }
         public System.Threading.Tasks.Task RollbackAsync(System.Threading.CancellationToken cancellationToken = default) { }
     }
@@ -1145,6 +1192,7 @@ namespace System.Data
         System.Collections.Generic.IReadOnlyList<System.Linq.Expressions.LambdaExpression> GroupBy { get; }
         System.Linq.Expressions.LambdaExpression? Having { get; }
         bool IsDistinct { get; }
+        bool IsForUpdateSkipLocked { get; }
         System.Collections.Generic.IReadOnlyList<System.Data.IJoinClause> Joins { get; }
         System.Collections.Generic.IReadOnlyList<System.Data.OrderClause> OrderBy { get; }
         System.Linq.Expressions.LambdaExpression? Predicate { get; }
@@ -1188,6 +1236,8 @@ namespace System.Data
         System.Threading.Tasks.Task<int> UpdateAsync(System.Data.BoundDataUpdate<TData> update, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task UpdateAsync(TData entity, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<int> UpdateAsync(System.Data.IDataQuery<TData, TData> query, System.Data.DataUpdater<TData> updater, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<int> UpsertAsync(System.Collections.Generic.IEnumerable<TData> data, System.Linq.Expressions.Expression<System.Func<TData, object?>>? conflictKey = null, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<int> UpsertAsync(TData data, System.Linq.Expressions.Expression<System.Func<TData, object?>>? conflictKey = null, System.Threading.CancellationToken cancellationToken = default);
     }
     public interface IDataSqlBuilder
     {
@@ -1213,6 +1263,8 @@ namespace System.Data
         System.Data.SqlQueryResult BuildUpdate<TEntity>(System.Data.IDataQuery<TEntity, TEntity> query, System.Data.DataUpdater<TEntity> updater)
             where TEntity :  class;
         System.Data.SqlQueryResult BuildUpdateByKey<TEntity>(TEntity entity)
+            where TEntity :  class;
+        System.Data.SqlQueryResult BuildUpsert<TEntity>(System.Collections.Generic.IReadOnlyList<TEntity> entities, System.Linq.Expressions.LambdaExpression? conflictKey = null)
             where TEntity :  class;
     }
     public interface IDataSqlBuilderFactory
@@ -1252,6 +1304,7 @@ namespace System.Data
         void Commit();
         System.Threading.Tasks.Task CommitAsync(System.Threading.CancellationToken cancellationToken = default);
         void OnCommitted(System.Action callback);
+        void OnCommitted(System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask> callback);
         void Rollback();
         System.Threading.Tasks.Task RollbackAsync(System.Threading.CancellationToken cancellationToken = default);
     }
@@ -1262,6 +1315,7 @@ namespace System.Data
         bool HasActiveTransaction { get; }
         System.Data.IDataTransaction BeginTransaction(System.Data.IsolationLevel isolationLevel = -1);
         System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolationLevel = -1, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<TResult> ExecuteInTransactionAsync<TState, TResult>(TState state, System.Func<TState, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>> operation, System.Data.IsolationLevel isolationLevel = -1, System.Threading.CancellationToken cancellationToken = default);
         System.Data.IDataRepository<TEntity> GetRepository<TEntity>()
             where TEntity :  class;
     }
@@ -1321,6 +1375,9 @@ namespace System.Data
         public override string ParameterPrefix { get; }
         public override bool SelectsInsertedRowByKey { get; }
         public override string EscapeStringLiteral(string value) { }
+        public override string? GetErrorCode(System.Data.Common.DbException exception) { }
+        public override bool IsTransient(System.Data.Common.DbException exception) { }
+        public override bool IsTransientWithoutEffect(System.Data.Common.DbException exception) { }
         public override string QuoteIdentifier(string identifier) { }
         public override void WriteConcat(System.Data.SqlWriter writer, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
         public override void WriteDateAdd(System.Data.SqlWriter writer, System.Data.SqlDateInterval interval, System.Data.SqlFragment operand, System.Data.SqlFragment amount) { }
@@ -1333,6 +1390,8 @@ namespace System.Data
         public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
         public override void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
+        public override void WriteUpsert(System.Data.SqlWriter writer, System.Data.SqlUpsert upsert) { }
+        public override void WriteUtcNow(System.Data.SqlWriter writer) { }
     }
     public enum NullSemantics
     {
@@ -1358,6 +1417,10 @@ namespace System.Data
         public override int MaxRowsPerInsert { get; }
         public override int MaxSavepointNameLength { get; }
         public override string ParameterPrefix { get; }
+        public override string PingCommandText { get; }
+        public override string? GetErrorCode(System.Data.Common.DbException exception) { }
+        public override bool IsTransient(System.Data.Common.DbException exception) { }
+        public override bool IsTransientWithoutEffect(System.Data.Common.DbException exception) { }
         public override string QuoteIdentifier(string identifier) { }
         public override void WriteBitwise(System.Data.SqlWriter writer, System.Data.SqlBitwiseKind kind, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
         public override void WriteConcat(System.Data.SqlWriter writer, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
@@ -1375,6 +1438,8 @@ namespace System.Data
         public override void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
         public override void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
+        public override void WriteUpsert(System.Data.SqlWriter writer, System.Data.SqlUpsert upsert) { }
+        public override void WriteUtcNow(System.Data.SqlWriter writer) { }
     }
     public readonly struct OrderClause : System.IEquatable<System.Data.OrderClause>
     {
@@ -1400,6 +1465,8 @@ namespace System.Data
         public override int MaxSavepointNameLength { get; }
         public override string ParameterPrefix { get; }
         public override string TrueLiteral { get; }
+        public override bool IsTransient(System.Data.Common.DbException exception) { }
+        public override bool IsTransientWithoutEffect(System.Data.Common.DbException exception) { }
         public override string QuoteIdentifier(string identifier) { }
         public override void WriteBitwise(System.Data.SqlWriter writer, System.Data.SqlBitwiseKind kind, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
         public override void WriteCollectionMembership(System.Data.SqlWriter writer, System.Data.SqlFragment column, System.Data.SqlValueSet values, System.Data.DataSqlBuilderOptions options) { }
@@ -1415,6 +1482,8 @@ namespace System.Data
         public override void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
         public override void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
+        public override void WriteUpsert(System.Data.SqlWriter writer, System.Data.SqlUpsert upsert) { }
+        public override void WriteUtcNow(System.Data.SqlWriter writer) { }
     }
     public enum SelectorEvaluation
     {
@@ -1474,6 +1543,8 @@ namespace System.Data
         public virtual int MaxRowsPerInsert { get; }
         public virtual int MaxSavepointNameLength { get; }
         public abstract string ParameterPrefix { get; }
+        public virtual string PingCommandText { get; }
+        public virtual bool RowLockNeedsTable { get; }
         public virtual bool SelectsInsertedRowByKey { get; }
         public virtual bool SupportsRightAndFullJoins { get; }
         public virtual string TrueLiteral { get; }
@@ -1484,7 +1555,11 @@ namespace System.Data
         public static System.Data.SqlDialectDefinition Sqlite { get; }
         public virtual string EscapeLikePattern(string value) { }
         public virtual string EscapeStringLiteral(string value) { }
+        public virtual string? GetErrorCode(System.Data.Common.DbException exception) { }
         protected int InClauseBatchSize(System.Data.DataSqlBuilderOptions options) { }
+        public virtual bool IsTransient(System.Data.Common.DbException exception) { }
+        public virtual bool IsTransientWithoutEffect(System.Data.Common.DbException exception) { }
+        public virtual bool KeepsConnectionOpen(string? connectionString) { }
         public virtual string QualifyTable(string? schema, string table) { }
         public abstract string QuoteIdentifier(string identifier);
         public virtual void WriteBitwise(System.Data.SqlWriter writer, System.Data.SqlBitwiseKind kind, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
@@ -1501,9 +1576,12 @@ namespace System.Data
         public virtual void WriteMathFunction(System.Data.SqlWriter writer, string methodName, System.Collections.Generic.IReadOnlyList<System.Data.SqlFragment> arguments) { }
         public virtual void WriteModulo(System.Data.SqlWriter writer, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
         public abstract void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy);
+        public virtual void WriteRowLock(System.Data.SqlWriter writer, System.Data.SqlRowLockPosition position) { }
         public virtual void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
         public virtual void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
         public virtual void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
+        public virtual void WriteUpsert(System.Data.SqlWriter writer, System.Data.SqlUpsert upsert) { }
+        public virtual void WriteUtcNow(System.Data.SqlWriter writer) { }
         protected static bool IsCaseInsensitive(System.StringComparison? comparison) { }
         protected static string Quote(string identifier, char open, char close) { }
         protected static void WriteReturnedColumns(System.Data.SqlWriter writer, System.Collections.Generic.IReadOnlyList<System.Data.SqlReturnedColumn> columns, string? prefix = null) { }
@@ -1568,6 +1646,7 @@ namespace System.Data
         public System.Func<System.Collections.Generic.IReadOnlyList<object?>, object?>? ArgumentTransform { get; init; }
         public System.Action<System.Data.Common.DbParameter>? Configure { get; init; }
         public System.Action<System.Data.Common.DbParameter, string>? ConfigureTableValued { get; init; }
+        public System.Data.DbType? DbType { get; init; }
         public System.Data.ParameterDirection Direction { get; init; }
         public System.Type? ElementType { get; init; }
         public bool IsArgument { get; }
@@ -1603,6 +1682,11 @@ namespace System.Data
         public System.Type ClrType { get; init; }
         public string Name { get; init; }
     }
+    public enum SqlRowLockPosition
+    {
+        AfterTable = 0,
+        End = 1,
+    }
     public class SqlServerDialect : System.Data.SqlDialectDefinition
     {
         public SqlServerDialect() { }
@@ -1612,11 +1696,16 @@ namespace System.Data
         public override int MaxInClauseValues { get; }
         public override int MaxSavepointNameLength { get; }
         public override string ParameterPrefix { get; }
+        public override bool RowLockNeedsTable { get; }
         public override string EscapeLikePattern(string value) { }
+        public override string? GetErrorCode(System.Data.Common.DbException exception) { }
+        public override bool IsTransient(System.Data.Common.DbException exception) { }
+        public override bool IsTransientWithoutEffect(System.Data.Common.DbException exception) { }
         public override string QuoteIdentifier(string identifier) { }
         public override void WriteCollectionMembership(System.Data.SqlWriter writer, System.Data.SqlFragment column, System.Data.SqlValueSet values, System.Data.DataSqlBuilderOptions options) { }
         public override void WriteLike(System.Data.SqlWriter writer, System.Data.SqlLikeKind kind, System.StringComparison? comparison, System.Data.SqlFragment operand, System.Data.SqlFragment pattern, System.Data.SqlFragment value) { }
         public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
+        public override void WriteRowLock(System.Data.SqlWriter writer, System.Data.SqlRowLockPosition position) { }
     }
     public enum SqlTrimKind
     {
@@ -1632,6 +1721,17 @@ namespace System.Data
         public System.Data.SqlFragment SetClause { get; }
         public string Table { get; }
         public System.Data.SqlFragment WhereClause { get; }
+    }
+    public sealed class SqlUpsert
+    {
+        public SqlUpsert(string table, System.Collections.Generic.IReadOnlyList<string> columns, System.Collections.Generic.IReadOnlyList<string> rows, System.Collections.Generic.IReadOnlyList<string> keyColumns, System.Collections.Generic.IReadOnlyList<string> updateColumns, System.Collections.Generic.IReadOnlyList<string> versionColumns) { }
+        public System.Collections.Generic.IReadOnlyList<string> Columns { get; }
+        public System.Collections.Generic.IReadOnlyList<string> KeyColumns { get; }
+        public System.Collections.Generic.IReadOnlyList<string> Rows { get; }
+        public string Table { get; }
+        public System.Collections.Generic.IReadOnlyList<string> UpdateColumns { get; }
+        public bool Updates { get; }
+        public System.Collections.Generic.IReadOnlyList<string> VersionColumns { get; }
     }
     public sealed class SqlValueSet
     {
@@ -1665,6 +1765,10 @@ namespace System.Data
         public override string ParameterPrefix { get; }
         public bool SchemaAsAttachedDatabase { get; init; }
         public override bool SupportsRightAndFullJoins { get; }
+        public override string? GetErrorCode(System.Data.Common.DbException exception) { }
+        public override bool IsTransient(System.Data.Common.DbException exception) { }
+        public override bool IsTransientWithoutEffect(System.Data.Common.DbException exception) { }
+        public override bool KeepsConnectionOpen(string? connectionString) { }
         public override string QualifyTable(string? schema, string table) { }
         public override string QuoteIdentifier(string identifier) { }
         public override void WriteConcat(System.Data.SqlWriter writer, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
@@ -1677,9 +1781,12 @@ namespace System.Data
         public override void WriteLike(System.Data.SqlWriter writer, System.Data.SqlLikeKind kind, System.StringComparison? comparison, System.Data.SqlFragment operand, System.Data.SqlFragment pattern, System.Data.SqlFragment value) { }
         public override void WriteMathFunction(System.Data.SqlWriter writer, string methodName, System.Collections.Generic.IReadOnlyList<System.Data.SqlFragment> arguments) { }
         public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
+        public override void WriteRowLock(System.Data.SqlWriter writer, System.Data.SqlRowLockPosition position) { }
         public override void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
         public override void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
+        public override void WriteUpsert(System.Data.SqlWriter writer, System.Data.SqlUpsert upsert) { }
+        public override void WriteUtcNow(System.Data.SqlWriter writer) { }
     }
 }
 // Members hidden with [EditorBrowsable(EditorBrowsableState.Never)] (PublicApiGenerator omits the attribute):

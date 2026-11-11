@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace System.Data.Tests;
 
 /// <summary>How interceptors and telemetry finish a command: success, failure, and a failure while reading.</summary>
+[Collection(nameof(DataTelemetryTests))]
 public sealed class DataTelemetryFinalisationTests
 {
 	private static Task<SqliteDb> NotesAsync() =>
@@ -93,7 +94,7 @@ public sealed class DataTelemetryFinalisationTests
 			Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
 			ActivityStopped = activity =>
 			{
-				if (Equals(activity.GetTagItem("db.collection.name"), nameof(Gauge)))
+				if (Equals(activity.GetTagItem("db.collection.name"), "Gauges"))
 				{
 					throw new InvalidOperationException("listener failed");
 				}
@@ -115,7 +116,7 @@ public sealed class DataTelemetryFinalisationTests
 		{
 			foreach (KeyValuePair<string, object?> tag in tags)
 			{
-				if (tag.Key == "db.collection.name" && Equals(tag.Value, nameof(Gauge)))
+				if (tag.Key == "db.collection.name" && Equals(tag.Value, "Gauges"))
 				{
 					_ = Interlocked.Increment(ref recorded);
 				}

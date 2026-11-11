@@ -47,14 +47,63 @@ public class SqliteDialect : SqlDialectDefinition
 	public override bool LimitBeforeColumns => false;
 
 	/// <inheritdoc/>
-	/// <remarks>Older SQLite builds cap a statement at 999 host parameters (SQLITE_MAX_VARIABLE_NUMBER).</remarks>
+	/// <remarks>Each <c>IN</c> list stays within the 999 host parameters older SQLite builds accept.</remarks>
 	public override int MaxInClauseValues => 900;
 
 	/// <inheritdoc/>
-	public override int MaxParametersPerCommand => 999;
+	/// <remarks>SQLite 3.32 and later, as bundled by Microsoft.Data.Sqlite, accept 32766 host parameters (SQLITE_MAX_VARIABLE_NUMBER).</remarks>
+	public override int MaxParametersPerCommand => 32766;
 
 	/// <inheritdoc/>
 	public override int MaxRowsPerInsert => int.MaxValue;
+
+	/// <inheritdoc/>
+	/// <remarks>
+	/// A private in-memory database (<c>Data Source=:memory:</c>; the URI <c>file::memory:</c> or a named
+	/// <c>file:notes?mode=memory</c>, its cache not shared; or <c>Mode=Memory</c> without <c>Cache=Shared</c>) lives only while
+	/// its one connection is open. A shared-cache in-memory database (<c>cache=shared</c> in the URI, or the
+	/// <c>Cache=Shared</c> keyword) lives while any connection to it is open, so its connection goes back to the pool as
+	/// usual. An empty or absent <c>Data Source</c> (an empty connection string included) opens a private temporary
+	/// database on disk, deleted when its connection closes: its connection is kept too. A connection string
+	/// <see cref="Common.DbConnectionStringBuilder"/> cannot read is not one.
+	/// </remarks>
+	public override bool KeepsConnectionOpen(string? connectionString)
+	{
+		if (string.IsNullOrEmpty(connectionString))
+		{
+			return true;
+		}
+
+		var builder = new Common.DbConnectionStringBuilder();
+		try
+		{
+			builder.ConnectionString = connectionString;
+		}
+		catch (ArgumentException)
+		{
+			return false;
+		}
+
+		bool sharedCache = builder.TryGetValue("Cache", out object? cache) && cache is string cacheMode
+			&& cacheMode.Equals("Shared", StringComparison.OrdinalIgnoreCase);
+		string path = (builder.TryGetValue("Data Source", out object? source) || builder.TryGetValue("DataSource", out source)
+			|| builder.TryGetValue("Filename", out source)) && source is string text ? text : string.Empty;
+
+		if (path.Length == 0 || path.Equals(":memory:", StringComparison.OrdinalIgnoreCase))
+		{
+			return true;
+		}
+
+		// The URI form (file::memory:, or a named file:notes?mode=memory) is private unless the URI or the keyword shares its cache.
+		if (path.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+			&& (path.StartsWith("file::memory:", StringComparison.OrdinalIgnoreCase) || path.Contains("mode=memory", StringComparison.OrdinalIgnoreCase)))
+		{
+			return !sharedCache && !path.Contains("cache=shared", StringComparison.OrdinalIgnoreCase);
+		}
+
+		return builder.TryGetValue("Mode", out object? mode) && mode is string modeText
+			&& modeText.Equals("Memory", StringComparison.OrdinalIgnoreCase) && !sharedCache;
+	}
 
 	/// <inheritdoc/>
 	public override bool SupportsRightAndFullJoins => false;
@@ -243,6 +292,18 @@ public class SqliteDialect : SqlDialectDefinition
 	}
 
 	/// <inheritdoc/>
+	/// <remarks>SQLite has one writer at a time: a write transaction already excludes the others, so nothing is written.</remarks>
+	public override void WriteRowLock(SqlWriter writer, SqlRowLockPosition position) => ArgumentNullException.ThrowIfNull(writer);
+
+	/// <inheritdoc/>
+	/// <remarks>The text form Microsoft.Data.Sqlite stores a <see cref="DateTime"/> in, to the millisecond.</remarks>
+	public override void WriteUtcNow(SqlWriter writer)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("strftime('%Y-%m-%d %H:%M:%f', 'now')");
+	}
+
+	/// <inheritdoc/>
 	/// <remarks>
 	/// SQLite's <c>LIKE</c> ignores ASCII case, so it serves the case-insensitive tests only. The default collation is
 	/// binary, like <c>=</c>: the case-sensitive tests compare with <c>instr</c> and <c>substr</c> over the raw value.
@@ -262,5 +323,57 @@ public class SqliteDialect : SqlDialectDefinition
 			SqlLikeKind.EndsWith => writer.Write("(length(").Write(value).Write(") = 0 OR substr(").Write(operand).Write(", -length(").Write(value).Write(")) = ").Write(value).Write(')'),
 			_ => writer.Write("(instr(").Write(operand).Write(", ").Write(value).Write(") > 0)"),
 		};
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>The primary result code Microsoft.Data.Sqlite writes in its message: <c>SQLite Error 5: 'database is locked'.</c></remarks>
+	public override string? GetErrorCode(Common.DbException exception)
+	{
+		ArgumentNullException.ThrowIfNull(exception);
+		const string Prefix = "SQLite Error ";
+		string message = exception.Message;
+		if (!message.StartsWith(Prefix, StringComparison.Ordinal))
+		{
+			return null;
+		}
+
+		int end = Prefix.Length;
+		while (end < message.Length && char.IsAsciiDigit(message[end]))
+		{
+			end++;
+		}
+
+		return end > Prefix.Length ? message[Prefix.Length..end] : null;
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>SQLITE_BUSY (5) and SQLITE_LOCKED (6): another connection holds the database.</remarks>
+	public override bool IsTransient(Common.DbException exception) => GetErrorCode(exception) is "5" or "6";
+
+	/// <inheritdoc/>
+	/// <remarks>A busy or locked database refuses the statement before it changes anything.</remarks>
+	public override bool IsTransientWithoutEffect(Common.DbException exception) => GetErrorCode(exception) is "5" or "6";
+
+	/// <inheritdoc/>
+	/// <remarks>SQLite 3.24 and later: <c>INSERT … ON CONFLICT (key) DO UPDATE</c>; a column named alone is the existing row's,
+	/// <c>EXCLUDED</c> the new one's. One statement cannot hold two rows with one key.</remarks>
+	public override void WriteUpsert(SqlWriter writer, SqlUpsert upsert)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(upsert);
+		writer.Write("INSERT INTO ").Write(upsert.Table).Write(" (");
+		WriteList(writer, upsert.Columns, prefix: null);
+		writer.Write(") VALUES ");
+		WriteList(writer, upsert.Rows, prefix: null);
+		writer.Write(" ON CONFLICT (");
+		WriteList(writer, upsert.KeyColumns, prefix: null);
+		if (!upsert.Updates)
+		{
+			writer.Write(") DO NOTHING");
+			return;
+		}
+
+		writer.Write(") DO UPDATE SET ");
+		WriteUpdates(writer, upsert, target: null, newRow: "EXCLUDED.", oldRow: null);
 	}
 }
