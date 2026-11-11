@@ -27,6 +27,7 @@ using System.Handlers.Generated;
 using System.IO.Pipelines;
 using System.Net;
 using System.Optionals;
+using System.Results;
 using System.Rests;
 using System.Rests.RequestBuilders;
 using System.Text;
@@ -71,6 +72,7 @@ internal static class Program
 			await StageAsync("data-compiled", () => { ExerciseCompiledQueries(); return Task.CompletedTask; }).ConfigureAwait(false);
 			await StageAsync("aspnetcore", ExerciseAspNetCoreAsync).ConfigureAwait(false);
 			await StageAsync("handler-behaviors", ExerciseHandlerBehaviorsAsync).ConfigureAwait(false);
+			await StageAsync("idempotency-sqlite", ExerciseIdempotencySqliteAsync).ConfigureAwait(false);
 			await StageAsync("data-sqlite", ExerciseDataSqliteAsync).ConfigureAwait(false);
 			await StageAsync("events-sqlite", ExerciseEventStoreSqliteAsync).ConfigureAwait(false);
 
@@ -627,6 +629,56 @@ internal static class Program
 			context.Response.Body.Position = 0;
 			using StreamReader reader = new(context.Response.Body, Encoding.UTF8, leaveOpen: true);
 			return await reader.ReadToEndAsync().ConfigureAwait(false);
+		}
+	}
+
+	/// <summary>
+	/// An idempotent command on in-memory SQLite: the generated registration closes the idempotency and unit-of-work
+	/// behaviors, <c>DataIdempotencyStore</c> stores the response serialized with its source-generated
+	/// <c>JsonTypeInfo</c>, a second send with the key replays it, and the purge removes the entry once it expired.
+	/// </summary>
+	private static async Task ExerciseIdempotencySqliteAsync()
+	{
+		const string ConnectionString = "Data Source=aotprobe-idempotency;Mode=Memory;Cache=Shared";
+
+		await using SqliteConnection keepAlive = new(ConnectionString);
+		await keepAlive.OpenAsync().ConfigureAwait(false);
+		await using (SqliteCommand create = keepAlive.CreateCommand())
+		{
+			create.CommandText = IdempotencyTableScripts.GetCreateTableScript(SqlDialect.SQLite);
+			await create.ExecuteNonQueryAsync().ConfigureAwait(false);
+		}
+
+		DbProviders.RegisterIfNotExists("Microsoft.Data.Sqlite", SqliteFactory.Instance);
+		ProbeClock clock = new(new DateTimeOffset(2026, 11, 10, 12, 0, 0, TimeSpan.Zero));
+		ServiceCollection services = new();
+		services.AddSingleton<TimeProvider>(clock);
+		services.AddSingleton<ProbeCalls>();
+		services.AddXData(data => data.UseSqlite(ConnectionString));
+		services.AddXJsonSerializerOptions(options => options.SerializerOptions.TypeInfoResolverChain.Insert(0, ProbeIdempotencyJsonContext.Default));
+		services.AddXDataIdempotencyStore();
+		services.AddXMediator();
+		services.AddXAotProbeHandlers();
+		await using ServiceProvider provider = services.BuildServiceProvider();
+
+		Result<int> first = await SendAsync(new ProbeChargeRequest(21) { IdempotencyKey = "charge-1" }).ConfigureAwait(false);
+		Result<int> replay = await SendAsync(new ProbeChargeRequest(21) { IdempotencyKey = "charge-1" }).ConfigureAwait(false);
+		ProbeCalls calls = provider.GetRequiredService<ProbeCalls>();
+		Require(first.Value == 42 && replay.Value == 42 && replay.StatusCode == HttpStatusCode.Created, "idempotency: the replay returns the stored response");
+		Require(calls.Charges == 1, $"idempotency: the handler ran once ({calls.Charges})");
+
+		clock.Advance(TimeSpan.FromHours(25));
+		await using (AsyncServiceScope scope = provider.CreateAsyncScope())
+		{
+			int purged = await scope.ServiceProvider.GetRequiredService<IIdempotencyStore>().PurgeExpiredAsync(100, CancellationToken.None).ConfigureAwait(false);
+			Require(purged == 1, $"idempotency: the expired entry is purged ({purged})");
+		}
+
+		async Task<Result<int>> SendAsync(ProbeChargeRequest request)
+		{
+			await using AsyncServiceScope scope = provider.CreateAsyncScope();
+			return await scope.ServiceProvider.GetRequiredService<IMediator>()
+				.SendAsync<ProbeChargeRequest, Result<int>>(request).ConfigureAwait(false);
 		}
 	}
 
@@ -1296,10 +1348,15 @@ internal sealed class ProbeEnvironment : IWebHostEnvironment
 internal sealed class ProbeCalls
 {
 	private int _quotes;
+	private int _charges;
 
 	public int Quotes => _quotes;
 
+	public int Charges => _charges;
+
 	public void Quote() => Interlocked.Increment(ref _quotes);
+
+	public void Charge() => Interlocked.Increment(ref _charges);
 }
 
 /// <summary>An authenticated principal without roles; counts its reads, which only the authorization behaviors make.</summary>
@@ -1398,6 +1455,34 @@ internal sealed class ProbeCountPagedRecovery : IRequestHandlerException<ProbeCo
 	public ValueTask<int> HandleAsync(ProbeCountPagedRequest request, Exception exception, CancellationToken cancellationToken = default) =>
 		ValueTask.FromResult(-1);
 }
+
+/// <summary>An idempotent command whose stored response is a <see cref="Result{TValue}"/> of <see cref="int"/>.</summary>
+internal sealed record ProbeChargeRequest(int Amount) : IRequest<Result<int>>, IIdempotentRequest, IRequiresDataUnitOfWork
+{
+	public string IdempotencyKey { get; init; } = "";
+}
+
+internal sealed class ProbeChargeHandler(ProbeCalls calls) : IRequestHandler<ProbeChargeRequest, Result<int>>
+{
+	public ValueTask<Result<int>> HandleAsync(ProbeChargeRequest request, CancellationToken cancellationToken = default)
+	{
+		calls.Charge();
+		return ValueTask.FromResult(Result.Created(request.Amount * 2));
+	}
+}
+
+/// <summary>A clock the probe moves forward.</summary>
+internal sealed class ProbeClock(DateTimeOffset start) : TimeProvider
+{
+	private DateTimeOffset _now = start;
+
+	public override DateTimeOffset GetUtcNow() => _now;
+
+	public void Advance(TimeSpan by) => _now += by;
+}
+
+[JsonSerializable(typeof(Result<int>))]
+internal sealed partial class ProbeIdempotencyJsonContext : JsonSerializerContext;
 
 /// <summary>A data record with an optimistic concurrency version.</summary>
 [DataRecord]
