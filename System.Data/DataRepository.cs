@@ -1796,7 +1796,9 @@ public class DataRepository<TData>(
 	/// <summary>Sends the savepoint statements waiting, on their own, before a procedure (whose text cannot carry them).</summary>
 	private async ValueTask SendPendingBeforeProcedureAsync(DataCommand command, CancellationToken cancellationToken)
 	{
-		if (command.CommandType is CommandType.StoredProcedure && ConnectionScope is DataConnectionScope scope)
+		// Savepoint statements wait only inside a local transaction: otherwise the connection opens with the command, in its
+		// retry loop.
+		if (command.CommandType is CommandType.StoredProcedure && ConnectionScope is DataConnectionScope { HasPending: true } scope)
 		{
 			await scope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
 			await scope.SendPendingAsync(cancellationToken).ConfigureAwait(false);

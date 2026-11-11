@@ -165,6 +165,30 @@ public sealed class RetryTests
 		Assert.Equal(1, attempts);
 	}
 
+	[Fact] // outside a transaction no savepoint waits: a procedure's connection opens inside the retry loop
+	public async Task Procedure_WhoseConnectionFailsToOpen_IsRetried()
+	{
+		using var database = new SharedSqliteDatabase();
+		await CreateFlakesAsync(database);
+		var connection = new FailingOpenConnection(database.ConnectionString, failures: 1);
+		await using var scope = new DataConnectionScope(connection, new ProcedureDialect(),
+			new DataConnectionScopeOptions { Retry = { BaseDelay = TimeSpan.Zero } });
+		using var flakes = new DataRepository<Flake>(scope, Accessor);
+
+		DataCommandResult result = await flakes.ExecuteAsync(DataCommand.Procedure("INSERT INTO Flakes (Id, Name) VALUES (1, 'a')"));
+
+		Assert.Equal(1, result.RowsAffected);
+		Assert.Equal(2, connection.Opens);
+	}
+
+	/// <summary>SQLite under another dialect's name, so that a procedure is accepted; a <see cref="TransientFailure"/> may have run.</summary>
+	private sealed class ProcedureDialect : SqliteDialect
+	{
+		public override SqlDialect Dialect => SqlDialect.PostgreSql;
+
+		public override bool IsTransient(DbException exception) => exception is TransientFailure;
+	}
+
 	[Fact] // nothing was sent: the write runs again even after a failure that may have run a statement
 	public async Task Write_WhoseConnectionFailsToOpen_IsRetried()
 	{
@@ -645,13 +669,72 @@ public sealed class RetryTests
 
 		protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => _inner.BeginTransaction(isolationLevel);
 
-		protected override DbCommand CreateDbCommand() => _inner.CreateCommand();
+		protected override DbCommand CreateDbCommand() => new ProcedureAsTextCommand(_inner.CreateCommand());
 
 		protected override void Dispose(bool disposing)
 		{
 			if (disposing)
 			{
 				_inner.Dispose();
+			}
+
+			base.Dispose(disposing);
+		}
+	}
+
+	/// <summary>A SQLite command that runs a procedure's "name" as SQL text: SQLite has no procedures.</summary>
+	private sealed class ProcedureAsTextCommand(SqliteCommand inner) : DbCommand
+	{
+		[Diagnostics.CodeAnalysis.AllowNull]
+		public override string CommandText
+		{
+			get => inner.CommandText;
+			set => inner.CommandText = value;
+		}
+
+		public override int CommandTimeout
+		{
+			get => inner.CommandTimeout;
+			set => inner.CommandTimeout = value;
+		}
+
+		public override CommandType CommandType { get; set; } = CommandType.Text;
+
+		public override bool DesignTimeVisible { get; set; }
+
+		public override UpdateRowSource UpdatedRowSource { get; set; }
+
+		protected override DbConnection? DbConnection
+		{
+			get => inner.Connection;
+			set => inner.Connection = (SqliteConnection?)value;
+		}
+
+		protected override DbParameterCollection DbParameterCollection => inner.Parameters;
+
+		protected override DbTransaction? DbTransaction
+		{
+			get => inner.Transaction;
+			set => inner.Transaction = (SqliteTransaction?)value;
+		}
+
+		public override void Cancel() => inner.Cancel();
+
+		public override int ExecuteNonQuery() => inner.ExecuteNonQuery();
+
+		public override object? ExecuteScalar() => inner.ExecuteScalar();
+
+		public override void Prepare() => inner.Prepare();
+
+		protected override DbParameter CreateDbParameter() => inner.CreateParameter();
+
+		protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => inner.ExecuteReader(behavior);
+
+		protected override void Dispose(bool disposing)
+		{
+			if (disposing)
+			{
+				inner.Dispose();
 			}
 
 			base.Dispose(disposing);

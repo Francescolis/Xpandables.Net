@@ -408,6 +408,9 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		return batch;
 	}
 
+	/// <summary>Whether savepoint statements wait to be sent (only inside a local transaction, where the dialect defers them).</summary>
+	internal bool HasPending => _pending.Count > 0;
+
 	/// <summary>Sends the savepoint statements waiting, if any, on their own.</summary>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "Savepoint statements over validated names.")]
 	internal async ValueTask SendPendingAsync(CancellationToken cancellationToken)
