@@ -133,6 +133,7 @@ public sealed partial class EventStore<
 			.Take(1)
 			.Select(s => new SnapshotMark(s.StreamVersion, s.Sequence)));
 
+	// The latest snapshot of a snapshot type that does not store its stream version: by insertion order.
 	private static readonly CompiledDataQuery<TDataEventSnapshot, Guid, TDataEventSnapshot> LatestSnapshot =
 		DataQuery.Compile<TDataEventSnapshot, Guid, TDataEventSnapshot>(args => DataQuery.For<TDataEventSnapshot>()
 			.Where(e => e.OwnerId == args.Value && e.Status != DeletedStatus)
@@ -462,7 +463,7 @@ public sealed partial class EventStore<
 		CancellationToken cancellationToken = default)
 	{
 		TDataEventSnapshot? last = await _snapshotRepository
-			.QueryFirstOrDefaultAsync(LatestSnapshot.Bind(ownerId), cancellationToken)
+			.QueryFirstOrDefaultAsync((SnapshotsStoreTheirVersion ? LatestSnapshotByVersion : LatestSnapshot).Bind(ownerId), cancellationToken)
 			.ConfigureAwait(false);
 
 		return last is null ? null : ToEnvelope(last);

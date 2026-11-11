@@ -137,6 +137,21 @@ public sealed class SnapshotHardeningTests : IDisposable
 		Assert.Equal([0L, 2L, 3L], SnapshotVersions());
 	}
 
+	[Fact] // the snapshot reads and truncation restore, not the last one inserted
+	public async Task LatestSnapshot_IsTheNewestByStreamVersion()
+	{
+		Guid id = Guid.CreateVersion7();
+		await using ServiceProvider provider = Build(withMemento: true, json: AggregateStoreJsonContext.Default, frequency: 1);
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IEventStore store = scope.ServiceProvider.GetRequiredService<IEventStore>();
+
+		await store.AppendSnapshotAsync(new SnapshotEvent { OwnerId = id, StreamVersion = 5, BusinessVersion = 1, Memento = new CounterMemento(5) });
+		await store.AppendSnapshotAsync(new SnapshotEvent { OwnerId = id, StreamVersion = 2, BusinessVersion = 1, Memento = new CounterMemento(2) });
+
+		EnvelopeResult latest = Assert.NotNull(await store.GetLatestSnapshotAsync(id));
+		Assert.Equal(5L, latest.StreamVersion);
+	}
+
 	[Fact] // the prune runs under a savepoint of its own: its failure keeps the snapshot it follows
 	public async Task FailingPrune_IsLogged_AndKeepsTheSnapshot()
 	{

@@ -215,6 +215,22 @@ public sealed class PoisonedAccount : Domain.Aggregate, Domain.IAggregateFactory
 	}
 }
 
+/// <summary>An aggregate counting its deposits, snapshotted as a <see cref="CountMemento"/>.</summary>
+public sealed class CountedAccount : Domain.Aggregate, Domain.IAggregateFactory<CountedAccount>, IOriginator
+{
+	public CountedAccount() => On<IntegrationDeposited>(_ => Count++);
+
+	public int Count { get; private set; }
+
+	public static CountedAccount Create(Domain.CreateArgs args) => new();
+
+	public void Deposit(Guid id) => AppendEvent(new IntegrationDeposited { StreamId = id, Amount = 1m });
+
+	public IMemento Save() => new CountMemento(Count);
+
+	public void Restore(IMemento memento) => Count = ((CountMemento)memento).Count;
+}
+
 [JsonSerializable(typeof(IntegrationDeposited))]
 [JsonSerializable(typeof(IntegrationShipped))]
 [JsonSerializable(typeof(CountMemento))]

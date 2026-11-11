@@ -1,4 +1,5 @@
 ﻿using System.Data;
+using System.Data.Common;
 using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
 using System.Events.IntegrationTests.Support;
@@ -146,6 +147,87 @@ public abstract class EventsCycleTests(EventsFixture fixture)
 		IEventStore store = reader.ServiceProvider.GetRequiredService<IEventStore>();
 		Assert.Equal(1, await store.GetStreamVersionAsync(id));
 		Assert.Null(await store.GetLatestSnapshotAsync(id));
+	}
+
+	[Fact] // the cut-off is OFFSET/FETCH or LIMIT/OFFSET, the prune a DELETE with a compound predicate
+	public async Task PruneSnapshots_KeepsTheNewestByStreamVersion()
+	{
+		await using ServiceProvider provider = Fixture.CreateProvider();
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IEventStore store = scope.ServiceProvider.GetRequiredService<IEventStore>();
+		Guid id = Guid.CreateVersion7();
+		Guid other = Guid.CreateVersion7();
+		foreach (long version in new[] { 1L, 3L, 0L, 2L })
+		{
+			await store.AppendSnapshotAsync(new SnapshotEvent { OwnerId = id, StreamVersion = version, BusinessVersion = 1, Memento = new CountMemento((int)version) });
+		}
+
+		await store.AppendSnapshotAsync(new SnapshotEvent { OwnerId = other, StreamVersion = 0, BusinessVersion = 1, Memento = new CountMemento(0) });
+
+		await store.PruneSnapshotsAsync(id, keep: 2);
+
+		Assert.Equal(new long[] { 2, 3 }, await SnapshotVersionsAsync(id));
+		Assert.Equal(new long[] { 0 }, await SnapshotVersionsAsync(other));
+		Assert.Equal(3L, (await store.GetLatestSnapshotAsync(id))!.Value.StreamVersion);
+	}
+
+	[Fact] // the snapshot, then the prune under a savepoint of its own, in the append's transaction
+	public async Task SnapshottingAppend_PrunesToKeep_AndCommits()
+	{
+		await using ServiceProvider provider = Fixture.CreateProvider(configure: services =>
+		{
+			services.Configure<Domain.SnapshotOptions>(options =>
+			{
+				options.SnapshotFrequency = 1;
+				options.Keep = 1;
+			});
+			services.AddXDomainEventEnricher();
+			services.AddXPendingIntegrationEvents();
+			services.AddXEventPublisher();
+			services.AddXAggregateStore<CountedAccount>();
+		});
+		Guid id = Guid.CreateVersion7();
+		var account = new CountedAccount();
+		account.Deposit(id);
+		account.Deposit(id);
+		await using (AsyncServiceScope scope = provider.CreateAsyncScope())
+		{
+			await scope.ServiceProvider.GetRequiredService<Domain.IAggregateStore<CountedAccount>>().AppendAsync(account);
+		}
+
+		await using (AsyncServiceScope scope = provider.CreateAsyncScope())
+		{
+			Domain.IAggregateStore<CountedAccount> aggregates = scope.ServiceProvider.GetRequiredService<Domain.IAggregateStore<CountedAccount>>();
+			CountedAccount read = await aggregates.ReadAsync(id);
+			read.Deposit(id);
+			await aggregates.AppendAsync(read);
+		}
+
+		Assert.Equal(new long[] { 2 }, await SnapshotVersionsAsync(id));
+		await using AsyncServiceScope reader = provider.CreateAsyncScope();
+		Assert.Equal(2, await reader.ServiceProvider.GetRequiredService<IEventStore>().GetStreamVersionAsync(id));
+		Assert.Equal(3, (await reader.ServiceProvider.GetRequiredService<Domain.IAggregateStore<CountedAccount>>().ReadAsync(id)).Count);
+	}
+
+	// The stream versions of the owner's snapshot rows, read directly.
+	private async Task<long[]> SnapshotVersionsAsync(Guid ownerId)
+	{
+		await using DbDataSource source = Fixture.OpenDataSource();
+		await using DbCommand command = source.CreateCommand(Fixture.DatabaseDialect == SqlDialect.SqlServer
+			? "SELECT [StreamVersion] FROM [Event].[EventSnapshot] WHERE [OwnerId] = @owner ORDER BY [StreamVersion]"
+			: """SELECT "StreamVersion" FROM "Event"."EventSnapshot" WHERE "OwnerId" = @owner ORDER BY "StreamVersion" """);
+		DbParameter owner = command.CreateParameter();
+		owner.ParameterName = "@owner";
+		owner.Value = ownerId;
+		command.Parameters.Add(owner);
+		List<long> versions = [];
+		await using DbDataReader reader = await command.ExecuteReaderAsync();
+		while (await reader.ReadAsync())
+		{
+			versions.Add(reader.GetInt64(0));
+		}
+
+		return [.. versions];
 	}
 
 	protected static IntegrationDeposited Deposit(Guid id, decimal amount) => new() { StreamId = id, Amount = amount };

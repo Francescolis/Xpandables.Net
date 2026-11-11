@@ -48,7 +48,9 @@ internal static partial class Savepoints
 	/// <remarks>When the database rolled the whole transaction back (a SQL Server snapshot conflict, or a constraint
 	/// violation under <c>XACT_ABORT</c>), the savepoint cannot be rolled back: a lost race (see <see cref="LostRace"/>)
 	/// is then returned with <see cref="InsertFailure.TransactionAborted"/>, and any other failure is rethrown as is (the
-	/// rollback's failure is logged), so a retry still recognises it.</remarks>
+	/// rollback's failure is logged), so a retry still recognises it. On PostgreSQL inside an ambient System.Transactions
+	/// transaction, which takes no savepoint, a lost race ends the transaction: it is returned with
+	/// <see cref="InsertFailure.TransactionAborted"/> too.</remarks>
 	/// <param name="unitOfWork">The unit of work whose transaction, if any, the insert runs in.</param>
 	/// <param name="logger">Logs a savepoint that cannot be rolled back.</param>
 	/// <param name="repository">The repository to insert with.</param>
@@ -106,7 +108,8 @@ internal static partial class Savepoints
 	/// whether the work ran under a savepoint.</param>
 	/// <param name="isAborted">When the savepoint cannot be rolled back (the database ended the whole transaction with
 	/// the failure): whether the failure is returned, as aborted; otherwise the rollback's failure is logged and the
-	/// work's own failure rethrown as is, so a retry still recognises it.</param>
+	/// work's own failure rethrown as is, so a retry still recognises it. On PostgreSQL inside an ambient transaction
+	/// (no savepoint), whether the undone failure is returned as aborted.</param>
 	/// <param name="cancellationToken">The token to observe.</param>
 	/// <returns>The undone failure, or <see langword="null"/> when the work succeeded.</returns>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -128,7 +131,12 @@ internal static partial class Savepoints
 			}
 			catch (Exception exception) when (isUndone(exception, false))
 			{
-				return new SavepointFailure(exception, TransactionAborted: false);
+				// PostgreSQL ends a transaction at its first error: in an ambient System.Transactions transaction, which
+				// takes no savepoint, nothing can be read in it after the failure.
+				bool aborted = isAborted(exception)
+					&& unitOfWork.ConnectionScope.HasActiveTransaction
+					&& unitOfWork.ConnectionScope.Definition.Dialect == SqlDialect.PostgreSql;
+				return new SavepointFailure(exception, aborted);
 			}
 		}
 

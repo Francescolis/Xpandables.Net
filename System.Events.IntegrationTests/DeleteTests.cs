@@ -17,6 +17,7 @@
 using System.Data;
 using System.Events.DomainEvents;
 using System.Events.IntegrationTests.Support;
+using System.Transactions;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -123,6 +124,44 @@ public abstract class DeleteTests(EventsFixture fixture)
 			DeleteAsync(deleting, id, hardDelete: true, expectedVersion: -1));
 
 		Assert.Equal(-1L, conflict.ExpectedVersion);
+	}
+
+	// An ambient transaction takes no savepoint, and PostgreSQL ends it at the unique violation: the lost race is still
+	// the concurrency exception, not the error of a re-read in an aborted transaction.
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task LostRace_InsideATransactionScope_ThrowsTheConcurrencyException(bool delete)
+	{
+		var hook = new CommandHook();
+		await using ServiceProvider racing = Fixture.CreateProvider(
+			configure: services => services.AddSingleton(hook),
+			configureData: data => data.AddInterceptor<HookInterceptor>());
+		await using ServiceProvider other = Fixture.CreateProvider();
+		Guid id = Guid.CreateVersion7();
+		await EventsFixture.AppendAsync(other, id, expectedVersion: -1, count: 2);
+
+		// Just before the write of version 2, another connection, outside the ambient transaction, appends it.
+		hook.Once(context => CommandHook.IsInsertInto(context, "EventDomain"), async () =>
+		{
+			using var suppressed = new TransactionScope(TransactionScopeOption.Suppress, TransactionScopeAsyncFlowOption.Enabled);
+			await EventsFixture.AppendAsync(other, id, expectedVersion: 1, count: 1);
+		});
+
+		// READ COMMITTED: under the default SERIALIZABLE, the head read would block the other connection's append.
+		using (new TransactionScope(
+			TransactionScopeOption.Required,
+			new TransactionOptions { IsolationLevel = System.Transactions.IsolationLevel.ReadCommitted },
+			TransactionScopeAsyncFlowOption.Enabled))
+		{
+			EventStreamConcurrencyException conflict = await Assert.ThrowsAsync<EventStreamConcurrencyException>(() => delete
+				? DeleteAsync(racing, id, hardDelete: false, expectedVersion: 1)
+				: EventsFixture.AppendAsync(racing, id, expectedVersion: 1));
+			Assert.Equal(1L, conflict.ExpectedVersion);
+		}
+
+		await using AsyncServiceScope reader = other.CreateAsyncScope();
+		Assert.Equal(2, await reader.ServiceProvider.GetRequiredService<IEventStore>().GetStreamVersionAsync(id));
 	}
 
 	protected static async Task DeleteAsync(ServiceProvider provider, Guid id, bool hardDelete, long? expectedVersion)
