@@ -208,14 +208,15 @@ public class DataRepository<TData>(
 				batch.BatchCommands.Add(command);
 			}
 
-			var observations = new CommandObservation[reads.Length];
-			for (int index = 0; index < reads.Length; index++)
-			{
-				observations[index] = await StartObservingAsync(reads[index].Context, cancellationToken).ConfigureAwait(false);
-			}
-
+			// An observation that fails to start ends itself; the ones started before it end in the catch.
+			var observations = new CommandObservation?[reads.Length];
 			try
 			{
+				for (int index = 0; index < reads.Length; index++)
+				{
+					observations[index] = await StartObservingAsync(reads[index].Context, cancellationToken).ConfigureAwait(false);
+				}
+
 				await scope.SendPendingAsync(cancellationToken).ConfigureAwait(false);
 				DbDataReader reader = await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
 				await using (reader.ConfigureAwait(false))
@@ -228,15 +229,18 @@ public class DataRepository<TData>(
 						}
 
 						await reads[index].ReadAsync(reader, cancellationToken).ConfigureAwait(false);
-						await observations[index].SucceedAsync(rowsAffected: null, cancellationToken).ConfigureAwait(false);
+						await observations[index]!.SucceedAsync(rowsAffected: null, cancellationToken).ConfigureAwait(false);
 					}
 				}
 			}
 			catch (Exception exception)
 			{
-				foreach (CommandObservation observation in observations)
+				foreach (CommandObservation? observation in observations)
 				{
-					await observation.FailAsync(exception).ConfigureAwait(false);
+					if (observation is not null)
+					{
+						await observation.FailAsync(exception).ConfigureAwait(false);
+					}
 				}
 
 				throw;
@@ -261,9 +265,9 @@ public class DataRepository<TData>(
 	private sealed class QueryRead<TQueryData, TResult> : QueryRead
 		where TQueryData : class
 	{
-		private readonly DataRepository<TData> _owner;
 		private static readonly string? _queryCollectionName = DataTelemetry.CollectionOf(typeof(TQueryData));
 
+		private readonly DataRepository<TData> _owner;
 		private readonly IDataQuery<TQueryData, TResult> _query;
 		private readonly List<TResult> _rows = [];
 

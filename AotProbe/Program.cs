@@ -987,7 +987,7 @@ internal static class Program
 
 		// One span and one duration point per command, tagged with the OpenTelemetry database attributes.
 		Require(activities > 0 && activities == measurements, $"Xpandables.Data telemetry ({activities} activities, {measurements} measurements)");
-		Require(systemName == "sqlite" && operationName is "SELECT" or "INSERT" or "UPDATE" or "DELETE" or "MERGE" or "EXECUTE", $"Xpandables.Data tags ({systemName}, {operationName})");
+		Require(systemName == "sqlite" && operationName is "SELECT" or "INSERT" or "UPDATE" or "DELETE" or "MERGE", $"Xpandables.Data tags ({systemName}, {operationName})");
 	}
 
 	private static void Require(bool condition, string what)
