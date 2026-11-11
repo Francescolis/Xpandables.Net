@@ -199,6 +199,26 @@ public sealed class RowLockAndDatabaseTimeTests
 		Assert.Equal([start.AddMilliseconds(250), start.AddSeconds(1)], read.Select(lease => lease.Until));
 	}
 
+	[Fact] // SQLite writes a small REAL as exponent text (1.0e-05), which is no date modifier: the result would be NULL
+	public async Task Sqlite_DateAdd_OfAFractionBelowAMillisecond_KeepsTheDate()
+	{
+		await using SqliteDb db = await LeasesAsync();
+		DataRepository<LockedLease> leases = db.Repository<LockedLease>();
+		var start = new DateTime(2000, 1, 1, 0, 0, 0, 500, DateTimeKind.Utc);
+		await leases.InsertAsync(new LockedLease { Id = 1, Until = start });
+		await leases.InsertAsync(new LockedLease { Id = 2, Until = start });
+
+		await leases.UpdateAsync(
+			DataQuery.For<LockedLease>().Where(lease => lease.Id == 1).Build(),
+			DataUpdater.For<LockedLease>().SetProperty(lease => lease.Until, lease => lease.Until.AddMilliseconds(0.01)));
+		await leases.UpdateAsync(
+			DataQuery.For<LockedLease>().Where(lease => lease.Id == 2).Build(),
+			DataUpdater.For<LockedLease>().SetProperty(lease => lease.Until, lease => lease.Until.AddSeconds(0.00001)));
+
+		List<LockedLease> read = await leases.QueryAsync(DataQuery.For<LockedLease>().OrderBy(lease => lease.Id).Build()).ToListAsync();
+		Assert.Equal([start, start], read.Select(lease => lease.Until));
+	}
+
 	[Fact]
 	public void UtcNow_CalledDirectly_Throws() => Assert.Throws<InvalidOperationException>(() => DataFunctions.UtcNow());
 
