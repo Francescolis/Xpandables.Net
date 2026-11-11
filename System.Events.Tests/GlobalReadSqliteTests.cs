@@ -136,7 +136,8 @@ public sealed class GlobalReadSqliteTests : IDisposable
 			List<EnvelopeResult> all = await SqliteEventsDatabase.ReadAllAsync(provider, new ReadAllStreamsRequest());
 
 			Assert.Equal([kept], all.Select(envelope => envelope.StreamId!.Value));
-			Assert.Equal(2L, await ExecuteAsync(
+			// The two events and the soft delete's tombstone, all in the attached database.
+			Assert.Equal(3L, await ExecuteAsync(
 				$"Data Source={attached};Pooling=False", "SELECT COUNT(*) FROM \"EventDomain\" WHERE \"Status\" = 'DELETED'"));
 			Assert.Equal(0L, await ExecuteAsync(main, "SELECT COUNT(*) FROM \"EventDomain\""));
 		}

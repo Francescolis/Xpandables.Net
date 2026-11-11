@@ -39,7 +39,7 @@ namespace System.Events.Data;
 /// This class is not thread-safe; concurrent usage should be managed externally if required.
 /// </para>
 /// </remarks>
-public sealed class EventStore<
+public sealed partial class EventStore<
 	TDataEventDomain,
 	TDataEventSnapshot> : IEventStore
 	where TDataEventDomain : class, IDataEventDomain
@@ -218,30 +218,7 @@ public sealed class EventStore<
 		if (await SavepointInsert.TryInsertAsync(_unitOfWork, _domainRepository, entities, "2601", cancellationToken).ConfigureAwait(false)
 			is { } failure)
 		{
-			// A lost race: another writer appended since the version was read, and the unique (StreamId, StreamVersion)
-			// index refused this batch. Any other failure is rethrown as it is. The database already rolled back the whole
-			// transaction: the version cannot be read any more.
-			if (failure.TransactionAborted)
-			{
-				throw new EventStreamConcurrencyException(request.StreamId, request.ExpectedVersion ?? current, actualVersion: null, failure.Exception);
-			}
-
-			long actual = await GetStreamVersionCoreAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
-
-			if (actual != current)
-			{
-				throw new EventStreamConcurrencyException(request.StreamId, request.ExpectedVersion ?? current, actual, failure.Exception);
-			}
-
-			// A re-read sees the winner, except under a snapshot or while the winner still holds SQLite's write lock (see
-			// LostRace): then the error itself says the version moved, to a version the re-read cannot show.
-			if ((LostRace.ReadsASnapshot(_unitOfWork) || LostRace.IsBusy(failure.Exception))
-				&& LostRace.IsReportedBy(failure.Exception, "2601"))
-			{
-				throw new EventStreamConcurrencyException(request.StreamId, request.ExpectedVersion ?? current, actualVersion: null, failure.Exception);
-			}
-
-			ExceptionDispatchInfo.Throw(failure.Exception);
+			await ThrowLostRaceAsync(request.StreamId, request.ExpectedVersion ?? current, current, failure, cancellationToken).ConfigureAwait(false);
 		}
 
 		Guid[] guids = [.. entities.ConvertAll(e => e.KeyId)];
@@ -265,52 +242,169 @@ public sealed class EventStore<
 		DeleteStreamRequest request,
 		CancellationToken cancellationToken = default)
 	{
-		DataQuery<TDataEventDomain, TDataEventDomain> query = DataQuery
-			.For<TDataEventDomain>()
-			.Where(e => e.StreamId == request.StreamId)
-			.Build();
-
-		if (request.HardDelete)
+		// One transaction, the store's own when none is active: the delete is all or nothing.
+		IDataTransaction transaction = await _unitOfWork.BeginTransactionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+		await using (transaction.ConfigureAwait(false))
 		{
-			await _domainRepository
-				.DeleteAsync(query, cancellationToken)
-				.ConfigureAwait(false);
+			try
+			{
+				if (request.HardDelete)
+				{
+					await HardDeleteAsync(request, cancellationToken).ConfigureAwait(false);
+				}
+				else
+				{
+					await SoftDeleteAsync(request, cancellationToken).ConfigureAwait(false);
+				}
 
-			// A snapshot left behind would restore the deleted aggregate.
-			DataQuery<TDataEventSnapshot, TDataEventSnapshot> snapshots = DataQuery
-				.For<TDataEventSnapshot>()
-				.Where(e => e.OwnerId == request.StreamId)
-				.Build();
-			await _snapshotRepository
-				.DeleteAsync(snapshots, cancellationToken)
-				.ConfigureAwait(false);
-		}
-		else
-		{
-			DateTime now = UtcNow;
-			DataUpdater<TDataEventDomain> updater = DataUpdater
-				.For<TDataEventDomain>()
-				.SetProperty(e => e.Status, DeletedStatus)
-				.SetProperty(e => e.DeletedOn, now);
-
-			await _domainRepository
-				.UpdateAsync(query, updater, cancellationToken)
-				.ConfigureAwait(false);
-
-			// A visible snapshot would restore the deleted aggregate.
-			DataQuery<TDataEventSnapshot, TDataEventSnapshot> snapshots = DataQuery
-				.For<TDataEventSnapshot>()
-				.Where(e => e.OwnerId == request.StreamId)
-				.Build();
-			DataUpdater<TDataEventSnapshot> hideSnapshots = DataUpdater
-				.For<TDataEventSnapshot>()
-				.SetProperty(e => e.Status, DeletedStatus)
-				.SetProperty(e => e.DeletedOn, now);
-			await _snapshotRepository
-				.UpdateAsync(snapshots, hideSnapshots, cancellationToken)
-				.ConfigureAwait(false);
+				await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+			}
+			catch
+			{
+				await RollbackKeepingTheFailureAsync(transaction).ConfigureAwait(false);
+				throw;
+			}
 		}
 	}
+
+	private async Task HardDeleteAsync(DeleteStreamRequest request, CancellationToken cancellationToken)
+	{
+		if (request.ExpectedVersion is { } expected)
+		{
+			long current = await GetStreamVersionCoreAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
+			if (current != expected)
+			{
+				throw new EventStreamConcurrencyException(request.StreamId, expected, current);
+			}
+		}
+
+		await _domainRepository
+			.DeleteAsync(DataQuery.For<TDataEventDomain>().Where(e => e.StreamId == request.StreamId).Build(), cancellationToken)
+			.ConfigureAwait(false);
+
+		// A snapshot left behind would restore the deleted aggregate.
+		await _snapshotRepository
+			.DeleteAsync(DataQuery.For<TDataEventSnapshot>().Where(e => e.OwnerId == request.StreamId).Build(), cancellationToken)
+			.ConfigureAwait(false);
+	}
+
+	private async Task SoftDeleteAsync(DeleteStreamRequest request, CancellationToken cancellationToken)
+	{
+		StreamHead? head = await HeadAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
+		long current = head?.Version ?? -1;
+		if (request.ExpectedVersion is { } expected && expected != current)
+		{
+			throw new EventStreamConcurrencyException(request.StreamId, expected, current);
+		}
+
+		// Nothing to delete, or a tombstone already.
+		if (head is null || head.Status == DeletedStatus)
+		{
+			return;
+		}
+
+		// The tombstone takes the next version through the unique (StreamId, StreamVersion) index, as an append does.
+		DateTime now = UtcNow;
+		if (await SavepointInsert.TryInsertAsync(_unitOfWork, token => InsertTombstoneAsync(request.StreamId, current, now, token), "2601", cancellationToken)
+			.ConfigureAwait(false) is { } failure)
+		{
+			await ThrowLostRaceAsync(request.StreamId, request.ExpectedVersion ?? current, current, failure, cancellationToken).ConfigureAwait(false);
+		}
+
+		await _domainRepository
+			.UpdateAsync(
+				DataQuery.For<TDataEventDomain>().Where(e => e.StreamId == request.StreamId && e.Status != DeletedStatus).Build(),
+				DataUpdater.For<TDataEventDomain>().SetProperty(e => e.Status, DeletedStatus).SetProperty(e => e.DeletedOn, now),
+				cancellationToken)
+			.ConfigureAwait(false);
+
+		// A visible snapshot would restore the deleted aggregate.
+		await _snapshotRepository
+			.UpdateAsync(
+				DataQuery.For<TDataEventSnapshot>().Where(e => e.OwnerId == request.StreamId).Build(),
+				DataUpdater.For<TDataEventSnapshot>().SetProperty(e => e.Status, DeletedStatus).SetProperty(e => e.DeletedOn, now),
+				cancellationToken)
+			.ConfigureAwait(false);
+	}
+
+	// The name of a soft delete's tombstone row (never read: its status is DELETED).
+	private const string TombstoneName = "$StreamDeleted";
+
+	private async Task InsertTombstoneAsync(Guid streamId, long head, DateTime now, CancellationToken cancellationToken)
+	{
+		int inserted = await _domainRepository.ExecuteAsync(
+			Table.Tombstone,
+			[
+				new SqlParameter { Name = "tombstone_key", Value = Guid.CreateVersion7() },
+				new SqlParameter { Name = "tombstone_version", Value = head + 1 },
+				new SqlParameter { Name = "tombstone_status", Value = DeletedStatus },
+				new SqlParameter { Name = "tombstone_name", Value = TombstoneName },
+				new SqlParameter { Name = "tombstone_data", Value = "{}" },
+				new SqlParameter { Name = "tombstone_created", Value = now },
+				new SqlParameter { Name = "tombstone_deleted", Value = now },
+				new SqlParameter { Name = "tombstone_stream", Value = streamId },
+				new SqlParameter { Name = "tombstone_head", Value = head },
+			],
+			cancellationToken).ConfigureAwait(false);
+
+		// The head row went away since it was read (a hard delete).
+		if (inserted != 1)
+		{
+			throw new EventStreamConcurrencyException(streamId, head, actualVersion: null);
+		}
+	}
+
+	// A refused insert of a stream's next version: a lost race is the concurrency exception, anything else is rethrown as
+	// it is. Never returns.
+	private async Task ThrowLostRaceAsync(Guid streamId, long expected, long current, InsertFailure failure, CancellationToken cancellationToken)
+	{
+		// The database already rolled back the whole transaction: the version cannot be read any more.
+		if (failure.TransactionAborted)
+		{
+			throw new EventStreamConcurrencyException(streamId, expected, actualVersion: null, failure.Exception);
+		}
+
+		long actual = await GetStreamVersionCoreAsync(streamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
+		if (actual != current)
+		{
+			throw new EventStreamConcurrencyException(streamId, expected, actual, failure.Exception);
+		}
+
+		// A re-read sees the winner, except under a snapshot or while the winner still holds SQLite's write lock (see
+		// LostRace): then the error itself says the version moved, to a version the re-read cannot show.
+		if ((LostRace.ReadsASnapshot(_unitOfWork) || LostRace.IsBusy(failure.Exception))
+			&& LostRace.IsReportedBy(failure.Exception, "2601"))
+		{
+			throw new EventStreamConcurrencyException(streamId, expected, actualVersion: null, failure.Exception);
+		}
+
+		ExceptionDispatchInfo.Throw(failure.Exception);
+	}
+
+	// A cancelled delete must still roll back; a failing rollback must not hide the failure that caused it.
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "The original failure is rethrown by the caller; a failing rollback must not hide it.")]
+	private async Task RollbackKeepingTheFailureAsync(IDataTransaction transaction)
+	{
+		// A commit whose outcome is unknown (DataCommitOutcomeUnknownException) completed the transaction: nothing is rolled
+		// back after it.
+		if (transaction.IsCompleted)
+		{
+			return;
+		}
+
+		try
+		{
+			await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+		}
+		catch (Exception rollbackFailure)
+		{
+			LogRollbackFailed(_logger, rollbackFailure);
+		}
+	}
+
+	[LoggerMessage(Level = LogLevel.Error, Message = "Rolling back a failed stream delete failed; the delete's own failure is rethrown")]
+	private static partial void LogRollbackFailed(ILogger logger, Exception exception);
 
 	/// <inheritdoc/>
 	public async Task<EnvelopeResult?> GetLatestSnapshotAsync(

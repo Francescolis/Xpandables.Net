@@ -46,13 +46,29 @@ internal static class SavepointInsert
 	/// <see cref="LostRace.IsReportedBy"/>).</param>
 	/// <param name="cancellationToken">The token to observe.</param>
 	/// <returns>The refused insert, or <see langword="null"/> when it succeeded.</returns>
-	public static async Task<InsertFailure?> TryInsertAsync<TEntity>(
+	public static Task<InsertFailure?> TryInsertAsync<TEntity>(
 		IDataUnitOfWork unitOfWork,
 		IDataRepository<TEntity> repository,
 		IReadOnlyList<TEntity> entities,
 		string sqlServerUniqueError,
 		CancellationToken cancellationToken)
-		where TEntity : class
+		where TEntity : class =>
+		TryInsertAsync(unitOfWork, token => repository.InsertAsync(entities, token), sqlServerUniqueError, cancellationToken);
+
+	/// <summary>
+	/// Runs <paramref name="insert"/> as <see cref="TryInsertAsync{TEntity}"/> runs an insert: under a savepoint inside an
+	/// active transaction, returning the refused insert instead of throwing it.
+	/// </summary>
+	/// <param name="unitOfWork">The unit of work whose transaction, if any, the insert runs in.</param>
+	/// <param name="insert">The insert.</param>
+	/// <param name="sqlServerUniqueError">The SQL Server error the contested key raises.</param>
+	/// <param name="cancellationToken">The token to observe.</param>
+	/// <returns>The refused insert, or <see langword="null"/> when it succeeded.</returns>
+	public static async Task<InsertFailure?> TryInsertAsync(
+		IDataUnitOfWork unitOfWork,
+		Func<CancellationToken, Task> insert,
+		string sqlServerUniqueError,
+		CancellationToken cancellationToken)
 	{
 		// A savepoint needs a local transaction: outside one — no transaction, or an ambient System.Transactions one — the
 		// insert runs as is.
@@ -60,7 +76,7 @@ internal static class SavepointInsert
 		{
 			try
 			{
-				await repository.InsertAsync(entities, cancellationToken).ConfigureAwait(false);
+				await insert(cancellationToken).ConfigureAwait(false);
 				return null;
 			}
 			catch (DbException exception)
@@ -76,7 +92,7 @@ internal static class SavepointInsert
 		{
 			try
 			{
-				await repository.InsertAsync(entities, cancellationToken).ConfigureAwait(false);
+				await insert(cancellationToken).ConfigureAwait(false);
 				await savepoint.CommitAsync(cancellationToken).ConfigureAwait(false);
 				return null;
 			}

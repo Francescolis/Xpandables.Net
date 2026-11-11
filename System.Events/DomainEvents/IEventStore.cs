@@ -84,9 +84,11 @@ public interface IEventStore
 	/// <summary>
 	/// Asynchronously deletes a stream as specified by the request parameters.
 	/// </summary>
-	/// <remarks>A soft delete hides the stream and its snapshots from reads and keeps the stream's id taken, like a
-	/// tombstone: a later append throws <see cref="EventStreamDeletedException"/>. A hard delete removes its events and its
-	/// snapshots, and frees the id.</remarks>
+	/// <remarks>Both deletes run in one transaction, the store's own when none is active. A soft delete appends a tombstone
+	/// at the stream's next version (as an append, so a concurrent append makes one of them fail with
+	/// <see cref="EventStreamConcurrencyException"/>), then hides the earlier events and the snapshots; the stream's id stays
+	/// taken: a later append throws <see cref="EventStreamDeletedException"/>. A hard delete removes the events and the
+	/// snapshots, and frees the id. <see cref="DeleteStreamRequest.ExpectedVersion"/> is checked by both.</remarks>
 	/// <param name="request">The request containing the details of the stream to delete. Cannot be null.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the delete operation.</param>
 	/// <returns>A task that represents the asynchronous delete operation.</returns>

@@ -60,10 +60,12 @@ public sealed class EventsEdgeCaseTests : IDisposable
 		await events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = -1 });
 		DataEventDomain appended = await SingleAsync<DataEventDomain>(scope, e => e.StreamId == id);
 		await events.DeleteStreamAsync(new DeleteStreamRequest { StreamId = id, HardDelete = false });
-		DataEventDomain deleted = await SingleAsync<DataEventDomain>(scope, e => e.StreamId == id);
+		DataEventDomain deleted = await SingleAsync<DataEventDomain>(scope, e => e.StreamId == id && e.StreamVersion == 0);
+		DataEventDomain tombstone = await SingleAsync<DataEventDomain>(scope, e => e.StreamId == id && e.StreamVersion == 1);
 
 		Assert.Equal(Now.UtcDateTime, appended.CreatedOn);
 		Assert.Equal(Now.UtcDateTime, deleted.DeletedOn);
+		Assert.Equal((Now.UtcDateTime, (DateTime?)Now.UtcDateTime), (tombstone.CreatedOn, tombstone.DeletedOn));
 	}
 
 	[Fact] // a stored time is UTC: OccurredOn is the stored instant whatever the host's time zone

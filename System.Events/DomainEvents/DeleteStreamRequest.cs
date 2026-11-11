@@ -40,4 +40,12 @@ public readonly record struct DeleteStreamRequest
     /// Gets a value indicating whether to perform a hard delete (true) or a soft delete (false).
     /// </summary>
     public readonly required bool HardDelete { get; init; } = false;
+
+    /// <summary>
+    /// Gets the version the stream must be at for the delete to happen; <see langword="null"/> deletes whatever it holds.
+    /// </summary>
+    /// <remarks>A stale version throws <see cref="EventStreamConcurrencyException"/>. A soft delete takes the next version
+    /// for its tombstone through the unique <c>(StreamId, StreamVersion)</c> index, as an append does: of a soft delete and
+    /// a concurrent append, one fails.</remarks>
+    public readonly long? ExpectedVersion { get; init; }
 }

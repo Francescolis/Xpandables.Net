@@ -817,6 +817,25 @@ internal static class Program
 		}
 
 		await subscription.DisposeAsync().ConfigureAwait(false);
+
+		// A soft delete at the expected version leaves a tombstone: the stream refuses appends.
+		await events.DeleteStreamAsync(new System.Events.DomainEvents.DeleteStreamRequest { StreamId = id, HardDelete = false, ExpectedVersion = 1 })
+			.ConfigureAwait(false);
+		bool refused = false;
+		try
+		{
+			await events.AppendToStreamAsync(new System.Events.DomainEvents.AppendRequest
+			{
+				StreamId = id,
+				Events = [new ProbeDeposited { StreamId = id, Amount = 3m }],
+			}).ConfigureAwait(false);
+		}
+		catch (System.Events.DomainEvents.EventStreamDeletedException)
+		{
+			refused = true;
+		}
+
+		Require(refused, "a soft-deleted stream refuses appends");
 	}
 
 	private static async Task ExerciseDataSqliteAsync()

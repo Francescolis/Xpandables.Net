@@ -328,9 +328,11 @@ await using IAsyncDisposable subscription = store.SubscribeToStream(new Subscrib
     OnEvent = @event => { ProcessEvent(@event); return ValueTask.CompletedTask; },
 }, ct);
 
-// Delete: a soft delete hides the stream and keeps its id taken (a tombstone: appending to it throws
-// EventStreamDeletedException); a hard delete removes its events and its snapshots, and frees the id.
-await store.DeleteStreamAsync(new DeleteStreamRequest { StreamId = streamId, HardDelete = false }, ct);
+// Delete, in one transaction (the store's own when none is active). A soft delete appends a tombstone at the next
+// version (a concurrent append makes one of them fail) and hides the stream: its id stays taken (appending throws
+// EventStreamDeletedException). A hard delete removes its events and its snapshots, and frees the id.
+// ExpectedVersion (optional) is checked by both.
+await store.DeleteStreamAsync(new DeleteStreamRequest { StreamId = streamId, HardDelete = false, ExpectedVersion = version }, ct);
 
 // Truncate: removes the events before a version, for good (typically once a snapshot covers them)
 await store.TruncateStreamAsync(new TruncateStreamRequest { StreamId = streamId, TruncateBeforeVersion = 100 }, ct);
@@ -364,7 +366,7 @@ catch (EventStreamConcurrencyException)
 ```
 
 **Reads.** Soft-deleted events and snapshots are invisible to every read, version query and subscription: a
-soft-deleted stream reports version `-1` and `StreamExistsAsync` false. `ReadStreamRequest.MaxCount` and
+soft-deleted stream reports version `-1` and `StreamExistsAsync` false. A soft delete's tombstone row (`$StreamDeleted`) is never returned. `ReadStreamRequest.MaxCount` and
 `ReadAllStreamsRequest.MaxCount` read everything when 0 or less. Truncating a soft-deleted or missing stream does
 nothing.
 

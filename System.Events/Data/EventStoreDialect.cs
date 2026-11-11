@@ -153,7 +153,8 @@ internal sealed class SqliteEventStoreDialect : IEventStoreDialect
 }
 
 /// <summary>
-/// The quoted names of an event record's table for one database, from the record's generated metadata.
+/// The quoted names of an event record's table for one database, from the record's generated metadata, and the soft
+/// delete's tombstone statement.
 /// </summary>
 /// <remarks>Quoted and qualified by the definition the database is written with (<see cref="IDataConnectionScope.Definition"/>),
 /// as its repositories write them: on SQLite the bare table name, or the schema as an attached database with
@@ -163,19 +164,42 @@ internal sealed class SqliteEventStoreDialect : IEventStoreDialect
 /// <param name="CommitToken">The commit-token column (not mapped by the record).</param>
 /// <param name="Sequence">The sequence column.</param>
 /// <param name="Status">The status column.</param>
-internal sealed record EventTable(string Table, string Columns, string CommitToken, string Sequence, string Status)
+/// <param name="Tombstone">The INSERT of a tombstone: a copy of the stream's head row (so that every column of a custom
+/// record is filled) at the next version, under a new key, with the deleted status, an empty payload and the deletion
+/// time.</param>
+internal sealed record EventTable(string Table, string Columns, string CommitToken, string Sequence, string Status, string Tombstone)
 {
 	public static EventTable Of(DataRecordMetadata metadata, SqlDialectDefinition sql)
 	{
 		string Column(string property) =>
 			sql.QuoteIdentifier(metadata.Columns.First(column => column.PropertyName == property).ColumnName);
 
+		string table = sql.QualifyTable(metadata.Schema, metadata.Table);
+
+		// The columns an insert writes (not the database-generated ones), each from a parameter or the head row's own.
+		DataColumnMetadata[] written = [.. metadata.Columns.Where(column => column.Generation == DataColumnGeneration.None)];
+		string values = string.Join(", ", written.Select(column => column.PropertyName switch
+		{
+			nameof(IDataEvent.KeyId) => "@tombstone_key",
+			nameof(IDataEventDomain.StreamVersion) => "@tombstone_version",
+			nameof(IDataEvent.Status) => "@tombstone_status",
+			nameof(IDataEvent.EventName) => "@tombstone_name",
+			nameof(IDataEventDomain.EventData) => "@tombstone_data",
+			nameof(IDataEvent.CreatedOn) => "@tombstone_created",
+			nameof(IDataEvent.DeletedOn) => "@tombstone_deleted",
+			nameof(IDataEvent.UpdatedOn) => "NULL",
+			_ => sql.QuoteIdentifier(column.ColumnName),
+		}));
+
 		return new EventTable(
-			sql.QualifyTable(metadata.Schema, metadata.Table),
+			table,
 			string.Join(", ", metadata.Columns.Select(column => sql.QuoteIdentifier(column.ColumnName))),
 			sql.QuoteIdentifier("CommitToken"),
 			Column(nameof(IDataEvent.Sequence)),
-			Column(nameof(IDataEvent.Status)));
+			Column(nameof(IDataEvent.Status)),
+			$"INSERT INTO {table} ({string.Join(", ", written.Select(column => sql.QuoteIdentifier(column.ColumnName)))}) " +
+			$"SELECT {values} FROM {table} " +
+			$"WHERE {Column(nameof(IDataEventDomain.StreamId))} = @tombstone_stream AND {Column(nameof(IDataEventDomain.StreamVersion))} = @tombstone_head");
 	}
 }
 
