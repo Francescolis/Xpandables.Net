@@ -64,33 +64,38 @@ internal static class PipelineServices
 
 		if (shape is null && shapes is null)
 		{
-			// Nothing is kept without the container's shapes: only a kind with two behaviors or more is ordered.
-			if (behaviors.Length < 2 && pre.Length < 2 && post.Length < 2)
+			// Nothing is kept without the container's shapes: only a kind with two behaviors or more is ordered, and the
+			// behaviors are placed around the pre-behaviors only when both are present.
+			if (behaviors.Length < 2 && pre.Length < 2 && post.Length < 2 && (behaviors.Length == 0 || pre.Length == 0))
 			{
-				return new PipelineStages<TBehavior, TPre, TPost>(behaviors, null, pre, null, post, null);
+				return new PipelineStages<TBehavior, TPre, TPost>(behaviors, null, 0, pre, null, post, null);
 			}
 
 			HandlerOptions current = Options(provider);
+			int[]? order = PipelineStage
+				.For(behaviors, current.BehaviorOrders, HandlerOptions.Default.BehaviorOrders, current.PreBehaviorsOrder)
+				.OrderOf(behaviors, out int split);
 			return new PipelineStages<TBehavior, TPre, TPost>(
-				behaviors, PipelineStage.For(behaviors, current.BehaviorOrders, HandlerOptions.Default.BehaviorOrders).OrderOf(behaviors),
-				pre, PipelineStage.For(pre, current.PreBehaviorOrders).OrderOf(pre),
-				post, PipelineStage.For(post, current.PostBehaviorOrders).OrderOf(post));
+				behaviors, order, split,
+				pre, PipelineStage.For(pre, current.PreBehaviorOrders).OrderOf(pre, out _),
+				post, PipelineStage.For(post, current.PostBehaviorOrders).OrderOf(post, out _));
 		}
 
 		if (shape is null)
 		{
 			HandlerOptions options = shapes!.Options;
 			shape = new PipelineShape(
-				PipelineStage.For(behaviors, options.BehaviorOrders, HandlerOptions.Default.BehaviorOrders),
+				PipelineStage.For(behaviors, options.BehaviorOrders, HandlerOptions.Default.BehaviorOrders, options.PreBehaviorsOrder),
 				PipelineStage.For(pre, options.PreBehaviorOrders),
 				PipelineStage.For(post, options.PostBehaviorOrders));
 			shapes.Keep(kind, shape);
 		}
 
+		int[]? behaviorOrder = shape.Behaviors.OrderOf(behaviors, out int before);
 		return new PipelineStages<TBehavior, TPre, TPost>(
-			behaviors, shape.Behaviors.OrderOf(behaviors),
-			pre, shape.Pre.OrderOf(pre),
-			post, shape.Post.OrderOf(post));
+			behaviors, behaviorOrder, before,
+			pre, shape.Pre.OrderOf(pre, out _),
+			post, shape.Post.OrderOf(post, out _));
 	}
 
 	/// <summary>

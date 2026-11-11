@@ -45,7 +45,7 @@ public sealed class PipelineIntegrationTests
 
         string result = await mediator.SendAsync<FullPipelineRequest, string>(request);
 
-        Assert.Equal("HANDLED_BY_EXCEPTION_HANDLER|POST", result);
+        Assert.Equal("HANDLED_BY_EXCEPTION_HANDLER", result); // the post-behavior runs after the handler, inside the exception behavior
         Assert.Contains("EXCEPTION_HANDLER", PipelineLog.Entries);
     }
 
@@ -79,7 +79,7 @@ public sealed class PipelineIntegrationTests
 
         string result = await mediator.SendAsync<FullPipelineRequest, string>(request);
 
-        Assert.Equal("HANDLED_BY_EXCEPTION_HANDLER|POST", result);
+        Assert.Equal("HANDLED_BY_EXCEPTION_HANDLER", result); // the post-behavior runs after the handler, inside the exception behavior
         Assert.Contains("EXCEPTION_HANDLER", PipelineLog.Entries);
     }
 

@@ -19,7 +19,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace System.Handlers;
 
 /// <summary>
-/// The pipeline of the void request <typeparamref name="TRequest"/>: pre-behaviors, behaviors around the handler, then
+/// The pipeline of the void request <typeparamref name="TRequest"/>: behaviors and pre-behaviors around the handler, then
 /// post-behaviors.
 /// </summary>
 /// <remarks>
@@ -53,52 +53,50 @@ internal static class RequestPipelineCache<TRequest>
 
 		return stages.IsEmpty
 			? handler.HandleAsync(request, cancellationToken)
-			: RunAsync(handler, stages, request, cancellationToken);
+			: new Chain(handler, stages, request, cancellationToken).RunAsync(0);
 	}
 
-	private static async ValueTask RunAsync(
+	/// <summary>
+	/// The pipeline of one request, outermost first: the behaviors ordered below
+	/// <see cref="HandlerOptions.PreBehaviorsOrder"/>, the pre-behaviors, the other behaviors, then the handler followed
+	/// by the post-behaviors, so the post-behaviors run inside every behavior (a unit of work completes after them, the
+	/// exception behavior receives their failures). The next step a behavior receives is a delegate bound to this chain,
+	/// created when it is handed out: one allocation per link and no closure. A behavior may call it more than once (a
+	/// retry): each call runs the rest of the chain again, the pre-behaviors included when they are part of it.
+	/// </summary>
+	private sealed class Chain(
 		IRequestHandler<TRequest> handler,
 		PipelineStages<IPipelineBehavior<TRequest>, IPipelinePreBehavior<TRequest>, IPipelinePostBehavior<TRequest>> stages,
 		TRequest request,
 		CancellationToken cancellationToken)
 	{
-		// Inlined rather than PipelineServices.RunPreBehaviorsAsync: the send path keeps one state machine.
-		for (int i = 0; i < stages.PreCount; i++)
+		public ValueTask RunAsync(int position) =>
+			position == stages.Before && stages.PreCount > 0 ? PreThenStepAsync(position) : StepAsync(position);
+
+		private ValueTask StepAsync(int position) =>
+			position == stages.Behaviors.Length
+				? (stages.PostCount == 0 ? handler.HandleAsync(request, cancellationToken) : HandleThenPostAsync())
+				: stages.BehaviorAt(position).HandleAsync(request, Next(position + 1), cancellationToken);
+
+		private async ValueTask PreThenStepAsync(int position)
 		{
-			await stages.PreAt(i).HandleAsync(request, cancellationToken).ConfigureAwait(false);
+			for (int i = 0; i < stages.PreCount; i++)
+			{
+				await stages.PreAt(i).HandleAsync(request, cancellationToken).ConfigureAwait(false);
+			}
+
+			await StepAsync(position).ConfigureAwait(false);
 		}
 
-		if (stages.Behaviors.Length == 0)
+		private async ValueTask HandleThenPostAsync()
 		{
 			await handler.HandleAsync(request, cancellationToken).ConfigureAwait(false);
-		}
-		else
-		{
-			await new Chain(handler, stages.Behaviors, stages.BehaviorOrder, request, cancellationToken).RunAsync(0).ConfigureAwait(false);
-		}
 
-		for (int i = 0; i < stages.PostCount; i++)
-		{
-			await stages.PostAt(i).HandleAsync(request, cancellationToken).ConfigureAwait(false);
+			for (int i = 0; i < stages.PostCount; i++)
+			{
+				await stages.PostAt(i).HandleAsync(request, cancellationToken).ConfigureAwait(false);
+			}
 		}
-	}
-
-	/// <summary>
-	/// The behaviors of one request around its handler. The next step a behavior receives is a delegate bound to this
-	/// chain, created when it is handed out: one allocation per link and no closure. A behavior may call it more than
-	/// once (a retry): each call runs the rest of the chain again.
-	/// </summary>
-	private sealed class Chain(
-		IRequestHandler<TRequest> handler,
-		IPipelineBehavior<TRequest>[] behaviors,
-		int[]? order,
-		TRequest request,
-		CancellationToken cancellationToken)
-	{
-		public ValueTask RunAsync(int position) =>
-			position == behaviors.Length
-				? handler.HandleAsync(request, cancellationToken)
-				: behaviors[order is null ? position : order[position]].HandleAsync(request, Next(position + 1), cancellationToken);
 
 		// A delegate bound to a method of this chain up to the eighth position, a closure beyond.
 		private RequestHandler Next(int position) => position switch
@@ -134,7 +132,7 @@ internal static class RequestPipelineCache<TRequest>
 
 /// <summary>
 /// The pipeline of the request <typeparamref name="TRequest"/> returning <typeparamref name="TResponse"/>:
-/// pre-behaviors, behaviors around the handler, then post-behaviors, each receiving the response of the previous.
+/// behaviors and pre-behaviors around the handler, then post-behaviors, each receiving the response of the previous.
 /// </summary>
 /// <remarks>
 /// A request whose pipeline has no behavior of any kind is the handler's own call: no state machine and no allocation.
@@ -174,49 +172,51 @@ internal static class RequestPipelineCache<TRequest, TResponse>
 
 		return stages.IsEmpty
 			? handler.HandleAsync(request, cancellationToken)
-			: RunAsync(handler, stages, request, cancellationToken);
+			: new Chain(handler, stages, request, cancellationToken).RunAsync(0);
 	}
 
-	private static async ValueTask<TResponse> RunAsync(
+	/// <summary>
+	/// The pipeline of one request, outermost first: the behaviors ordered below
+	/// <see cref="HandlerOptions.PreBehaviorsOrder"/>, the pre-behaviors, the other behaviors, then the handler followed
+	/// by the post-behaviors, each receiving the response of the previous, inside every behavior. The next step a behavior
+	/// receives is a delegate bound to this chain: one allocation per link and no closure. A behavior may call it more than
+	/// once (a retry): each call runs the rest of the chain again.
+	/// </summary>
+	private sealed class Chain(
 		IRequestHandler<TRequest, TResponse> handler,
 		PipelineStages<IPipelineBehavior<TRequest, TResponse>, IPipelinePreBehavior<TRequest>, IPipelinePostBehavior<TRequest, TResponse>> stages,
 		TRequest request,
 		CancellationToken cancellationToken)
 	{
-		// Inlined rather than PipelineServices.RunPreBehaviorsAsync: the send path keeps one state machine.
-		for (int i = 0; i < stages.PreCount; i++)
-		{
-			await stages.PreAt(i).HandleAsync(request, cancellationToken).ConfigureAwait(false);
-		}
-
-		TResponse response = stages.Behaviors.Length == 0
-			? await handler.HandleAsync(request, cancellationToken).ConfigureAwait(false)
-			: await new Chain(handler, stages.Behaviors, stages.BehaviorOrder, request, cancellationToken).RunAsync(0).ConfigureAwait(false);
-
-		for (int i = 0; i < stages.PostCount; i++)
-		{
-			response = await stages.PostAt(i).HandleAsync(request, response, cancellationToken).ConfigureAwait(false);
-		}
-
-		return response;
-	}
-
-	/// <summary>
-	/// The behaviors of one request around its handler. The next step a behavior receives is a delegate bound to this
-	/// chain, created when it is handed out: one allocation per link and no closure. A behavior may call it more than
-	/// once (a retry): each call runs the rest of the chain again.
-	/// </summary>
-	private sealed class Chain(
-		IRequestHandler<TRequest, TResponse> handler,
-		IPipelineBehavior<TRequest, TResponse>[] behaviors,
-		int[]? order,
-		TRequest request,
-		CancellationToken cancellationToken)
-	{
 		public ValueTask<TResponse> RunAsync(int position) =>
-			position == behaviors.Length
-				? handler.HandleAsync(request, cancellationToken)
-				: behaviors[order is null ? position : order[position]].HandleAsync(request, Next(position + 1), cancellationToken);
+			position == stages.Before && stages.PreCount > 0 ? PreThenStepAsync(position) : StepAsync(position);
+
+		private ValueTask<TResponse> StepAsync(int position) =>
+			position == stages.Behaviors.Length
+				? (stages.PostCount == 0 ? handler.HandleAsync(request, cancellationToken) : HandleThenPostAsync())
+				: stages.BehaviorAt(position).HandleAsync(request, Next(position + 1), cancellationToken);
+
+		private async ValueTask<TResponse> PreThenStepAsync(int position)
+		{
+			for (int i = 0; i < stages.PreCount; i++)
+			{
+				await stages.PreAt(i).HandleAsync(request, cancellationToken).ConfigureAwait(false);
+			}
+
+			return await StepAsync(position).ConfigureAwait(false);
+		}
+
+		private async ValueTask<TResponse> HandleThenPostAsync()
+		{
+			TResponse response = await handler.HandleAsync(request, cancellationToken).ConfigureAwait(false);
+
+			for (int i = 0; i < stages.PostCount; i++)
+			{
+				response = await stages.PostAt(i).HandleAsync(request, response, cancellationToken).ConfigureAwait(false);
+			}
+
+			return response;
+		}
 
 		// A delegate bound to a method of this chain up to the eighth position, a closure beyond.
 		private RequestHandler<TResponse> Next(int position) => position switch

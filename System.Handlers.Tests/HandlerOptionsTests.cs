@@ -21,6 +21,7 @@ public sealed class HandlerOptionsTests
 	}
 
 	[Theory]
+	[InlineData("IdempotencyBehavior", 15)]
 	[InlineData("ValidationBehavior", 20)]
 	[InlineData("DataUnitOfWorkBehavior", 40)]
 	public void Default_OrdersTheAspNetCoreBehaviorsByName(string name, int expected)

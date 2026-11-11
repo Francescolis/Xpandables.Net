@@ -103,24 +103,27 @@ Stream and paged-stream requests are described in [Stream & Paged Requests](#-st
 | Exception handler | `IRequestHandlerException<TRequest>` | `IRequestHandlerException<TRequest, TResponse>` | same | same |
 
 For each dispatch the pipeline resolves, from the scoped provider, the handler and every registered pre-behavior,
-behavior and post-behavior of the request, and then:
+behavior and post-behavior of the request, and runs, outermost first:
 
-1. runs the pre-behaviors one after the other;
-2. calls the outermost behavior, which calls the next through `nextHandler`, down to the handler (with no behavior,
-   the handler is called directly);
-3. runs the post-behaviors: for void and response requests one after the other once the chain completed, each
-   receiving (and able to replace) the response; for streams each wraps the sequence, the first one outermost.
+1. the behaviors ordered below `HandlerOptions.PreBehaviorsOrder` (35): exception, authorization, idempotency,
+   validation, caching;
+2. the pre-behaviors, one after the other;
+3. the other behaviors — the unit of work (40), then every behavior without a configured order — each calling the
+   next through `nextHandler`;
+4. the handler then, for void and response requests, the post-behaviors one after the other, each receiving (and able
+   to replace) the response.
+
+A pre-behavior therefore never runs for a caller the authorization behavior refuses, for a request the validation
+behavior rejects, or on a cache hit; a pre- or post-behavior failure reaches the exception behavior; the post-behaviors
+run inside the unit of work, before it commits, and a failure in the chain skips them. For streams, the pre-behaviors
+run on the first enumeration step (the sequence is returned at once), and each post-behavior wraps the whole sequence,
+the first one outermost.
 
 The pipeline of a request type is known after its first dispatch in a container: the kinds of behaviors it has and
 their order (registrations are fixed once the container is built; a container that adds registrations per scope is
 not supported). Later dispatches do not resolve a kind that has no behavior and do not compute the order again; a
 request type with no behavior of any kind goes straight to its handler.
 A behavior may call `nextHandler` more than once (a retry): each call runs the rest of the chain again.
-
-Pre- and post-behaviors run outside the behavior chain: a failure there is not handed to the exception behavior, and a
-pre-behavior runs before the authorization behavior. For void and response requests, a failure in the chain skips
-the post-behaviors; a stream post-behavior wraps the chain's sequence, so it sees a failure raised during the
-enumeration.
 
 A behavior wraps the rest of the pipeline; `nextHandler` runs it:
 
@@ -238,8 +241,8 @@ optional; a request that names a policy is denied (403) when none is registered 
 the request as the resource.
 
 For streams and paged streams, authentication and roles are checked when the pipeline is composed (the built-in
-behaviors outside it call it at once) — when the stream is created, or on the first `MoveNextAsync` (or
-`GetPaginationAsync`) when the request has pre-behaviors; a policy is evaluated on the first `MoveNextAsync` (or
+behaviors outside it call it at once) — when the stream is created;
+a policy is evaluated on the first `MoveNextAsync` (or
 `GetPaginationAsync`), before the handler's sequence is requested. A stream evaluates its policy again on each
 enumeration. For a paged stream, once the check passes and the handler's sequence is obtained, the returned sequence
 keeps it (its views and later enumerations share it); a denied, cancelled or failed attempt is evaluated again on the
@@ -271,8 +274,8 @@ public sealed record GetProductQuery(int ProductId) : IRequest<Product>, ICachea
   inside the caching behavior or the handler; a miss runs them and stores the response when `ShouldCache` allows it.
 - **Void request**: the behavior de-duplicates. Once a request completed, a request of the same type and `CacheKey` is
   skipped until the entry expires. A failed request is not recorded; `ShouldCache` is not consulted.
-- Pre- and post-behaviors run outside the behavior chain, so they still run on a hit (a post-behavior receives the
-  cached response).
+- Pre- and post-behaviors run inside the caching behavior: a hit runs neither, and the cached response is the one the
+  post-behaviors returned.
 - Concurrent requests with the same key are not coalesced: each one that misses runs the rest of the pipeline, and the
   last to complete writes the entry.
 - `AddXCachingBehavior` also calls `AddMemoryCache()`.
@@ -338,9 +341,23 @@ every shape:
 |-------|-----------|
 | 0 | exception behaviors |
 | 10 | authorization behaviors |
+| 15 | a behavior named `IdempotencyBehavior` |
 | 20 | a behavior named `ValidationBehavior`, `StreamValidationBehavior` or `PagedValidationBehavior` |
 | 30 | caching behaviors |
+| 35 | the pre-behaviors (`HandlerOptions.PreBehaviorsOrder`) |
 | 40 | a behavior named `DataUnitOfWorkBehavior` |
+
+```text
+ExceptionBehavior                          0
+ └ AuthorizationBehavior                  10
+    └ IdempotencyBehavior                 15
+       └ ValidationBehavior               20
+          └ CachingBehavior               30
+             └ pre-behaviors              35  HandlerOptions.PreBehaviorsOrder
+                └ DataUnitOfWorkBehavior  40
+                   └ behaviors without an order, in registration order
+                      └ handler, then post-behaviors
+```
 
 - Each `HandlerOptions.PipelineOrder` matches a behavior by `BehaviorType` (a generic type definition such as
   `typeof(LoggingBehavior<,>)` matches every closed form; a closed or non-generic type matches itself) or, when
@@ -352,7 +369,8 @@ every shape:
   registration order.
 - `PreBehaviorOrders` and `PostBehaviorOrders` order the pre- and post-behaviors the same way; they are empty by
   default (registration order).
-- The options are read only when a pipeline has two or more behaviors of one kind.
+- `PreBehaviorsOrder` places the pre-behaviors among the behaviors: a behavior ordered below it runs before them, the
+  others after them.
 
 `AddXMediator` registers `HandlerOptions.Default`. To change the order, replace the options — from the defaults with a
 `with` expression, or with an instance:
@@ -515,8 +533,9 @@ Pagination pagination = await page.GetPaginationAsync();
 
 - The handler and behaviors are resolved when the stream is created: a missing handler throws from
   `CreateStreamAsync` / `CreateStreamPagedAsync`. Nothing is enumerated until the caller does.
-- Without pre-behaviors the pipeline is composed at the call. With pre-behaviors, they run, and the pipeline is
-  composed, on the first `MoveNextAsync` of each enumeration of a stream; for a paged stream, once, on its first
+- Without pre-behaviors the pipeline is composed at the call. With pre-behaviors, the behaviors ordered below
+  `PreBehaviorsOrder` are composed at the call; the pre-behaviors run, and the rest of the pipeline is composed, on the
+  first `MoveNextAsync` of each enumeration of a stream; for a paged stream, once, on its first
   `MoveNextAsync` or `GetPaginationAsync` (its views and later enumerations share the result). For a paged stream,
   cancelling the request or that first use cancels them, and a composition that failed runs them again on the next
   use.

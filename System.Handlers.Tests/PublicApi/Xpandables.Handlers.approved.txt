@@ -141,6 +141,7 @@ namespace System.Handlers
         public bool FlowRequestScope { get; init; }
         public System.Collections.Generic.IReadOnlyCollection<System.Handlers.HandlerOptions.PipelineOrder> PostBehaviorOrders { get; init; }
         public System.Collections.Generic.IReadOnlyCollection<System.Handlers.HandlerOptions.PipelineOrder> PreBehaviorOrders { get; init; }
+        public int PreBehaviorsOrder { get; init; }
         public static System.Handlers.HandlerOptions Default { get; }
         public sealed class PipelineOrder : System.IEquatable<System.Handlers.HandlerOptions.PipelineOrder>
         {
