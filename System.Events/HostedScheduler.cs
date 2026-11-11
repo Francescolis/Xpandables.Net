@@ -49,6 +49,9 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	// Cancels the run in flight: at the drain timeout or the host's shutdown timeout, whichever comes first (StopAsync).
 	private CancellationTokenSource _runCancellation;
 
+	// Set by StopAsync: the run token's cancellation is scheduled (at the drain timeout), fired or not.
+	private bool _stopped;
+
 	#endregion
 
 	#region LoggerMessage Delegates (High-Performance Logging)
@@ -328,18 +331,19 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	}
 
 	/// <summary>
-	/// Starts the loop. A scheduler started again after <see cref="StopAsync"/> runs with a new run token: the one the stop
-	/// cancelled would end the first run at once.
+	/// Starts the loop. A scheduler started again after <see cref="StopAsync"/> runs with a new run token: the stop scheduled
+	/// the cancellation of the old one at the drain timeout, which would end a run of the new start, at once or later.
 	/// </summary>
 	/// <param name="cancellationToken">Signals that the start is aborted.</param>
 	/// <returns>A task completed when the loop started.</returns>
 	public override Task StartAsync(CancellationToken cancellationToken)
 	{
-		if (_runCancellation.IsCancellationRequested)
+		if (_stopped)
 		{
+			_stopped = false;
 			CancellationTokenSource stopped = _runCancellation;
 			_runCancellation = new CancellationTokenSource(Timeout.InfiniteTimeSpan, _clock);
-			stopped.Dispose();
+			stopped.Dispose();   // drops its pending cancellation too
 		}
 
 		return base.StartAsync(cancellationToken);
@@ -355,6 +359,7 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	/// cancelled.</returns>
 	public override async Task StopAsync(CancellationToken cancellationToken)
 	{
+		_stopped = true;
 		_runCancellation.CancelAfter(_options.DrainTimeout);
 		using CancellationTokenRegistration onHostTimeout = cancellationToken.Register(
 			static state => ((CancellationTokenSource)state!).Cancel(),
