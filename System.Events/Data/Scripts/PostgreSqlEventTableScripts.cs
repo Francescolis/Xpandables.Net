@@ -121,6 +121,30 @@ CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Retry" ON "{{schema}}"."{{eventOu
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Sequence" ON "{{schema}}"."{{eventOutbox}}" ("Sequence");
 
 CREATE INDEX IF NOT EXISTS "IX_{{eventSnapshot}}_OwnerId_Sequence" ON "{{schema}}"."{{eventSnapshot}}" ("OwnerId", "Sequence" DESC);
+
+CREATE SCHEMA IF NOT EXISTS "Event";
+
+CREATE TABLE IF NOT EXISTS "Event"."EventSubscriptions" (
+    "Name" VARCHAR(200) NOT NULL PRIMARY KEY,
+    "Position" VARCHAR(100) NOT NULL,
+    "Owner" VARCHAR(200) NULL,
+    "LeaseUntil" TIMESTAMPTZ NULL,
+    "Status" VARCHAR(50) NOT NULL,
+    "Failures" INTEGER NOT NULL DEFAULT 0,
+    "LastError" VARCHAR(4000) NULL,
+    "UpdatedOn" TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS "Event"."EventSubscriptionDeadLetters" (
+    "SubscriptionName" VARCHAR(200) NOT NULL,
+    "EventId" UUID NOT NULL,
+    "Position" VARCHAR(100) NOT NULL,
+    "Error" VARCHAR(4000) NOT NULL,
+    "CreatedOn" TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY ("SubscriptionName", "EventId")
+);
+
+CREATE INDEX IF NOT EXISTS "IX_EventSubscriptionDeadLetters_CreatedOn" ON "Event"."EventSubscriptionDeadLetters" ("CreatedOn");
 """;
 	}
 
@@ -134,6 +158,8 @@ CREATE INDEX IF NOT EXISTS "IX_{{eventSnapshot}}_OwnerId_Sequence" ON "{{schema}
 	{
 		EventTableScriptProviders.ThrowIfInvalidNames(schema, eventDomain, eventInbox, eventOutbox, eventSnapshot);
 		return $$"""
+DROP TABLE IF EXISTS "Event"."EventSubscriptionDeadLetters";
+DROP TABLE IF EXISTS "Event"."EventSubscriptions";
 DROP TABLE IF EXISTS "{{schema}}"."{{eventSnapshot}}";
 DROP TABLE IF EXISTS "{{schema}}"."{{eventOutbox}}";
 DROP TABLE IF EXISTS "{{schema}}"."{{eventInbox}}";

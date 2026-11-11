@@ -60,13 +60,20 @@ public sealed class InboxAndScriptTests : IDisposable
 	public void SqliteDropScript_DropsTheTables()
 	{
 		using SqliteConnection connection = _database.OpenEventDatabase();
+		Assert.Equal(6L, Count());
+
 		using SqliteCommand drop = connection.CreateCommand();
 		drop.CommandText = new SqliteEventTableScripts().GetDropAllTablesScript();
 		drop.ExecuteNonQuery();
 
-		using SqliteCommand count = connection.CreateCommand();
-		count.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'Event%'";
-		Assert.Equal(0L, (long)count.ExecuteScalar()!);
+		Assert.Equal(0L, Count());
+
+		long Count()
+		{
+			using SqliteCommand count = connection.CreateCommand();
+			count.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'Event%'";
+			return (long)count.ExecuteScalar()!;
+		}
 	}
 
 	[Fact]

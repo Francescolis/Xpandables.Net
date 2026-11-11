@@ -944,7 +944,7 @@ All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtension
 | `AddXEventConverters()` | The four built-in converters, except where a pair has one, and the `EventSerializer` (singleton) |
 | `AddXEventUpcaster<TUpcaster>()` | One `IEventUpcaster` (singleton, once per type) |
 | `AddXEventConverter<TDataEvent, TEvent, TConverter>()` | One converter (singleton), replacing the converter of its pair |
-| `AddXEventStore()` / `<T>()` | `IEventStore` (scoped; `EventStore<DataEventDomain, DataEventSnapshot>` by default) |
+| `AddXEventStore()` / `<T>()` | `IEventStore` (scoped; `EventStore<DataEventDomain, DataEventSnapshot>` by default) and `IEventSubscriptionStore` (scoped) |
 | `AddXOutboxStore()` / `<T>()` | `IOutboxStore` (scoped; `OutboxStore<DataEventOutbox>` by default) |
 | `AddXInboxStore()` / `<T>()` | `IInboxStore` (scoped; `InboxStore<DataEventInbox>` by default) |
 | `AddXAllEventStores()` | The three default stores |

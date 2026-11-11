@@ -146,6 +146,34 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventSnapshot}}_Sequ
     CREATE UNIQUE CLUSTERED INDEX [IX_{{eventSnapshot}}_Sequence] ON [{{schema}}].[{{eventSnapshot}}] ([Sequence]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventSnapshot}}_OwnerId_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventSnapshot}}]'))
     CREATE INDEX [IX_{{eventSnapshot}}_OwnerId_Sequence] ON [{{schema}}].[{{eventSnapshot}}] ([OwnerId], [Sequence] DESC);
+
+IF NOT EXISTS (SELECT * FROM sys.schemas WHERE name = 'Event')
+    EXEC('CREATE SCHEMA [Event]');
+
+IF OBJECT_ID('[Event].[EventSubscriptions]', 'U') IS NULL
+CREATE TABLE [Event].[EventSubscriptions] (
+    [Name] NVARCHAR(200) NOT NULL PRIMARY KEY,
+    [Position] NVARCHAR(100) NOT NULL,
+    [Owner] NVARCHAR(200) NULL,
+    [LeaseUntil] DATETIME2 NULL,
+    [Status] NVARCHAR(50) NOT NULL,
+    [Failures] INT NOT NULL CONSTRAINT DF_EventSubscriptions_Failures DEFAULT 0,
+    [LastError] NVARCHAR(4000) NULL,
+    [UpdatedOn] DATETIME2 NOT NULL
+);
+
+IF OBJECT_ID('[Event].[EventSubscriptionDeadLetters]', 'U') IS NULL
+CREATE TABLE [Event].[EventSubscriptionDeadLetters] (
+    [SubscriptionName] NVARCHAR(200) NOT NULL,
+    [EventId] UNIQUEIDENTIFIER NOT NULL,
+    [Position] NVARCHAR(100) NOT NULL,
+    [Error] NVARCHAR(4000) NOT NULL,
+    [CreatedOn] DATETIME2 NOT NULL,
+    CONSTRAINT [PK_EventSubscriptionDeadLetters] PRIMARY KEY ([SubscriptionName], [EventId])
+);
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EventSubscriptionDeadLetters_CreatedOn' AND object_id = OBJECT_ID('[Event].[EventSubscriptionDeadLetters]'))
+    CREATE INDEX [IX_EventSubscriptionDeadLetters_CreatedOn] ON [Event].[EventSubscriptionDeadLetters] ([CreatedOn]);
 """;
 	}
 
@@ -159,6 +187,8 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventSnapshot}}_Owne
 	{
 		EventTableScriptProviders.ThrowIfInvalidNames(schema, eventDomain, eventInbox, eventOutbox, eventSnapshot);
 		return $$"""
+DROP TABLE IF EXISTS [Event].[EventSubscriptionDeadLetters];
+DROP TABLE IF EXISTS [Event].[EventSubscriptions];
 DROP TABLE IF EXISTS [{{schema}}].[{{eventSnapshot}}];
 DROP TABLE IF EXISTS [{{schema}}].[{{eventOutbox}}];
 DROP TABLE IF EXISTS [{{schema}}].[{{eventInbox}}];

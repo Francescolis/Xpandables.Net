@@ -653,7 +653,7 @@ public static class IEventExtensions
 	/// </summary>
 	/// <remarks>This method registers the specified event store type as the implementation for
 	/// IEventStore. If an IEventStore service is already registered, this method does not overwrite the existing
-	/// registration.</remarks>
+	/// registration. It also registers the <see cref="IEventSubscriptionStore"/> (scoped) over the events unit of work.</remarks>
 	/// <typeparam name="TEventStore">The type of the event store to register. Must implement the IEventStore interface and have a public
 	/// constructor.</typeparam>
 	/// <returns>The IServiceCollection instance for chaining additional service configuration.</returns>
@@ -663,6 +663,7 @@ public static class IEventExtensions
 		ArgumentNullException.ThrowIfNull(services);
 		services.AddXEventUnitOfWork();
 		services.TryAddScoped<IEventStore, TEventStore>();
+		services.TryAddScoped<IEventSubscriptionStore, EventSubscriptionStore>();
 		return services;
 	}
 
