@@ -226,7 +226,7 @@ public sealed partial class EventStore<
 		}
 
 		// The unique (StreamId, StreamVersion) index raises 2601 on SQL Server.
-		if (await SavepointInsert.TryInsertAsync(_unitOfWork, _logger, _domainRepository, entities, "2601", cancellationToken).ConfigureAwait(false)
+		if (await Savepoints.TryInsertAsync(_unitOfWork, _logger, _domainRepository, entities, "2601", cancellationToken).ConfigureAwait(false)
 			is { } failure)
 		{
 			await ThrowLostRaceAsync(request.StreamId, request.ExpectedVersion ?? current, current, failure, cancellationToken).ConfigureAwait(false);
@@ -272,7 +272,8 @@ public sealed partial class EventStore<
 			}
 			catch
 			{
-				await RollbackKeepingTheFailureAsync(transaction).ConfigureAwait(false);
+				// A cancelled delete must still roll back; a failing rollback must not hide the failure that caused it.
+				await Savepoints.RollbackKeepingTheFailureAsync(transaction, failure => LogRollbackFailed(_logger, failure)).ConfigureAwait(false);
 				throw;
 			}
 		}
@@ -352,7 +353,7 @@ public sealed partial class EventStore<
 	// does: of the delete and a concurrent append, one fails.
 	private async Task ClaimNextVersionAsync(DeleteStreamRequest request, StreamHead head, DateTime now, CancellationToken cancellationToken)
 	{
-		if (await SavepointInsert.TryInsertAsync(_unitOfWork, _logger, token => InsertTombstoneAsync(request.StreamId, head.Version, now, token), "2601", cancellationToken)
+		if (await Savepoints.TryInsertAsync(_unitOfWork, _logger, token => InsertTombstoneAsync(request.StreamId, head.Version, now, token), "2601", cancellationToken)
 			.ConfigureAwait(false) is { } failure)
 		{
 			await ThrowLostRaceAsync(request.StreamId, request.ExpectedVersion ?? head.Version, head.Version, failure, cancellationToken).ConfigureAwait(false);
@@ -426,28 +427,6 @@ public sealed partial class EventStore<
 		ExceptionDispatchInfo.Throw(failure.Exception);
 	}
 
-	// A cancelled delete must still roll back; a failing rollback must not hide the failure that caused it.
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
-		Justification = "The original failure is rethrown by the caller; a failing rollback must not hide it.")]
-	private async Task RollbackKeepingTheFailureAsync(IDataTransaction transaction)
-	{
-		// A commit whose outcome is unknown (DataCommitOutcomeUnknownException) completed the transaction: nothing is rolled
-		// back after it.
-		if (transaction.IsCompleted)
-		{
-			return;
-		}
-
-		try
-		{
-			await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
-		}
-		catch (Exception rollbackFailure)
-		{
-			LogRollbackFailed(_logger, rollbackFailure);
-		}
-	}
-
 	[LoggerMessage(Level = LogLevel.Error, Message = "Rolling back a failed stream delete failed; the delete's own failure is rethrown")]
 	private static partial void LogRollbackFailed(ILogger logger, Exception exception);
 
@@ -477,7 +456,8 @@ public sealed partial class EventStore<
 
 	/// <inheritdoc/>
 	/// <remarks>The latest snapshot and the events after its stream version are two queries read at once (one round trip
-	/// where the provider batches commands). A snapshot type that does not store its stream version reads them one after
+	/// where the provider batches commands); when a newer snapshot is committed between the two, the events after the
+	/// snapshot read are read again. A snapshot type that does not store its stream version reads them one after
 	/// the other. A latest snapshot that cannot be read (an unknown memento name, a payload that no longer deserializes) is
 	/// logged (Warning) and the whole stream is returned without it.</remarks>
 	/// <exception cref="InvalidOperationException">The latest snapshot cannot be read and the stream was truncated: it
@@ -523,7 +503,15 @@ public sealed partial class EventStore<
 			snapshot = envelope;
 		}
 
+		// The tail query reads the latest snapshot's version again: a newer snapshot committed between the two queries moves
+		// it past the snapshot read, and the events after the snapshot read are then read again.
+		long first = snapshots.Count > 0 && snapshots[0].StreamVersion >= 0 ? snapshots[0].StreamVersion + 1 : 0;
 		IReadOnlyList<TDataEventDomain> tail = results.Of(tailQuery);
+		if (tail.Count > 0 && tail[0].StreamVersion > first)
+		{
+			return new StreamFromSnapshot(snapshot, await ReadEventsAsync(streamId, first, cancellationToken).ConfigureAwait(false));
+		}
+
 		var events = new List<EnvelopeResult>(tail.Count);
 		foreach (TDataEventDomain entity in tail)
 		{
@@ -542,12 +530,19 @@ public sealed partial class EventStore<
 		Exception failure,
 		CancellationToken cancellationToken)
 	{
-		List<EnvelopeResult> events = await ReadEventsAsync(unreadable.OwnerId, 0, cancellationToken).ConfigureAwait(false);
-		if (events is [{ StreamVersion: > 0 and long first }, ..])
+		List<EnvelopeResult> events = [];
+		await foreach (EnvelopeResult envelope in ReadStreamAsync(
+			new ReadStreamRequest { StreamId = unreadable.OwnerId, FromVersion = 0, MaxCount = 0 }, cancellationToken).ConfigureAwait(false))
 		{
-			throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
-				$"The latest snapshot of stream {unreadable.OwnerId} ({unreadable.EventName}) cannot be read, and the stream was truncated before version {first}: it cannot be rebuilt without that snapshot. Make the snapshot readable again (register its memento type, keep its JSON shape)."),
-				failure);
+			// Known at the first event: the rest is not read.
+			if (events.Count == 0 && envelope.StreamVersion is > 0 and long first)
+			{
+				throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
+					$"The latest snapshot of stream {unreadable.OwnerId} ({unreadable.EventName}) cannot be read, and the stream was truncated before version {first}: it cannot be rebuilt without that snapshot. Make the snapshot readable again (register its memento type, keep its JSON shape)."),
+					failure);
+			}
+
+			events.Add(envelope);
 		}
 
 		LogSnapshotUnreadable(_logger, failure, unreadable.OwnerId, unreadable.EventName);

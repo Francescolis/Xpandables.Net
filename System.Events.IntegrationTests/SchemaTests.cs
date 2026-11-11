@@ -57,17 +57,18 @@ public abstract class SchemaTests(EventsFixture fixture)
 		Assert.Contains(columns, column => column.Table == "EventSubscriptionDeadLetters" && column.Column == "CreatedOn");
 	}
 
-	/// <summary>The MIGRATION document's cheap block (default schema and table names).</summary>
+	/// <summary>An index block run over existing tables (default schema and table names): the snapshot index the scripts
+	/// create, and the redundant indexes dropped.</summary>
 	internal static string CheapMigration(SqlDialect dialect) => dialect == SqlDialect.SqlServer
 		? """
-		  IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EventSnapshot_OwnerId_Sequence' AND object_id = OBJECT_ID('[Event].[EventSnapshot]'))
-		      CREATE INDEX [IX_EventSnapshot_OwnerId_Sequence] ON [Event].[EventSnapshot] ([OwnerId], [Sequence] DESC);
+		  IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EventSnapshot_OwnerId_StreamVersion' AND object_id = OBJECT_ID('[Event].[EventSnapshot]'))
+		      CREATE INDEX [IX_EventSnapshot_OwnerId_StreamVersion] ON [Event].[EventSnapshot] ([OwnerId], [StreamVersion] DESC, [Sequence] DESC);
 		  DROP INDEX IF EXISTS [IX_EventDomain_StreamId] ON [Event].[EventDomain];
 		  DROP INDEX IF EXISTS [IX_EventInbox_Status_NextAttemptOn] ON [Event].[EventInbox];
 		  DROP INDEX IF EXISTS [IX_EventOutbox_Status_NextAttemptOn] ON [Event].[EventOutbox];
 		  """
 		: """
-		  CREATE INDEX IF NOT EXISTS "IX_EventSnapshot_OwnerId_Sequence" ON "Event"."EventSnapshot" ("OwnerId", "Sequence" DESC);
+		  CREATE INDEX IF NOT EXISTS "IX_EventSnapshot_OwnerId_StreamVersion" ON "Event"."EventSnapshot" ("OwnerId", "StreamVersion" DESC, "Sequence" DESC);
 		  DROP INDEX IF EXISTS "Event"."IX_EventDomain_StreamId";
 		  DROP INDEX IF EXISTS "Event"."IX_EventInbox_Status_NextAttemptOn";
 		  DROP INDEX IF EXISTS "Event"."IX_EventOutbox_Status_NextAttemptOn";

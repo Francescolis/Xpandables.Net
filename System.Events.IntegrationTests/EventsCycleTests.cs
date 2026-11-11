@@ -87,6 +87,31 @@ public abstract class EventsCycleTests(EventsFixture fixture)
 		Assert.Equal(["start", "start", "end", "end"], order.Entries);
 	}
 
+	[Fact] // clamped to the snapshot, the head kept, and the stream read back from the snapshot and the events after it
+	public async Task Truncate_KeepsWhatTheSnapshotDoesNotCover_AndTheStreamReadsBack()
+	{
+		await using ServiceProvider provider = Fixture.CreateProvider();
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IEventStore store = scope.ServiceProvider.GetRequiredService<IEventStore>();
+		Guid id = Guid.CreateVersion7();
+		await store.AppendToStreamAsync(new AppendRequest
+		{
+			StreamId = id,
+			Events = [Deposit(id, 1m), Deposit(id, 2m), Deposit(id, 3m), Deposit(id, 4m), Deposit(id, 5m)],
+			ExpectedVersion = -1,
+		});
+		await store.AppendSnapshotAsync(new SnapshotEvent { OwnerId = id, StreamVersion = 2, BusinessVersion = 3, Memento = new CountMemento(3) });
+
+		await store.TruncateStreamAsync(new TruncateStreamRequest { StreamId = id, TruncateBeforeVersion = 10 });
+
+		Assert.Equal(new long?[] { 3, 4 }, (await ReadAsync(store, id)).Select(envelope => envelope.StreamVersion));
+		StreamFromSnapshot read = await store.ReadFromLatestSnapshotAsync(id);
+		Assert.Equal(new CountMemento(3), ((ISnapshotEvent)read.Snapshot!.Value.Event).Memento);
+		Assert.Equal(new long?[] { 3, 4 }, read.Events.Select(envelope => envelope.StreamVersion));
+		await store.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id, 6m)], ExpectedVersion = 4 });
+		Assert.Equal(5, await store.GetStreamVersionAsync(id));
+	}
+
 	[Fact] // PostgreSQL aborts the transaction on the failed insert: only the savepoint's rollback lets the append commit
 	public async Task SnapshotRefusedByTheDatabase_IsUndoneAlone_AndTheAppendCommits()
 	{
