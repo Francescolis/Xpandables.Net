@@ -13,8 +13,10 @@ public sealed class CachingPolicyTests : IDisposable
 	[Fact]
 	public async Task Keys_ArePrefixedByRequestType()
 	{
-		string first = await new CachingBehavior<KeyedA, string>(_cache).HandleAsync(new KeyedA(), () => ValueTask.FromResult("A"));
-		string second = await new CachingBehavior<KeyedB, string>(_cache).HandleAsync(new KeyedB(), () => ValueTask.FromResult("B"));
+		string first = await new CachingBehavior<KeyedA, string>(new RequestCache(_cache))
+			.HandleAsync(new KeyedA(), () => ValueTask.FromResult("A"));
+		string second = await new CachingBehavior<KeyedB, string>(new RequestCache(_cache))
+			.HandleAsync(new KeyedB(), () => ValueTask.FromResult("B"));
 
 		Assert.Equal("A", first);
 		Assert.Equal("B", second);
@@ -24,7 +26,7 @@ public sealed class CachingPolicyTests : IDisposable
 	public async Task SizeLimitedCache_DoesNotThrow()
 	{
 		using var cache = new MemoryCache(new MemoryCacheOptions { SizeLimit = 10 });
-		var behavior = new CachingBehavior<KeyedA, string>(cache);
+		var behavior = new CachingBehavior<KeyedA, string>(new RequestCache(cache));
 		int calls = 0;
 
 		_ = await behavior.HandleAsync(new KeyedA(), () => ValueTask.FromResult($"call {++calls}"));
@@ -37,7 +39,7 @@ public sealed class CachingPolicyTests : IDisposable
 	[Fact]
 	public async Task NullResponse_IsCachedAndServed()
 	{
-		var behavior = new CachingBehavior<NullableQuery, string?>(_cache);
+		var behavior = new CachingBehavior<NullableQuery, string?>(new RequestCache(_cache));
 		int calls = 0;
 
 		_ = await behavior.HandleAsync(new NullableQuery(), () => { calls++; return ValueTask.FromResult<string?>(null); });
@@ -50,7 +52,7 @@ public sealed class CachingPolicyTests : IDisposable
 	[Fact]
 	public async Task FailedResult_IsNotCachedByDefault()
 	{
-		var behavior = new CachingBehavior<ResultQuery, Result>(_cache);
+		var behavior = new CachingBehavior<ResultQuery, Result>(new RequestCache(_cache));
 		int calls = 0;
 
 		_ = await behavior.HandleAsync(new ResultQuery(), () => { calls++; return ValueTask.FromResult(Result.Failure()); });
@@ -65,7 +67,7 @@ public sealed class CachingPolicyTests : IDisposable
 	[Fact]
 	public async Task RedirectResult_IsNotCached()
 	{
-		var behavior = new CachingBehavior<ResultQuery, Result>(_cache);
+		var behavior = new CachingBehavior<ResultQuery, Result>(new RequestCache(_cache));
 		int calls = 0;
 
 		_ = await behavior.HandleAsync(new ResultQuery(), () => { calls++; return ValueTask.FromResult(Result.Success(System.Net.HttpStatusCode.Found)); });
@@ -80,7 +82,7 @@ public sealed class CachingPolicyTests : IDisposable
 	[Fact]
 	public async Task ShouldCacheOverride_IsHonoured()
 	{
-		var behavior = new CachingBehavior<NeverCachedQuery, string>(_cache);
+		var behavior = new CachingBehavior<NeverCachedQuery, string>(new RequestCache(_cache));
 		int calls = 0;
 
 		_ = await behavior.HandleAsync(new NeverCachedQuery(), () => ValueTask.FromResult($"call {++calls}"));
@@ -92,7 +94,7 @@ public sealed class CachingPolicyTests : IDisposable
 	[Fact]
 	public async Task VoidRequest_RepeatedWithinWindow_IsSkipped()
 	{
-		var behavior = new CachingBehavior<CachedCommand>(_cache);
+		var behavior = new CachingBehavior<CachedCommand>(new RequestCache(_cache));
 		int calls = 0;
 
 		await behavior.HandleAsync(new CachedCommand(), () => { calls++; return ValueTask.CompletedTask; });

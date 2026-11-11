@@ -262,21 +262,36 @@ public sealed record GetProductQuery(int ProductId) : IRequest<Product>, ICachea
 
 | Member | Default | Meaning |
 |--------|---------|---------|
-| `CacheKey` | — (required) | Identifies the result among the requests of the same type. |
+| `CacheKey` | — (required) | Identifies the result among the requests of the same type and `CacheScope`. |
+| `CacheScope` | `null` | The caller the response belongs to (a user or tenant id) when it depends on who asks; `null` when every caller gets the same response. |
 | `AbsoluteExpirationRelativeToNow` | 5 minutes | Lifetime of the entry. |
 | `ShouldCache(object? response)` | `true` except for a result that is not a success (2xx): a failure, or a redirect | Whether a response is stored; `null` is stored too. |
 
-- Entries live in `IMemoryCache` under `"{request type full name}:{CacheKey}"`, so two request types never share an
-  entry. Each entry has a size of 1, so an `IMemoryCache` with a `SizeLimit` accepts it.
+- Entries live in `IMemoryCache` under the request type, `CacheScope` and `CacheKey`, so two request types or two
+  scopes never share an entry. Each entry has a size of 1, so an `IMemoryCache` with a `SizeLimit` accepts it.
 - **Response request**: a hit returns the cached response (a cached `null` included) without calling the behaviors
   inside the caching behavior or the handler; a miss runs them and stores the response when `ShouldCache` allows it.
-- **Void request**: the behavior de-duplicates. Once a request completed, a request of the same type and `CacheKey` is
-  skipped until the entry expires. A failed request is not recorded; `ShouldCache` is not consulted.
+- **Void request**: the behavior de-duplicates. Once a request completed, a request of the same type, `CacheScope` and
+  `CacheKey` is skipped until the entry expires. A failed request is not recorded; `ShouldCache` is not consulted.
 - Pre- and post-behaviors run inside the caching behavior: a hit runs neither, and the cached response is the one the
   post-behaviors returned.
-- Concurrent requests with the same key are not coalesced: each one that misses runs the rest of the pipeline, and the
-  last to complete writes the entry.
-- `AddXCachingBehavior` also calls `AddMemoryCache()`.
+- **One run per key**: concurrent misses of one key run the rest of the pipeline once; the others wait for it and get
+  its response, or its exception. When the caller of that run cancels it, a waiting caller runs it instead.
+- **Invalidation**: `IRequestCache.Remove<TRequest>(cacheKey, scope)` removes an entry after a write made it stale;
+  a run of that key in progress does not cache the response it computed.
+
+```csharp
+public sealed class RenameProductHandler(IRequestCache cache, IProductStore store) : IRequestHandler<RenameProduct>
+{
+    public async ValueTask HandleAsync(RenameProduct request, CancellationToken cancellationToken = default)
+    {
+        await store.RenameAsync(request.ProductId, request.Name, cancellationToken);
+        cache.Remove<GetProductQuery>(request.ProductId.ToString(CultureInfo.InvariantCulture));
+    }
+}
+```
+
+- `AddXCachingBehavior` also calls `AddMemoryCache()` and registers `RequestCache` (singleton) as `IRequestCache`.
 - Authorization (order 10) runs before caching (order 30), so a cached response is never returned to a caller who is
   not authorized.
 

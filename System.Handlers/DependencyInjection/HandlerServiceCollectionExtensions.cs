@@ -363,7 +363,10 @@ public static class HandlerServiceCollectionExtensions
 		where TRequest : class, IStreamPagedRequest<TResponse>, IAuthorizedRequest =>
 		services.AddBuiltIn(ServiceDescriptor.Scoped<IStreamPagedPipelineBehavior<TRequest, TResponse>, PagedAuthorizationBehavior<TRequest, TResponse>>());
 
-	/// <summary>Adds the caching behavior for the void request <typeparamref name="TRequest"/>, and a memory cache (Native AOT safe).</summary>
+	/// <summary>
+	/// Adds the caching behavior for the void request <typeparamref name="TRequest"/>, the memory cache and the
+	/// <see cref="IRequestCache"/> (Native AOT safe).
+	/// </summary>
 	/// <typeparam name="TRequest">The request type.</typeparam>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
@@ -372,10 +375,15 @@ public static class HandlerServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.AddMemoryCache();
+		services.TryAddSingleton<RequestCache>();
+		services.TryAddSingleton<IRequestCache>(static provider => provider.GetRequiredService<RequestCache>());
 		return services.AddBuiltIn(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest>, CachingBehavior<TRequest>>());
 	}
 
-	/// <summary>Adds the caching behavior for the request <typeparamref name="TRequest"/>, and a memory cache (Native AOT safe).</summary>
+	/// <summary>
+	/// Adds the caching behavior for the request <typeparamref name="TRequest"/>, the memory cache and the
+	/// <see cref="IRequestCache"/> (Native AOT safe).
+	/// </summary>
 	/// <typeparam name="TRequest">The request type.</typeparam>
 	/// <typeparam name="TResponse">The response type.</typeparam>
 	/// <param name="services">The service collection.</param>
@@ -385,6 +393,8 @@ public static class HandlerServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.AddMemoryCache();
+		services.TryAddSingleton<RequestCache>();
+		services.TryAddSingleton<IRequestCache>(static provider => provider.GetRequiredService<RequestCache>());
 		return services.AddBuiltIn(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest, TResponse>, CachingBehavior<TRequest, TResponse>>());
 	}
 

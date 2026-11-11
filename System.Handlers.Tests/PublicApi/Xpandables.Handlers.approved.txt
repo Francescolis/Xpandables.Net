@@ -103,13 +103,13 @@ namespace System.Handlers
     public sealed class CachingBehavior<TRequest> : System.Handlers.IPipelineBehavior<TRequest>
         where TRequest :  class, System.Handlers.IRequest, System.Handlers.ICacheableRequest
     {
-        public CachingBehavior(Microsoft.Extensions.Caching.Memory.IMemoryCache cache) { }
+        public CachingBehavior(System.Handlers.RequestCache cache) { }
         public System.Threading.Tasks.ValueTask HandleAsync(TRequest request, System.Handlers.RequestHandler nextHandler, System.Threading.CancellationToken cancellationToken = default) { }
     }
     public sealed class CachingBehavior<TRequest, TResponse> : System.Handlers.IPipelineBehavior<TRequest, TResponse>
         where TRequest :  class, System.Handlers.IRequest<TResponse>, System.Handlers.ICacheableRequest
     {
-        public CachingBehavior(Microsoft.Extensions.Caching.Memory.IMemoryCache cache) { }
+        public CachingBehavior(System.Handlers.RequestCache cache) { }
         public System.Threading.Tasks.ValueTask<TResponse> HandleAsync(TRequest request, System.Handlers.RequestHandler<TResponse> nextHandler, System.Threading.CancellationToken cancellationToken = default) { }
     }
     public sealed class ExceptionBehavior<TRequest> : System.Handlers.IPipelineBehavior<TRequest>
@@ -150,6 +150,7 @@ namespace System.Handlers
     {
         System.TimeSpan AbsoluteExpirationRelativeToNow { get; }
         string CacheKey { get; }
+        string? CacheScope { get; }
         bool ShouldCache(object? response);
     }
     public interface IMediator
@@ -201,6 +202,11 @@ namespace System.Handlers
     }
     public interface IRequest : System.Handlers.IRequestBase { }
     public interface IRequestBase { }
+    public interface IRequestCache
+    {
+        void Remove<TRequest>(string cacheKey, string? scope = null)
+            where TRequest :  class, System.Handlers.ICacheableRequest;
+    }
     public interface IRequestHandlerException<TRequest>
         where TRequest :  class, System.Handlers.IRequest
     {
@@ -283,6 +289,12 @@ namespace System.Handlers
     {
         public PagedExceptionBehavior(System.Handlers.IRequestHandlerException<TRequest, TResponse>? exceptionHandler = null) { }
         public System.Collections.Generic.IAsyncPagedEnumerable<TResponse> HandleAsync(TRequest request, System.Handlers.StreamPagedRequestHandler<TResponse> nextHandler, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public sealed class RequestCache : System.Handlers.IRequestCache
+    {
+        public RequestCache(Microsoft.Extensions.Caching.Memory.IMemoryCache cache) { }
+        public void Remove<TRequest>(string cacheKey, string? scope = null)
+            where TRequest :  class, System.Handlers.ICacheableRequest { }
     }
     public delegate System.Threading.Tasks.ValueTask RequestHandler();
     public delegate System.Threading.Tasks.ValueTask<TResponse> RequestHandler<TResponse>();

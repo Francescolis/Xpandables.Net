@@ -679,6 +679,9 @@ internal static class Program
 			// The resolver path (SendAsync<TResponse>) is its own value-type instantiation.
 			Require(await mediator.SendAsync<int>(new ProbeQuoteRequest(21)).ConfigureAwait(false) == 42, $"{how}: int response through the resolver");
 			Require(calls.Quotes == 1, $"{how}: the later calls are served from the cache ({calls.Quotes} handler calls)");
+			provider.GetRequiredService<IRequestCache>().Remove<ProbeQuoteRequest>("21");
+			Require(await mediator.SendAsync<ProbeQuoteRequest, int>(new ProbeQuoteRequest(21)).ConfigureAwait(false) == 42
+				&& calls.Quotes == 2, $"{how}: a removed entry runs the handler again ({calls.Quotes} handler calls)");
 			Require(await mediator.SendAsync<ProbeQuoteRequest, int>(new ProbeQuoteRequest(0)).ConfigureAwait(false) == -1, $"{how}: exception recovered as a value");
 
 			try
