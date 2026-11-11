@@ -1,5 +1,6 @@
 ﻿using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Events.Data.Scripts;
 using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
@@ -90,6 +91,56 @@ public abstract class EventsFixture : IAsyncLifetime
 		configure?.Invoke(services);
 		return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 	}
+
+	/// <summary>Appends <paramref name="count"/> <see cref="IntegrationDeposited"/> of 1 to <paramref name="id"/> at
+	/// <paramref name="expectedVersion"/>, in a scope of its own.</summary>
+	public static async Task AppendAsync(ServiceProvider provider, Guid id, long expectedVersion, int count = 1)
+	{
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		await scope.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(new AppendRequest
+		{
+			StreamId = id,
+			Events = [.. Enumerable.Range(0, count).Select(_ => new IntegrationDeposited { StreamId = id, Amount = 1m })],
+			ExpectedVersion = expectedVersion,
+		});
+	}
+
+	/// <summary>Reads every stream after <paramref name="after"/> (at most <paramref name="maxCount"/>, 0 for all), in a scope
+	/// of its own.</summary>
+	public static async Task<List<EnvelopeResult>> ReadAllAsync(ServiceProvider provider, EventPosition after, int maxCount)
+	{
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		List<EnvelopeResult> read = [];
+		await foreach (EnvelopeResult envelope in scope.ServiceProvider.GetRequiredService<IEventStore>()
+			.ReadAllStreamsAsync(new ReadAllStreamsRequest { After = after, MaxCount = maxCount }))
+		{
+			read.Add(envelope);
+		}
+
+		return read;
+	}
+
+	/// <summary>The position of the last committed event (the tests of a class share the database).</summary>
+	public static async Task<EventPosition> EndAsync(ServiceProvider provider)
+	{
+		List<EnvelopeResult> all = await ReadAllAsync(provider, EventPosition.Start, maxCount: 0);
+		return all.Count == 0 ? EventPosition.Start : all[^1].Position!.Value;
+	}
+
+	/// <summary>Polls <paramref name="condition"/> every 50 ms; fails the test after <paramref name="seconds"/>.</summary>
+	public static async Task WaitUntilAsync(Func<Task<bool>> condition, int seconds = 15)
+	{
+		var elapsed = Stopwatch.StartNew();
+		while (!await condition())
+		{
+			Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(seconds), $"The condition was not met within {seconds} seconds.");
+			await Task.Delay(50);
+		}
+	}
+
+	/// <inheritdoc cref="WaitUntilAsync(Func{Task{bool}}, int)"/>
+	public static Task WaitUntilAsync(Func<bool> condition, int seconds = 15) =>
+		WaitUntilAsync(() => Task.FromResult(condition()), seconds);
 }
 
 public sealed class SqlServerEventsFixture : EventsFixture
