@@ -97,6 +97,9 @@ public abstract class SqlDialectDefinition
 	/// <summary>Gets the longest savepoint name the database accepts.</summary>
 	public virtual int MaxSavepointNameLength => int.MaxValue;
 
+	/// <summary>Gets the statement the health check runs to know the database answers. Default: <c>SELECT 1</c>.</summary>
+	public virtual string PingCommandText => "SELECT 1";
+
 	/// <summary>
 	/// Gets whether a connection opened with <paramref name="connectionString"/> must stay open as long as its scope: a
 	/// database that lives only with its connection (an in-memory one) would be lost if the scope gave the connection back

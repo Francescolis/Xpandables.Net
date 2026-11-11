@@ -43,6 +43,9 @@ public class OracleDialect : SqlDialectDefinition
 	public override int MaxSavepointNameLength => 128;
 
 	/// <inheritdoc/>
+	public override string PingCommandText => "SELECT 1 FROM DUAL";
+
+	/// <inheritdoc/>
 	/// <remarks>Oracle limits one <c>IN</c> list (ORA-01795), which the dialect splits, not the command.</remarks>
 	public override int MaxParametersPerCommand => 65535;
 

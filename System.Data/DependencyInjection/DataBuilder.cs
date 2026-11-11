@@ -61,6 +61,7 @@ public sealed class DataBuilder
 	private readonly DataConnectionScopeOptions _scopeOptions = new();
 	private string? _connectionName;
 	private bool _readsConfiguration;
+	private bool _validateOnStart = true;
 
 	internal DataBuilder(object? key) => Key = key;
 
@@ -277,6 +278,20 @@ public sealed class DataBuilder
 		return AddInterceptor<DataLoggingCommandInterceptor>();
 	}
 
+	/// <summary>
+	/// Sets whether the host checks this database when it starts (on by default): the connection factory is built and a
+	/// connection created — not opened — so an unregistered provider or a connection string the provider rejects stops the
+	/// application at startup instead of failing its first request. The generic host runs the check
+	/// (<see cref="Microsoft.Extensions.Options.IStartupValidator"/>).
+	/// </summary>
+	/// <param name="enabled">Whether the check runs.</param>
+	/// <returns>The builder.</returns>
+	public DataBuilder ValidateOnStart(bool enabled = true)
+	{
+		_validateOnStart = enabled;
+		return this;
+	}
+
 	/// <summary>Registers the database's services; called by <c>AddXData</c> once the builder is configured.</summary>
 	internal void Apply(IServiceCollection services)
 	{
@@ -339,6 +354,14 @@ public sealed class DataBuilder
 			registration(services);
 		}
 
+		if (_validateOnStart)
+		{
+			string databaseName = key as string ?? Options.Options.DefaultName;
+			services.AddOptions<DataStartupCheck>(databaseName)
+				.Configure<IServiceProvider>((_, provider) => DataStartupCheck.Run(databaseName, Required<IDataConnectionFactory>(provider, key)))
+				.ValidateOnStart();
+		}
+
 		// Always registered, even empty: it carries this database's telemetry options.
 		IDataExtensions.AddInterceptorChain(services, key, _telemetry);
 	}
@@ -390,4 +413,22 @@ public sealed class DataBuilder
 	private static T? Optional<T>(IServiceProvider provider, object? key)
 		where T : class =>
 		key is null ? provider.GetService<T>() : provider.GetKeyedService<T>(key);
+}
+
+/// <summary>The startup check of a database: the options instance the host validates when it starts.</summary>
+internal sealed class DataStartupCheck
+{
+	/// <summary>Builds the factory and creates a connection without opening it: the provider parses the connection string.</summary>
+	/// <exception cref="ArgumentException">The database is misconfigured; the message names it.</exception>
+	public static void Run(string database, IDataConnectionFactory factory)
+	{
+		try
+		{
+			using DbConnection connection = factory.CreateConnection();
+		}
+		catch (Exception exception) when (exception is not OutOfMemoryException)
+		{
+			throw new ArgumentException($"The database '{database}' is misconfigured: {exception.Message}", exception);
+		}
+	}
 }

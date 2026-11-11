@@ -980,6 +980,20 @@ Invalid `ConfigureSqlBuilder` options (a `CollectionParameterThreshold` or `InCl
 rejected too. A `UseSqlDialect` definition whose `Dialect` is not the connection's throws `InvalidOperationException`
 when the database's services are resolved.
 
+### Startup check and health check
+
+`AddXData` checks each database when the generic host starts: the connection factory is built and a connection created —
+not opened — so an unregistered provider or a malformed connection string stops the application at startup, with a
+message naming the database. `ValidateOnStart(false)` turns it off. `AddXDataHealthCheck()` opens a connection and runs
+`SELECT 1` (Oracle `SELECT 1 FROM DUAL`):
+
+```csharp
+services.AddXData(data => data.UseSqlServer(connectionString));
+services.AddXData("reporting", data => data.UsePostgreSql(reporting));
+services.AddXDataHealthCheck();                                         // "data"
+services.AddXDataHealthCheck("reporting-db", databaseKey: "reporting");
+```
+
 The individual `AddXData*` methods give finer control:
 
 | Method | Registers |

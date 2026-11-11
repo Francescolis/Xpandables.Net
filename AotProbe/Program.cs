@@ -795,9 +795,14 @@ internal static class Program
 		DbProviders.RegisterIfNotExists("Microsoft.Data.Sqlite", SqliteFactory.Instance);
 		Require(DbProviders.IsRegistered("Microsoft.Data.Sqlite"), "SQLite provider registered");
 		ServiceCollection services = new();
-		services.AddXData(data => data.UseSqlite(ConnectionString).CommandTimeout(TimeSpan.FromSeconds(30)).ConnectionRelease(DataConnectionRelease.AfterCommand).AddRepository<ProbeDoc>().AddRepository<ProbeProduct>());
+		services.AddLogging();
+		services.AddXData(data => data.UseSqlite(ConnectionString).ValidateOnStart().CommandTimeout(TimeSpan.FromSeconds(30)).ConnectionRelease(DataConnectionRelease.AfterCommand).AddRepository<ProbeDoc>().AddRepository<ProbeProduct>());
+		services.AddXDataHealthCheck();
 		// Validated: every AddXData registration is planned (and its constructor kept) under Native AOT.
 		await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+		provider.GetRequiredService<Microsoft.Extensions.Options.IStartupValidator>().Validate();
+		Microsoft.Extensions.Diagnostics.HealthChecks.HealthReport health = await provider.GetRequiredService<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckService>().CheckHealthAsync().ConfigureAwait(false);
+		Require(health.Status == Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Healthy, "data health check");
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 		IDataRepository<ProbeDoc> docs = scope.ServiceProvider.GetRequiredService<IDataRepository<ProbeDoc>>();
 		IDataRepository<ProbeProduct> products = scope.ServiceProvider.GetRequiredService<IDataRepository<ProbeProduct>>();
