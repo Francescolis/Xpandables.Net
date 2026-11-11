@@ -100,6 +100,7 @@ public sealed class OutboxStore<
 		var list = new List<TDataEventOutbox>(countEvents.Count);
 		IIntegrationEvent[] enriched = [.. countEvents.Select(_eventEnricher.Enrich)];
 		DateTime now = UtcNow;
+		EventsTelemetry.CurrentTraceContext(out string? traceParent, out string? traceState);
 
 		foreach (IIntegrationEvent? @event in enriched)
 		{
@@ -113,6 +114,8 @@ public sealed class OutboxStore<
 			TDataEventOutbox entity = _converter.ConvertEventToData(@event);
 			entity.SetStatus(nameof(EventStatus.PENDING), now);
 			entity.CreatedOn = now;
+			entity.TraceParent = traceParent;
+			entity.TraceState = traceState;
 
 			// A pending row is claimable once NextAttemptOn is reached, on the database's clock: every NotBefore is stored (one
 			// already past is no wait), so that an instance whose clock runs ahead does not deliver early. Always UTC: SQLite
@@ -539,7 +542,9 @@ public sealed class OutboxStore<
 		reader.GetString(6),
 		reader.GetDateTime(7),
 		reader.GetInt32(8),
-		reader.GetInt64(9));
+		reader.GetInt64(9),
+		reader.IsDBNull(10) ? null : reader.GetString(10),
+		reader.IsDBNull(11) ? null : reader.GetString(11));
 
 	// A row the claim statement returned.
 	private readonly record struct ClaimedRow(
@@ -552,7 +557,9 @@ public sealed class OutboxStore<
 		string EventData,
 		DateTime CreatedOn,
 		int AttemptCount,
-		long Sequence)
+		long Sequence,
+		string? TraceParent,
+		string? TraceState)
 	{
 		// The row as the relay delivers it: the payload stays the stored JSON, read by the receiver or the bus's consumers.
 		public IntegrationEventEnvelope ToEnvelope() => new()
@@ -563,6 +570,8 @@ public sealed class OutboxStore<
 			PartitionKey = PartitionKey,
 			CorrelationId = CorrelationId,
 			CausationId = CausationId,
+			TraceParent = TraceParent,
+			TraceState = TraceState,
 			Payload = Encoding.UTF8.GetBytes(EventData),
 			OccurredOn = StoredTime.AsUtc(CreatedOn),
 		};

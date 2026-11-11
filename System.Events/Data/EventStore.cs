@@ -238,6 +238,7 @@ public sealed partial class EventStore<
 
 		var entities = new List<TDataEventDomain>(capacity: batch.Length);
 		DateTime now = UtcNow;
+		EventsTelemetry.CurrentTraceContext(out string? traceParent, out string? traceState);
 		long first = (request.ExpectedVersion ?? current) + 1;
 		long next = first - 1;
 
@@ -252,6 +253,8 @@ public sealed partial class EventStore<
 
 			TDataEventDomain entity = _domainConverter.ConvertEventToData(nextEvent);
 			entity.CreatedOn = now;
+			entity.TraceParent = traceParent;
+			entity.TraceState = traceState;
 			entities.Add(entity);
 		}
 

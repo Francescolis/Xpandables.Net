@@ -52,6 +52,18 @@ public interface IDataEventOutbox : IDataEvent
     Guid? ClaimId { get; set; }
 
     /// <summary>
+    /// Gets or sets the W3C <c>traceparent</c> of the activity current when the event was stored, or
+    /// <see langword="null"/> when there was none: the delivery of the event continues that trace.
+    /// </summary>
+    string? TraceParent { get; set; }
+
+    /// <summary>
+    /// Gets or sets the W3C <c>tracestate</c> stored with <see cref="TraceParent"/>, or <see langword="null"/>; one wider
+    /// than 256 characters is not kept.
+    /// </summary>
+    string? TraceState { get; set; }
+
+    /// <summary>
     /// Gets the key that orders the delivery of the event (<c>IIntegrationEvent.PartitionKey</c>); <see langword="null"/>
     /// for an event delivered without order.
     /// </summary>

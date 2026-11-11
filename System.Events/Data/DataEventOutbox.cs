@@ -55,6 +55,16 @@ public sealed class DataEventOutbox : DataEvent, IDataEventOutbox
 	[Column("ClaimId")]
 	public Guid? ClaimId { get; set; }
 
+	/// <inheritdoc />
+	[Column("TraceParent")]
+	[StringLength(55)]
+	public string? TraceParent { get; set; }
+
+	/// <inheritdoc />
+	[Column("TraceState")]
+	[StringLength(256)]
+	public string? TraceState { get; set; }
+
 	/// <inheritdoc/>
 	[Column("PartitionKey", TypeName = "varchar(100)")]
 	[StringLength(100)]
