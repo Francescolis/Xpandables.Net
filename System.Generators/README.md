@@ -20,7 +20,7 @@ libraries a project does not use. No generator references the libraries it serve
 
 | Component | Library served | Triggered by | Emits |
 |-----------|----------------|--------------|-------|
-| `HandlerSourceGenerator` | Xpandables.Handlers | classes and records implementing a handler, behavior or exception-handler interface | `AddX{Assembly}Handlers(HandlerBehaviors)` |
+| `HandlerSourceGenerator` | Xpandables.Handlers | classes and records implementing a handler, behavior or exception-handler interface | `AddX{Assembly}Handlers()` |
 | `EventConsumerRegistrationGenerator` | Xpandables.Events | classes and records implementing `IEventConsumer<TEvent>` | `AddX{Assembly}EventConsumers()` |
 | `ValidatorGenerator` | Xpandables.Validations | `IRequiresValidation` types with DataAnnotations rules, `IValidator<T>` classes | one validator per validated type, `AddX{Assembly}Validators()` |
 | `ServiceRegistrationGenerator` | Xpandables.Net, Xpandables.AspNetCore.Net | `IAddService`, `IUseService`, `IMinimalEndpointRoute`, `[CacheType]`, `IEvent` types | `AddXServicesGenerated`, `UseXServicesGenerated(Async)`, `AddXMinimalEndpointRoutesGenerated`, `AddXCacheTypesGenerated` |
@@ -115,7 +115,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 // The method generated for the assembly "Shop.Orders":
 builder.Services.AddXMediator();
-builder.Services.AddXShopOrdersHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authorization);
+builder.Services.AddXShopOrdersHandlers();
 ```
 
 Given (members elided):
@@ -133,18 +133,15 @@ namespace System.Handlers.Generated
 {
     public static class ShopOrdersHandlerRegistrations
     {
-        public static IServiceCollection AddXShopOrdersHandlers(
-            this IServiceCollection services, HandlerBehaviors behaviors = HandlerBehaviors.None)
+        public static IServiceCollection AddXShopOrdersHandlers(this IServiceCollection services)
         {
             ArgumentNullException.ThrowIfNull(services);
 
             HandlerServiceCollectionExtensions.AddXRequestHandler<GetOrderQuery, Order, GetOrderHandler>(services);
             HandlerServiceCollectionExtensions.AddXPipelineBehavior<GetOrderQuery, Order, LoggingBehavior<GetOrderQuery, Order>>(services);
 
-            if ((behaviors & HandlerBehaviors.Exception) != 0)
-            {
-                HandlerServiceCollectionExtensions.AddXExceptionBehavior<GetOrderQuery, Order>(services);
-            }
+            // Authorization: every request carrying the marker
+            HandlerServiceCollectionExtensions.AddXAuthorizationBehavior<GetOrderQuery, Order>(services);
 
             return services;
         }
@@ -159,14 +156,17 @@ namespace System.Handlers.Generated
 - A generic behavior whose type parameters are those of its pipeline interface is closed over every request of the
   assembly whose shape and type arguments satisfy its constraints. `struct`, `notnull` and non-nullable `class`
   constraints skip nullable type arguments; a `new()` constraint follows the required-members rule above.
-- `HandlerBehaviors` selects the built-in behaviors, registered closed per request:
-  - `Exception` for every request;
-  - `Authorization` for `IAuthorizedRequest`;
-  - `Caching` for void and response `ICacheableRequest`;
-  - in an assembly that references Xpandables.AspNetCore.Net: `Validation` for `IRequiresValidation` (every shape) and
-    `DataUnitOfWork` for void and response `IRequiresDataUnitOfWork`. Such an assembly (the web host) also closes these
-    two for the public marked requests of the referenced libraries that reference Xpandables.Handlers but not
-    Xpandables.AspNetCore.Net: call the host's `AddX{Host}Handlers(HandlerBehaviors.Validation | HandlerBehaviors.DataUnitOfWork)`.
+- The built-in behaviors are registered per request by its markers: `Authorization` for `IAuthorizedRequest`;
+  `Caching` for void and response `ICacheableRequest`; in an assembly that references Xpandables.AspNetCore.Net,
+  validation for `IRequiresValidation` (every shape), unit of work for void and response `IRequiresDataUnitOfWork`,
+  and idempotency for those also implementing `IIdempotentRequest`, with `AddXIdempotencyKey<T>` when the key is
+  settable (an accessible `set`, or an accessible `init` on a record). The exception behavior is registered with each
+  exception handler. Such an assembly (the web host) also closes the validation, unit-of-work and idempotency
+  behaviors, and the key setters, for the public marked requests of the referenced libraries that reference
+  Xpandables.Handlers but not Xpandables.AspNetCore.Net: call the host's `AddX{Host}Handlers()`. An application without
+  Xpandables.AspNetCore.Net (a worker host) reports those of the libraries that generate a registration instead
+  (`XHG005`, once per request and marker, naming the library); a contracts-only library, or one whose handlers are
+  registered by hand, generates none and is not reported.
 - Behaviors and exception handlers are registered even when the request's handler lives in another assembly (`XHG003`).
 - The registrations go through `TryAdd`/`TryAddEnumerable`: calling the method again registers nothing more, and a
   handler already registered for a request keeps its registration.
@@ -178,7 +178,10 @@ namespace System.Handlers.Generated
 | `XHG001` | Warning | A handler or behavior cannot be referenced by the generated code (private or protected nested, file-local, nested in a generic type, `[Obsolete]` as an error, or its request or response type cannot be referenced) and is not registered; the message says which. |
 | `XHG002` | Warning | A generic behavior matches no request of the assembly (shape and constraints) and is not registered. |
 | `XHG003` | Info | A request has behaviors but no handler in the assembly; the behaviors are registered here, the handler must be registered by the assembly that declares it. |
-| `XHG004` | Warning | A request carries a marker no built-in behavior serves (`IRequiresDataUnitOfWork` on a stream or paged request, a marker on a value-type request); it is not applied. |
+| `XHG004` | Error | A request carries a marker no built-in behavior serves (`IRequiresDataUnitOfWork` or `IIdempotentRequest` on a stream, paged or value-type request, `ICacheableRequest` on a stream or paged request, `IRequiresValidation` on a value-type request); it is not applied. |
+| `XHG005` | Error | An application without Xpandables.AspNetCore.Net handles a request carrying a marker whose behavior is in it (`IRequiresValidation`, `IRequiresDataUnitOfWork` or `IIdempotentRequest`), or references a library that generates a handler registration and declares such a public request; reported once per request and marker, naming the assembly that declares the request. A contracts-only library is not reported. |
+| `XHG006` | Error | Two handlers of one request in the assembly; the second is not registered. |
+| `XHG007` | Error | A request implements `IIdempotentRequest` without `IRequiresDataUnitOfWork`: its response must be stored in the handler's transaction. |
 
 ---
 
@@ -519,7 +522,10 @@ All diagnostics are in the `Usage` category and enabled by default.
 | `XHG001` | Warning | Handler type cannot be referenced by generated code | `HandlerSourceGenerator` |
 | `XHG002` | Warning | Open-generic behavior matches no request | `HandlerSourceGenerator` |
 | `XHG003` | Info | Request has no handler in this assembly | `HandlerSourceGenerator` |
-| `XHG004` | Warning | Request marker that no behavior serves | `HandlerSourceGenerator` |
+| `XHG004` | Error | Request marker that no behavior serves | `HandlerSourceGenerator` |
+| `XHG005` | Error | Request marker whose behavior is not referenced | `HandlerSourceGenerator` |
+| `XHG006` | Error | Request has two handlers | `HandlerSourceGenerator` |
+| `XHG007` | Error | Idempotent request without a unit of work | `HandlerSourceGenerator` |
 | `XEC001` | Warning | Event consumer cannot be referenced by generated code | `EventConsumerRegistrationGenerator` |
 | `XEC002` | Warning | Open-generic event consumer matches no event | `EventConsumerRegistrationGenerator` |
 | `XVA001` | Warning | Validator or validated type not accessible from generated code | `ValidatorGenerator` |

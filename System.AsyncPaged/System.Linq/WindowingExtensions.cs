@@ -42,7 +42,7 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>Only full windows are returned: a source of n elements yields n - windowSize + 1 windows, none when n is
 	/// less than <paramref name="windowSize"/>. Unlike <c>Chunk</c>, consecutive windows overlap.</para>
 	/// </remarks>
@@ -90,7 +90,7 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>The running sum uses checked arithmetic: an overflow throws <see cref="OverflowException"/> during
 	/// enumeration, like <c>Enumerable.Sum</c>.</para>
 	/// </remarks>
@@ -114,7 +114,7 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>The running sum uses checked arithmetic: an overflow throws <see cref="OverflowException"/> during
 	/// enumeration, like <c>Enumerable.Sum</c>.</para>
 	/// </remarks>
@@ -138,7 +138,7 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>The sum slides: each step subtracts the leaving value and adds the entering one, so floating-point
 	/// rounding errors accumulate over long sequences instead of being recomputed per window.</para>
 	/// </remarks>
@@ -162,7 +162,7 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>The average is the sliding sum divided by <paramref name="windowSize"/>; the sliding sum accumulates
 	/// floating-point rounding errors over long sequences.</para>
 	/// </remarks>
@@ -186,7 +186,7 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>The running sum uses checked arithmetic: an overflow throws <see cref="OverflowException"/> during
 	/// enumeration, like <c>Enumerable.Sum</c>.</para>
 	/// </remarks>
@@ -210,7 +210,7 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>The running sum uses checked arithmetic: an overflow throws <see cref="OverflowException"/> during
 	/// enumeration, like <c>Enumerable.Sum</c>.</para>
 	/// </remarks>
@@ -234,7 +234,7 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>The sum slides: each step subtracts the leaving value and adds the entering one, so floating-point
 	/// rounding errors accumulate over long sequences instead of being recomputed per window.</para>
 	/// </remarks>
@@ -258,7 +258,7 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>The average is the sliding sum divided by <paramref name="windowSize"/>; the sliding sum accumulates
 	/// floating-point rounding errors over long sequences.</para>
 	/// </remarks>
@@ -322,7 +322,7 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>Same as the overload taking an <see cref="IComparer{T}"/>, called with <see langword="null"/>: values are
 	/// compared with <see cref="Comparer{T}.Default"/>, which orders <see langword="null"/> before any other value.</para>
 	/// </remarks>
@@ -343,7 +343,7 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>Runs in O(n) time with a monotonic deque held in a ring buffer of <paramref name="windowSize"/> slots,
 	/// allocated once per enumeration. Among values the comparer finds equal, the most recent one is returned.</para>
 	/// </remarks>
@@ -369,7 +369,7 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>Same as the overload taking an <see cref="IComparer{T}"/>, called with <see langword="null"/>: values are
 	/// compared with <see cref="Comparer{T}.Default"/>, which orders <see langword="null"/> before any other value.</para>
 	/// </remarks>
@@ -390,7 +390,7 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>Runs in O(n) time with a monotonic deque held in a ring buffer of <paramref name="windowSize"/> slots,
 	/// allocated once per enumeration. Among values the comparer finds equal, the most recent one is returned.</para>
 	/// </remarks>
@@ -417,7 +417,7 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>Runs in O(n) time with a monotonic deque held in a ring buffer of <paramref name="windowSize"/> slots,
 	/// allocated once per enumeration. Among values the comparer finds equal, the most recent one is returned.</para>
 	/// </remarks>
@@ -443,7 +443,7 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>Runs in O(n) time with a monotonic deque held in a ring buffer of <paramref name="windowSize"/> slots,
 	/// allocated once per enumeration. Among values the comparer finds equal, the most recent one is returned.</para>
 	/// </remarks>
@@ -526,7 +526,7 @@ public static class WindowingExtensions
 	/// <returns>An <see cref="IAsyncPagedEnumerable{T}"/> where each element is a tuple containing the previous and current elements.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>A source of n elements yields n - 1 pairs.</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<(TSource Previous, TSource Current)> Pairwise<TSource>(this IAsyncPagedEnumerable<TSource> source)
@@ -547,7 +547,7 @@ public static class WindowingExtensions
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TResult}"/> where each element is the result of applying the selector to consecutive pairs.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>A source of n elements yields n - 1 results.</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<TResult> Pairwise<TSource, TResult>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TSource, TResult> selector)
@@ -569,7 +569,7 @@ public static class WindowingExtensions
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TResult}"/> where each element is the result of applying the selector to consecutive pairs.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>A source of n elements yields n - 1 results.</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<TResult> Pairwise<TSource, TResult>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TSource, CancellationToken, ValueTask<TResult>> selector)
@@ -617,9 +617,8 @@ public static class WindowingExtensions
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TAccumulate}"/> containing the seed, then the running accumulator values.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or func is null.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>The seed is emitted first, so a source of n elements yields n + 1 values, one more than the forwarded
-	/// total count (Rx <c>Scan</c>, by contrast, does not emit the seed).</para>
+	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
+	/// <para>The seed is emitted first, so a source of n elements yields n + 1 values (Rx <c>Scan</c>, by contrast, does not emit the seed).</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<TAccumulate> Scan<TSource, TAccumulate>(this IAsyncPagedEnumerable<TSource> source, TAccumulate seed, Func<TAccumulate, TSource, TAccumulate> func)
 	{
@@ -652,7 +651,7 @@ public static class WindowingExtensions
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> containing the running accumulator values.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or func is null.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's pagination unchanged: the operator keeps the source's items one for one, in order.</para>
 	/// <para>The first element is emitted as is; a source of n elements yields n values.</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<TSource> Scan<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TSource, TSource> func)
@@ -660,7 +659,7 @@ public static class WindowingExtensions
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(func);
 
-		return PagedOperators.Wrap(source, ScanIterator(
+		return PagedOperators.Project(source, ScanIterator(
 			source, (accumulator, item, _) => new ValueTask<TSource>(func(accumulator, item))));
 	}
 
@@ -673,7 +672,7 @@ public static class WindowingExtensions
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> containing the running accumulator values.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or func is null.</exception>
 	/// <remarks>
-	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The returned sequence exposes the source's pagination unchanged: the operator keeps the source's items one for one, in order.</para>
 	/// <para>The first element is emitted as is; a source of n elements yields n values.</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<TSource> Scan<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TSource, CancellationToken, ValueTask<TSource>> func)
@@ -681,7 +680,7 @@ public static class WindowingExtensions
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(func);
 
-		return PagedOperators.Wrap(source, ScanIterator(source, func));
+		return PagedOperators.Project(source, ScanIterator(source, func));
 	}
 
 	private static async IAsyncEnumerable<TSource> ScanIterator<TSource>(

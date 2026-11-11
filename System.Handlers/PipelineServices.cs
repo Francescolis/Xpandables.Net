@@ -45,8 +45,8 @@ internal static class PipelineServices
 	/// Resolves the behaviors, pre-behaviors and post-behaviors of one request, in the order each kind runs.
 	/// </summary>
 	/// <remarks>
-	/// With the container's <paramref name="shapes"/>, a kind known to have no behavior is not resolved, and the order is
-	/// the one computed at the first request of the pipeline kind, which keeps the shape. Without them (a provider
+	/// With the container's <paramref name="shapes"/>, a kind known to have no behavior is not resolved, and the order
+	/// is the one computed at the first request of the pipeline kind, which keeps the shape. Without them (a provider
 	/// built without <c>AddXMediator</c>), everything is resolved and ordered for this request.
 	/// </remarks>
 	internal static PipelineStages<TBehavior, TPre, TPost> Stages<TBehavior, TPre, TPost>(
@@ -64,33 +64,43 @@ internal static class PipelineServices
 
 		if (shape is null && shapes is null)
 		{
-			// Nothing is kept without the container's shapes: only a kind with two behaviors or more is ordered.
-			if (behaviors.Length < 2 && pre.Length < 2 && post.Length < 2)
+			// Nothing is kept without the container's shapes: only a kind with two behaviors or more is ordered, and
+			// the behaviors are placed around the pre-behaviors only when both are present.
+			if (behaviors.Length < 2 && pre.Length < 2 && post.Length < 2 && (behaviors.Length == 0 || pre.Length == 0))
 			{
-				return new PipelineStages<TBehavior, TPre, TPost>(behaviors, null, pre, null, post, null);
+				return new PipelineStages<TBehavior, TPre, TPost>(behaviors, null, 0, pre, null, post, null);
 			}
 
 			HandlerOptions current = Options(provider);
+			int[]? order = PipelineStage
+				.For(
+					behaviors, current.BehaviorOrders, HandlerOptions.Default.BehaviorOrders, current.PreBehaviorsOrder)
+				.OrderOf(behaviors, out int split);
 			return new PipelineStages<TBehavior, TPre, TPost>(
-				behaviors, PipelineStage.For(behaviors, current.BehaviorOrders, HandlerOptions.Default.BehaviorOrders).OrderOf(behaviors),
-				pre, PipelineStage.For(pre, current.PreBehaviorOrders).OrderOf(pre),
-				post, PipelineStage.For(post, current.PostBehaviorOrders).OrderOf(post));
+				behaviors, order, split,
+				pre, PipelineStage.For(pre, current.PreBehaviorOrders).OrderOf(pre, out _),
+				post, PipelineStage.For(post, current.PostBehaviorOrders).OrderOf(post, out _));
 		}
 
 		if (shape is null)
 		{
 			HandlerOptions options = shapes!.Options;
 			shape = new PipelineShape(
-				PipelineStage.For(behaviors, options.BehaviorOrders, HandlerOptions.Default.BehaviorOrders),
+				PipelineStage.For(
+					behaviors,
+					options.BehaviorOrders,
+					HandlerOptions.Default.BehaviorOrders,
+					options.PreBehaviorsOrder),
 				PipelineStage.For(pre, options.PreBehaviorOrders),
 				PipelineStage.For(post, options.PostBehaviorOrders));
 			shapes.Keep(kind, shape);
 		}
 
+		int[]? behaviorOrder = shape.Behaviors.OrderOf(behaviors, out int before);
 		return new PipelineStages<TBehavior, TPre, TPost>(
-			behaviors, shape.Behaviors.OrderOf(behaviors),
-			pre, shape.Pre.OrderOf(pre),
-			post, shape.Post.OrderOf(post));
+			behaviors, behaviorOrder, before,
+			pre, shape.Pre.OrderOf(pre, out _),
+			post, shape.Post.OrderOf(post, out _));
 	}
 
 	/// <summary>
@@ -141,7 +151,10 @@ internal static class PipelineServices
 	/// <param name="provider">The request-scoped provider.</param>
 	/// <param name="state">The state <paramref name="step"/> reads, so that it captures nothing.</param>
 	/// <param name="step">The step to run.</param>
-	internal static async ValueTask InScopeAsync<TState>(IServiceProvider provider, TState state, Func<TState, ValueTask> step)
+	internal static async ValueTask InScopeAsync<TState>(
+		IServiceProvider provider,
+		TState state,
+		Func<TState, ValueTask> step)
 	{
 		IServiceProvider? previous = RequestScopeAccessor.Exchange(provider);
 		ValueTask pending = step(state);

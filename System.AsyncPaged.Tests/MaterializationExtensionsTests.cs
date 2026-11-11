@@ -5,12 +5,13 @@ using System.Threading;
 using System.Threading.Tasks;
 
 namespace System.AsyncPaged.Tests;
+
 public sealed class MaterializationExtensionsTests
 {
 	[Fact]
 	public async Task PrecomputePaginationAsync_PrecomputesMetadata()
 	{
-		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 10).ToAsyncPagedEnumerable();
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 10).ToAsyncPagedEnumerable(10);
 		IAsyncPagedEnumerable<int> precomputed = await source.PrecomputePaginationAsync();
 
 		Pagination pagination = await precomputed.GetPaginationAsync();

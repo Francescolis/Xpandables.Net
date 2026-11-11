@@ -53,11 +53,7 @@ internal static class StreamPagedPipelineCache<TRequest, TResponse>
 			PipelineServices.Stages<IStreamPagedPipelineBehavior<TRequest, TResponse>, IPipelinePreBehavior<TRequest>, IStreamPagedPipelinePostBehavior<TRequest, TResponse>>(
 				provider, shapes, Kind, shape);
 
-		// Pre-behaviors are asynchronous and the sequence is returned synchronously, so with pre-behaviors
-		// the pipeline is composed on the first enumeration step or pagination request, after they have run.
-		return stages.PreCount == 0
-			? Compose(handler, stages, request, ct)
-			: ComposeAfterPreBehaviors(stages, () => Compose(handler, stages, request, ct), request, ct);
+		return Compose(handler, stages, request, ct);
 	}
 
 	private static IAsyncPagedEnumerable<TResponse> Compose(
@@ -67,8 +63,8 @@ internal static class StreamPagedPipelineCache<TRequest, TResponse>
 		CancellationToken ct)
 	{
 		// Building the chain captures the handler, request and token in a closure per link, once per sequence.
-		// With no behaviors there is no chain, and the call goes straight to the handler.
-		IAsyncPagedEnumerable<TResponse> result = stages.Behaviors.Length == 0
+		// With no behavior and no pre-behavior there is no chain, and the call goes straight to the handler.
+		IAsyncPagedEnumerable<TResponse> result = stages.Behaviors.Length == 0 && stages.PreCount == 0
 			? handler.HandleAsync(request, ct)
 			: InvokeChain(handler, stages, request, ct);
 
@@ -83,7 +79,7 @@ internal static class StreamPagedPipelineCache<TRequest, TResponse>
 
 	private static IAsyncPagedEnumerable<TResponse> ComposeAfterPreBehaviors(
 		PipelineStages<IStreamPagedPipelineBehavior<TRequest, TResponse>, IPipelinePreBehavior<TRequest>, IStreamPagedPipelinePostBehavior<TRequest, TResponse>> stages,
-		Func<IAsyncPagedEnumerable<TResponse>> compose,
+		StreamPagedRequestHandler<TResponse> next,
 		TRequest request,
 		CancellationToken ct) =>
 		AsyncPagedEnumerable.Create<TResponse>(
@@ -93,10 +89,14 @@ internal static class StreamPagedPipelineCache<TRequest, TResponse>
 				// composition that failed is not kept: the next use runs them again).
 				using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(ct, first);
 				await PipelineServices.RunPreBehaviorsAsync(stages, request, linked.Token).ConfigureAwait(false);
-				return compose();
+				return next();
 			});
 
-	/// <summary>Builds the behavior chain wrapping the handler, outermost first.</summary>
+	/// <summary>
+	/// Builds the chain, outermost first: the behaviors ordered below
+	/// <see cref="HandlerOptions.PreBehaviorsOrder"/>, the pre-behaviors (run for the first use of the sequence), the
+	/// other behaviors, then the handler.
+	/// </summary>
 	private static IAsyncPagedEnumerable<TResponse> InvokeChain(
 		IStreamPagedRequestHandler<TRequest, TResponse> handler,
 		PipelineStages<IStreamPagedPipelineBehavior<TRequest, TResponse>, IPipelinePreBehavior<TRequest>, IStreamPagedPipelinePostBehavior<TRequest, TResponse>> stages,
@@ -105,13 +105,29 @@ internal static class StreamPagedPipelineCache<TRequest, TResponse>
 	{
 		StreamPagedRequestHandler<TResponse> pipeline = () => handler.HandleAsync(request, ct);
 
-		for (int i = stages.Behaviors.Length - 1; i >= 0; i--)
+		for (int i = stages.Behaviors.Length - 1; i >= stages.Before; i--)
 		{
-			IStreamPagedPipelineBehavior<TRequest, TResponse> behavior = stages.BehaviorAt(i);
-			StreamPagedRequestHandler<TResponse> next = pipeline;
-			pipeline = () => behavior.HandleAsync(request, next, ct);
+			pipeline = Link(stages.BehaviorAt(i), pipeline, request, ct);
+		}
+
+		if (stages.PreCount > 0)
+		{
+			StreamPagedRequestHandler<TResponse> inner = pipeline;
+			pipeline = () => ComposeAfterPreBehaviors(stages, inner, request, ct);
+		}
+
+		for (int i = stages.Before - 1; i >= 0; i--)
+		{
+			pipeline = Link(stages.BehaviorAt(i), pipeline, request, ct);
 		}
 
 		return pipeline();
 	}
+
+	private static StreamPagedRequestHandler<TResponse> Link(
+		IStreamPagedPipelineBehavior<TRequest, TResponse> behavior,
+		StreamPagedRequestHandler<TResponse> next,
+		TRequest request,
+		CancellationToken ct) =>
+		() => behavior.HandleAsync(request, next, ct);
 }

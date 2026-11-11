@@ -45,7 +45,8 @@ public sealed class PipelineIntegrationTests
 
         string result = await mediator.SendAsync<FullPipelineRequest, string>(request);
 
-        Assert.Equal("HANDLED_BY_EXCEPTION_HANDLER|POST", result);
+        // The failure skips the post-behavior, which runs inside the exception behavior.
+        Assert.Equal("HANDLED_BY_EXCEPTION_HANDLER", result);
         Assert.Contains("EXCEPTION_HANDLER", PipelineLog.Entries);
     }
 
@@ -66,6 +67,8 @@ public sealed class PipelineIntegrationTests
         Assert.Equal("Handler:cache_me|POST", first);
         Assert.Equal("Handler:cache_me|POST", second);
         Assert.Equal(1, FullPipelineHandler.CallCount);
+        Assert.DoesNotContain("PRE", PipelineLog.Entries);
+        Assert.DoesNotContain("POST", PipelineLog.Entries);
     }
 
     [Fact]
@@ -79,7 +82,8 @@ public sealed class PipelineIntegrationTests
 
         string result = await mediator.SendAsync<FullPipelineRequest, string>(request);
 
-        Assert.Equal("HANDLED_BY_EXCEPTION_HANDLER|POST", result);
+        // The failure skips the post-behavior, which runs inside the exception behavior.
+        Assert.Equal("HANDLED_BY_EXCEPTION_HANDLER", result);
         Assert.Contains("EXCEPTION_HANDLER", PipelineLog.Entries);
     }
 
@@ -267,6 +271,7 @@ public sealed class FullPipelineHandler : IRequestHandler<FullPipelineRequest, s
     }
 }
 
+[ExcludeFromRegistration] // registered by hand in BuildCancellationProvider
 public sealed class CancellationHandler : IRequestHandler<FullPipelineRequest, string>
 {
     public ValueTask<string> HandleAsync(FullPipelineRequest request, CancellationToken ct)

@@ -632,7 +632,7 @@ internal sealed partial class AppJsonContext : JsonSerializerContext;
 ```csharp
 builder.Services.AddXServicesGenerated(builder.Configuration);   // IAddService implementations
 builder.Services.AddXCacheTypesGenerated();                      // [CacheType] / [EventName] map
-builder.Services.AddXMyAppHandlers(HandlerBehaviors.Exception);  // handlers and behaviors of the assembly
+builder.Services.AddXMyAppHandlers();                            // handlers, behaviors, marker built-ins
 ```
 
 **4. No reflection fallback**

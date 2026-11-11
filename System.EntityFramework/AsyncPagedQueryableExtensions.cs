@@ -24,8 +24,12 @@ namespace Microsoft.EntityFrameworkCore;
 /// provider (an in-memory <c>AsQueryable()</c>) is counted as <see cref="AsyncPagedEnumerable"/> counts it.
 /// </summary>
 /// <remarks>With <c>System.Collections.Generic</c> also imported, <c>query.ToAsyncPagedEnumerable()</c>,
-/// <c>(strategy)</c>, <c>(cursorOptions)</c> and <c>(cursorOptions, strategy)</c> bind to these overloads: every parameter
-/// is required, so none needs a default argument.</remarks>
+/// <c>(strategy)</c>, <c>(cursorOptions)</c>, <c>(cursorOptions, strategy)</c> and <c>(cursorOptions, options)</c> bind to
+/// these overloads: every parameter is required, so none needs a default argument. A null cursor with a strategy is passed
+/// by name, <c>(cursorOptions: null, strategy)</c>, or as a typed variable: a bare <see langword="null"/> is ambiguous with
+/// <c>(paginationFactory, strategy)</c>. A cursor with a strategy is passed by name and the strategy by position,
+/// <c>(cursorOptions: cursor, strategy)</c>: naming both is ambiguous with
+/// <c>(strategy = Manual, cursorOptions = null)</c> of <c>System.Collections.Generic</c>.</remarks>
 public static class AsyncPagedQueryableExtensions
 {
 	/// <summary>Converts an EF Core query to an <see cref="IAsyncPagedEnumerable{T}"/> whose total is counted asynchronously.</summary>
@@ -72,7 +76,35 @@ public static class AsyncPagedQueryableExtensions
 				source,
 				static (query, cancellationToken) => new ValueTask<long>(query.LongCountAsync(cancellationToken)),
 				cursorOptions,
-				strategy)
+				strategy: strategy)
 			: AsyncPagedEnumerable.Create(source, cursorOptions, strategy: strategy);
+	}
+
+	/// <summary>
+	/// Pages an Entity Framework Core query with explicit options: its total counted with <c>LongCountAsync</c>, or left
+	/// unknown with <see cref="PaginationOptions.SkipTotal"/>; its continuation token signed with
+	/// <see cref="PaginationOptions.Protector"/>.
+	/// </summary>
+	/// <typeparam name="TSource">The type of the rows.</typeparam>
+	/// <param name="source">The query: its <c>Skip</c>/<c>Take</c>, or <c>Take(pageSize)</c> for a keyset page.</param>
+	/// <param name="cursorOptions">The keyset cursor of the page, or <see langword="null"/> for an offset page.</param>
+	/// <param name="options">Counting and signing.</param>
+	/// <returns>The page.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="options"/> is null.</exception>
+	public static IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(
+		this IQueryable<TSource> source,
+		CursorOptions<TSource>? cursorOptions,
+		PaginationOptions options)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(options);
+
+		return options.SkipTotal || source.Provider is not IAsyncQueryProvider
+			? AsyncPagedEnumerable.Create(source, cursorOptions, options)
+			: AsyncPagedEnumerable.Create(
+				source,
+				static (query, cancellationToken) => new ValueTask<long>(query.LongCountAsync(cancellationToken)),
+				cursorOptions,
+				options);
 	}
 }

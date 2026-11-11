@@ -27,6 +27,7 @@ public sealed partial class PagedOperatorGenerator
 {
 	private enum OperatorShape
 	{
+		Project,
 		Wrap,
 		WrapOrdered,
 		NotGeneratable,
@@ -82,6 +83,15 @@ public sealed partial class PagedOperatorGenerator
 			"System.Runtime.CompilerServices.NullableAttribute",
 			"System.Runtime.CompilerServices.NullableContextAttribute",
 			"System.Runtime.CompilerServices.TupleElementNamesAttribute");
+
+		// The operators whose items are the source's, one for one and in its order: their result keeps the source's
+		// pagination (total and continuation token). Every other operator changes the count or the order of the items.
+		private static readonly ImmutableHashSet<string> _projections = ImmutableHashSet.Create(
+			StringComparer.Ordinal,
+			"Select",
+			"Cast",
+			"Index",
+			"GroupJoin");
 
 		internal static GenerationPlan Parse(Compilation compilation, CancellationToken cancellationToken)
 		{
@@ -319,6 +329,7 @@ public sealed partial class PagedOperatorGenerator
 			string? reason = NotGeneratableReason(method, orderedReceiver, orderedResult, receiverType, returnType);
 			OperatorShape shape = reason is not null ? OperatorShape.NotGeneratable
 				: orderedResult ? OperatorShape.WrapOrdered
+				: _projections.Contains(method.Name) ? OperatorShape.Project
 				: OperatorShape.Wrap;
 
 			string pagedReturn = orderedResult

@@ -4,8 +4,9 @@
     {
         public static System.Collections.Generic.IAsyncPagedEnumerable<T> Create<T>(System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.IAsyncPagedEnumerable<T>>> factory) { }
         public static System.Collections.Generic.IAsyncPagedEnumerable<T> Create<T>(System.Collections.Generic.IAsyncEnumerable<T> source, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.Pagination>>? paginationFactory = null, System.Collections.Generic.PaginationStrategy strategy = 0) { }
-        public static System.Collections.Generic.IAsyncPagedEnumerable<T> Create<T>(System.Linq.IQueryable<T> query, System.Collections.Generic.CursorOptions<T>? cursorOptions = null, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.Pagination>>? paginationFactory = null, System.Collections.Generic.PaginationStrategy strategy = 0) { }
-        public static System.Collections.Generic.IAsyncPagedEnumerable<T> Create<T>(System.Linq.IQueryable<T> query, System.Func<System.Linq.IQueryable<T>, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<long>> totalCountAsync, System.Collections.Generic.CursorOptions<T>? cursorOptions = null, System.Collections.Generic.PaginationStrategy strategy = 0) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<T> Create<T>(System.Linq.IQueryable<T> query, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.Pagination>> paginationFactory, System.Collections.Generic.PaginationStrategy strategy = 0) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<T> Create<T>(System.Linq.IQueryable<T> query, System.Collections.Generic.CursorOptions<T>? cursorOptions = null, System.Collections.Generic.PaginationOptions? options = null, System.Collections.Generic.PaginationStrategy strategy = 0) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<T> Create<T>(System.Linq.IQueryable<T> query, System.Func<System.Linq.IQueryable<T>, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<long>> totalCountAsync, System.Collections.Generic.CursorOptions<T>? cursorOptions = null, System.Collections.Generic.PaginationOptions? options = null, System.Collections.Generic.PaginationStrategy strategy = 0) { }
         public static System.Collections.Generic.IAsyncPagedEnumerable<T> Empty<T>(System.Collections.Generic.Pagination? pagination = default) { }
     }
     public sealed class AsyncPagedEnumerable<T> : System.Collections.Generic.IAsyncEnumerable<T>, System.Collections.Generic.IAsyncPagedEnumerable<T>, System.IAsyncDisposable, System.IDisposable
@@ -37,6 +38,24 @@
         public System.Threading.Tasks.Task<System.Collections.Generic.Pagination> GetPaginationAsync(System.Threading.CancellationToken cancellationToken = default) { }
         public System.Collections.Generic.IAsyncPagedEnumerable<T> WithStrategy(System.Collections.Generic.PaginationStrategy strategy) { }
     }
+    public readonly struct ContinuationToken : System.IEquatable<System.Collections.Generic.ContinuationToken>
+    {
+        public const int MaxLength = 4096;
+        public string? Key { get; }
+        public System.Collections.Generic.ContinuationTokenKind Kind { get; }
+        public long Offset { get; }
+        public string? TieBreaker { get; }
+        public string Format(System.Collections.Generic.ICursorTokenProtector? protector = null) { }
+        public static System.Collections.Generic.ContinuationToken ForCursor(string key, string? tieBreaker = null) { }
+        public static System.Collections.Generic.ContinuationToken ForOffset(long offset) { }
+        public static System.Collections.Generic.ContinuationToken Parse(string token, System.Collections.Generic.ICursorTokenProtector? protector = null) { }
+    }
+    public enum ContinuationTokenKind
+    {
+        None = 0,
+        Offset = 1,
+        Cursor = 2,
+    }
     public enum CursorDirection
     {
         Forward = 0,
@@ -44,12 +63,12 @@
     }
     public static class CursorOptions
     {
-        public static System.Collections.Generic.CursorOptions<TSource> Create<TSource, TCursor>(System.Linq.Expressions.Expression<System.Func<TSource, TCursor>> selector, System.Collections.Generic.CursorDirection direction = 0, bool isInclusive = false, System.Func<TCursor?, string?>? formatter = null, System.Func<string?, TCursor?>? parser = null) { }
+        public static System.Collections.Generic.CursorOptions<TSource> Create<TSource, TCursor>(System.Linq.Expressions.Expression<System.Func<TSource, TCursor>> selector, System.Func<TSource, TCursor> keyOf, System.Collections.Generic.CursorDirection direction = 0, bool isInclusive = false, System.Func<TCursor?, string?>? formatter = null, System.Func<string?, TCursor?>? parser = null) { }
         public static System.Collections.Generic.CursorOptionsBuilder<TSource> For<TSource>() { }
     }
     public readonly struct CursorOptionsBuilder<TSource> : System.IEquatable<System.Collections.Generic.CursorOptionsBuilder<TSource>>
     {
-        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithKey<TCursor>(System.Linq.Expressions.Expression<System.Func<TSource, TCursor>> selector) { }
+        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithKey<TCursor>(System.Linq.Expressions.Expression<System.Func<TSource, TCursor>> selector, System.Func<TSource, TCursor> keyOf) { }
     }
     public readonly struct CursorOptionsBuilder<TSource, TCursor> : System.IEquatable<System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor>>
     {
@@ -57,26 +76,40 @@
         public System.Collections.Generic.CursorOptions<TSource> Build() { }
         public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> Forward() { }
         public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> Inclusive() { }
+        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> ThenBy<TTieBreaker>(System.Linq.Expressions.Expression<System.Func<TSource, TTieBreaker>> selector, System.Func<TSource, TTieBreaker> tieBreakerOf) { }
         public System.Collections.Generic.CursorOptions<TSource> ToCursorOptions() { }
-        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithAppliedToken(object? token) { }
+        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> Unique() { }
+        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithAppliedToken(System.Collections.Generic.ContinuationToken? token) { }
         public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithDirection(System.Collections.Generic.CursorDirection direction) { }
         public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithFormatter(System.Func<TCursor?, string?> formatter) { }
         public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithParser(System.Func<string?, TCursor?> parser) { }
         public static System.Collections.Generic.CursorOptions<TSource> op_Implicit(System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> builder) { }
     }
-    public sealed class CursorOptions<TSource> : System.IEquatable<System.Collections.Generic.CursorOptions<TSource>>
+    public sealed class CursorOptions<TSource>
     {
-        public CursorOptions() { }
-        public object? AppliedToken { get; init; }
-        public required System.Type CursorType { get; init; }
-        public System.Collections.Generic.CursorDirection Direction { get; init; }
-        public bool IsInclusive { get; init; }
-        public required System.Linq.Expressions.LambdaExpression KeySelector { get; init; }
-        public required System.Func<object?, string?> TokenFormatter { get; init; }
-        public required System.Func<string?, object?> TokenParser { get; init; }
-        public string? FormatAppliedToken() { }
-        public string? FormatToken(object? token) { }
-        public object? ParseToken(string? token) { }
+        public System.Collections.Generic.ContinuationToken? AppliedToken { get; }
+        public System.Type CursorType { get; }
+        public System.Collections.Generic.CursorDirection Direction { get; }
+        public bool IsInclusive { get; }
+        public bool IsUnique { get; }
+        public System.Linq.Expressions.LambdaExpression KeySelector { get; }
+        public System.Linq.Expressions.LambdaExpression? TieBreakerSelector { get; }
+        public string FormatToken(TSource row, System.Collections.Generic.ICursorTokenProtector? protector = null) { }
+        public System.Collections.Generic.ContinuationToken? ParseToken(string? token, System.Collections.Generic.ICursorTokenProtector? protector = null) { }
+        public System.Collections.Generic.CursorOptions<TSource> WithAppliedToken(System.Collections.Generic.ContinuationToken? token) { }
+    }
+    public sealed class CursorTokenException : System.FormatException
+    {
+        public CursorTokenException() { }
+        public CursorTokenException(string message) { }
+        public CursorTokenException(string message, System.Exception innerException) { }
+    }
+    public sealed class HmacCursorTokenProtector : System.Collections.Generic.ICursorTokenProtector
+    {
+        public const int SignatureLength = 32;
+        public HmacCursorTokenProtector(System.ReadOnlySpan<byte> key) { }
+        public byte[] Protect(System.ReadOnlySpan<byte> token) { }
+        public byte[]? Unprotect(System.ReadOnlySpan<byte> protectedToken) { }
     }
     public static class IAsyncEnumerableExtensions
     {
@@ -85,13 +118,16 @@
         public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this System.Collections.Generic.IAsyncEnumerable<TSource> source, int totalCount) { }
         public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this System.Collections.Generic.IAsyncEnumerable<TSource> source, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.Pagination>> paginationFactory, System.Collections.Generic.PaginationStrategy strategy = 0) { }
         public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this System.Linq.IQueryable<TSource> source, System.Collections.Generic.PaginationStrategy strategy = 0, System.Collections.Generic.CursorOptions<TSource>? cursorOptions = null) { }
-        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this System.Linq.IQueryable<TSource> source, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.Pagination>> paginationFactory, System.Collections.Generic.PaginationStrategy strategy = 0, System.Collections.Generic.CursorOptions<TSource>? cursorOptions = null) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this System.Linq.IQueryable<TSource> source, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.Pagination>> paginationFactory, System.Collections.Generic.PaginationStrategy strategy = 0) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this System.Linq.IQueryable<TSource> source, System.Collections.Generic.CursorOptions<TSource>? cursorOptions, System.Collections.Generic.PaginationOptions options, System.Collections.Generic.PaginationStrategy strategy = 0) { }
     }
     public static class IAsyncPagedEnumerableExtensions
     {
+        public static System.Runtime.CompilerServices.ConfiguredCancelableAsyncEnumerable<T> ConfigureAwait<T>(this System.Collections.Generic.IAsyncPagedEnumerable<T> source, bool continueOnCapturedContext) { }
         public static System.Type get_ArgumentType<T>(System.Collections.Generic.IAsyncPagedEnumerable<T> source)
             where T :  notnull { }
         extension<T>(System.Collections.Generic.IAsyncPagedEnumerable<T> source)
+            where T :  notnull
         {
             public System.Type ArgumentType { get; }
         }
@@ -113,13 +149,35 @@
         System.Collections.Generic.Pagination& Pagination { get; }
         System.Collections.Generic.PaginationStrategy Strategy { get; }
     }
+    public interface ICursorTokenProtector
+    {
+        byte[] Protect(System.ReadOnlySpan<byte> token);
+        byte[]? Unprotect(System.ReadOnlySpan<byte> protectedToken);
+    }
     public interface IOrderedAsyncPagedEnumerable<out TElement> : System.Collections.Generic.IAsyncEnumerable<TElement>, System.Collections.Generic.IAsyncPagedEnumerable<TElement>, System.IAsyncDisposable
     {
         System.Collections.Generic.IOrderedAsyncPagedEnumerable<TElement> CreateOrderedEnumerable<TKey>(System.Func<TElement, TKey> keySelector, System.Collections.Generic.IComparer<TKey>? comparer, bool descending);
     }
+    public readonly struct PageRequest : System.IEquatable<System.Collections.Generic.PageRequest>
+    {
+        public PageRequest(int PageSize, System.Collections.Generic.ContinuationToken? Token) { }
+        public int PageSize { get; init; }
+        public System.Collections.Generic.ContinuationToken? Token { get; init; }
+        public int GetOffset() { }
+    }
+    public sealed class PageSizeOutOfRangeException : System.ArgumentOutOfRangeException
+    {
+        public PageSizeOutOfRangeException() { }
+        public PageSizeOutOfRangeException(int pageSize) { }
+        public PageSizeOutOfRangeException(string message) { }
+        public PageSizeOutOfRangeException(string message, System.Exception innerException) { }
+        public override string? ParamName { get; }
+    }
     public readonly struct Pagination : System.IEquatable<System.Collections.Generic.Pagination>
     {
+        [System.Text.Json.Serialization.JsonPropertyName("continuationToken")]
         public required string? ContinuationToken { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("currentPage")]
         public required int CurrentPage { get; init; }
         [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(true, "ContinuationToken")]
         [System.Text.Json.Serialization.JsonIgnore]
@@ -139,11 +197,13 @@
         [System.Text.Json.Serialization.JsonIgnore]
         [get: System.Diagnostics.CodeAnalysis.MemberNotNullWhen(false, "TotalCount")]
         public bool IsUnknown { get; }
+        [System.Text.Json.Serialization.JsonPropertyName("pageSize")]
         public required int PageSize { get; init; }
         [System.Text.Json.Serialization.JsonIgnore]
         public int Skip { get; }
         [System.Text.Json.Serialization.JsonIgnore]
         public int Take { get; }
+        [System.Text.Json.Serialization.JsonPropertyName("totalCount")]
         public required int? TotalCount { get; init; }
         [System.Text.Json.Serialization.JsonIgnore]
         public int? TotalPages { get; }
@@ -152,6 +212,7 @@
         public System.Collections.Generic.Pagination PreviousPage() { }
         public System.Collections.Generic.Pagination WithTotalCount(int totalCount) { }
         public static System.Collections.Generic.Pagination Create(int pageSize, int currentPage, string? continuationToken = null, int? totalCount = default) { }
+        public static System.Collections.Generic.PageRequest FromRequest(int? pageSize, string? token, System.Collections.Generic.PaginationLimits limits, System.Collections.Generic.ICursorTokenProtector? protector = null) { }
         public static System.Collections.Generic.Pagination FromSkipTake(int? skip, int? take, long? totalCount) { }
         public static System.Collections.Generic.Pagination FromTotalCount(int totalCount) { }
     }
@@ -168,6 +229,19 @@
         public System.Text.Json.Serialization.Metadata.JsonTypeInfo<string> String { get; }
         public static System.Collections.Generic.PaginationJsonContext Default { get; }
         public override System.Text.Json.Serialization.Metadata.JsonTypeInfo? GetTypeInfo(System.Type type) { }
+    }
+    public sealed class PaginationLimits
+    {
+        public PaginationLimits() { }
+        public int DefaultPageSize { get; set; }
+        public int MaxPageSize { get; set; }
+    }
+    public sealed class PaginationOptions
+    {
+        public PaginationOptions() { }
+        public System.Collections.Generic.ICursorTokenProtector? Protector { get; init; }
+        public bool SkipTotal { get; init; }
+        public static System.Collections.Generic.PaginationOptions Default { get; }
     }
     public enum PaginationStrategy
     {
@@ -372,8 +446,8 @@ namespace System.Net.Http.Json
 {
     public static class HttpContentExtensions
     {
-        public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> ReadFromJsonAsAsyncPagedEnumerable<TValue>(this System.Net.Http.HttpContent content, System.Text.Json.Serialization.JsonSerializerContext context, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
-        public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> ReadFromJsonAsAsyncPagedEnumerable<TValue>(this System.Net.Http.HttpContent content, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> ReadFromJsonAsAsyncPagedEnumerable<TValue>(this System.Net.Http.HttpContent content, System.Text.Json.Serialization.JsonSerializerContext context, System.Collections.Generic.PaginationStrategy strategy = 0, System.Text.Json.PagedJsonReaderOptions? readerOptions = null, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> ReadFromJsonAsAsyncPagedEnumerable<TValue>(this System.Net.Http.HttpContent content, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Text.Json.PagedJsonReaderOptions? readerOptions = null, System.Threading.CancellationToken cancellationToken = default) { }
     }
 }
 namespace System.Text.Json
@@ -382,10 +456,10 @@ namespace System.Text.Json
     {
         extension(System.Text.Json.JsonSerializer)
         {
-            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Stream utf8Json, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
-            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Stream utf8Json, bool topLevelValues, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
-            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Pipelines.PipeReader utf8Json, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
-            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Pipelines.PipeReader utf8Json, bool topLevelValues, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
+            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Stream utf8Json, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Text.Json.PagedJsonReaderOptions? readerOptions = null, System.Threading.CancellationToken cancellationToken = default) { }
+            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Stream utf8Json, bool topLevelValues, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Text.Json.PagedJsonReaderOptions? readerOptions = null, System.Threading.CancellationToken cancellationToken = default) { }
+            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Pipelines.PipeReader utf8Json, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Text.Json.PagedJsonReaderOptions? readerOptions = null, System.Threading.CancellationToken cancellationToken = default) { }
+            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Pipelines.PipeReader utf8Json, bool topLevelValues, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Text.Json.PagedJsonReaderOptions? readerOptions = null, System.Threading.CancellationToken cancellationToken = default) { }
         }
     }
     public static class JsonSerializerExtensions
@@ -397,6 +471,12 @@ namespace System.Text.Json
             public static System.Threading.Tasks.Task SerializeAsyncPaged<TValue>(System.IO.Pipelines.PipeWriter utf8Json, System.Collections.Generic.IAsyncPagedEnumerable<TValue> pagedEnumerable, System.Text.Json.Serialization.JsonSerializerContext context, System.Threading.CancellationToken cancellationToken = default) { }
             public static System.Threading.Tasks.Task SerializeAsyncPaged<TValue>(System.IO.Stream utf8Json, System.Collections.Generic.IAsyncPagedEnumerable<TValue> pagedEnumerable, System.Text.Json.Serialization.JsonSerializerContext context, System.Threading.CancellationToken cancellationToken = default) { }
         }
+    }
+    public sealed class PagedJsonReaderOptions
+    {
+        public PagedJsonReaderOptions() { }
+        public int MaxHeaderBytes { get; init; }
+        public static System.Text.Json.PagedJsonReaderOptions Default { get; }
     }
 }
 // Members hidden with [EditorBrowsable(EditorBrowsableState.Never)] (PublicApiGenerator omits the attribute):

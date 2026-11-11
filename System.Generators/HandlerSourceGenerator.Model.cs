@@ -62,7 +62,13 @@ public sealed partial class HandlerSourceGenerator
 	/// <param name="IsCacheable">Whether the request implements <c>ICacheableRequest</c>.</param>
 	/// <param name="IsValidated">Whether the request implements <c>System.ComponentModel.DataAnnotations.IRequiresValidation</c>.</param>
 	/// <param name="IsTransactional">Whether the request implements <c>System.Data.IRequiresDataUnitOfWork</c>.</param>
+	/// <param name="IsIdempotent">Whether the request implements <c>System.Handlers.IIdempotentRequest</c>.</param>
+	/// <param name="IdempotencyKeySetter">
+	/// How generated code sets the key read from the <c>Idempotency-Key</c> header: "set", "with" (an init-only key
+	/// of a record), or null when it cannot.
+	/// </param>
 	/// <param name="Declaration">Where the request is declared, when it is declared in this assembly.</param>
+	/// <param name="Assembly">The name of the assembly that declares the request.</param>
 	private sealed record RequestModel(
 		RequestShape Shape,
 		TypeArgument Request,
@@ -71,15 +77,25 @@ public sealed partial class HandlerSourceGenerator
 		bool IsCacheable,
 		bool IsValidated,
 		bool IsTransactional,
-		LocationInfo? Declaration)
+		bool IsIdempotent,
+		string? IdempotencyKeySetter,
+		LocationInfo? Declaration,
+		string Assembly)
 	{
 		public string Key => $"{Request.Name}|{Shape}|{Response?.Name}";
 	}
 
 	/// <summary>The built-in behavior registrations the compilation can call.</summary>
 	/// <param name="AspNetCore">Whether AspNetCore.Net's closed behavior registrations are referenced.</param>
-	/// <param name="Imported">The marked requests of referenced libraries that do not reference AspNetCore.Net.</param>
-	private sealed record BuiltInAvailability(bool AspNetCore, EquatableArray<RequestModel> Imported);
+	/// <param name="Imported">
+	/// The marked requests of referenced libraries that do not reference AspNetCore.Net: closed by a compilation that
+	/// references it, reported (XHG005) by an application that does not.
+	/// </param>
+	/// <param name="Application">
+	/// Whether the compilation is an application (not a class library): only an application must reference
+	/// Xpandables.AspNetCore.Net to handle a marked request (XHG005).
+	/// </param>
+	private sealed record BuiltInAvailability(bool AspNetCore, EquatableArray<RequestModel> Imported, bool Application);
 
 	/// <summary>A closed service a concrete class provides for one request.</summary>
 	/// <param name="Kind">The pipeline role.</param>

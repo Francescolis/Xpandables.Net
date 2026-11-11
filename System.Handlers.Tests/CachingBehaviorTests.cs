@@ -14,7 +14,7 @@ public sealed class CachingBehaviorTests : IDisposable
     [Fact]
     public async Task HandleAsync_NullRequest_ThrowsArgumentNullException()
     {
-        var behavior = new CachingBehavior<CacheRequest, string>(_cache);
+        var behavior = new CachingBehavior<CacheRequest, string>(new RequestCache(_cache));
 
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
             behavior.HandleAsync(null!, () => ValueTask.FromResult("ok")).AsTask());
@@ -23,7 +23,7 @@ public sealed class CachingBehaviorTests : IDisposable
     [Fact]
     public async Task HandleAsync_NullNextHandler_ThrowsArgumentNullException()
     {
-        var behavior = new CachingBehavior<CacheRequest, string>(_cache);
+        var behavior = new CachingBehavior<CacheRequest, string>(new RequestCache(_cache));
 
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
             behavior.HandleAsync(new CacheRequest("k"), null!).AsTask());
@@ -34,7 +34,7 @@ public sealed class CachingBehaviorTests : IDisposable
     {
         var request = new CacheRequest("hit_key");
         _cache.Set(Key<CacheRequest>("hit_key"), "cached_value");
-        var behavior = new CachingBehavior<CacheRequest, string>(_cache);
+        var behavior = new CachingBehavior<CacheRequest, string>(new RequestCache(_cache));
         bool handlerCalled = false;
 
         string result = await behavior.HandleAsync(request, () =>
@@ -51,7 +51,7 @@ public sealed class CachingBehaviorTests : IDisposable
     public async Task HandleAsync_CacheMiss_CallsHandlerAndCachesResult()
     {
         var request = new CacheRequest("miss_key");
-        var behavior = new CachingBehavior<CacheRequest, string>(_cache);
+        var behavior = new CachingBehavior<CacheRequest, string>(new RequestCache(_cache));
 
         string result = await behavior.HandleAsync(request, () => ValueTask.FromResult("computed"));
 
@@ -64,7 +64,7 @@ public sealed class CachingBehaviorTests : IDisposable
     public async Task HandleAsync_UsesRequestCacheKey()
     {
         var request = new CacheRequest("custom_key");
-        var behavior = new CachingBehavior<CacheRequest, string>(_cache);
+        var behavior = new CachingBehavior<CacheRequest, string>(new RequestCache(_cache));
 
         await behavior.HandleAsync(request, () => ValueTask.FromResult("value"));
 
@@ -75,7 +75,7 @@ public sealed class CachingBehaviorTests : IDisposable
     public async Task HandleAsync_UsesCustomAbsoluteExpiration()
     {
         var request = new CustomExpirationRequest("exp_key");
-        var behavior = new CachingBehavior<CustomExpirationRequest, string>(_cache);
+        var behavior = new CachingBehavior<CustomExpirationRequest, string>(new RequestCache(_cache));
 
         await behavior.HandleAsync(request, () => ValueTask.FromResult("value"));
 
@@ -86,7 +86,7 @@ public sealed class CachingBehaviorTests : IDisposable
     public async Task HandleAsync_DoesNotCacheWhenHandlerThrows()
     {
         var request = new CacheRequest("fail_key");
-        var behavior = new CachingBehavior<CacheRequest, string>(_cache);
+        var behavior = new CachingBehavior<CacheRequest, string>(new RequestCache(_cache));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             behavior.HandleAsync(request, () => throw new InvalidOperationException("fail")).AsTask());
@@ -98,7 +98,7 @@ public sealed class CachingBehaviorTests : IDisposable
     public async Task HandleAsync_SecondCallReturnsCachedResult_DoesNotCallHandlerAgain()
     {
         var request = new CacheRequest("repeat_key");
-        var behavior = new CachingBehavior<CacheRequest, string>(_cache);
+        var behavior = new CachingBehavior<CacheRequest, string>(new RequestCache(_cache));
         int callCount = 0;
 
         await behavior.HandleAsync(request, () =>
@@ -120,7 +120,7 @@ public sealed class CachingBehaviorTests : IDisposable
     [Fact]
     public async Task HandleAsync_DifferentCacheKeys_DoNotInterfere()
     {
-        var behavior = new CachingBehavior<CacheRequest, string>(_cache);
+        var behavior = new CachingBehavior<CacheRequest, string>(new RequestCache(_cache));
 
         string resultA = await behavior.HandleAsync(new CacheRequest("key_a"), () => ValueTask.FromResult("value_a"));
         string resultB = await behavior.HandleAsync(new CacheRequest("key_b"), () => ValueTask.FromResult("value_b"));

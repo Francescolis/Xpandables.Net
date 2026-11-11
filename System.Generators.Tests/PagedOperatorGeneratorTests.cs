@@ -38,6 +38,10 @@ public sealed class PagedOperatorGeneratorTests
 
 			internal static class PagedOperators
 			{
+				internal static System.Collections.Generic.IAsyncPagedEnumerable<TResult> Project<TSource, TResult>(
+					System.Collections.Generic.IAsyncPagedEnumerable<TSource> source,
+					System.Collections.Generic.IAsyncEnumerable<TResult> result) => throw null!;
+
 				internal static System.Collections.Generic.IAsyncPagedEnumerable<TResult> Wrap<TSource, TResult>(
 					System.Collections.Generic.IAsyncPagedEnumerable<TSource> source,
 					System.Collections.Generic.IAsyncEnumerable<TResult> result) => throw null!;
@@ -319,7 +323,7 @@ public sealed class PagedOperatorGeneratorTests
 
 		Assert.Contains(
 			"\t/// <inheritdoc cref=\"global::System.Linq.AsyncEnumerable.Where{TSource}(global::System.Collections.Generic.IAsyncEnumerable{TSource}, global::System.Func{TSource, bool})\"/>\r\n"
-			+ "\t/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</remarks>\r\n"
+			+ "\t/// <remarks>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</remarks>\r\n"
 			+ "\tpublic static global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> Where<TSource>(\r\n"
 			+ "\t\tthis global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> source,\r\n"
 			+ "\t\tglobal::System.Func<TSource, bool> predicate) =>\r\n"
@@ -339,6 +343,25 @@ public sealed class PagedOperatorGeneratorTests
 			"\t\tglobal::System.Linq.PagedOperators.WrapOrdered(source,\r\n"
 			+ "\t\t\tglobal::System.Linq.AsyncEnumerable.OrderBy<TSource, TKey>(source, keySelector, comparer));\r\n",
 			ordering,
+			StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Projections_ForwardThroughProject()
+	{
+		(GeneratorDriverRunResult result, _) = Run(PagedStubs, BclStubs, Owners);
+
+		string set = GetSource(result, "SetExtensions.PagedOperators.g.cs");
+
+		Assert.Contains(
+			"\t/// <remarks>The returned sequence exposes the source's pagination unchanged: the operator keeps the source's items one for one, in order.</remarks>\r\n"
+			+ "\tpublic static global::System.Collections.Generic.IAsyncPagedEnumerable<TResult> Cast<TResult>(\r\n",
+			set,
+			StringComparison.Ordinal);
+		Assert.Contains(
+			"\t\tglobal::System.Linq.PagedOperators.Project(source,\r\n"
+			+ "\t\t\tglobal::System.Linq.AsyncEnumerable.Cast<TResult>(source));\r\n",
+			set,
 			StringComparison.Ordinal);
 	}
 

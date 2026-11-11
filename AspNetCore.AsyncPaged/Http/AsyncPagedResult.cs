@@ -19,6 +19,12 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
+using Microsoft.AspNetCore.Http.Extensions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
+using Microsoft.Net.Http.Headers;
+
 namespace Microsoft.AspNetCore.Http;
 /// <summary>
 /// Represents an HTTP result that asynchronously serializes and streams a paged enumerable of results as JSON in
@@ -31,8 +37,12 @@ namespace Microsoft.AspNetCore.Http;
 /// "application/json; charset=utf-8". The serializer flushes every 16 KB and before waiting for an item the sequence has
 /// not produced yet, so a sequence that waits after its first item (a database reader) starts the response there. A
 /// failure before the first flush is answered 500, with the content type this result set taken back and the headers set before it (a correlation id)
-/// kept, and rethrown for the result middleware; after it, the connection is aborted. The sequence is
-/// disposed once its serialization ends, successfully or not. A context without metadata for
+/// kept, and rethrown for the result middleware; a <see cref="CursorTokenException"/> or a <see cref="PageSizeOutOfRangeException"/>
+/// raised before anything is written (a deferred sequence reading the client's token) is answered 400 with problem
+/// details instead, and not rethrown; after the first flush, the connection is aborted. The sequence is
+/// disposed once its serialization ends, successfully or not. The pagination is computed first; when it has a
+/// continuation token, the response carries <c>Link: &lt;url&gt;; rel="next"</c>, the request's absolute URL with the
+/// token parameter (<see cref="AsyncPagedLinkOptions"/>) replaced; a 400 or 500 answer carries no <c>Link</c>. A context without metadata for
 /// <typeparamref name="TResult"/> fails the same way: the <see cref="InvalidOperationException"/> is answered 500 and
 /// rethrown, and the sequence is disposed.</remarks>
 /// <typeparam name="TResult">The type of elements contained in the paged enumerable to be serialized and streamed.</typeparam>
@@ -64,6 +74,30 @@ public sealed class AsyncPagedResult<TResult>(
 				? declared
 				: declared + "; charset=utf-8";
 
+	// The request's absolute URL with the token parameter replaced (any casing, every value) and the other parameters kept.
+	private static string NextLink(HttpContext httpContext, string token)
+	{
+		string parameter = httpContext.RequestServices?.GetService<IOptions<AsyncPagedLinkOptions>>()?.Value.ContinuationTokenParameter
+			?? AsyncPagedLinkOptions.DefaultContinuationTokenParameter;
+		HttpRequest request = httpContext.Request;
+
+		QueryBuilder query = new();
+		foreach (KeyValuePair<string, StringValues> pair in request.Query)
+		{
+			if (!string.Equals(pair.Key, parameter, StringComparison.OrdinalIgnoreCase))
+			{
+				foreach (string? value in pair.Value)
+				{
+					query.Add(pair.Key, value ?? string.Empty);
+				}
+			}
+		}
+
+		query.Add(parameter, token);
+		string url = UriHelper.BuildAbsolute(request.Scheme, request.Host, request.PathBase, request.Path, query.ToQueryString());
+		return $"<{url}>; rel=\"next\"";
+	}
+
 	/// <inheritdoc/>
 	public async Task ExecuteAsync(HttpContext httpContext)
 	{
@@ -80,9 +114,28 @@ public sealed class AsyncPagedResult<TResult>(
 			// and the sequence released.
 			JsonTypeInfo<TResult> typeInfo = _jsonSerializerContext.ResolveJsonTypeInfo<TResult>();
 
+			// Computed before anything is written: the Link header leaves with the status line. The serializer then reads
+			// the same pagination (a sequence of this library caches it).
+			Pagination pagination = await _results.GetPaginationAsync(cancellationToken).ConfigureAwait(false);
+			if (pagination.HasContinuation)
+			{
+				httpContext.Response.Headers.Link = NextLink(httpContext, pagination.ContinuationToken);
+			}
+
 			await JsonSerializer
 				.SerializeAsyncPaged(pipeWriter, _results, typeInfo, cancellationToken)
 				.ConfigureAwait(false);
+		}
+		catch (CursorTokenException exception)
+			when (!cancellationToken.IsCancellationRequested && PaginationProblem.CanAnswer(httpContext))
+		{
+			// A deferred sequence reads the client's token when the result runs: a 400, answered here, never a server failure.
+			await PaginationProblem.WriteAsync(httpContext, exception).ConfigureAwait(false);
+		}
+		catch (PageSizeOutOfRangeException exception)
+			when (!cancellationToken.IsCancellationRequested && PaginationProblem.CanAnswer(httpContext))
+		{
+			await PaginationProblem.WriteAsync(httpContext, exception).ConfigureAwait(false);
 		}
 		catch (Exception)
 			when (!cancellationToken.IsCancellationRequested)
@@ -98,6 +151,7 @@ public sealed class AsyncPagedResult<TResult>(
 			{
 				httpContext.Response.ContentType = contentType;
 				httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
+				httpContext.Response.Headers.Remove(HeaderNames.Link);
 			}
 
 			throw;
