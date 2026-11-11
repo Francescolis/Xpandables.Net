@@ -65,6 +65,7 @@ public sealed class DataLoggingLevelsTests
 
 		var entry = Assert.Single(logs.Entries);
 		Assert.Equal((LogLevel.Error, 4), (entry.Level, entry.EventId.Id));
+		Assert.NotNull(entry.Exception);
 		Assert.Contains("Parameters: [p0, p1]", entry.Message, StringComparison.Ordinal);
 		Assert.DoesNotContain("secret", entry.Message, StringComparison.Ordinal);
 	}

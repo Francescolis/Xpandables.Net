@@ -1086,8 +1086,8 @@ which logs through source-generated `[LoggerMessage]` methods:
 | `Warning` | instead of the success line, after a success slower than `SlowCommandThreshold` |
 | `Error` | on failure: duration, SQL text, parameter names and exception |
 
-A successful command is written at `Debug`, a slow one (`SlowCommandThreshold`) at `Warning`, and a failure at `Error`
-with the parameter names; values appear only with `EnableSensitiveDataLogging`.
+Parameter values appear only with `EnableSensitiveDataLogging`; a provider exception message is logged as the provider
+writes it, and some providers include values in it.
 
 | `DataCommandInterceptorOptions` | Default | Purpose |
 |---|---|---|

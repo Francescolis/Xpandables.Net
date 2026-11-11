@@ -48,6 +48,9 @@ public sealed class DataCommandInterceptorOptions
 	/// <strong>Warning:</strong> Enabling this may expose sensitive data (passwords, tokens, PII)
 	/// in log output. Use only in development or controlled environments.
 	/// </para>
+	/// <para>
+	/// A provider exception message is logged as the provider writes it; some providers include values in it.
+	/// </para>
 	/// </remarks>
 	public bool EnableSensitiveDataLogging { get; set; }
 
