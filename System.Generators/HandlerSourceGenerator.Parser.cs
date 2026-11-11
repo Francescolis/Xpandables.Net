@@ -277,8 +277,9 @@ public sealed partial class HandlerSourceGenerator
 		private const string IdempotentRequest = "System.Handlers.IIdempotentRequest";
 
 		/// <summary>
-		/// How generated code returns the request with a key: "set" for a settable <c>IdempotencyKey</c>, "with" for an
-		/// init-only one on a record, null otherwise (a get-only key, or an accessor generated code cannot reach).
+		/// How generated code returns the request with a key: "set" for a settable string <c>IdempotencyKey</c>, "with"
+		/// for an init-only one on a record, null otherwise (a get-only key, a key of another type, or an accessor
+		/// generated code cannot reach).
 		/// </summary>
 		private static string? KeySetter(ITypeSymbol type, Compilation compilation)
 		{
@@ -291,7 +292,9 @@ public sealed partial class HandlerSourceGenerator
 						continue;
 					}
 
-					if (property.SetMethod is not { } setter
+					// A key of another type sits beside an explicit implementation of the interface's string key.
+					if (property.Type.SpecialType != SpecialType.System_String
+						|| property.SetMethod is not { } setter
 						|| !compilation.IsSymbolAccessibleWithin(setter, compilation.Assembly))
 					{
 						return null;

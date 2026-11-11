@@ -888,10 +888,17 @@ public sealed class HandlerSourceGeneratorTests
 					public string IdempotencyKey { get; private set; } = "";
 				}
 
+				public sealed class Coded : IRequest, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork
+				{
+					public System.Guid IdempotencyKey { get; set; }
+					string IIdempotentRequest.IdempotencyKey => IdempotencyKey.ToString();
+				}
+
 				public sealed class ChargeHandler : IRequestHandler<Charge, int> { public ValueTask<int> HandleAsync(Charge request, CancellationToken cancellationToken = default) => new(1); }
 				public sealed class RefundHandler : IRequestHandler<Refund> { public ValueTask HandleAsync(Refund request, CancellationToken cancellationToken = default) => default; }
 				public sealed class FixedHandler : IRequestHandler<Fixed> { public ValueTask HandleAsync(Fixed request, CancellationToken cancellationToken = default) => default; }
 				public sealed class GuardedHandler : IRequestHandler<Guarded> { public ValueTask HandleAsync(Guarded request, CancellationToken cancellationToken = default) => default; }
+				public sealed class CodedHandler : IRequestHandler<Coded> { public ValueTask HandleAsync(Coded request, CancellationToken cancellationToken = default) => default; }
 			}
 			""";
 
@@ -907,6 +914,9 @@ public sealed class HandlerSourceGeneratorTests
 		// A setter generated code cannot reach is no setter.
 		Assert.Contains(IdempotencyBehavior + "Pay.Guarded>(services)", run.Output);
 		Assert.DoesNotContain("AddXIdempotencyKey<global::Pay.Guarded>", run.Output);
+		// A key of another type than the interface's string is no setter either.
+		Assert.Contains(IdempotencyBehavior + "Pay.Coded>(services)", run.Output);
+		Assert.DoesNotContain("AddXIdempotencyKey<global::Pay.Coded>", run.Output);
 	}
 
 	[Fact] // A5: the guarantee needs the transaction
