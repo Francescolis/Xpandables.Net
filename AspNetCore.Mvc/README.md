@@ -50,8 +50,8 @@ as both `IConfigureOptions<MvcOptions>` and `IConfigureOptions<ApiBehaviorOption
 
 - `ControllerResultFilter` is added as a global filter with order `int.MinValue`. It is an
   `IAsyncAlwaysRunResultFilter`: it runs even when another filter short-circuits the action.
-- `InvalidModelStateResponseFactory` answers an invalid model with `BadRequestObjectResult(ModelState.ToResult())`,
-  which the filter writes as problem details.
+- `InvalidModelStateResponseFactory` answers an invalid model with a `BadRequestObjectResult` of the model state as a
+  result, which the filter writes as problem details.
 
 ## Controller Result Filter
 
@@ -59,12 +59,15 @@ The filter acts on an `ObjectResult` whose value is a `Result` (what `ToActionRe
 return), and leaves any other action result alone:
 
 1. the registered `IResultHeaderWriter` (or the default `ResultHeaderWriter` when none is registered) writes the
-   status, the content type of a success with a value (when none is set), the `Location` of a success and the
-   result's headers — nothing is written once the response has started;
-2. a **failure** becomes an `ObjectResult` with the problem details and the result's status;
-3. a **success with a value** writes that value; the `ObjectResult`'s own status is kept when the action set one,
-   else the result's status is used;
-4. a **success without a value** becomes a `StatusCodeResult` with the result's status (no body).
+   status, the content type of a response with a body (when none is set), the `Location` of a 201 or a redirect and
+   the result's headers — nothing is written once the response has started;
+2. a **failure** (4xx, 5xx) first drops what the action set on the response (headers, status, buffered body), then
+   becomes an `ObjectResult` with the problem details and the result's status; a 499 on a
+   request that was not aborted is a 500;
+3. a **success with a value**, whose status carries a body (a 2xx other than 204), writes that value with the
+   **result's status** (`Ok(Result.Created(order))` answers 201);
+4. **any other result** — a success without a value, a 204, a redirect, a 304 — becomes a `StatusCodeResult` with the
+   result's status (no body).
 
 The `Result` envelope itself is never serialized.
 
@@ -76,8 +79,8 @@ problem details are built by
 Xpandables.AspNetCore.Net's `result.ToProblemDetails(httpContext)` (title and detail from the result or the status
 texts, `instance` the request path, `type` `https://httpstatuses.io/{status}`, the result's extensions), then, like the
 minimal API path, carry a `traceId` (`Activity.Current.Id`, else `HttpContext.TraceIdentifier`) and go through
-`ProblemDetailsOptions.CustomizeProblemDetails`. A failed `Result` is logged as on the minimal API path: a warning in the
-`ResultMiddleware` category with the request, the status and the exception or the errors.
+`ProblemDetailsOptions.CustomizeProblemDetails`. A failed `Result` is logged as on the minimal API path, in the
+`ResultMiddleware` category: a 4xx at Information with its error keys, a 5xx at Error with its exception.
 
 A 4xx failure carrying errors (in development, also a 4xx carrying an exception, under `exception`) is MVC's
 `ValidationProblemDetails` (any other failure plain `ProblemDetails`), which
@@ -106,20 +109,28 @@ builder.Services.Configure<ApiBehaviorOptions>(options => options.InvalidModelSt
 
 ```csharp
 Result failure = ModelState.ToResult();                              // 400
+Result withParserMessages = ModelState.ToResult(isDevelopment: true); // keeps the input formatters' messages
 Result notFound = ModelState.ToResult(HttpStatusCode.NotFound);      // another status
 ModelStateDictionary state = result.ToModelStateDictionary();        // for a view
 ModelStateDictionary withException = result.ToModelStateDictionary(isDevelopment: true);
 ```
 
-- `ModelState.ToResult(statusCode = 400)` returns a failed result with one error entry per key that has errors, in the
-  model state's order. MVC's model level (the empty key) and System.Text.Json's root (`$`) both go under `$`; a JSON
-  path stays as it is. An error without a message — a binding exception — or with a blank one gets MVC's own text,
-  "The input was not valid." (never the exception's message).
+- `ModelState.ToResult(statusCode = 400, isDevelopment = false)` returns a failed result with one error entry per key
+  that has errors, in the model state's order. MVC's model level (the empty key) and System.Text.Json's root (`$`)
+  both go under `$`; a JSON path stays as it is. An error without a message — a binding exception — or with a blank
+  one gets MVC's own text, "The input was not valid." (never the exception's message). Outside development
+  (`isDevelopment: false`, the default; `[ApiController]`'s factory and `[ControllerResultValidationFilter]` read the
+  request's environment), an error under a System.Text.Json path key (`$`, `$.name`, `$[0]`) — an input formatter's,
+  whose message is the parser's (CLR types, positions) — gets the status detail as message, as the minimal API path
+  answers a binding failure; an error under any other key (`$top`) keeps its message.
 - `Result.ToModelStateDictionary(isDevelopment = false)` copies the result's non-blank error messages under their keys,
   and puts `$` back under the empty key, where a view's validation summary shows model-level errors. With
   `isDevelopment: true`, the result's exception is added under `exception`.
 - `Result.ToActionResult()` returns an `ObjectResult` carrying the result, with the result's status:
   `ControllerResultFilter` turns it into the response, so register `AddXControllerResultMvcOptions()`; without the
   filter, the `Result` itself is serialized.
+- The error keys of an exception answered by `ResultMiddleware` follow `Microsoft.AspNetCore.Http.Json.JsonOptions` (the
+  minimal API options), so an MVC host that changes its naming policy (`AddJsonOptions`) configures
+  `Microsoft.AspNetCore.Http.Json.JsonOptions` the same way.
 - `HttpContext.GetMvcJsonSerializerOptions()` returns the `JsonSerializerOptions` of MVC's `JsonOptions`
   (`AddJsonOptions`), as opposed to the minimal API options returned by `GetJsonSerializerOptions()`.

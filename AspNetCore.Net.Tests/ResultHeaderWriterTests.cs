@@ -73,7 +73,7 @@ public sealed class ResultHeaderWriterTests
         var sut = new ResultHeaderWriter();
         var context = new DefaultHttpContext();
         var location = new Uri("https://example.com/resource");
-		Result result = Result.Success().WithLocation(location);
+		Result result = Result.Created().WithLocation(location);
 
         await sut.WriteAsync(context, result);
 
@@ -115,7 +115,7 @@ public sealed class ResultHeaderWriterTests
     {
         var context = new DefaultHttpContext();
 
-        await new ResultHeaderWriter().WriteAsync(context, Result.Success().WithLocation(new Uri(location, kind)));
+        await new ResultHeaderWriter().WriteAsync(context, Result.Created().WithLocation(new Uri(location, kind)));
 
         Assert.Equal(expected, context.Response.Headers.Location);
     }
@@ -125,7 +125,7 @@ public sealed class ResultHeaderWriterTests
     {
         var context = new DefaultHttpContext();
 
-        await new ResultHeaderWriter().WriteAsync(context, Result.Success().WithLocation(new Uri("/a%20b?x=1", UriKind.Relative)));
+        await new ResultHeaderWriter().WriteAsync(context, Result.Created().WithLocation(new Uri("/a%20b?x=1", UriKind.Relative)));
 
         Assert.Equal("/a%20b?x=1", context.Response.Headers.Location);
     }

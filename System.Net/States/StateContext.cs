@@ -24,13 +24,14 @@ namespace System.States;
 /// No lock is held while user code runs: <see cref="CanTransitionTo"/>, the virtual callbacks, the events and
 /// the states' enter/exit methods all run on the calling thread outside any lock, so a handler may block on
 /// work that reads <see cref="CurrentState"/> or transitions this context from another thread. The state is
-/// replaced with an atomic compare-and-swap against the state the transition started from; if another
-/// transition replaced it in the meantime, the transition whose swap finds the state already replaced throws
-/// <see cref="InvalidOperationException"/>. Only the state change itself is not applied: that transition's
-/// pre-swap callbacks (<see cref="CanTransitionTo"/>, <see cref="OnStateTransitioning"/>,
-/// <see cref="StateTransitioning"/>, and the previous state's <see cref="IState.ExitStateContext"/>) may already
-/// have run before the race is detected, and another thread can observe the new state before its enter callback
-/// has completed. A transition refused by <see cref="CanTransitionTo"/> runs none of the others and raises no event.
+/// replaced with an atomic compare-and-swap against the state the transition started from, before any state exits: a
+/// transition whose swap finds the state already replaced throws <see cref="InvalidOperationException"/>, having run
+/// only its pre-swap callbacks (<see cref="CanTransitionTo"/>, <see cref="OnStateTransitioning"/>,
+/// <see cref="StateTransitioning"/>); the previous state's <see cref="IState.ExitStateContext"/> runs for the winner
+/// only. Another thread can observe the new state before the previous state's exit and the new state's enter have
+/// completed. A transition refused by <see cref="CanTransitionTo"/> runs none of the others and raises no event. An
+/// exception thrown by the previous state's exit or by the new state's enter leaves the new state current; the
+/// post-transition callback and event do not run.
 /// <para>The swap compares references, so it does not detect a state that was replaced and then restored in the
 /// meantime (A to B to A, with the same A instance): the transition then applies over the restored state, its
 /// callbacks having seen the state before the round trip.</para>
@@ -92,16 +93,18 @@ public abstract class StateContext<TState> : IStateContext<TState>
 	/// Transitions to the specified state with thread-safety and validation.
 	/// </summary>
 	/// <remarks>Order: <see cref="CanTransitionTo"/>, <see cref="OnStateTransitioning"/>,
-	/// <see cref="StateTransitioning"/>, exit of the previous state, swap, enter of the new state,
+	/// <see cref="StateTransitioning"/>, the swap, exit of the previous state, enter of the new state,
 	/// <see cref="OnStateTransitioned"/>, <see cref="StateTransitioned"/>. An exception thrown before the swap
-	/// leaves the current state unchanged.</remarks>
+	/// leaves the current state unchanged; one thrown by the previous state's exit leaves the new state current, not
+	/// entered; one thrown by the new state's enter leaves it current. After either, the post-transition callback and
+	/// event do not run.</remarks>
 	/// <param name="state">The state to transition to.</param>
 	/// <exception cref="ArgumentNullException">Thrown when the state is null.</exception>
 	/// <exception cref="InvalidOperationException">Thrown when transition is not allowed, or when the current
 	/// state no longer matches the state this transition started from (a concurrent transition, including one
 	/// re-entrantly triggered by this transition's own <see cref="OnStateTransitioning"/> or
 	/// <see cref="StateTransitioning"/>, already replaced it). This transition's own pre-swap callbacks may
-	/// already have run, but its state change is not applied.</exception>
+	/// already have run; no state has exited.</exception>
 	public void TransitionToState(TState state)
 	{
 		ArgumentNullException.ThrowIfNull(state);
@@ -126,19 +129,14 @@ public abstract class StateContext<TState> : IStateContext<TState>
 			transitioning.Invoke(_context, transitionArgs ??= TransitionArgs(previousState, state));
 		}
 
-		if (!ReferenceEquals(_currentState, previousState))
-		{
-			throw CreateConcurrentTransitionException(previousState, state, _currentState);
-		}
-
-		previousState?.ExitStateContext(_context);
-
+		// Decided before any state exits: a transition that lost the race to a concurrent one exits nothing.
 		TState? replaced = Interlocked.CompareExchange(ref _currentState, state, previousState);
 		if (!ReferenceEquals(replaced, previousState))
 		{
 			throw CreateConcurrentTransitionException(previousState, state, replaced);
 		}
 
+		previousState?.ExitStateContext(_context);
 		state.EnterStateContext(_context);
 
 		OnStateTransitioned(previousState, state);
@@ -148,12 +146,19 @@ public abstract class StateContext<TState> : IStateContext<TState>
 		}
 	}
 
-	private static StateTransitionEventArgs TransitionArgs(TState? previousState, TState state) => new()
+	private StateTransitionEventArgs TransitionArgs(TState? previousState, TState state) => new()
 	{
 		PreviousState = previousState,
 		NewState = state,
-		TransitionTime = DateTimeOffset.UtcNow
+		TransitionTime = TimeProvider.GetUtcNow()
 	};
+
+	/// <summary>
+	/// The clock of <see cref="StateTransitionEventArgs.TransitionTime"/>: <see cref="TimeProvider.System"/> unless a
+	/// derived context overrides it with the application's <see cref="System.TimeProvider"/> (or a fake one in a test).
+	/// </summary>
+	/// <remarks>The time is read when the transition starts, before the swap: both events of a transition carry it.</remarks>
+	protected virtual TimeProvider TimeProvider => TimeProvider.System;
 
 	private static InvalidOperationException CreateConcurrentTransitionException(
 		TState? previousState, TState state, TState? actualState) =>

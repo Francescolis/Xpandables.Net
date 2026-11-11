@@ -31,7 +31,7 @@ Non-generic result type for operations that don't return a specific value.
 public partial class Result : IEquatable<Result>
 {
 	public bool IsSuccess { get; }         // 2xx
-	public bool IsFailure { get; }         // neither 1xx nor 2xx (3xx included)
+	public bool IsFailure { get; }         // 4xx and 5xx (a 3xx is not a failure)
 	public bool IsInformational { get; }   // 1xx
 
 	public HttpStatusCode StatusCode { get; init; }  // HttpStatusCode.OK by default
@@ -66,7 +66,7 @@ public class Result<TValue> : Result, IEquatable<Result<TValue>>
 {
 	public new TValue Value { get; init; }   // default when no value of type TValue is set: read as maybe null
 
-	public static implicit operator Result<TValue>(TValue? value);   // Result.Success(value)
+	public static implicit operator Result<TValue>(TValue? value);   // a value: Result.Success(value); null: Result.NotFound<TValue>()
 }
 ```
 
@@ -94,9 +94,10 @@ public enum MergeStrategy
 ### ResultException
 
 An exception that carries a failure `Result`. Its constructors that take a `Result` require a failure status code
-(`EnsureFailure()` throws `InvalidOperationException` for a 1xx or 2xx code); the constructors without a `Result` throw
-`NotSupportedException`. `Try`/`TryAsync` return a `ResultException`'s own result; `exception.ToResult()` returns a
-new failure with its status code, errors, headers and extensions (see Failure from Exception).
+(`EnsureFailure()` throws `InvalidOperationException` for any code that is not 4xx/5xx: 1xx, 2xx, 3xx); the
+constructors without a `Result` throw `NotSupportedException`. `Try`/`TryAsync` return a `ResultException`'s own
+result; `exception.ToResult()` returns a new failure with its status code, errors, headers and
+extensions (see Failure from Exception).
 
 ---
 
@@ -117,7 +118,7 @@ Result<int> intResult = Result.Success(42);
 Result<string> stringResult = Result.Success("value", HttpStatusCode.OK);
 Result<Product> createdProduct = Result.Created(product);
 
-// Using implicit conversion (a value is a success)
+// Using implicit conversion (a value is a success, null a 404)
 Result<int> fromInt = 42;
 Result<string> fromText = "text";
 ```
@@ -148,6 +149,7 @@ Result failed = Result.Failure(HttpStatusCode.BadRequest)
 | Factory | Status | Content |
 |---|---|---|
 | `NotFound(key, message)` / `NotFound<T>(key, message)` | 404 | one error |
+| `NotFound<T>()` | 404 | no error (what a `null` converts to) |
 | `Conflict(key, message)` / `Conflict<T>(key, message)` | 409 | one error |
 | `InternalServerError(exception)` / `InternalServerError<T>(exception)` | 500 | the exception |
 | `Unauthorized()` / `Unauthorized<T>()` | 401 | — |
@@ -171,9 +173,10 @@ catch (Exception ex)
 }
 ```
 
-`ToResult(HttpStatusCode? statusCode = null, string? reason = null)` uses the status code mapped from the exception
-type unless one is given, and the status title unless a `reason` is given: the exception message never becomes the
-title by itself. Two exception types ignore `statusCode` and `reason`:
+The signature `ToResult(HttpStatusCode? statusCode = null, string? reason = null,
+JsonNamingPolicy? namingPolicy = null)` uses the status code mapped from the exception type unless one is
+given, and the status title unless a `reason` is given: the exception message never becomes the title by
+itself. Two exception types ignore `statusCode` and `reason`:
 
 - a `ValidationException` becomes a 400 failure titled "One or more validation errors occurred." with its validation
   errors, without the exception attached;
@@ -264,7 +267,7 @@ if (result.IsSuccess)        // 200-299
 	// Process successful result
 }
 
-if (result.IsFailure)        // any code outside 100-299, redirects (3xx) included
+if (result.IsFailure)        // 400-599
 {
 	// Handle error
 }
@@ -428,8 +431,10 @@ public Result Merge(Result other)
 
 **Behavior:**
 - Returns a new `Result`; neither instance is modified
-- Keeps the status code, location and value of the current result
-- Adopts non-empty Title/Detail from `other`
+- Keeps the failure's status (a failure is a 4xx or 5xx status): the current one, unless `other` fails and the
+  current does not, or both fail and `other`'s is greater
+- Title/Detail come with the status kept (`other`'s non-empty ones when both have the same status); location and
+  value are the current result's
 - Concatenates errors, headers, extensions (duplicates merge values)
 - Combines exceptions
 
@@ -444,7 +449,7 @@ Result additionalResult = Result.Failure(HttpStatusCode.Conflict)
 
 Result merged = baseResult.Merge(additionalResult);
 
-// - StatusCode: BadRequest (from baseResult)
+// - StatusCode: Conflict (the higher failure, from additionalResult)
 // - Error 'general': ["Processing failed", "Some items had conflicts"]
 ```
 
@@ -539,6 +544,9 @@ Result<OrderSummary> summary =
 	from latest in FetchLatestOrder(user!.Id)   // FetchUser never succeeds without a user
 	select new OrderSummary(user.Name, latest!.Total);
 ```
+
+`fail` receives every result that is not a success (2xx): a failure, and also a redirect (3xx) or an informational
+result; `Map`/`Bind` carry it over unchanged.
 
 Their delegates receive a `TValue?`: a success may carry no value (`NoContent`, `Accepted`), and then receives the
 default one. On a failure, `Map`, `Bind`, `Select` and `SelectMany` return the failure converted to the new value type (status,

@@ -564,6 +564,18 @@ public sealed partial class RestClientCorrectnessTests
 			base.Dispose(disposing);
 		}
 	}
+
+	[Fact] // a timeout raised on the client stays a 408; System.Net's 504 is the server side of an upstream timeout
+	public async Task ClientSideTimeoutException_IsA408()
+	{
+		TimeoutException failure = new("the handler timed out");
+		await using ServiceProvider provider = BuildProvider(new RestClientBehaviourTests.StubHandler((Func<CancellationToken, HttpResponseMessage>)(_ => throw failure)));
+
+		using RestResponse response = await SendAsync(provider, new PingRequest());
+
+		Assert.Equal(HttpStatusCode.RequestTimeout, response.Result.StatusCode);
+		Assert.Same(failure, response.Result.Exception);
+	}
 }
 
 [JsonSerializable(typeof(RestClientCorrectnessTests.Item))]

@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Results;
+
 using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Http;
@@ -24,7 +26,8 @@ namespace Microsoft.AspNetCore.Http;
 /// </summary>
 /// <remarks>This middleware should be registered in the application's request pipeline to ensure that unhandled
 /// exceptions are consistently translated into problem details responses, provided the HTTP response has not already
-/// started.</remarks>
+/// started. An exception is logged by the status it is answered with: a 4xx at Information, a 5xx at Error; an exception
+/// answered with a status that is not a failure (a redirect the application's mapper chose) is not logged.</remarks>
 public sealed class ResultMiddleware : IMiddleware
 {
 	private readonly ILogger _logger;
@@ -64,14 +67,11 @@ public sealed class ResultMiddleware : IMiddleware
 		catch (Exception exception)
 			when (!context.Response.HasStarted)
 		{
-			ResultLog.LogUnhandledException(
-				_logger,
-				context.Request.Method,
-				context.Request.Path,
-				exception);
+			Result result = HttpResultContext.ToResult(exception, context);
+			ResultLog.Failure(_logger, context, result, exception);
 
 			await ResultFailureWriter
-				.WriteAsync(context, HttpResultContext.ToResult(exception, context), exception, _problemDetailsService)
+				.WriteAsync(context, result, exception, _problemDetailsService)
 				.ConfigureAwait(false);
 		}
 	}

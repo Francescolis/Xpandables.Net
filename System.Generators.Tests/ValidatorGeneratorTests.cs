@@ -37,7 +37,7 @@ public sealed class ValidatorGeneratorTests
 
 		AssertClean(run);
 		Assert.Contains(
-			"internal sealed class App_OrderAttributeValidator(global::System.IServiceProvider services) : global::System.ComponentModel.DataAnnotations.Validator<global::App.Order>",
+			"internal sealed partial class App_OrderAttributeValidator(global::System.IServiceProvider services) : global::System.ComponentModel.DataAnnotations.AttributeValidator<global::App.Order>",
 			run.Output,
 			StringComparison.Ordinal);
 	}
@@ -426,6 +426,287 @@ public sealed class ValidatorGeneratorTests
 		Assert.Contains("AddXValidator<global::App.Order, global::App.OrderRule>(services);", run.Output, StringComparison.Ordinal);
 		Assert.Contains("AddXValidator<global::App.Order, global::System.ComponentModel.DataAnnotations.Generated.App_OrderAttributeValidator>(services);", run.Output, StringComparison.Ordinal);
 		Assert.Contains("AddXValidator<global::App.Line, global::System.ComponentModel.DataAnnotations.Generated.App_LineAttributeValidator>(services);", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact] // defect: the mark must be compiled into the attribute validator, no reflection at run time
+	public void MarkedValidator_IsRecognizedByTheAttributeValidator()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required] public string? Name { get; set; }
+			}
+
+			[RunsAfterFailedAttributes]
+			public sealed class OrderAudit : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+
+			public sealed class OrderRule : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.Contains(
+			"protected override bool RunsAfterFailure(global::System.ComponentModel.DataAnnotations.IValidator<global::App.Order> validator) =>",
+			run.Output,
+			StringComparison.Ordinal);
+		Assert.Contains("validator is global::App.OrderAudit;", run.Output, StringComparison.Ordinal);
+		Assert.DoesNotContain("global::App.OrderRule;", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void WithoutMarkedValidator_NoOverrideIsGenerated()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required] public string? Name { get; set; }
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.DoesNotContain("RunsAfterFailure", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact] // defect: a marked base and its derived validator gave a subsumed pattern in the generated test
+	public void MarkedBaseAndDerivedValidator_GenerateCleanCode()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required] public string? Name { get; set; }
+			}
+
+			[RunsAfterFailedAttributes]
+			public class AuditBase : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+
+			public sealed class AuditDerived : AuditBase;
+			""", "App");
+
+		AssertClean(run);
+		Assert.Contains("validator is global::App.AuditBase || validator is global::App.AuditDerived;", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void TwoMarkedValidators_AreBothRecognized_Sorted()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required] public string? Name { get; set; }
+			}
+
+			[RunsAfterFailedAttributes]
+			public sealed class ZAudit : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+
+			[RunsAfterFailedAttributes]
+			public sealed class AAudit : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.Contains("validator is global::App.AAudit || validator is global::App.ZAudit;", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact] // a [JsonPropertyName] member is named by its JSON path
+	public void JsonNamedProperty_IsRenamedToItsJsonPath()
+	{
+		GeneratorRun run = Run(Usings + """
+			using System.Text.Json.Serialization;
+
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required, JsonPropertyName("order_reference")] public string? Reference { get; set; }
+				[Required] public string? Customer { get; set; }
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.Contains("\"Reference\" => \"$.order_reference\",", run.Output, StringComparison.Ordinal);
+		Assert.Contains("global::System.ComponentModel.DataAnnotations.GeneratedValidation.Rename(errors, MemberName)", run.Output, StringComparison.Ordinal);
+		Assert.DoesNotContain("\"Customer\" =>", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void JsonNamedProperty_OfAValidatableObjectWithoutAttributes_IsRenamed()
+	{
+		GeneratorRun run = Run(Usings + """
+			using System.Text.Json.Serialization;
+
+			namespace App;
+
+			public sealed class Order : IRequiresValidation, IValidatableObject
+			{
+				[JsonPropertyName("order_reference")] public string? Reference { get; set; }
+				public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) => [];
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.Contains("\"Reference\" => \"$.order_reference\",", run.Output, StringComparison.Ordinal);
+		Assert.Contains("GeneratedValidation.Rename(errors, MemberName)", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void InheritedJsonNamedProperty_IsRenamed()
+	{
+		GeneratorRun run = Run(Usings + """
+			using System.Text.Json.Serialization;
+
+			namespace App;
+
+			public abstract class Base
+			{
+				[Required, JsonPropertyName("base_ref")] public string? Reference { get; set; }
+			}
+
+			public sealed class Order : Base, IRequiresValidation
+			{
+				[Required] public string? Customer { get; set; }
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.Contains("\"Reference\" => \"$.base_ref\",", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void JsonNameNeedingEscaping_IsEmittedAsAValidLiteral()
+	{
+		GeneratorRun run = Run(Usings + """
+			using System.Text.Json.Serialization;
+
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required, JsonPropertyName("a\"b\\c")] public string? Reference { get; set; }
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.Contains("\"Reference\" => \"$.a\\\"b\\\\c\",", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void WithoutJsonPropertyName_NoRenameIsEmitted()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required] public string? Customer { get; set; }
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.DoesNotContain("Rename(", run.Output, StringComparison.Ordinal);
+		Assert.DoesNotContain("MemberName", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void OneMarkedValidatorOfTwoTypes_IsRecognizedByEachAttributeValidator()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required] public string? Name { get; set; }
+			}
+
+			public sealed class Line : IRequiresValidation
+			{
+				[Required] public string? Sku { get; set; }
+			}
+
+			[RunsAfterFailedAttributes]
+			public sealed class Audit : IValidator<Order>, IValidator<Line>
+			{
+				public int Order => 0;
+				public IReadOnlyCollection<ValidationResult> Validate(object instance) => [];
+				public IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+				public IReadOnlyCollection<ValidationResult> Validate(Line instance) => [];
+				public System.Threading.Tasks.ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(object instance, System.Threading.CancellationToken cancellationToken = default) => new(Validate(instance));
+				public System.Threading.Tasks.ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(Order instance, System.Threading.CancellationToken cancellationToken = default) => new(Validate(instance));
+				public System.Threading.Tasks.ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(Line instance, System.Threading.CancellationToken cancellationToken = default) => new(Validate(instance));
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.Contains("protected override bool RunsAfterFailure(global::System.ComponentModel.DataAnnotations.IValidator<global::App.Order> validator) =>", run.Output, StringComparison.Ordinal);
+		Assert.Contains("protected override bool RunsAfterFailure(global::System.ComponentModel.DataAnnotations.IValidator<global::App.Line> validator) =>", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void InheritedMark_IsRecognizedOnTheDerivedValidator()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required] public string? Name { get; set; }
+			}
+
+			[RunsAfterFailedAttributes]
+			public abstract class AuditBase : Validator<Order>;
+
+			public sealed class OrderAudit : AuditBase
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.Contains("validator is global::App.OrderAudit;", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void MarkedValidatorExcludedFromRegistration_GetsNoOverride()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class ExcludeFromRegistrationAttribute : System.Attribute;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required] public string? Name { get; set; }
+			}
+
+			[RunsAfterFailedAttributes, ExcludeFromRegistration]
+			public sealed class OrderAudit : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.DoesNotContain("RunsAfterFailure", run.Output, StringComparison.Ordinal);
 	}
 
 	[Fact]

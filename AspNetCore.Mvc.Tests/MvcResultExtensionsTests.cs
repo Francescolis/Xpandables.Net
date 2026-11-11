@@ -248,11 +248,39 @@ public sealed class MvcResultExtensionsTests
 		modelState.AddModelError("$", "The JSON value could not be converted.");
 		modelState.AddModelError(string.Empty, "Start must precede End.");
 
-		Result result = modelState.ToResult();
+		Result result = modelState.ToResult(isDevelopment: true);
 
 		Assert.True(result.Errors.TryGetEntry(ValidationResultExtensions.ObjectLevelKey, out ElementEntry? entry));
 		// In the model state's enumeration order (a prefix tree: the model level comes first), not insertion order.
 		Assert.Equal(new StringValues(["Start must precede End.", "The JSON value could not be converted."]), entry.Values);
+	}
+
+	[Fact] // outside development an input formatter's message is the status detail
+	public void ToResult_FormatterError_IsGatedOutsideDevelopment()
+	{
+		ModelStateDictionary modelState = new();
+		modelState.AddModelError("$.quantity", "The JSON value could not be converted to System.Int32.");
+		modelState.AddModelError("Name", "The Name field is required.");
+
+		Result production = modelState.ToResult();
+		Result development = modelState.ToResult(isDevelopment: true);
+
+		Assert.Equal(HttpStatusCode.BadRequest.Detail, production.Errors["$.quantity"]!.Values.ToString());
+		Assert.Equal("The Name field is required.", production.Errors["Name"]!.Values.ToString());
+		Assert.Equal("The JSON value could not be converted to System.Int32.", development.Errors["$.quantity"]!.Values.ToString());
+	}
+
+	[Fact] // a binder key that starts with $ but is no JSON path keeps its message
+	public void ToResult_DollarPrefixedBinderKey_KeepsItsMessageOutsideDevelopment()
+	{
+		ModelStateDictionary modelState = new();
+		modelState.AddModelError("$top", "The value 'x' is not valid for $top.");
+		modelState.AddModelError("$[0]", "The JSON value could not be converted to System.Int32.");
+
+		Result production = modelState.ToResult();
+
+		Assert.Equal("The value 'x' is not valid for $top.", production.Errors["$top"]!.Values.ToString());
+		Assert.Equal(HttpStatusCode.BadRequest.Detail, production.Errors["$[0]"]!.Values.ToString());
 	}
 
 	[Fact] // review focus 3

@@ -204,7 +204,7 @@ public sealed class ResultProblemDetailsServiceTests
     [Fact] // A2: ASP.NET Core's exception handler supplies Status = 500 with the exception; the status counted as populated details
     public async Task TryWriteAsync_ExceptionHandlerProblem_TakesTheExceptionStatus()
     {
-        (ProblemDetails problem, HttpContext context) = await WriteAsync(new ProblemDetails { Status = 500 }, new KeyNotFoundException("no order 42"));
+        (ProblemDetails problem, HttpContext context) = await WriteAsync(new ProblemDetails { Status = 500 }, new ResultException(Result.Failure(HttpStatusCode.NotFound)));
 
         Assert.Equal(404, problem.Status);
         Assert.Equal(404, context.Response.StatusCode);
@@ -213,7 +213,7 @@ public sealed class ResultProblemDetailsServiceTests
     [Fact] // A2: the service lacked the middleware's unwrapping and binding branches
     public async Task TryWriteAsync_WrappedOrBindingException_IsMappedAsByTheMiddleware()
     {
-        (ProblemDetails wrapped, _) = await WriteAsync(new ProblemDetails { Status = 500 }, new TargetInvocationException(new KeyNotFoundException("no order 42")));
+        (ProblemDetails wrapped, _) = await WriteAsync(new ProblemDetails { Status = 500 }, new TargetInvocationException(new ResultException(Result.Failure(HttpStatusCode.NotFound))));
         (ProblemDetails binding, _) = await WriteAsync(new ProblemDetails { Status = 500 }, new BadHttpRequestException("Required parameter \"int id\" was not provided from query string."));
 
         Assert.Equal(404, wrapped.Status);
@@ -223,7 +223,7 @@ public sealed class ResultProblemDetailsServiceTests
     [Fact] // final review: ExceptionHandlerOptions.StatusCodeSelector or an IExceptionHandler chose 409; the mapping overrode it
     public async Task TryWriteAsync_StatusChosenByTheApplication_IsKept()
     {
-        (ProblemDetails problem, HttpContext context) = await WriteAsync(new ProblemDetails { Status = 409 }, new KeyNotFoundException("no order 42"));
+        (ProblemDetails problem, HttpContext context) = await WriteAsync(new ProblemDetails { Status = 409 }, new ResultException(Result.Failure(HttpStatusCode.NotFound)));
 
         Assert.Equal(409, problem.Status);
         Assert.Equal(409, context.Response.StatusCode);
@@ -232,10 +232,77 @@ public sealed class ResultProblemDetailsServiceTests
     [Fact] // A2 review focus: a problem the application described is its own
     public async Task TryWriteAsync_ProblemWithATitle_IsKept()
     {
-        (ProblemDetails problem, _) = await WriteAsync(new ProblemDetails { Status = 500, Title = "Custom" }, new KeyNotFoundException("no order 42"));
+        (ProblemDetails problem, _) = await WriteAsync(new ProblemDetails { Status = 500, Title = "Custom" }, new ResultException(Result.Failure(HttpStatusCode.NotFound)));
 
         Assert.Equal(500, problem.Status);
         Assert.Equal("Custom", problem.Title);
+    }
+
+    [Fact] // the registered mapper decides the status of the exception handler's problem
+    public async Task TryWriteAsync_RegisteredMapper_DecidesTheStatus()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IExceptionStatusMapper>(new ConflictMapper());
+        var sut = new ResultProblemDetailsService([new TestProblemDetailsWriter(canWrite: true)]);
+        var context = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
+        var pdContext = new ProblemDetailsContext { HttpContext = context, ProblemDetails = new ProblemDetails { Status = 500 }, Exception = new InvalidOperationException("boom") };
+
+        await sut.TryWriteAsync(pdContext);
+
+        Assert.Equal(409, pdContext.ProblemDetails.Status);
+        Assert.Equal(409, context.Response.StatusCode);
+    }
+
+    [Fact] // a mapper answering a redirect: its status, no problem details
+    public async Task TryWriteAsync_MapperGivingARedirect_SetsTheStatusAndWritesNoProblem()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IExceptionStatusMapper>(new FixedStatusMapper(HttpStatusCode.SeeOther));
+        var writer = new TestProblemDetailsWriter(canWrite: true);
+        var sut = new ResultProblemDetailsService([writer]);
+        var context = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
+        var pdContext = new ProblemDetailsContext { HttpContext = context, ProblemDetails = new ProblemDetails { Status = 500 }, Exception = new InvalidOperationException("moved") };
+
+        bool written = await sut.TryWriteAsync(pdContext);
+
+        Assert.True(written);
+        Assert.Equal(StatusCodes.Status303SeeOther, context.Response.StatusCode);
+        Assert.False(writer.WasCalled);
+        Assert.Null(context.Response.ContentType);
+        Assert.False(context.Response.Headers.ContainsKey("Cache-Control"));
+    }
+
+    private sealed class FixedStatusMapper(HttpStatusCode status) : IExceptionStatusMapper
+    {
+        public bool TryGetStatusCode(Exception exception, out HttpStatusCode statusCode)
+        {
+            statusCode = status;
+            return true;
+        }
+    }
+
+    [Theory] // a cancellation is a 499 when the request was aborted, else a server failure
+    [InlineData(true, 499)]
+    [InlineData(false, 500)]
+    public async Task TryWriteAsync_Cancellation_Is499OnlyWhenTheRequestWasAborted(bool aborted, int expected)
+    {
+        var sut = new ResultProblemDetailsService([new TestProblemDetailsWriter(canWrite: true)]);
+        var context = new DefaultHttpContext { RequestServices = new ServiceCollection().BuildServiceProvider() };
+        context.RequestAborted = new CancellationToken(aborted);
+        var pdContext = new ProblemDetailsContext { HttpContext = context, ProblemDetails = new ProblemDetails { Status = 500 }, Exception = new OperationCanceledException() };
+
+        await sut.TryWriteAsync(pdContext);
+
+        Assert.Equal(expected, pdContext.ProblemDetails.Status);
+    }
+
+    private sealed class ConflictMapper : IExceptionStatusMapper
+    {
+        public bool TryGetStatusCode(Exception exception, out HttpStatusCode statusCode)
+        {
+            statusCode = HttpStatusCode.Conflict;
+            return true;
+        }
     }
 
     private static async Task<(ProblemDetails Problem, HttpContext Context)> WriteAsync(ProblemDetails problemDetails, Exception exception)

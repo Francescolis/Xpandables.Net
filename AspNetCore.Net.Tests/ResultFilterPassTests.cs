@@ -48,7 +48,7 @@ public sealed class ResultFilterPassTests
 		DefaultHttpContext context = Context();
 
 		await new ResultHeaderWriter().WriteAsync(context,
-			Result.Success(42).WithHeader("X-Id", "7").WithLocation(new Uri("/orders/7", UriKind.Relative)));
+			Result.Created(42).WithHeader("X-Id", "7").WithLocation(new Uri("/orders/7", UriKind.Relative)));
 
 		Assert.Equal("7", context.Response.Headers["X-Id"]);
 		Assert.Equal("/orders/7", context.Response.Headers.Location);

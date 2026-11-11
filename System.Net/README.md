@@ -197,7 +197,8 @@ services.AddTransient(typeof(Lazy<>), typeof(LazyResolved<>));
 ## ✅ Result Pattern
 
 A `Result` represents the outcome of an operation with an HTTP status code. Errors are captured as values rather than
-thrown. `IsSuccess` is true for 2xx, `IsInformational` for 1xx, and `IsFailure` for everything else.
+thrown. `IsSuccess` is true for 2xx, `IsInformational` for 1xx, and `IsFailure` for 4xx and 5xx; a redirect (3xx) is
+neither a success nor a failure.
 
 | Member | Description |
 |--------|-------------|
@@ -285,8 +286,10 @@ Result<string> asString = result.ToResult<string>();
 ### Monadic Operations
 
 `Match`, `Switch`, `Map`, `Bind`, `Select` and `SelectMany` compose `Result<TValue>`. On failure, `Map`/`Bind` carry
-the failing result over to the new value type. On success, `Map` keeps everything the result carries (status, title,
-detail, location, errors, headers, extensions and exception) with the mapped value. Their delegates receive a
+the failing result over to the new value type. `fail` receives every result that is not a success (2xx): a failure,
+and also a redirect (3xx) or an informational result; `Map`/`Bind` carry it over unchanged. On success, `Map` keeps
+everything the result carries (status, title, detail, location, errors, headers, extensions and exception) with the
+mapped value. Their delegates receive a
 `TValue?`: a success may carry no value (`NoContent`, `Accepted`), and then receives the default one.
 
 ```csharp
@@ -312,13 +315,14 @@ Result<OrderSummary> summary =
 
 ### Implicit Conversion
 
-A value converts implicitly to a successful `Result<TValue>` (`Result.Success(value)` is the named alternative):
+A value converts implicitly to a `Result<TValue>`: a value is a success carrying it (`Result.Success(value)`), `null`
+is a 404 failure without a value (`Result.NotFound<TValue>()`). An explicit `Result.Success<TValue>(null)` is a success
+without a value, as is `Result.NoContent<TValue>()`, which carries none.
 
 ```csharp
-Result<User> result = new User { Id = 1, Name = "Alice" };
+Result<User> result = new User { Id = 1, Name = "Alice" };   // 200
+Result<User> missing = repository.Find(42);                  // 404 when Find returns null
 ```
-
-Failures are always built explicitly.
 
 ### Try / TryAsync
 
@@ -394,9 +398,11 @@ an empty collection.
 
 ### Merge Results
 
-`Merge` returns a new `Result`; neither operand is modified. The status code, location, value and title/detail come
-from the first result, except that a non-empty title or detail of the second replaces them. Errors, headers and
-extensions are combined according to a `MergeStrategy`, and exceptions are combined.
+`Merge` returns a new `Result`; neither operand is modified. The status is the first result's, unless the second is a
+failure and the first is not, or both fail and the second's status is greater: the failure wins (a failure is a 4xx or
+5xx status), then the higher failure. The title and detail come with the status kept (when both results have it, the
+second's non-empty ones first); the location and value are the first result's. Errors, headers and extensions are
+combined according to a `MergeStrategy`, and exceptions are combined.
 
 ```csharp
 Result first = Result.Failure().WithError("code", "error1");
@@ -586,17 +592,17 @@ using System.Net;
 HttpStatusCode code = HttpStatusCode.NotFound;
 
 bool isSuccess = code.IsSuccess;           // false (2xx)
-bool isFailure = code.IsFailure;           // true  (not 2xx, not 1xx)
+bool isFailure = code.IsFailure;           // true  (4xx or 5xx)
 bool isClientError = code.IsClientError;   // true  (4xx); also IsServerError, IsRedirect, IsInformational, IsValidationProblem
 bool isNotFound = code.IsNotFound;         // one predicate per common code: IsOk, IsCreated, IsConflict, IsTooManyRequests, …
 string title = code.Title;                 // "Not Found" ("Success" for 200, "Unknown" for an unlisted code)
 string detail = code.Detail;               // "The request could not be processed." (a 401 and a 5xx have their own)
 
-code.EnsureFailure();                      // InvalidOperationException for a success or informational code
-HttpStatusCode failure = code.Failure();   // returns the code, throws for a success code
+code.EnsureFailure();                      // InvalidOperationException unless 4xx or 5xx
+HttpStatusCode failure = code.Failure();   // returns the code, throws unless 4xx or 5xx
 // code.EnsureSuccess() / code.Success()   // throw InvalidOperationException for a failure code
 
-Exception ex = code.GetException("User not found"); // KeyNotFoundException
+Exception ex = code.GetException("User not found"); // ResultException carrying 404
 ```
 
 `IHttpStatusCodeExtension` (`GetTitle`, `GetDetail`, `GetException`) exposes the same mapping as a service.
@@ -608,7 +614,7 @@ register it with `AddXHttpStatusCodeExtension<T>()`.
 ## ⚠️ Exception Extensions
 
 ```csharp
-HttpStatusCode code = new ArgumentNullException("id").GetHttpStatusCode();   // 400
+HttpStatusCode code = new ValidationException("Name is required.").GetHttpStatusCode();   // 400
 
 // Errors from validation exceptions and from problem-details JSON in messages, across inner and aggregate exceptions
 ElementCollection errors = new HttpRequestException("Response: 400 {\"errors\":{\"email\":[\"Required\"]}}")
@@ -622,24 +628,25 @@ string fullMessage = new InvalidOperationException("Outer", new ArgumentExceptio
 
 | Exception (first match wins) | Status |
 |------------------------------|--------|
-| `HttpRequestException` with a `StatusCode` | that code |
-| `ArgumentException` (and subclasses), `ValidationException`, `FormatException` | 400 |
+| `ResultException` | its result's status |
+| `ValidationException` (and `MultipleValidationException`) | 400 |
 | `AuthenticationException` | 401 |
 | `UnauthorizedAccessException`, `SecurityException` | 403 |
-| `KeyNotFoundException`, `FileNotFoundException`, `DirectoryNotFoundException` | 404 |
-| `NotSupportedException` | 405 |
-| `TimeoutException` | 408 |
-| `InvalidDataException` | 422 |
-| `NotImplementedException` | 501 |
+| `DBConcurrencyException` | 409 |
+| `TimeoutException` | 504 |
+| `HttpRequestException` whose inner exception is a `TimeoutException`, or carrying 408 or 504 | 504 |
+| any other `HttpRequestException` (an upstream call failed) | 502 |
 | `OperationCanceledException` caused by a `TimeoutException` | 504 |
-| any other `OperationCanceledException` | 499 (client closed request) |
-| anything else | 500 |
+| any other `OperationCanceledException` | 499 (client closed request); a host answers 500 when the request was not aborted |
+| anything else (`ArgumentException`, `FormatException`, `KeyNotFoundException`, `FileNotFoundException`, `NotSupportedException`, `InvalidDataException`, `NotImplementedException`...) | 500 |
 
-`HttpStatusCode.GetException(message)` is the inverse: 400 `ArgumentException`, 401 `AuthenticationException`, 403
-`UnauthorizedAccessException`, 404 `KeyNotFoundException`, 405 `NotSupportedException`, 408 `TimeoutException`, 422
-`InvalidDataException`, 500 `InvalidOperationException`, 501 `NotImplementedException`, and an
-`HttpRequestException` carrying the code for every other code, so `code.GetException(m).GetHttpStatusCode() == code`
-for every 4xx and 5xx code.
+An exception of the application maps through an `IExceptionStatusMapper` registered in the container
+(`services.AddSingleton<IExceptionStatusMapper, MyMapper>()`): Xpandables.AspNetCore.Net consults it first.
+
+`HttpStatusCode.GetException(message)` is the inverse: 401 `AuthenticationException`, 403 `UnauthorizedAccessException`,
+500 `InvalidOperationException`, 504 `TimeoutException`, a `ResultException` carrying the code for every other 4xx and
+5xx code, so `code.GetException(m).GetHttpStatusCode() == code` for every 4xx and 5xx code, and an
+`HttpRequestException` carrying the code for any other code.
 
 ### Validation exceptions
 
@@ -648,6 +655,9 @@ ValidationException ex = validationResults.ToValidationException();
 // one result → ValidationException; several → MultipleValidationException (ValidationResults holds them all)
 // an empty sequence → InvalidOperationException
 ```
+
+`ToResult()` of validation results or of a `ValidationException` keys the errors by JSON name: a member path goes
+through the `JsonNamingPolicy` passed (`null`: camelCase), a JSON path (`$.name`) is kept as written after `$.`.
 
 ---
 
@@ -729,12 +739,15 @@ door.TransitionToState(new Open());
 ```
 
 A transition runs, in order: `CanTransitionTo` (a refusal throws `InvalidOperationException` and runs nothing else),
-`OnStateTransitioning`, `StateTransitioning`, exit of the previous state, the swap, entry of the new state,
+`OnStateTransitioning`, `StateTransitioning`, the swap, exit of the previous state, entry of the new state,
 `OnStateTransitioned`, `StateTransitioned`. No lock is held while user code runs. The swap is an atomic
-compare-and-swap against the state the transition started from: when a concurrent transition replaced it first, this
-one throws `InvalidOperationException` and its state change is not applied (its pre-swap callbacks may already have
-run). The comparison is by reference, so a state replaced and then restored with the same instance is not detected.
-A state entered with a context of the wrong type throws `InvalidOperationException`.
+compare-and-swap against the state the transition started from, made before any state exits: when a concurrent
+transition replaced it first, this one throws `InvalidOperationException` and exits nothing (its pre-swap callbacks may
+already have run). The comparison is by reference, so a state replaced and then restored with the same instance is not
+detected. An exception thrown by the previous state's exit or by the new state's enter leaves the new state current
+(not entered after an exit failure); the post-transition callback and event do not run. A state entered with a context
+of the wrong type throws `InvalidOperationException`. `TransitionTime` comes from the context's `TimeProvider`
+(override the protected property; `TimeProvider.System` by default), read when the transition starts.
 
 ---
 
@@ -754,12 +767,12 @@ if (MimeTypes.TryGetMimeType(path.AsSpan(), out string? mimeType)) { }     // al
 ### Weak-reference cache
 
 `MemoryAwareCache<TKey, TValue>` holds its values through `WeakReference<T>` (`WeakCacheEntry<T>`), so a value no
-other code references can be garbage collected. A timer removes collected entries and entries older than `maxAge`
-(measured from insertion, not from the last read) every `cleanupInterval`; `TimeSpan.Zero` (the default) or a negative
-interval disables the cleanup and `maxAge` with it, and a zero `maxAge` removes only collected entries. Reads do not
-check the age: an expired entry is returned until the next sweep removes it. Sweeps never overlap. The cache is safe
-for concurrent use; `GetOrAdd` is not atomic, so concurrent callers may each run the factory (the last stored value
-wins).
+other code references can be garbage collected. The parameterless cache sweeps collected entries every 5 minutes. With
+`cleanupInterval` and `maxAge`, the sweep runs every `cleanupInterval` (`TimeSpan.Zero` or less: no sweep) and removes
+collected entries and entries older than `maxAge`; a read never returns an entry older than `maxAge` (measured from
+insertion), sweep or not. Sweeps never overlap. The cache is safe for concurrent use; `GetOrAdd` runs the factory once
+per key under concurrent misses (the others wait for its value); a factory that throws stores nothing and the next call
+runs it again.
 
 ```csharp
 using var cache = new MemoryAwareCache<string, Template>(
@@ -771,7 +784,8 @@ cache.AddOrUpdate("receipt", receiptTemplate);
 bool hit = cache.TryGetValue("invoice", out Template? cached);
 cache.Clear();
 
-// Tests: a TimeProvider drives the timer and the entry ages
+// Tests: a TimeProvider drives the timer and the entry ages (new MemoryAwareCache<string, Template>(fakeTimeProvider)
+// for the default sweep)
 using var testCache = new MemoryAwareCache<string, Template>(
     TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(30), fakeTimeProvider);
 ```
@@ -798,13 +812,15 @@ string salt = TextCryptography.GenerateSalt(32);                         // base
   `Value` (base64 of the format version byte, the nonce, the cipher text and the 16-byte authentication tag) and the
   `Salt`; the passphrase is never part of it. The format version fixes the algorithm and the iteration count, so values
   stay decryptable. Each call derives the key (a fraction of a second): encrypt a few secrets, not every row. A text
-  with a lone surrogate throws `ArgumentException`. `Decrypt` throws `CryptographicException` when the passphrase is wrong or the value or salt was
-  altered or malformed, and `ArgumentException` for a default `EncryptedValue`. The platform must support AES-GCM
-  (`AesGcm.IsSupported`).
+  with a lone surrogate throws `ArgumentException`. `Decrypt` throws `CryptographicException` when the passphrase is
+  wrong or the value or salt was altered or malformed, and `ArgumentException` for a default `EncryptedValue`. A value
+  or salt `Encrypt` cannot have written (too short, another version, a salt that is not 16 bytes) fails before the key
+  derivation. The platform must support AES-GCM (`AesGcm.IsSupported`).
 - **Passwords** are hashed, not encrypted. `HashPassword` returns `pbkdf2-sha256$<iterations>$<salt>$<hash>` (a random
   16-byte salt, a 32-byte hash) with `DefaultPasswordIterations` (600 000, the OWASP recommendation) or the count passed
-  as `iterations` (1 to 10 000 000): each verification costs as much as the hashing, so a workload that hashes often
-  trades some brute-force resistance for throughput. `VerifyPassword` reads the iteration count from the stored hash
+  as `iterations` (`MinPasswordIterations`, 100 000, to 10 000 000); an empty password throws `ArgumentException`.
+  Each verification costs as much as the hashing, so a workload that hashes often trades some brute-force resistance
+  for throughput. `VerifyPassword` reads the iteration count from the stored hash
   (so changing the count of new hashes keeps old ones valid) and compares in constant time; a value that is not such a
   hash (salt under 16 bytes, count above 10 000 000) throws `FormatException`. The hash must come from trusted
   storage.
@@ -812,7 +828,7 @@ string salt = TextCryptography.GenerateSalt(32);                         // base
 ### Random text
 
 ```csharp
-string token = TextGenerator.Generate(16);                     // from TextGenerator.LookupCharacters
+string token = TextGenerator.Generate(16);                     // from TextGenerator.LookupCharacters: A-Z, a-z, 0-9, '-' and '_'
 string digits = TextGenerator.Generate(6, "0123456789");       // length 1..65535
 ```
 

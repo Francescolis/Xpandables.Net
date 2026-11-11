@@ -37,16 +37,41 @@ public static class MvcResultExtensions
 	/// <remarks>Each key with errors becomes one entry, in the model state's order. MVC's model level (the empty key) and
 	/// System.Text.Json's root (<c>$</c>) share <see cref="ValidationResultExtensions.ObjectLevelKey"/>; a JSON path
 	/// (<c>$.items[0].id</c>) stays as it is. An error without a message — a binding exception — or with a blank one gets
-	/// MVC's own text, never the exception's message.</remarks>
+	/// MVC's own text, never the exception's message. Outside development, the message of an error an input formatter
+	/// added (under a System.Text.Json path key — <c>$</c>, <c>$.name</c>, <c>$[0]</c> — the parser's text, with CLR types
+	/// and positions) is the status detail, as the minimal API path answers a binding failure. The gate recognizes
+	/// System.Text.Json's path keys only: an error under any other key (<c>$top</c>) keeps its message.</remarks>
 	/// <param name="modelState">The model state. Cannot be null.</param>
 	/// <param name="statusCode">The status of the result. The default is 400.</param>
+	/// <param name="isDevelopment">Whether the input formatters' messages are kept (development).</param>
 	/// <returns>A failed result with the model state's errors.</returns>
 	public static Result ToResult(
 		this ModelStateDictionary modelState,
-		HttpStatusCode statusCode = HttpStatusCode.BadRequest)
+		HttpStatusCode statusCode = HttpStatusCode.BadRequest,
+		bool isDevelopment = false)
 	{
 		ArgumentNullException.ThrowIfNull(modelState);
+		return ToResult(modelState, statusCode, isDevelopment ? null : statusCode.Detail);
+	}
 
+	/// <summary>The answer to an invalid model: a 400 carrying the model state as a failed result, which
+	/// <see cref="Mvc.Filters.ControllerResultFilter"/> writes as problem details; the formatters' messages gated by the
+	/// environment of the request, with its registered status texts.</summary>
+	internal static BadRequestObjectResult ToBadRequestResult(this ModelStateDictionary modelState, HttpContext context) =>
+		new(ToResult(
+			modelState,
+			HttpStatusCode.BadRequest,
+			HttpResultContext.IsDevelopment(context) ? null : HttpResultContext.StatusCodeExtension(context).GetDetail(HttpStatusCode.BadRequest)));
+
+	/// <summary>Whether <paramref name="key"/> is a System.Text.Json path: the root (<c>$</c>), a property
+	/// (<c>$.name</c>) or an index (<c>$[0]</c>); a binder key such as <c>$top</c> is not.</summary>
+	private static bool IsJsonPath(string key) =>
+		key == "$" || key.StartsWith("$.", StringComparison.Ordinal) || key.StartsWith("$[", StringComparison.Ordinal);
+
+	/// <summary>The failure of <paramref name="modelState"/>; the message of an error under a JSON-path key is
+	/// <paramref name="formatterMessage"/> unless it is <see langword="null"/> (development).</summary>
+	private static Result ToResult(ModelStateDictionary modelState, HttpStatusCode statusCode, string? formatterMessage)
+	{
 		Result result = Result.Failure(statusCode);
 		foreach (KeyValuePair<string, ModelStateEntry> pair in modelState)
 		{
@@ -56,12 +81,16 @@ public static class MvcResultExtensions
 				continue;
 			}
 
+			// An input formatter keys its errors by JSON path ($, $.items[0].id, $[0]): their messages are the parser's.
+			bool fromFormatter = formatterMessage is not null && IsJsonPath(pair.Key);
 			string[] messages = new string[errors.Count];
 			for (int index = 0; index < messages.Length; index++)
 			{
 				// A blank message would be dropped from the problem details, the error with it.
 				string message = errors[index].ErrorMessage;
-				messages[index] = string.IsNullOrWhiteSpace(message) ? DefaultErrorMessage : message;
+				messages[index] = fromFormatter
+					? formatterMessage!
+					: string.IsNullOrWhiteSpace(message) ? DefaultErrorMessage : message;
 			}
 
 			// The model level and the JSON root share a key: the collection merges their messages.
@@ -70,10 +99,6 @@ public static class MvcResultExtensions
 
 		return result;
 	}
-
-	/// <summary>The answer to an invalid model: a 400 carrying the model state as a failed result, which
-	/// <see cref="Mvc.Filters.ControllerResultFilter"/> writes as problem details.</summary>
-	internal static BadRequestObjectResult ToBadRequestResult(this ModelStateDictionary modelState) => new(modelState.ToResult());
 
 	/// <summary>The message MVC gives a model error without one (its <c>SerializableError_DefaultError</c>).</summary>
 	private const string DefaultErrorMessage = "The input was not valid.";
