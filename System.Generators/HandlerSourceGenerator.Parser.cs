@@ -281,6 +281,8 @@ public sealed partial class HandlerSourceGenerator
 		/// for an init-only one on a record, null otherwise (a get-only key, a key of another type, or an accessor
 		/// generated code cannot reach).
 		/// </summary>
+		/// <remarks>The first <c>IdempotencyKey</c> up the hierarchy decides, as C# member lookup does: the generated
+		/// <c>request.IdempotencyKey = key</c> binds to it, a key that hides a base one included.</remarks>
 		private static string? KeySetter(ITypeSymbol type, Compilation compilation)
 		{
 			for (ITypeSymbol? current = type; current is not null; current = current.BaseType)
@@ -292,9 +294,18 @@ public sealed partial class HandlerSourceGenerator
 						continue;
 					}
 
+					// An override declaring only the getter keeps the setter of the property it overrides.
+					IMethodSymbol? setMethod = property.SetMethod;
+					for (IPropertySymbol? overridden = property.OverriddenProperty;
+						setMethod is null && overridden is not null;
+						overridden = overridden.OverriddenProperty)
+					{
+						setMethod = overridden.SetMethod;
+					}
+
 					// A key of another type sits beside an explicit implementation of the interface's string key.
 					if (property.Type.SpecialType != SpecialType.System_String
-						|| property.SetMethod is not { } setter
+						|| setMethod is not { } setter
 						|| !compilation.IsSymbolAccessibleWithin(setter, compilation.Assembly))
 					{
 						return null;

@@ -126,6 +126,7 @@ public sealed partial class HandlerSourceGenerator
 				openBehaviors.AddRange(type.OpenBehaviors.Items);
 			}
 
+			var looseReported = new HashSet<string>(StringComparer.Ordinal);
 			foreach (RequestModel request in requests.Values.OrderBy(request => request.Key, StringComparer.Ordinal))
 			{
 				string display = Display(request.Request.Name);
@@ -154,11 +155,13 @@ public sealed partial class HandlerSourceGenerator
 				}
 
 				// The behavior stores the response in the transaction of the handler's writes: without a unit of work
-				// it is not applied. A request the behavior cannot serve at all is already XHG004.
+				// it is not applied. A request the behavior cannot serve at all is already XHG004. Reported once per
+				// type, whatever the number of its shapes.
 				if (request.Declaration is { } loose
 					&& request.IsIdempotent
 					&& !request.IsTransactional
-					&& !unserved.Contains("IIdempotentRequest"))
+					&& !unserved.Contains("IIdempotentRequest")
+					&& looseReported.Add(request.Request.Name))
 				{
 					context.ReportDiagnostic(
 						Diagnostic.Create(IdempotentWithoutUnitOfWork, loose.ToLocation(), display));
@@ -429,8 +432,13 @@ public sealed partial class HandlerSourceGenerator
 				static _ => "AddXIdempotencyBehavior",
 				AspNetCoreExtensions);
 
-			RequestModel[] keyed = [.. marked.Where(static request =>
-				ServesIdempotency(request) && request.IsTransactional && request.IdempotencyKeySetter is not null)];
+			// One setter per request type, whatever the number of its shapes.
+			var keyedNames = new HashSet<string>(StringComparer.Ordinal);
+			RequestModel[] keyed = [.. marked.Where(request =>
+				ServesIdempotency(request)
+				&& request.IsTransactional
+				&& request.IdempotencyKeySetter is not null
+				&& keyedNames.Add(request.Request.Name))];
 			if (keyed.Length > 0)
 			{
 				source.Line();

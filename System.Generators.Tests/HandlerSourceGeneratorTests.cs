@@ -1031,6 +1031,143 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.DoesNotContain("AddXIdempotencyKey<global::PayLib.Locked>", host.Output);
 	}
 
+	[Fact] // A5: every form of key the setter is generated for, or not, and the generated code compiles
+	public void IdempotencyKeySetter_FollowsTheKeyDeclaration()
+	{
+		const string source = Usings + AspNetCoreBehaviorStubs + """
+			namespace Keys
+			{
+				public abstract record KeyedBase { public string IdempotencyKey { get; init; } = ""; }
+				public sealed record FromBase : KeyedBase, IRequest, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork;
+
+				public sealed record Mutable : IRequest, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork
+				{
+					public string IdempotencyKey { get; set; } = "";
+				}
+
+				public sealed record Required : IRequest, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork
+				{
+					public required string IdempotencyKey { get; init; }
+				}
+
+				public sealed class Explicit : IRequest, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork
+				{
+					string IIdempotentRequest.IdempotencyKey => "explicit";
+				}
+
+				public abstract class VirtualKey { public virtual string IdempotencyKey { get; set; } = ""; }
+				public sealed class Overriding : VirtualKey, IRequest, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork
+				{
+					public override string IdempotencyKey => base.IdempotencyKey.Trim();
+				}
+
+				public abstract class StringKey { public string IdempotencyKey { get; set; } = ""; }
+				public sealed class Hiding : StringKey, IRequest, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork
+				{
+					public new System.Guid IdempotencyKey { get; set; }
+				}
+
+				public sealed class FromBaseHandler : IRequestHandler<FromBase> { public ValueTask HandleAsync(FromBase request, CancellationToken cancellationToken = default) => default; }
+				public sealed class MutableHandler : IRequestHandler<Mutable> { public ValueTask HandleAsync(Mutable request, CancellationToken cancellationToken = default) => default; }
+				public sealed class RequiredHandler : IRequestHandler<Required> { public ValueTask HandleAsync(Required request, CancellationToken cancellationToken = default) => default; }
+				public sealed class ExplicitHandler : IRequestHandler<Explicit> { public ValueTask HandleAsync(Explicit request, CancellationToken cancellationToken = default) => default; }
+				public sealed class OverridingHandler : IRequestHandler<Overriding> { public ValueTask HandleAsync(Overriding request, CancellationToken cancellationToken = default) => default; }
+				public sealed class HidingHandler : IRequestHandler<Hiding> { public ValueTask HandleAsync(Hiding request, CancellationToken cancellationToken = default) => default; }
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Keys", DataReference());
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("AddXIdempotencyKey<global::Keys.FromBase>" + KeyWith, run.Output);
+		Assert.Contains("AddXIdempotencyKey<global::Keys.Mutable>" + KeySet, run.Output);
+		Assert.Contains("AddXIdempotencyKey<global::Keys.Required>" + KeyWith, run.Output);
+		Assert.DoesNotContain("AddXIdempotencyKey<global::Keys.Explicit>", run.Output);
+		// A getter-only override keeps the setter it overrides.
+		Assert.Contains("AddXIdempotencyKey<global::Keys.Overriding>" + KeySet, run.Output);
+		// A key hiding the base one is the key C# binds to: a Guid has no string setter.
+		Assert.DoesNotContain("AddXIdempotencyKey<global::Keys.Hiding>", run.Output);
+		foreach (string request in new[] { "FromBase", "Mutable", "Required", "Explicit", "Overriding", "Hiding" })
+		{
+			Assert.Contains(IdempotencyBehavior + "Keys." + request + ">(services)", run.Output);
+		}
+	}
+
+	[Fact] // A5: a type with two shapes gets one setter, and one XHG007 without a unit of work
+	public void IdempotentRequestWithTwoShapes_IsReportedAndKeyedOnce()
+	{
+		const string source = Usings + AspNetCoreBehaviorStubs + """
+			namespace Shaped
+			{
+				public sealed record Both : IRequest, IRequest<int>, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork
+				{
+					public string IdempotencyKey { get; init; } = "";
+				}
+
+				public sealed record Loose : IRequest, IRequest<int>, IIdempotentRequest
+				{
+					public string IdempotencyKey { get; init; } = "";
+				}
+
+				public sealed class BothHandler : IRequestHandler<Both>, IRequestHandler<Both, int>
+				{
+					public ValueTask HandleAsync(Both request, CancellationToken cancellationToken = default) => default;
+					ValueTask<int> IRequestHandler<Both, int>.HandleAsync(Both request, CancellationToken cancellationToken) => new(1);
+				}
+
+				public sealed class LooseHandler : IRequestHandler<Loose>, IRequestHandler<Loose, int>
+				{
+					public ValueTask HandleAsync(Loose request, CancellationToken cancellationToken = default) => default;
+					ValueTask<int> IRequestHandler<Loose, int>.HandleAsync(Loose request, CancellationToken cancellationToken) => new(1);
+				}
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Shaped", DataReference());
+
+		Assert.Contains(IdempotencyBehavior + "Shaped.Both>(services)", run.Output);
+		Assert.Contains(IdempotencyBehavior + "Shaped.Both, int>(services)", run.Output);
+		Assert.Equal(1, Occurrences(run.Output, "AddXIdempotencyKey<global::Shaped.Both>"));
+		Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG007");
+		Assert.DoesNotContain(run.Errors, diagnostic => diagnostic.Id != "XHG007");
+	}
+
+	[Fact] // A1, A5: a library request the host handles too is closed once
+	public void Host_ClosesALibraryRequestItAlsoHandles_Once()
+	{
+		const string library = Usings + """
+			namespace BothLib
+			{
+				public sealed record Charge : IRequest<int>, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork
+				{
+					public string IdempotencyKey { get; init; } = "";
+				}
+
+				public sealed class ChargeHandler : IRequestHandler<Charge, int> { public ValueTask<int> HandleAsync(Charge request, CancellationToken cancellationToken = default) => new(1); }
+			}
+			""";
+
+		GeneratorRun lib = Run(library, "BothLib", DataReference());
+		GeneratorRun host = Run(
+			Usings + AspNetCoreRegistrationStubs + """
+				namespace BothHost
+				{
+					public sealed class HostChargeHandler : IRequestHandler<BothLib.Charge, int> { public ValueTask<int> HandleAsync(BothLib.Charge request, CancellationToken cancellationToken = default) => new(2); }
+				}
+				""",
+			"BothHost",
+			DataReference(),
+			ValidationsReference(),
+			lib.Reference);
+
+		Assert.Empty(host.Errors);
+		Assert.Equal(1, Occurrences(host.Output, IdempotencyBehavior + "BothLib.Charge, int>(services)"));
+		Assert.Equal(1, Occurrences(host.Output, "AddXIdempotencyKey<global::BothLib.Charge>" + KeyWith));
+	}
+
+	private static int Occurrences(string text, string value) =>
+		text.Split(value, StringSplitOptions.None).Length - 1;
+
 	[Fact] // a library bound only through an extern alias cannot be named with global:: by the generated code
 	public void Host_SkipsALibraryBoundThroughAnExternAlias()
 	{
