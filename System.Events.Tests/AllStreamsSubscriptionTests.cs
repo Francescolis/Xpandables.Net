@@ -267,9 +267,10 @@ public sealed class AllStreamsSubscriptionTests : IDisposable
 		await WaitUntilAsync(async () => (await InfoAsync("leased"))?.LeaseUntil is not null);
 
 		// Taken once (the next poll is an hour away), to the millisecond: a lease cut to the whole second would end before
-		// the database time it was taken + 10 s.
+		// the database time it was taken + 10 s. Stored as Microsoft.Data.Sqlite writes a DateTime: no trailing fractional
+		// zeros.
 		DateTime leaseUntil = (await InfoAsync("leased"))!.LeaseUntil!.Value;
-		Assert.Matches(@"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}$", StoredLeaseUntil("leased"));
+		Assert.Matches(@"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{0,2}[1-9])?$", StoredLeaseUntil("leased"));
 		Assert.True(leaseUntil >= before.AddSeconds(10), $"The lease runs until {leaseUntil:O}, before {before.AddSeconds(10):O}.");
 	}
 

@@ -48,7 +48,7 @@ public sealed class RowLockAndDatabaseTimeTests
 
 		Assert.DoesNotContain("FOR UPDATE", sql, StringComparison.Ordinal);
 		Assert.DoesNotContain("WITH (", sql, StringComparison.Ordinal);
-		Assert.Contains("strftime('%Y-%m-%d %H:%M:%f', 'now')", sql, StringComparison.Ordinal);
+		Assert.Contains("rtrim(rtrim(strftime('%Y-%m-%d %H:%M:%f', 'now'), '0'), '.')", sql, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -199,7 +199,35 @@ public sealed class RowLockAndDatabaseTimeTests
 		Assert.Equal([start.AddMilliseconds(250), start.AddSeconds(1)], read.Select(lease => lease.Until));
 	}
 
-	[Fact] // SQLite writes a small REAL as exponent text (1.0e-05), which is no date modifier: the result would be NULL
+	// Microsoft.Data.Sqlite binds a DateTime without trailing fractional zeros (00:00:00, 00:00:00.5, 00:00:00.12): a
+	// computed date is the same text at the same instant, so it compares with the parameter both ways.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(500)]
+	[InlineData(120)]
+	[InlineData(123)]
+	public async Task Sqlite_DateAdd_ComparesWithAParameter_AtTheExactInstant(int milliseconds)
+	{
+		await using SqliteDb db = await LeasesAsync();
+		DataRepository<LockedLease> leases = db.Repository<LockedLease>();
+		var start = new DateTime(2000, 1, 1, 0, 0, 0, milliseconds, DateTimeKind.Utc);
+		await leases.InsertAsync(new LockedLease { Id = 1, Until = start });
+		DateTime cutoff = start.AddDays(7);
+		DateTime before = cutoff.AddMilliseconds(-1);
+		DateTime after = cutoff.AddMilliseconds(1);
+
+		Assert.Equal(1, await leases.CountAsync(DataQuery.For<LockedLease>().Where(lease => lease.Until.AddDays(7) == cutoff).Build()));
+		Assert.Equal(1, await leases.CountAsync(DataQuery.For<LockedLease>().Where(lease => lease.Until.AddDays(7) >= cutoff).Build()));
+		Assert.Equal(1, await leases.CountAsync(DataQuery.For<LockedLease>().Where(lease => lease.Until.AddDays(7) <= cutoff).Build()));
+		Assert.Equal(0, await leases.CountAsync(DataQuery.For<LockedLease>().Where(lease => lease.Until.AddDays(7) > cutoff).Build()));
+		Assert.Equal(0, await leases.CountAsync(DataQuery.For<LockedLease>().Where(lease => lease.Until.AddDays(7) < cutoff).Build()));
+		Assert.Equal(1, await leases.CountAsync(DataQuery.For<LockedLease>().Where(lease => lease.Until.AddDays(7) > before).Build()));
+		Assert.Equal(1, await leases.CountAsync(DataQuery.For<LockedLease>().Where(lease => lease.Until.AddDays(7) < after).Build()));
+	}
+
+	// SQLite writes a small REAL as exponent text (1.0e-05); its modifier parser reads it, so the date is kept (a parser
+	// that refused it would give NULL).
+	[Fact]
 	public async Task Sqlite_DateAdd_OfAFractionBelowAMillisecond_KeepsTheDate()
 	{
 		await using SqliteDb db = await LeasesAsync();

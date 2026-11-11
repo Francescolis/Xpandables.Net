@@ -244,7 +244,9 @@ public class SqliteDialect : SqlDialectDefinition
 
 	/// <inheritdoc/>
 	/// <remarks>The result keeps the milliseconds (<c>strftime('%Y-%m-%d %H:%M:%f', …)</c>, the text of
-	/// <see cref="WriteUtcNow"/>): <c>datetime()</c> would cut it to the whole second.</remarks>
+	/// <see cref="WriteUtcNow"/>: <c>datetime()</c> would cut it to the whole second), without trailing fractional zeros,
+	/// as Microsoft.Data.Sqlite writes a <see cref="DateTime"/>: a computed date and a parameter at the same instant are
+	/// the same text, so they compare as dates.</remarks>
 	public override void WriteDateAdd(SqlWriter writer, SqlDateInterval interval, SqlFragment operand, SqlFragment amount)
 	{
 		ArgumentNullException.ThrowIfNull(writer);
@@ -260,7 +262,7 @@ public class SqliteDialect : SqlDialectDefinition
 			_ => throw new NotSupportedException($"Date interval '{interval}' is not supported."),
 		};
 
-		writer.Write("strftime('%Y-%m-%d %H:%M:%f', ").Write(operand).Write(", CAST(");
+		writer.Write("rtrim(rtrim(strftime('%Y-%m-%d %H:%M:%f', ").Write(operand).Write(", CAST(");
 		if (interval == SqlDateInterval.Millisecond)
 		{
 			writer.Write('(').Write(amount).Write(") / 1000.0");
@@ -270,7 +272,7 @@ public class SqliteDialect : SqlDialectDefinition
 			writer.Write(amount);
 		}
 
-		writer.Write(" AS TEXT) || ' ").Write(unit).Write("')");
+		writer.Write(" AS TEXT) || ' ").Write(unit).Write("'), '0'), '.')");
 	}
 
 	/// <inheritdoc/>
@@ -298,11 +300,13 @@ public class SqliteDialect : SqlDialectDefinition
 	public override void WriteRowLock(SqlWriter writer, SqlRowLockPosition position) => ArgumentNullException.ThrowIfNull(writer);
 
 	/// <inheritdoc/>
-	/// <remarks>The text form Microsoft.Data.Sqlite stores a <see cref="DateTime"/> in, to the millisecond.</remarks>
+	/// <remarks>The text form Microsoft.Data.Sqlite stores a <see cref="DateTime"/> in, to the millisecond and without
+	/// trailing fractional zeros (<c>2024-01-08 00:00:00</c>, <c>2024-01-08 00:00:00.5</c>), so it compares as a date with
+	/// stored values and parameters.</remarks>
 	public override void WriteUtcNow(SqlWriter writer)
 	{
 		ArgumentNullException.ThrowIfNull(writer);
-		writer.Write("strftime('%Y-%m-%d %H:%M:%f', 'now')");
+		writer.Write("rtrim(rtrim(strftime('%Y-%m-%d %H:%M:%f', 'now'), '0'), '.')");
 	}
 
 	/// <inheritdoc/>
