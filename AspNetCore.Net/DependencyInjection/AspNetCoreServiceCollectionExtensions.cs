@@ -416,6 +416,22 @@ public static class AspNetCoreServiceCollectionExtensions
 	}
 
 	/// <summary>
+	/// Reads the <c>Idempotency-Key</c> header into the <see cref="System.Handlers.IIdempotentRequest"/> arguments of
+	/// the endpoints of the current builder.
+	/// </summary>
+	/// <remarks>Adds <see cref="IdempotencyKeyEndpointFilter"/>: a request type with a settable key gets the header's
+	/// value; a missing or invalid header is 400 and the endpoint does not run.</remarks>
+	/// <typeparam name="TBuilder">The endpoint convention builder type.</typeparam>
+	/// <param name="builder">The builder.</param>
+	/// <returns>The builder.</returns>
+	public static TBuilder WithXIdempotencySupport<TBuilder>(this TBuilder builder)
+		where TBuilder : IEndpointConventionBuilder
+	{
+		ArgumentNullException.ThrowIfNull(builder);
+		return builder.AddEndpointFilter(new IdempotencyKeyEndpointFilter().InvokeAsync);
+	}
+
+	/// <summary>
 	/// Adds the default result header writer to the service collection for use in HTTP responses.
 	/// </summary>
 	/// <remarks>This method registers <see cref="ResultHeaderWriter"/> (a singleton: it is stateless) as the implementation of

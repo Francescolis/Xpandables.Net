@@ -19,6 +19,7 @@ using System.Data;
 using System.Diagnostics.CodeAnalysis;
 using System.Handlers;
 
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
@@ -157,6 +158,36 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 		services.AddOptions<IdempotencyOptions>();
 		services.XTryAddEnumerable(
 			ServiceDescriptor.Scoped<IPipelineBehavior<TRequest>, IdempotencyBehavior<TRequest>>());
+		return services;
+	}
+
+	/// <summary>
+	/// Registers how the <c>Idempotency-Key</c> header is set into <typeparamref name="TRequest"/>; the generated
+	/// <c>AddX{Assembly}Handlers()</c> calls it for each request with a settable key. Registering a request type again
+	/// does nothing.
+	/// </summary>
+	/// <typeparam name="TRequest">The request type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <param name="setKey">Returns the request with the key, such as
+	/// <c>(request, key) =&gt; request with { IdempotencyKey = key }</c>.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXIdempotencyKey<TRequest>(
+		this IServiceCollection services,
+		Func<TRequest, string, TRequest> setKey)
+		where TRequest : class, IIdempotentRequest
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		ArgumentNullException.ThrowIfNull(setKey);
+
+		services.TryAddSingleton<IdempotencyKeySetters>();
+		if (!services.Any(static descriptor =>
+			descriptor.ImplementationInstance is IdempotencyKeySetter setter && setter.RequestType == typeof(TRequest)))
+		{
+			services.AddSingleton(new IdempotencyKeySetter(
+				typeof(TRequest),
+				(request, key) => setKey((TRequest)request, key)));
+		}
+
 		return services;
 	}
 

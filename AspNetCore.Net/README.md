@@ -472,6 +472,21 @@ application that handles a marked request without this package is error `XHG005`
   commits or rolls back with the handler's writes. Scripts exist for SQL Server, PostgreSQL, MySQL, Oracle and SQLite.
   An entry found expired is deleted at once so its key runs again; `PurgeExpiredAsync(batchSize)` removes the others,
   and the retention service of Xpandables.Events calls it.
+
+  The `Idempotency-Key` header:
+
+  ```csharp
+  app.MapPost("/orders", (PlaceOrder order, IMediator mediator, CancellationToken cancellationToken) =>
+          mediator.SendAsync<PlaceOrder, Result<Guid>>(order, cancellationToken))
+      .WithXIdempotencySupport()
+      .WithXResultSupport();
+  ```
+
+  `WithXIdempotencySupport()` reads the header into the request through the setter the generated
+  `AddX{Assembly}Handlers()` registers for each `IIdempotentRequest` whose `IdempotencyKey` is settable (`init` on a
+  record, `set` otherwise). For such a request a missing header, two values, or a value that is not 1 to 200 visible
+  ASCII characters is 400 problem details and the endpoint does not run. A request whose key is get-only computes it
+  itself and needs no header.
 - **Authorization** (Xpandables.Handlers):
   - `AddXHttpContextPrincipalAccessor()` registers `HttpContextPrincipalAccessor` (singleton, TryAdd, with
     `AddHttpContextAccessor()`): the request's `HttpContext.User`. Outside an HTTP request — a background service
