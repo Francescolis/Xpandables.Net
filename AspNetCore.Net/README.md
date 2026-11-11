@@ -516,8 +516,10 @@ scoped) can also be called directly:
   unscoped key is stored with a single space in `Scope`, a primary key column that cannot be `NULL` (and Oracle stores
   an empty string as `NULL`). Its times are UTC: an entry with another `DateTimeKind` is refused with
   `ArgumentException`.
-  An entry found expired is deleted at once so its key runs again; `PurgeExpiredAsync(batchSize)` removes the others:
-  call it periodically, from a scheduled job or a hosted service.
+  An entry found expired is deleted at once so its key runs again; the events' retention purge
+  (`services.AddXEventRetention()`, Xpandables.Events) removes the others once expired, through the registered
+  `IIdempotencyStore`, unless `EventRetentionOptions.IdempotencyEntries` is false. Without it, call
+  `PurgeExpiredAsync(batchSize)` periodically.
 
   The `Idempotency-Key` header:
 

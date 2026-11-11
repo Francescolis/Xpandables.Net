@@ -17,6 +17,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
+using System.Events.IntegrationEvents;
 using System.Handlers;
 
 using Microsoft.AspNetCore.Http;
@@ -216,7 +217,8 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 	/// default <see cref="IDataUnitOfWork"/>, and the <see cref="IdempotencyOptions"/>.
 	/// </summary>
 	/// <remarks>Create the table with <see cref="IdempotencyTableScripts.GetCreateTableScript"/>. The idempotency
-	/// behavior validates the options it reads.</remarks>
+	/// behavior validates the options it reads. The events' retention purge (<c>AddXEventRetention()</c>) deletes the expired
+	/// entries.</remarks>
 	/// <param name="services">The service collection.</param>
 	/// <param name="configure">Configures the options.</param>
 	/// <returns>The service collection for chaining.</returns>
@@ -233,6 +235,8 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 		}
 
 		services.TryAddScoped<IIdempotencyStore, DataIdempotencyStore>();
+		// The events' retention purge (AddXEventRetention) deletes the expired entries, through the registered store.
+		services.XTryAddEnumerable(ServiceDescriptor.Scoped<IRetentionPurge, IdempotencyRetentionPurge>());
 		return services;
 	}
 }
