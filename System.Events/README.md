@@ -356,7 +356,9 @@ database's unique `(StreamId, StreamVersion)` index refuses the loser, under any
 Server SNAPSHOT, PostgreSQL REPEATABLE READ or SERIALIZABLE), or when the database rolled the transaction back, the
 winner cannot be read, so `ActualVersion` is `null`; so is it on PostgreSQL inside an ambient `System.Transactions`
 transaction, which takes no savepoint: the refused insert ends the transaction, and the transaction scope must be
-disposed without completing it.
+disposed without completing it. There, any unique violation of the append (a reused `EventId`, a custom unique column)
+and a serialization failure (`40001`) are reported as the concurrency exception, the provider's error as its
+`InnerException`.
 On SQLite, an append refused because another connection holds the write lock (`SQLITE_BUSY`, `SQLITE_LOCKED`, after the
 connection's busy timeout) throws it too, with `ActualVersion` `null`. Reload and retry:
 
@@ -775,7 +777,9 @@ that loses the insert race to a concurrent one reports the winner's state, as a 
 (`PROCESSING`, or `DUPLICATE`, `SUSPENDED` or `ONERROR` when the winner already settled or failed it); under a snapshot
 (SQL Server SNAPSHOT, PostgreSQL REPEATABLE READ or SERIALIZABLE), or when the database rolled the transaction back, the
 winner cannot be read and the result is `PROCESSING` with no `RetryAfter`. Inside a transaction, the insert runs under
-a savepoint, so the transaction can still commit after losing the race.
+a savepoint, so the transaction can still commit after losing the race. On PostgreSQL inside an ambient
+`System.Transactions` transaction, which takes no savepoint, a receipt that loses the race reports `PROCESSING` without
+a `RetryAfter`, and the transaction scope must be disposed without completing it.
 An `ACCEPTED` result carries a `ClaimId`: pass it to `CompletedInboxEvent`/`FailedInboxEvent` so that a receiver whose
 lease expired cannot overwrite the row another receiver now owns. The lease is the visibility timeout, else
 `InboxOptions.Lease` (default 5 minutes): set it above the longest time a consumer takes. A failure retries after the
