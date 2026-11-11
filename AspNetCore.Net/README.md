@@ -455,6 +455,23 @@ application that handles a marked request without this package is error `XHG005`
   `IdempotencyOptions.Retention` (24 hours). Only a response its declared type replays exactly is stored: a subtype of
   the response type, or a non-generic `Result` carrying a value, throws `InvalidOperationException` and rolls back —
   declare `IRequest<Result<T>>` or the exact response type.
+
+  The store over Xpandables.Data:
+
+  ```csharp
+  builder.Services
+      .AddXData(data => data.UsePostgreSql(connectionString))
+      .AddXDataIdempotencyStore(options => options.Retention = TimeSpan.FromHours(48));
+
+  // Once, at deployment: the table for the database's dialect.
+  string ddl = IdempotencyTableScripts.GetCreateTableScript(SqlDialect.PostgreSql);
+  ```
+
+  `DataIdempotencyStore` writes `IdempotencyEntries` (key, request name, status, response JSON, created on, expires
+  on; primary key key + request name; index on the expiry) through the request's `IDataUnitOfWork`, so an entry
+  commits or rolls back with the handler's writes. Scripts exist for SQL Server, PostgreSQL, MySQL, Oracle and SQLite.
+  An entry found expired is deleted at once so its key runs again; `PurgeExpiredAsync(batchSize)` removes the others,
+  and the retention service of Xpandables.Events calls it.
 - **Authorization** (Xpandables.Handlers):
   - `AddXHttpContextPrincipalAccessor()` registers `HttpContextPrincipalAccessor` (singleton, TryAdd, with
     `AddHttpContextAccessor()`): the request's `HttpContext.User`. Outside an HTTP request — a background service
@@ -540,6 +557,7 @@ first read of `Lazy<T>.Value`, which must happen while the resolving scope is al
 | `AddXStreamValidationBehavior<TRequest, TResponse>()` / `AddXStreamPagedValidationBehavior<TRequest, TResponse>()` | scoped | Closed validation behavior (stream / paged request) |
 | `AddXDataUnitOfWorkBehavior<TRequest>()` / `<TRequest, TResponse>()` | scoped | Closed unit-of-work behavior (void / response request) |
 | `AddXIdempotencyBehavior<TRequest>()` / `<TRequest, TResponse>()` | scoped | Closed idempotency behavior (void / response request), with `IdempotencyOptions` |
+| `AddXDataIdempotencyStore()` | scoped | `IIdempotencyStore` over Xpandables.Data (`DataIdempotencyStore`, TryAdd), with `IdempotencyOptions` |
 | `AddXHttpContextPrincipalAccessor()` | singleton | `IPipelinePrincipalAccessor` over `HttpContext.User` (TryAdd) |
 | `AddXAuthorizationPolicyEvaluator()` | scoped | `IPipelinePolicyEvaluator` over `IAuthorizationService` (TryAdd; adds the authorization services) |
 | `AddXEventContextMiddleware()` / `AddXEventContextMiddleware<T>()` | singleton / transient | Registers the event context middleware |
@@ -562,7 +580,7 @@ first read of `Lazy<T>.Value`, which must happen while the resolving scope is al
 | `Microsoft.AspNetCore.Http` | `ResultMiddleware`, `ResultEndpointFilter`, `ResultEndpointValidationFilter`, `ResultHeaderWriter`, `ResultEndpointValidator`, `ResultProblemDetailsService`, `ResultExtensions`, `HttpContextExtensions`, `IResultHeaderWriter`, `IResultEndpointValidator` |
 | `Microsoft.AspNetCore.Routing` | `IMinimalEndpointRoute`, `MinimalEndpointRoute` |
 | `Microsoft.AspNetCore.Builder` | `IUseService`, `UseService` |
-| `System.Handlers` | `ValidationBehavior<TRequest>`, `ValidationBehavior<TRequest, TResponse>`, `StreamValidationBehavior<TRequest, TResponse>`, `PagedValidationBehavior<TRequest, TResponse>`, `DataUnitOfWorkBehavior<TRequest>`, `DataUnitOfWorkBehavior<TRequest, TResponse>`, `IdempotencyBehavior<TRequest>`, `IdempotencyBehavior<TRequest, TResponse>`, `IdempotencyOptions`, `HttpContextPrincipalAccessor`, `AuthorizationServicePolicyEvaluator` |
+| `System.Handlers` | `ValidationBehavior<TRequest>`, `ValidationBehavior<TRequest, TResponse>`, `StreamValidationBehavior<TRequest, TResponse>`, `PagedValidationBehavior<TRequest, TResponse>`, `DataUnitOfWorkBehavior<TRequest>`, `DataUnitOfWorkBehavior<TRequest, TResponse>`, `IdempotencyBehavior<TRequest>`, `IdempotencyBehavior<TRequest, TResponse>`, `IdempotencyOptions`, `DataIdempotencyStore`, `IdempotencyTableScripts`, `HttpContextPrincipalAccessor`, `AuthorizationServicePolicyEvaluator` |
 | `Microsoft.Extensions.DependencyInjection` | `AspNetCoreServiceCollectionExtensions`, `AspNetCoreBehaviorServiceCollectionExtensions` |
 
 ---

@@ -20,6 +20,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Handlers;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -156,6 +157,33 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 		services.AddOptions<IdempotencyOptions>();
 		services.XTryAddEnumerable(
 			ServiceDescriptor.Scoped<IPipelineBehavior<TRequest>, IdempotencyBehavior<TRequest>>());
+		return services;
+	}
+
+	/// <summary>
+	/// Registers <see cref="DataIdempotencyStore"/> (scoped, TryAdd) as the <see cref="IIdempotencyStore"/>, over the
+	/// default <see cref="IDataUnitOfWork"/>, and the <see cref="IdempotencyOptions"/>.
+	/// </summary>
+	/// <remarks>Create the table with <see cref="IdempotencyTableScripts.GetCreateTableScript"/>. A non-positive
+	/// <see cref="IdempotencyOptions.Retention"/> fails when the options are first read.</remarks>
+	/// <param name="services">The service collection.</param>
+	/// <param name="configure">Configures the options.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXDataIdempotencyStore(
+		this IServiceCollection services,
+		Action<IdempotencyOptions>? configure = null)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		OptionsBuilder<IdempotencyOptions> options = services
+			.AddOptions<IdempotencyOptions>()
+			.Validate(static o => o.Retention > TimeSpan.Zero, "IdempotencyOptions.Retention must be positive.");
+		if (configure is not null)
+		{
+			_ = options.Configure(configure);
+		}
+
+		services.TryAddScoped<IIdempotencyStore, DataIdempotencyStore>();
 		return services;
 	}
 }
