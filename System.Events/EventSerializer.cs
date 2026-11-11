@@ -84,6 +84,13 @@ public sealed class EventSerializer
 		foreach (IEventUpcaster upcaster in upcasters)
 		{
 			ArgumentNullException.ThrowIfNull(upcaster, nameof(upcasters));
+			if (!types.TryResolve(upcaster.EventName, out EventTypeInfo? info) || info.Name != upcaster.EventName
+				|| upcaster.FromVersion < 1 || upcaster.FromVersion >= info.Version)
+			{
+				throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
+					$"{upcaster.GetType().Name} reads version {upcaster.FromVersion} of '{upcaster.EventName}', which is not the current name of a registered event or has no such version to upcast from; it would never run."));
+			}
+
 			if (!map.TryAdd((upcaster.EventName, upcaster.FromVersion), upcaster))
 			{
 				throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
@@ -177,7 +184,8 @@ public sealed class EventSerializer
 		}
 
 		var buffer = new ArrayBufferWriter<byte>(payload.Length + 256);
-		byte[] current = payload.ToArray();
+		ReadOnlySpan<byte> input = payload;
+		byte[] current = [];
 		for (int version = storedVersion; version < info.Version; version++)
 		{
 			if (!_upcasters.TryGetValue((info.Name, version), out IEventUpcaster? upcaster))
@@ -186,13 +194,14 @@ public sealed class EventSerializer
 			}
 
 			buffer.ResetWrittenCount();
-			var reader = new Utf8JsonReader(current);
+			var reader = new Utf8JsonReader(input);
 			using (var writer = new Utf8JsonWriter(buffer))
 			{
 				upcaster.Upcast(ref reader, writer);
 			}
 
 			current = buffer.WrittenSpan.ToArray();
+			input = current;
 		}
 
 		return current;
@@ -210,7 +219,9 @@ public sealed class EventUpcastException : InvalidOperationException
 	/// <param name="fromVersion">The version no upcaster reads, or the stored version above the type's.</param>
 	/// <param name="toVersion">The type's version.</param>
 	public EventUpcastException(string eventName, int fromVersion, int toVersion)
-		: base(fromVersion > toVersion
+		: base(fromVersion < 1
+			? string.Create(CultureInfo.InvariantCulture, $"'{eventName}' is stored at invalid version {fromVersion}: versions start at 1.")
+			: fromVersion > toVersion
 			? string.Create(CultureInfo.InvariantCulture,
 				$"'{eventName}' is stored at version {fromVersion}, above its type's version {toVersion}: the data is newer than the application.")
 			: string.Create(CultureInfo.InvariantCulture,

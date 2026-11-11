@@ -96,6 +96,27 @@ public sealed class EventSerializerTests
 	}
 
 	[Fact]
+	public void VersionBelowOne_ThrowsTheInvalidVersionMessage()
+	{
+		EventUpcastException invalid = Assert.Throws<EventUpcastException>(() =>
+			Serializer().Deserialize("Tests.Serializer.Renamed", 0, "{}"));
+
+		Assert.Contains("invalid version 0", invalid.Message, StringComparison.Ordinal);
+		Assert.DoesNotContain("register", invalid.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void UpcasterKeyedByAnAlias_IsRefused() =>
+		Assert.Contains(nameof(AliasUpcaster), Assert.Throws<InvalidOperationException>(() => Serializer(new AliasUpcaster())).Message, StringComparison.Ordinal);
+
+	[Fact]
+	public void UpcasterOutsideTheVersionRange_IsRefused()
+	{
+		Assert.Throws<InvalidOperationException>(() => Serializer(new RangeUpcaster(0)));
+		Assert.Throws<InvalidOperationException>(() => Serializer(new RangeUpcaster(3)));
+	}
+
+	[Fact]
 	public void UnknownName_ThrowsWithTheName() =>
 		Assert.Equal("Tests.Serializer.Missing", Assert.Throws<UnknownEventTypeException>(() =>
 			Serializer().Deserialize("Tests.Serializer.Missing", 1, "{}")).EventName);
@@ -140,6 +161,24 @@ public sealed class EventSerializerTests
 
 			payload.WriteTo(target);
 		}
+	}
+
+	private sealed class AliasUpcaster : IEventUpcaster
+	{
+		public string EventName => "Tests.Serializer.Old";
+
+		public int FromVersion => 1;
+
+		public void Upcast(ref Utf8JsonReader source, Utf8JsonWriter target) => throw new NotSupportedException();
+	}
+
+	private sealed class RangeUpcaster(int fromVersion) : IEventUpcaster
+	{
+		public string EventName => "Tests.Serializer.Renamed";
+
+		public int FromVersion => fromVersion;
+
+		public void Upcast(ref Utf8JsonReader source, Utf8JsonWriter target) => throw new NotSupportedException();
 	}
 
 	private sealed class AddCurrency : IEventUpcaster
