@@ -34,7 +34,10 @@ public sealed class IdempotencyBehaviorTests
 	private readonly MemoryIdempotencyStore _store = new();
 	private readonly RecordingUnitOfWork _unitOfWork = new();
 
-	private IdempotencyBehavior<PayInvoice, Result<string>> Behavior()
+	private IdempotencyBehavior<PayInvoice, Result<string>> Behavior() => Behavior<PayInvoice, Result<string>>();
+
+	private IdempotencyBehavior<TRequest, TResponse> Behavior<TRequest, TResponse>()
+		where TRequest : class, IRequest<TResponse>, IIdempotentRequest, IRequiresDataUnitOfWork
 	{
 		var json = new Microsoft.AspNetCore.Http.Json.JsonOptions();
 		json.SerializerOptions.TypeInfoResolverChain.Insert(0, IdempotencyTestJsonContext.Default);
@@ -107,6 +110,51 @@ public sealed class IdempotencyBehaviorTests
 		Assert.True(_unitOfWork.Transactions[0].IsRolledBack);
 	}
 
+	[Fact] // the server already ended the transaction: its rollback throws, the 409 still surfaces
+	public async Task SaveFailure_WithTheKeyTaken_AndARollbackThatThrows_StillThrows409()
+	{
+		InvalidOperationException saveFailure = new("deadlock victim");
+		_store.FailSave = saveFailure;
+		_store.TakeKeyOnFailure = true;
+		_unitOfWork.FailRollback = new InvalidOperationException("This transaction has completed.");
+
+		ResultException conflict = await Assert.ThrowsAsync<ResultException>(async () =>
+			await Behavior().HandleAsync(new PayInvoice("inv-6") { IdempotencyKey = "k6" }, Created("r")));
+
+		Assert.Equal(HttpStatusCode.Conflict, conflict.Result.StatusCode);
+		Assert.Same(saveFailure, conflict.InnerException);
+	}
+
+	[Theory] // a non-generic Result serializes no value: replaying it would answer another body
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task NonGenericResult_CarryingAValue_IsRefused_NothingStored_RolledBack(bool upcast)
+	{
+		RequestHandler<Result> handler = () =>
+			ValueTask.FromResult(upcast ? Result.Created("receipt") : Result.Created().WithValue("receipt"));
+
+		InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+			await Behavior<CancelInvoice, Result>().HandleAsync(new CancelInvoice { IdempotencyKey = "c1" }, handler));
+
+		Assert.Contains(typeof(CancelInvoice).FullName!, refused.Message, StringComparison.Ordinal);
+		Assert.Empty(_store.Entries);
+		Assert.True(_unitOfWork.Transactions[0].IsRolledBack);
+	}
+
+	[Fact] // the declared type's metadata would drop what the subtype adds
+	public async Task RuntimeSubtypeOfTheResponse_IsRefused_NothingStored_RolledBack()
+	{
+		RequestHandler<Receipt> handler = () =>
+			ValueTask.FromResult<Receipt>(new SignedReceipt { Number = "n1", Signature = "s1" });
+
+		InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+			await Behavior<IssueReceipt, Receipt>().HandleAsync(new IssueReceipt { IdempotencyKey = "r1" }, handler));
+
+		Assert.Contains(typeof(IssueReceipt).FullName!, refused.Message, StringComparison.Ordinal);
+		Assert.Empty(_store.Entries);
+		Assert.True(_unitOfWork.Transactions[0].IsRolledBack);
+	}
+
 	[Fact]
 	public async Task UnitOfWorkBehaviorInside_JoinsTheTransaction_ThatCommitsWithTheEntry()
 	{
@@ -169,7 +217,29 @@ public sealed record ArchiveInvoice : IRequest, IIdempotentRequest, IRequiresDat
 	public string IdempotencyKey { get; init; } = "";
 }
 
+public sealed record CancelInvoice : IRequest<Result>, IIdempotentRequest, IRequiresDataUnitOfWork
+{
+	public string IdempotencyKey { get; init; } = "";
+}
+
+public sealed record IssueReceipt : IRequest<Receipt>, IIdempotentRequest, IRequiresDataUnitOfWork
+{
+	public string IdempotencyKey { get; init; } = "";
+}
+
+public class Receipt
+{
+	public string Number { get; init; } = "";
+}
+
+public sealed class SignedReceipt : Receipt
+{
+	public string Signature { get; init; } = "";
+}
+
 [JsonSerializable(typeof(Result<string>))]
+[JsonSerializable(typeof(Result))]
+[JsonSerializable(typeof(Receipt))]
 internal sealed partial class IdempotencyTestJsonContext : JsonSerializerContext;
 
 internal sealed class MemoryIdempotencyStore : IIdempotencyStore
@@ -214,6 +284,9 @@ internal sealed class RecordingUnitOfWork : IDataUnitOfWork
 
 	public int Participants { get; private set; }
 
+	/// <summary>Thrown by the rollback of the next transactions: the server already ended them.</summary>
+	public Exception? FailRollback { get; set; }
+
 	public IDataConnectionScope ConnectionScope => throw new NotSupportedException();
 
 	public IDataTransaction? CurrentTransaction => Transactions.LastOrDefault(transaction => !transaction.IsCompleted);
@@ -231,7 +304,7 @@ internal sealed class RecordingUnitOfWork : IDataUnitOfWork
 			return Task.FromResult<IDataTransaction>(new RecordingTransaction { IsParticipant = true });
 		}
 
-		var transaction = new RecordingTransaction();
+		var transaction = new RecordingTransaction { FailRollback = FailRollback };
 		Transactions.Add(transaction);
 		return Task.FromResult<IDataTransaction>(transaction);
 	}
@@ -251,6 +324,8 @@ internal sealed class RecordingUnitOfWork : IDataUnitOfWork
 internal sealed class RecordingTransaction : IDataTransaction
 {
 	public bool IsParticipant { get; init; }
+
+	public Exception? FailRollback { get; init; }
 
 	public bool IsCommitted { get; private set; }
 
@@ -272,6 +347,11 @@ internal sealed class RecordingTransaction : IDataTransaction
 
 	public Task RollbackAsync(CancellationToken cancellationToken = default)
 	{
+		if (FailRollback is { } failure)
+		{
+			return Task.FromException(failure);
+		}
+
 		Rollback();
 		return Task.CompletedTask;
 	}

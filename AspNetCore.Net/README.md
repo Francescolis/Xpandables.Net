@@ -452,7 +452,9 @@ application that handles a marked request without this package is error `XHG005`
   same transaction as the handler's writes. A failed `Result` (4xx or 5xx) or an exception stores nothing. A
   concurrent request with the same key that commits first makes the save fail: the transaction is rolled back and
   `ResultException` 409 Conflict is thrown. An invalid key is `ValidationException` (400). Entries expire after
-  `IdempotencyOptions.Retention` (24 hours).
+  `IdempotencyOptions.Retention` (24 hours). Only a response its declared type replays exactly is stored: a subtype of
+  the response type, or a non-generic `Result` carrying a value, throws `InvalidOperationException` and rolls back —
+  declare `IRequest<Result<T>>` or the exact response type.
 - **Authorization** (Xpandables.Handlers):
   - `AddXHttpContextPrincipalAccessor()` registers `HttpContextPrincipalAccessor` (singleton, TryAdd, with
     `AddHttpContextAccessor()`): the request's `HttpContext.User`. Outside an HTTP request — a background service

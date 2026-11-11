@@ -55,6 +55,10 @@ public sealed class IdempotencyOptions
 /// HTTP JSON options (<c>AddXJsonSerializerOptions</c>): under Native AOT the application's source-generated context
 /// declares it, <c>[JsonSerializable(typeof(Result&lt;OrderId&gt;))]</c> for instance.</para>
 /// <para>A key that is not 1 to 200 visible ASCII characters throws <see cref="ValidationException"/> (400).</para>
+/// <para>Only a response the declared type replays exactly is stored: a response whose runtime type is not
+/// <typeparamref name="TResponse"/> (a subtype), or a non-generic <see cref="Result"/> carrying a value, throws
+/// <see cref="InvalidOperationException"/> and rolls back; declare <c>IRequest&lt;Result&lt;T&gt;&gt;</c> or the exact
+/// response type.</para>
 /// </remarks>
 /// <typeparam name="TRequest">The request type.</typeparam>
 /// <typeparam name="TResponse">The response type.</typeparam>
@@ -135,6 +139,8 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
 			{
 				return response;
 			}
+
+			IdempotencyKeys.EnsureReplayable<TRequest, TResponse>(response);
 
 			DateTime now = _clock.GetUtcNow().UtcDateTime;
 			IdempotencyEntry entry = new()
@@ -277,6 +283,36 @@ internal static class IdempotencyKeys
 	public static string Name<TRequest>() => Names<TRequest>.Value;
 
 	/// <summary>
+	/// Throws when <paramref name="response"/> would not be replayed exactly: the <c>JsonTypeInfo</c> of
+	/// <typeparamref name="TResponse"/> writes nothing a subtype adds, and a non-generic <see cref="Result"/> writes no
+	/// value.
+	/// </summary>
+	/// <exception cref="InvalidOperationException">The response is a subtype of <typeparamref name="TResponse"/>, or a
+	/// non-generic <see cref="Result"/> carrying a value.</exception>
+	public static void EnsureReplayable<TRequest, TResponse>(TResponse response)
+	{
+		if (response is null)
+		{
+			return;
+		}
+
+		if (response.GetType() != typeof(TResponse))
+		{
+			throw new InvalidOperationException(
+				$"The idempotent request '{Name<TRequest>()}' returned a '{response.GetType()}', which its " +
+				$"declared response '{typeof(TResponse)}' cannot replay: declare IRequest<Result<T>> or the exact " +
+				"response type.");
+		}
+
+		if (typeof(TResponse) == typeof(Result) && ((Result)(object)response).GetObjectValue() is not null)
+		{
+			throw new InvalidOperationException(
+				$"The idempotent request '{Name<TRequest>()}' returned a Result carrying a value, which a " +
+				"non-generic Result cannot replay: declare IRequest<Result<T>>.");
+		}
+	}
+
+	/// <summary>
 	/// Saves <paramref name="entry"/>. A save that fails while the key turns out to be taken — a concurrent duplicate
 	/// committed first — rolls back and becomes 409 Conflict; any other failure propagates.
 	/// </summary>
@@ -292,11 +328,7 @@ internal static class IdempotencyKeys
 		}
 		catch (Exception exception) when (exception is not OperationCanceledException)
 		{
-			// The database may already have aborted the transaction: it is rolled back before the key is read again.
-			if (!transaction.IsCompleted)
-			{
-				await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
-			}
+			await RollbackQuietlyAsync(transaction).ConfigureAwait(false);
 
 			IdempotencyEntry? winner = await store
 				.FindAsync(entry.Key, entry.RequestName, cancellationToken)
@@ -309,6 +341,28 @@ internal static class IdempotencyKeys
 			}
 
 			throw;
+		}
+	}
+
+	/// <summary>Rolls back before the key is read again, best effort: the server may already have ended the transaction
+	/// (a deadlock victim, <c>XACT_ABORT</c>) while the wrapper still reports it active, and its disposal releases it.
+	/// </summary>
+	[SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "A failed rollback must not hide the save failure or the conflict; the disposal releases it.")]
+	private static async ValueTask RollbackQuietlyAsync(IDataTransaction transaction)
+	{
+		if (transaction.IsCompleted)
+		{
+			return;
+		}
+
+		try
+		{
+			await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+		}
+		catch (Exception)
+		{
+			// The transaction is already over on the server: there is nothing left to undo.
 		}
 	}
 
