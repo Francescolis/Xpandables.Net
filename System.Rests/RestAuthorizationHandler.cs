@@ -24,11 +24,12 @@ namespace System.Rests;
 /// request (<see cref="RestAttribute.IsSecured"/>) that carries no credentials of its own, and renews it once when the
 /// server answers <c>401</c>.
 /// </summary>
-/// <remarks>Added by <c>AddXRestTokenProvider&lt;TProvider&gt;()</c>, inside the resilience handler when that one was added
-/// first: each attempt is sent with the token current at that time. A request that is not flagged, or whose message
-/// carries an <c>Authorization</c> header this handler did not write (an interceptor's, the client's default header),
-/// passes through untouched. After a <c>401</c> the request is sent again only when its body can be
-/// (<see cref="RestReplay"/>); otherwise the <c>401</c> is returned.</remarks>
+/// <remarks>Added by <c>AddXRestTokenProvider&lt;TProvider&gt;()</c>, inside the resilience handler when that one was
+/// added first: each attempt is sent with the token current at that time. A request that is not flagged, or whose
+/// message carries an <c>Authorization</c> header this handler did not write (an interceptor's, the client's default
+/// header), passes through untouched. A <c>401</c> drops the token it answered. The request is then sent again with a
+/// new token only when its body can be sent again (<see cref="RestReplay"/>); a body that cannot gets the <c>401</c>,
+/// and the next request asks for a new token.</remarks>
 internal sealed class RestAuthorizationHandler(RestTokenCache tokens) : DelegatingHandler
 {
 	/// <inheritdoc/>
@@ -45,8 +46,15 @@ internal sealed class RestAuthorizationHandler(RestTokenCache tokens) : Delegati
 		RestToken token = await tokens.GetAsync(scheme, rejected: null, cancellationToken).ConfigureAwait(false);
 		Apply(request, token);
 		HttpResponseMessage response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
-		if (response.StatusCode != HttpStatusCode.Unauthorized || !RestReplay.IsReplayable(request))
+		if (response.StatusCode != HttpStatusCode.Unauthorized)
 		{
+			return response;
+		}
+
+		if (!RestReplay.IsReplayable(request))
+		{
+			// The body cannot be sent again: the 401 is the answer, and the next request does not reuse the token.
+			tokens.Reject(token);
 			return response;
 		}
 

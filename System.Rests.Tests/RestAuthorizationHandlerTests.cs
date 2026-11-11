@@ -246,6 +246,73 @@ public sealed partial class RestAuthorizationHandlerTests
 		Assert.Equal(1, sends);
 	}
 
+	[Fact] // C3: a 401 to a body that cannot be sent again drops the token: the next request asks for a new one
+	public async Task Unauthorized_WithANonSeekableBody_DropsTheToken()
+	{
+		var tokens = new TokenState();
+		var seen = new List<string?>();
+		using ServiceProvider provider = Build(new RestClientBehaviourTests.StubHandler((request, _) =>
+		{
+			seen.Add(request.Headers.Authorization?.Parameter);
+			return Task.FromResult(new HttpResponseMessage(
+				request.Headers.Authorization?.Parameter == "token-1" ? HttpStatusCode.Unauthorized : HttpStatusCode.NoContent));
+		}), tokens);
+		IRestClient client = provider.GetRequiredService<IRestClient>();
+
+		using (RestResponse rejected = await client.SendAsync(
+			new SecuredUploadRequest(new RestResponseCompositionTests.UnknownLengthStream([1]))).WaitAsync(Patience))
+		{
+			Assert.Equal(HttpStatusCode.Unauthorized, rejected.Result.StatusCode);
+		}
+
+		using RestResponse response = await client.SendAsync(new SecuredPingRequest()).WaitAsync(Patience);
+
+		Assert.Equal(HttpStatusCode.NoContent, response.Result.StatusCode);
+		Assert.Equal(["token-1", "token-2"], seen);
+		Assert.Equal(2, tokens.Calls);
+		Assert.Equal(1, tokens.Refreshes);
+	}
+
+	[Fact] // C3: a late 401 to a token another request already renewed drops nothing: the newer token is kept
+	public async Task LateUnauthorized_WithANonSeekableBody_KeepsTheNewerToken()
+	{
+		var tokens = new TokenState();
+		var uploadSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var renewed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var seen = new System.Collections.Concurrent.ConcurrentQueue<string?>();
+		using ServiceProvider provider = Build(new RestClientBehaviourTests.StubHandler(async (request, _) =>
+		{
+			string? token = request.Headers.Authorization?.Parameter;
+			if (request.Method == HttpMethod.Put)
+			{
+				// The upload holds token-1 and is answered 401 only after a ping renewed it.
+				uploadSent.SetResult();
+				await renewed.Task;
+				return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+			}
+
+			seen.Enqueue(token);
+			return new HttpResponseMessage(token == "token-1" ? HttpStatusCode.Unauthorized : HttpStatusCode.NoContent);
+		}), tokens);
+		IRestClient client = provider.GetRequiredService<IRestClient>();
+
+		Task<RestResponse> upload = client.SendAsync(
+			new SecuredUploadRequest(new RestResponseCompositionTests.UnknownLengthStream([1])));
+		await uploadSent.Task.WaitAsync(Patience);
+		(await client.SendAsync(new SecuredPingRequest()).WaitAsync(Patience)).Dispose();   // 401, renewed: token-2
+		renewed.SetResult();
+		using (RestResponse rejected = await upload.WaitAsync(Patience))
+		{
+			Assert.Equal(HttpStatusCode.Unauthorized, rejected.Result.StatusCode);
+		}
+
+		using RestResponse response = await client.SendAsync(new SecuredPingRequest()).WaitAsync(Patience);
+
+		Assert.Equal(HttpStatusCode.NoContent, response.Result.StatusCode);
+		Assert.Equal(["token-1", "token-2", "token-2"], seen);
+		Assert.Equal(2, tokens.Calls);
+	}
+
 	[Fact] // C2: credentials the request carries are sent as given; the provider is not asked
 	public async Task ExplicitCredentials_AreSentAsGiven()
 	{

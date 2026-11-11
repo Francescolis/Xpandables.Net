@@ -683,12 +683,14 @@ public static class IRestsExtensions
 	/// </summary>
 	/// <remarks>The provider is a singleton keyed by the client's name (a second call replaces it): it is called from the
 	/// client's message handler, outside the caller's scope. The client keeps the token until 30 seconds before its
-	/// <see cref="RestToken.ExpiresOn"/>, asks the provider for one token at a time, and on a <c>401</c> to a secured
-	/// request asks for a new one (<see cref="RestTokenContext.ForceRefresh"/>) and sends the request once more when its
-	/// body can be sent again. Call it after <c>AddXRestClientWithResilience</c>: each attempt then carries the current
-	/// token. A request whose message carries an <c>Authorization</c> header when it is sent (an interceptor's, or the
-	/// client's <see cref="HttpClient.DefaultRequestHeaders"/>) keeps it. Without a token provider, a secured request goes
-	/// out without a header of its own.</remarks>
+	/// <see cref="RestToken.ExpiresOn"/> and asks the provider for one token at a time. A <c>401</c> to a secured request
+	/// drops the token. When the body can be sent again, the client asks for a new one
+	/// (<see cref="RestTokenContext.ForceRefresh"/>) and sends the request once more; a body that cannot be sent again
+	/// gets the <c>401</c>, and the next request asks for a new token. Call it after
+	/// <c>AddXRestClientWithResilience</c>: each attempt then carries the current token. A request whose message carries
+	/// an <c>Authorization</c> header when it is sent (an interceptor's, or the client's
+	/// <see cref="HttpClient.DefaultRequestHeaders"/>) keeps it. Without a token provider, a secured request goes out
+	/// without a header of its own.</remarks>
 	/// <typeparam name="TProvider">The token provider.</typeparam>
 	/// <param name="builder">The builder of the REST client.</param>
 	/// <returns>The builder.</returns>
