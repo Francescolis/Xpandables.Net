@@ -195,8 +195,10 @@ public sealed class EventStoreBehaviorTests : IDisposable
 		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = -1 });
 		await store.Events.DeleteStreamAsync(new DeleteStreamRequest { StreamId = id, HardDelete = false });
 
-		await Assert.ThrowsAsync<EventStreamDeletedException>(() =>
+		EventStreamDeletedException deleted = await Assert.ThrowsAsync<EventStreamDeletedException>(() =>
 			store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [] }));
+
+		Assert.Equal(id, deleted.StreamId);
 	}
 
 	[Fact]
