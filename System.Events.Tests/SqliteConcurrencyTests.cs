@@ -15,6 +15,8 @@
  *
 ********************************************************************************/
 using System.Data;
+using System.Data.Common;
+using System.Runtime.CompilerServices;
 using System.Events.DomainEvents;
 using System.Events.Tests.Support;
 
@@ -119,20 +121,21 @@ public sealed class SqliteConcurrencyTests : IDisposable
 	public void IsDuplicateKey_IsTrueOnlyForASqliteUniqueViolation()
 	{
 		using SqliteConnection connection = _database.OpenEventDatabase();
-		Exception unique = Record.Exception(() => Execute(connection, "CREATE TABLE t (a INTEGER UNIQUE); INSERT INTO t VALUES (1); INSERT INTO t VALUES (1)"));
-		Exception notNull = Record.Exception(() => Execute(connection, "CREATE TABLE u (a INTEGER NOT NULL); INSERT INTO u VALUES (NULL)"));
+		Exception? unique = Record.Exception(() => Execute(connection, "CREATE TABLE t (a INTEGER UNIQUE); INSERT INTO t VALUES (1); INSERT INTO t VALUES (1)"));
+		Exception? notNull = Record.Exception(() => Execute(connection, "CREATE TABLE u (a INTEGER NOT NULL); INSERT INTO u VALUES (NULL)"));
 
-		Assert.True(Classify("IsDuplicateKey", unique));
-		Assert.True(Classify("IsReportedBy", unique));
-		Assert.False(Classify("IsDuplicateKey", notNull));
-		Assert.False(Classify("IsReportedBy", notNull));
+		Assert.True(IsDuplicateKey(null, (DbException)unique!, "2601"));
+		Assert.True(IsReportedBy(null, (DbException)unique!, "2601"));
+		Assert.False(IsDuplicateKey(null, (DbException)notNull!, "2601"));
+		Assert.False(IsReportedBy(null, (DbException)notNull!, "2601"));
 	}
 
-	// LostRace is internal and the assembly exposes nothing to the tests: they reach it by reflection.
-	private static bool Classify(string method, Exception failure) =>
-		(bool)typeof(IEventStore).Assembly.GetType("System.Events.Data.LostRace", throwOnError: true)!
-			.GetMethod(method, [typeof(System.Data.Common.DbException), typeof(string)])!
-			.Invoke(null, [failure, "2601"])!;
+	// LostRace is internal: the test assembly reaches it without InternalsVisibleTo.
+	[UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "IsDuplicateKey")]
+	private static extern bool IsDuplicateKey([UnsafeAccessorType("System.Events.Data.LostRace, Xpandables.Events")] object? target, DbException failure, string sqlServerUniqueError);
+
+	[UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "IsReportedBy")]
+	private static extern bool IsReportedBy([UnsafeAccessorType("System.Events.Data.LostRace, Xpandables.Events")] object? target, DbException failure, string sqlServerUniqueError);
 
 	private static void Execute(SqliteConnection connection, string sql)
 	{
