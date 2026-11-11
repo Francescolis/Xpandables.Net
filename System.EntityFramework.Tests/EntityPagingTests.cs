@@ -90,6 +90,18 @@ public sealed class EntityPagingTests
 			context.Orders.OrderBy(order => order.KeyId).ToAsyncPagedEnumerable().GetPaginationAsync(cancelled.Token));
 	}
 
+	[Fact]
+	public void ToAsyncPagedEnumerable_NullSource_ThrowsEagerly()
+	{
+		IQueryable<Order> source = null!;
+		CursorOptions<Order> cursor = CursorOptions.Create<Order, int>(order => order.KeyId);
+
+		Assert.Throws<ArgumentNullException>(() => source.ToAsyncPagedEnumerable());
+		Assert.Throws<ArgumentNullException>(() => source.ToAsyncPagedEnumerable(PaginationStrategy.Manual));
+		Assert.Throws<ArgumentNullException>(() => source.ToAsyncPagedEnumerable(cursor));
+		Assert.Throws<ArgumentNullException>(() => source.ToAsyncPagedEnumerable(cursor, PaginationStrategy.Manual));
+	}
+
 	/// <summary>Counts the COUNT commands EF Core runs synchronously and asynchronously.</summary>
 	private sealed class CountRecorder : DbCommandInterceptor
 	{
