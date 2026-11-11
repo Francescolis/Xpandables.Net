@@ -340,11 +340,11 @@ public partial class RestClient(
 		_ => exception.GetHttpStatusCode()
 	};
 
-	/// <summary>Whether <paramref name="exception"/> is a programming error, thrown to the caller rather than returned as a
-	/// failure: a configuration error or a null argument anywhere, and an <see cref="ArgumentException"/> or
-	/// <see cref="InvalidOperationException"/> raised while the request is <paramref name="composing"/>. A provider disposed
-	/// under the client (<see cref="ObjectDisposedException"/>) is not: the client outlived its scope, and gets a
-	/// failure.</summary>
+	/// <summary>Whether <paramref name="exception"/> is a programming error, thrown to the caller rather than returned
+	/// as a failure: a configuration error or a null argument anywhere, and an <see cref="ArgumentException"/> or
+	/// <see cref="InvalidOperationException"/> raised while the request is <paramref name="composing"/>. A provider
+	/// disposed under the client (<see cref="ObjectDisposedException"/>) is not: the client outlived its scope, and
+	/// gets a failure.</summary>
 	private static bool IsProgrammingError(Exception exception, bool composing) =>
 		exception is ArgumentNullException or RestConfigurationException
 		|| (composing && exception is ArgumentException or (InvalidOperationException and not ObjectDisposedException));

@@ -394,7 +394,7 @@ public sealed partial class RestClientCorrectnessTests
 			Assert.IsType<ObjectDisposedException>(response.Result.Exception);
 		});
 
-		Assert.False(thrown is RestConfigurationException, thrown?.Message);
+		Assert.Null(thrown);
 	}
 
 	private sealed class UnbuildableInterceptor : IRestRequestInterceptor

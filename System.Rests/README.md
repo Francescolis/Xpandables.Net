@@ -331,7 +331,7 @@ The message is sent with the `HttpClient`'s `DefaultRequestVersion` and `Default
 | Any other exception during the exchange | Failure carrying the exception, with the status it maps to |
 | The caller's token was cancelled | Throws `OperationCanceledException` |
 | A read of a streamed or binary success body waits longer than `ReadIdleTimeout` (30 s) for data | That read throws `TimeoutException` |
-| An `ArgumentException` or `InvalidOperationException` raised while the request is composed (a null, empty, `.` or `..` path value, a placeholder left in the path, a failing composer or request interceptor) | Throws it; nothing is sent |
+| An `ArgumentException` or `InvalidOperationException` raised while the request is composed (a null, empty, `.` or `..` path value, a placeholder left in the path, a failing attribute builder, composer or request interceptor) | Throws it; nothing is sent |
 | A misconfiguration (no JSON metadata or JSON serializer context, a composer or interceptor the container cannot build, a `Location` that disagrees with the request, several body interfaces, an invalid path, `Accept` or content type, no composer for its values, no response composer for the response, no `IRestAttributeBuilder`, no stream deserializer) | Throws `RestConfigurationException` |
 
 A failure raised by the client because the exchange did not complete (a timeout, a transport or pipeline

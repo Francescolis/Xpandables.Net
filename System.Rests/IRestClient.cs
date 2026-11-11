@@ -54,8 +54,8 @@ public interface IRestClient
 	/// stream deserializer, no <see cref="IRestAttributeBuilder"/>).</exception>
 	/// <exception cref="ArgumentException">A path value is null, empty, "." or "..", or the attribute builder, a composer
 	/// or an interceptor raised one while the request was composed. Nothing is sent.</exception>
-	/// <exception cref="InvalidOperationException">The composed path still holds a <c>{placeholder}</c>, or a composer or
-	/// an interceptor failed while the request was composed. Nothing is sent.</exception>
+	/// <exception cref="InvalidOperationException">The composed path still holds a <c>{placeholder}</c>, or the attribute
+	/// builder, a composer or an interceptor failed while the request was composed. Nothing is sent.</exception>
 	Task<RestResponse> SendAsync<TRestRequest>(TRestRequest request, CancellationToken cancellationToken = default)
 		where TRestRequest : IRestRequest;
 }
