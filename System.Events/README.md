@@ -887,7 +887,8 @@ All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtension
 | `AddXEventBus<TEventBus>()` | `IEventBus` (singleton, replacing any) and `EventBusPublisher` under its own type |
 | `AddXCompositeEventPublisher()` | Replaces `IEventPublisher` with the composite of the in-process publisher, a publisher of your own and the bus |
 | `AddXEventConverterProvider()` / `<T>()` | `IEventConverterProvider` (singleton) |
-| `AddXEventConverters()` | The four built-in converters, except where a pair has one |
+| `AddXEventConverters()` | The four built-in converters, except where a pair has one, and the `EventSerializer` (singleton) |
+| `AddXEventUpcaster<TUpcaster>()` | One `IEventUpcaster` (singleton, once per type) |
 | `AddXEventConverter<TDataEvent, TEvent, TConverter>()` | One converter (singleton), replacing the converter of its pair |
 | `AddXEventStore()` / `<T>()` | `IEventStore` (scoped; `EventStore<DataEventDomain, DataEventSnapshot>` by default) |
 | `AddXOutboxStore()` / `<T>()` | `IOutboxStore` (scoped; `OutboxStore<DataEventOutbox>` by default) |

@@ -802,17 +802,37 @@ public static class IEventExtensions
 		return services;
 	}
 
-	/// <summary>Registers the four built-in event converters (domain, snapshot, outbox, inbox).</summary>
+	/// <summary>Registers the four built-in event converters (domain, snapshot, outbox, inbox) and the
+	/// <see cref="EventSerializer"/> they store payloads with. The serializer needs the <see cref="EventTypeRegistry"/>
+	/// (registered by the generated <c>AddXCacheTypesGenerated()</c>), an <see cref="IJsonSerializerContext"/> and the
+	/// upcasters of <see cref="AddXEventUpcaster{TUpcaster}"/>.</summary>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
 	public static IServiceCollection AddXEventConverters(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		services.TryAddSingleton<EventSerializer>();
 		return services
 			.AddDefaultEventConverter<DataEventDomain, IDomainEvent, EventConverterDomain>()
 			.AddDefaultEventConverter<DataEventSnapshot, ISnapshotEvent, EventConverterSnapshot>()
 			.AddDefaultEventConverter<DataEventOutbox, IIntegrationEvent, EventConverterOutbox>()
 			.AddDefaultEventConverter<DataEventInbox, IIntegrationEvent, EventConverterInbox>();
+	}
+
+	/// <summary>
+	/// Registers an upcaster of stored event payloads (singleton); an upcaster type is registered once.
+	/// </summary>
+	/// <remarks>The <see cref="EventSerializer"/> runs the upcasters of an event from a payload's stored version to the
+	/// type's version; two upcasters of the same event and version make it throw when it is built.</remarks>
+	/// <typeparam name="TUpcaster">The upcaster.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXEventUpcaster<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TUpcaster>(this IServiceCollection services)
+		where TUpcaster : class, IEventUpcaster
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IEventUpcaster, TUpcaster>());
+		return services;
 	}
 
 	// A built-in converter, unless the pair has one already (yours, or the built-in one from an earlier call).
