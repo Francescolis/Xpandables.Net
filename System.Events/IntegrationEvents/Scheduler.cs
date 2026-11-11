@@ -231,7 +231,9 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 					{
 						for (int position = 0; position < unit.Length; position++)
 						{
-							if (position > 0 && _clock.GetUtcNow() - claimedAt > startWithin)
+							// A key's next event does not start once the run is cancelled (no new unit starts then either),
+							// nor once it could outlast the lease: it stays unattempted, and the end of the run releases it.
+							if (position > 0 && (token.IsCancellationRequested || _clock.GetUtcNow() - claimedAt > startWithin))
 							{
 								return;
 							}

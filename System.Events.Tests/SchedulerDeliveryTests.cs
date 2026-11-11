@@ -280,6 +280,62 @@ public sealed class SchedulerDeliveryTests
 	}
 
 	/// <summary>Delivers the first event, then cancels the run while delivering the second.</summary>
+	[Fact] // a shutdown between a key's events releases the key's next event: no attempt counted, delivered by the next run
+	public async Task Shutdown_BetweenAKeysEvents_ReleasesItsNextEvent()
+	{
+		using var database = new SqliteEventsDatabase();
+		using var shutdown = new CancellationTokenSource();
+		var receiver = new CancellingOnFirst(shutdown);
+		await using ServiceProvider provider = database.CreateProvider(configure: services => services.AddSingleton<IIntegrationEventReceiver>(receiver));
+		await using (AsyncServiceScope seed = provider.CreateAsyncScope())
+		{
+			await seed.ServiceProvider.GetRequiredService<IOutboxStore>().EnqueueAsync(
+				[new SqliteShipped { Reference = "A-1", PartitionKey = "A" }, new SqliteShipped { Reference = "A-2", PartitionKey = "A" }]);
+		}
+
+		using var scheduler = new Scheduler(
+			provider.GetRequiredService<IServiceScopeFactory>(),
+			new ChangeableOptionsMonitor(new SchedulerOptions { MaxConcurrentProcessors = 2 }),
+			new ListLogger<Scheduler>());
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scheduler.ScheduleAsync(shutdown.Token));
+
+		// A-2 is pending again with its attempt not counted (this claim's is its first)...
+		await using (AsyncServiceScope check = provider.CreateAsyncScope())
+		{
+			IOutboxStore store = check.ServiceProvider.GetRequiredService<IOutboxStore>();
+			OutboxClaim again = await store.ClaimAsync(10, TimeSpan.FromMinutes(1));
+			IntegrationEventEnvelope released = Assert.Single(again.Events);
+			Assert.Equal(1, again.AttemptCounts[released.EventId]);
+			await store.ReleaseAsync(again.ClaimId, [released.EventId]);
+		}
+
+		// ...and the next run delivers it.
+		await scheduler.ScheduleAsync();
+
+		Assert.Equal(2, receiver.Calls);   // A-1 in the first run, A-2 in the second
+		await using AsyncServiceScope final = provider.CreateAsyncScope();
+		Assert.Empty((await final.ServiceProvider.GetRequiredService<IOutboxStore>().ClaimAsync(10, TimeSpan.FromMinutes(1))).Events);
+	}
+
+	// Cancels the run as its first event is delivered; a later event honours the (cancelled) token.
+	private sealed class CancellingOnFirst(CancellationTokenSource shutdown) : IIntegrationEventReceiver
+	{
+		private int _calls;
+
+		public int Calls => Volatile.Read(ref _calls);
+
+		public Task ReceiveAsync(IntegrationEventEnvelope envelope, CancellationToken cancellationToken = default)
+		{
+			if (Interlocked.Increment(ref _calls) == 1)
+			{
+				shutdown.Cancel();
+				return Task.CompletedTask;
+			}
+
+			return Task.Delay(cancellationToken.IsCancellationRequested ? Timeout.Infinite : 0, cancellationToken);
+		}
+	}
+
 	private sealed class CancellingOnSecond(CancellationTokenSource shutdown) : IIntegrationEventReceiver
 	{
 		private int _calls;
