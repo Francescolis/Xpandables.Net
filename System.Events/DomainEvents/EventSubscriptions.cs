@@ -71,3 +71,70 @@ public interface IEventSubscriptionStore
 	/// <returns><see langword="false"/> when there is no such subscription.</returns>
 	Task<bool> ResumeAsync(string name, CancellationToken cancellationToken = default);
 }
+
+/// <summary>An event delivered by an all-streams subscription, with its position in commit order.</summary>
+/// <param name="Event">The event.</param>
+/// <param name="Position">Its position: the subscription's checkpoint once the batch it belongs to is delivered.</param>
+public readonly record struct EventEnvelope(IDomainEvent Event, EventPosition Position);
+
+/// <summary>Where a named subscription starts when it has no checkpoint yet.</summary>
+public enum SubscriptionStartFrom
+{
+	/// <summary>At the first event of the store.</summary>
+	Beginning,
+
+	/// <summary>After the last event committed when the subscription is first created.</summary>
+	End,
+}
+
+/// <summary>What a subscription does with an event whose delivery keeps failing.</summary>
+public sealed class SubscriptionErrorPolicy
+{
+	private SubscriptionErrorPolicy(int maxAttempts, bool deadLetters)
+	{
+		MaxAttempts = maxAttempts;
+		DeadLetters = deadLetters;
+	}
+
+	/// <summary>Gets the deliveries of one event tried before the policy applies.</summary>
+	public int MaxAttempts { get; }
+
+	/// <summary>Gets whether the event is skipped to the dead letters (<see langword="true"/>) or the subscription stops
+	/// (<see langword="false"/>).</summary>
+	public bool DeadLetters { get; }
+
+	/// <summary>Retries the event, then stops the subscription: it becomes <see cref="EventSubscriptionStatus.Faulted"/>
+	/// with the error, until <see cref="IEventSubscriptionStore.ResumeAsync"/>.</summary>
+	/// <param name="maxAttempts">The deliveries tried; 1 or more.</param>
+	/// <returns>The policy.</returns>
+	public static SubscriptionErrorPolicy Retry(int maxAttempts = 10)
+	{
+		ArgumentOutOfRangeException.ThrowIfLessThan(maxAttempts, 1);
+		return new SubscriptionErrorPolicy(maxAttempts, deadLetters: false);
+	}
+
+	/// <summary>Retries the event, then writes its id, position and error to <c>EventSubscriptionDeadLetters</c> and goes
+	/// on with the next one.</summary>
+	/// <param name="maxAttempts">The deliveries tried; 1 or more.</param>
+	/// <returns>The policy.</returns>
+	public static SubscriptionErrorPolicy SkipToDeadLetter(int maxAttempts = 10)
+	{
+		ArgumentOutOfRangeException.ThrowIfLessThan(maxAttempts, 1);
+		return new SubscriptionErrorPolicy(maxAttempts, deadLetters: true);
+	}
+}
+
+/// <summary>The options of a named all-streams subscription.</summary>
+public sealed record SubscriptionOptions
+{
+	/// <summary>Gets what happens to an event whose delivery keeps failing; <c>Retry(10)</c> by default.</summary>
+	public SubscriptionErrorPolicy OnError { get; init; } = SubscriptionErrorPolicy.Retry();
+
+	/// <summary>Gets how long a lease holds without renewal (whole seconds, on database time); 30 seconds by default. An
+	/// instance renews it at every poll, and inside a batch once half of it has elapsed (a batch stops when it is lost);
+	/// another instance takes over once it expires.</summary>
+	public TimeSpan LeaseDuration { get; init; } = TimeSpan.FromSeconds(30);
+
+	/// <summary>Gets the events read and delivered per poll (the checkpoint is saved after each batch); 100 by default.</summary>
+	public int BatchSize { get; init; } = 100;
+}

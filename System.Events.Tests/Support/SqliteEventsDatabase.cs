@@ -1,5 +1,6 @@
 ﻿using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Events.Data;
 using System.Events.Data.Scripts;
 using System.Events.DomainEvents;
@@ -119,6 +120,21 @@ internal sealed class SqliteEventsDatabase : IDisposable
 
 		return read;
 	}
+
+	/// <summary>Polls <paramref name="condition"/> every 20 ms; fails the test after <paramref name="seconds"/>.</summary>
+	public static async Task WaitUntilAsync(Func<Task<bool>> condition, int seconds = 10)
+	{
+		var elapsed = Stopwatch.StartNew();
+		while (!await condition())
+		{
+			Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(seconds), $"The condition was not met within {seconds} seconds.");
+			await Task.Delay(20);
+		}
+	}
+
+	/// <inheritdoc cref="WaitUntilAsync(Func{Task{bool}}, int)"/>
+	public static Task WaitUntilAsync(Func<bool> condition, int seconds = 10) =>
+		WaitUntilAsync(() => Task.FromResult(condition()), seconds);
 
 	public void Dispose()
 	{

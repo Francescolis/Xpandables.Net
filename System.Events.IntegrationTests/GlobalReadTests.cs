@@ -14,7 +14,9 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Collections.Concurrent;
 using System.Data;
+using System.Data.Common;
 using System.Diagnostics;
 using System.Events.DomainEvents;
 using System.Events.IntegrationTests.Support;
@@ -112,6 +114,85 @@ public abstract class GlobalReadTests(EventsFixture fixture)
 				Enumerable.Range(0, PerStream).Select(version => (long?)version),
 				seen.Where(envelope => envelope.StreamId == id).Select(envelope => envelope.StreamVersion));
 		}
+	}
+
+	[Fact]
+	public async Task ANamedSubscription_DeadLettersAPoisonEvent_SavesItsCheckpoint_AndHandsOverItsLease()
+	{
+		await using ServiceProvider provider = Fixture.CreateProvider();
+		string name = $"it-{Guid.CreateVersion7():N}";
+		Guid poison = Guid.CreateVersion7();
+		var first = new ConcurrentQueue<EventEnvelope>();
+		var second = new ConcurrentQueue<EventEnvelope>();
+		IAsyncDisposable holder = Subscribe(provider, name, poison, first);
+		await EventsFixture.WaitUntilAsync(async () => await InfoAsync(provider, name) is not null);
+		await using IAsyncDisposable waiter = Subscribe(provider, name, poison, second);
+
+		// The poison event is dead-lettered at its first failure; the next one is delivered and checkpointed.
+		await EventsFixture.AppendAsync(provider, poison, expectedVersion: -1);
+		Guid healthy = Guid.CreateVersion7();
+		await EventsFixture.AppendAsync(provider, healthy, expectedVersion: -1);
+		await EventsFixture.WaitUntilAsync(() => first.Count == 1);
+		EventPosition last = first.Last().Position;
+		await EventsFixture.WaitUntilAsync(async () => (await InfoAsync(provider, name))?.Position == last);
+		Assert.Equal(healthy, first.Single().Event.StreamId);
+		Assert.Empty(second);
+		Assert.Equal(1L, await DeadLettersAsync(name));
+
+		// Disposal releases the lease: the waiting instance takes over after the checkpoint.
+		await holder.DisposeAsync();
+		Guid later = Guid.CreateVersion7();
+		await EventsFixture.AppendAsync(provider, later, expectedVersion: -1);
+		await EventsFixture.WaitUntilAsync(() => second.Count == 1);
+		Assert.Equal(later, second.Single().Event.StreamId);
+		EventSubscriptionInfo info = (await InfoAsync(provider, name))!;
+		Assert.Equal(EventSubscriptionStatus.Active, info.Status);
+		Assert.NotNull(info.Owner);
+		Assert.NotNull(info.LeaseUntil);
+	}
+
+	// Starts at the end of the store, dead-letters the events of `poison` at their first failure, and collects the rest.
+	private static IAsyncDisposable Subscribe(ServiceProvider provider, string name, Guid poison, ConcurrentQueue<EventEnvelope> received)
+	{
+		using AsyncServiceScope scope = provider.CreateAsyncScope();
+		return scope.ServiceProvider.GetRequiredService<IEventStore>().SubscribeToAllStreams(new SubscribeToAllStreamsRequest
+		{
+			Name = name,
+			StartFrom = SubscriptionStartFrom.End,
+			PollingInterval = TimeSpan.FromMilliseconds(20),
+			Options = new SubscriptionOptions { OnError = SubscriptionErrorPolicy.SkipToDeadLetter(1) },
+			OnEvent = (envelope, _) =>
+			{
+				if (envelope.Event.StreamId == poison)
+				{
+					throw new InvalidOperationException("poison");
+				}
+
+				received.Enqueue(envelope);
+				return ValueTask.CompletedTask;
+			},
+		});
+	}
+
+	private static async Task<EventSubscriptionInfo?> InfoAsync(ServiceProvider provider, string name)
+	{
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		return (await scope.ServiceProvider.GetRequiredService<IEventSubscriptionStore>().ListAsync()).SingleOrDefault(info => info.Name == name);
+	}
+
+	private async Task<long> DeadLettersAsync(string name)
+	{
+		string table = Fixture.DatabaseDialect == SqlDialect.SqlServer
+			? "[Event].[EventSubscriptionDeadLetters]"
+			: "\"Event\".\"EventSubscriptionDeadLetters\"";
+		string column = Fixture.DatabaseDialect == SqlDialect.SqlServer ? "[SubscriptionName]" : "\"SubscriptionName\"";
+		await using DbDataSource dataSource = Fixture.OpenDataSource();
+		await using DbCommand count = dataSource.CreateCommand($"SELECT COUNT(*) FROM {table} WHERE {column} = @name");
+		DbParameter parameter = count.CreateParameter();
+		parameter.ParameterName = "name";
+		parameter.Value = name;
+		count.Parameters.Add(parameter);
+		return Convert.ToInt64(await count.ExecuteScalarAsync(), Globalization.CultureInfo.InvariantCulture);
 	}
 
 	private static IntegrationDeposited Deposit(Guid id) => new() { StreamId = id, Amount = 1m };

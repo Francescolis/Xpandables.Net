@@ -1,0 +1,311 @@
+/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+using System.Collections.Concurrent;
+using System.Events.DomainEvents;
+using System.Events.Tests.Support;
+
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+
+using static System.Events.Tests.Support.SqliteEventsDatabase;
+
+namespace System.Events.Tests;
+
+/// <summary>Named all-streams subscriptions: checkpoint, restart, start position, lease, poison policy.</summary>
+public sealed class AllStreamsSubscriptionTests : IDisposable
+{
+	private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(20);
+	private readonly SqliteEventsDatabase _database = new();
+	private readonly ServiceProvider _provider;
+
+	public AllStreamsSubscriptionTests() => _provider = _database.CreateProvider();
+
+	public void Dispose()
+	{
+		_provider.Dispose();
+		_database.Dispose();
+	}
+
+	[Fact]
+	public async Task Delivers_EveryEventInOrder_WithItsPosition_AndSavesTheCheckpoint()
+	{
+		Guid a = await AppendAsync(Guid.CreateVersion7(), 1m, 2m);
+		Guid b = await AppendAsync(Guid.CreateVersion7(), 3m);
+		var received = new ConcurrentQueue<EventEnvelope>();
+
+		await using (Subscribe("orders", received.Enqueue))
+		{
+			await WaitUntilAsync(() => received.Count == 3);
+			EventPosition last = received.Last().Position;
+			await WaitUntilAsync(async () => (await InfoAsync("orders"))?.Position == last);
+		}
+
+		Assert.Equal([a, a, b], received.Select(envelope => envelope.Event.StreamId));
+		EventPosition[] positions = [.. received.Select(envelope => envelope.Position)];
+		Assert.True(positions[0] < positions[1] && positions[1] < positions[2]);
+	}
+
+	[Fact]
+	public async Task Restart_ResumesAfterTheCheckpoint()
+	{
+		await AppendAsync(Guid.CreateVersion7(), 1m, 2m);
+		var first = new ConcurrentQueue<EventEnvelope>();
+		await using (Subscribe("projection", first.Enqueue))
+		{
+			await WaitUntilAsync(() => first.Count == 2);
+			EventPosition last = first.Last().Position;
+			await WaitUntilAsync(async () => (await InfoAsync("projection"))?.Position == last);
+		}
+
+		Guid later = await AppendAsync(Guid.CreateVersion7(), 3m);
+		var second = new ConcurrentQueue<EventEnvelope>();
+		await using (Subscribe("projection", second.Enqueue))
+		{
+			await WaitUntilAsync(() => second.Count == 1);
+			await Task.Delay(200);
+		}
+
+		Assert.Equal([later], second.Select(envelope => envelope.Event.StreamId));
+	}
+
+	[Fact]
+	public async Task StartFromEnd_SkipsTheStoredEvents()
+	{
+		await AppendAsync(Guid.CreateVersion7(), 1m, 2m);
+		var received = new ConcurrentQueue<EventEnvelope>();
+		await using IAsyncDisposable subscription = Subscribe("live", received.Enqueue, startFrom: SubscriptionStartFrom.End);
+		await WaitUntilAsync(async () => await InfoAsync("live") is not null);
+
+		Guid later = await AppendAsync(Guid.CreateVersion7(), 3m);
+
+		await WaitUntilAsync(() => received.Count == 1);
+		await Task.Delay(200);
+		Assert.Equal([later], received.Select(envelope => envelope.Event.StreamId));
+	}
+
+	[Fact]
+	public async Task SecondInstance_WaitsForTheLease_ThenResumesFromTheCheckpoint()
+	{
+		var first = new ConcurrentQueue<EventEnvelope>();
+		var second = new ConcurrentQueue<EventEnvelope>();
+		IAsyncDisposable holder = Subscribe("shared", first.Enqueue);
+		await AppendAsync(Guid.CreateVersion7(), 1m);
+		await WaitUntilAsync(() => first.Count == 1);
+		await using IAsyncDisposable waiter = Subscribe("shared", second.Enqueue);
+
+		await AppendAsync(Guid.CreateVersion7(), 2m);
+		await WaitUntilAsync(() => first.Count == 2);
+		await Task.Delay(200);
+		Assert.Empty(second);
+		EventPosition last = first.Last().Position;
+		await WaitUntilAsync(async () => (await InfoAsync("shared"))?.Position == last);
+		await holder.DisposeAsync();
+
+		Guid later = await AppendAsync(Guid.CreateVersion7(), 3m);
+		await WaitUntilAsync(() => second.Count == 1);
+		Assert.Equal([later], second.Select(envelope => envelope.Event.StreamId));
+	}
+
+	[Fact]
+	public async Task PoisonEvent_UnderRetry_FaultsTheSubscription_UntilResumed()
+	{
+		await AppendAsync(Guid.CreateVersion7(), 13m);
+		await AppendAsync(Guid.CreateVersion7(), 1m);
+		int attempts = 0;
+		bool poisoned = true;
+		var received = new ConcurrentQueue<EventEnvelope>();
+		await using IAsyncDisposable subscription = Subscribe("billing", envelope =>
+		{
+			if (Volatile.Read(ref poisoned) && ((SqliteDeposited)envelope.Event).Amount == 13m)
+			{
+				Interlocked.Increment(ref attempts);
+				throw new InvalidOperationException("poison");
+			}
+
+			received.Enqueue(envelope);
+		}, onError: SubscriptionErrorPolicy.Retry(3));
+
+		await WaitUntilAsync(async () => (await InfoAsync("billing"))?.Status == EventSubscriptionStatus.Faulted);
+		EventSubscriptionInfo faulted = (await InfoAsync("billing"))!;
+		Assert.Equal(3, faulted.Failures);
+		Assert.Contains("poison", faulted.LastError, StringComparison.Ordinal);
+		await Task.Delay(200);
+		Assert.Equal(3, Volatile.Read(ref attempts));
+		Assert.Empty(received);
+
+		Volatile.Write(ref poisoned, false);
+		await using (AsyncServiceScope scope = _provider.CreateAsyncScope())
+		{
+			Assert.True(await scope.ServiceProvider.GetRequiredService<IEventSubscriptionStore>().ResumeAsync("billing"));
+		}
+
+		await WaitUntilAsync(() => received.Count == 2);
+	}
+
+	[Fact]
+	public async Task PoisonEvent_UnderSkipToDeadLetter_IsDeadLetteredAndTheRestDelivered()
+	{
+		await AppendAsync(Guid.CreateVersion7(), 13m);
+		Guid healthy = await AppendAsync(Guid.CreateVersion7(), 1m);
+		var received = new ConcurrentQueue<EventEnvelope>();
+		await using IAsyncDisposable subscription = Subscribe("audit", envelope =>
+		{
+			if (((SqliteDeposited)envelope.Event).Amount == 13m)
+			{
+				throw new InvalidOperationException("poison");
+			}
+
+			received.Enqueue(envelope);
+		}, onError: SubscriptionErrorPolicy.SkipToDeadLetter(2));
+
+		await WaitUntilAsync(() => received.Count == 1);
+
+		Assert.Equal([healthy], received.Select(envelope => envelope.Event.StreamId));
+		using SqliteConnection connection = _database.OpenEventDatabase();
+		using SqliteCommand count = connection.CreateCommand();
+		count.CommandText = "SELECT COUNT(*) FROM \"EventSubscriptionDeadLetters\" WHERE \"SubscriptionName\" = 'audit'";
+		Assert.Equal(1L, (long)count.ExecuteScalar()!);
+		Assert.Equal(EventSubscriptionStatus.Active, (await InfoAsync("audit"))!.Status);
+	}
+
+	[Theory]
+	[InlineData("$retention")]
+	[InlineData(" ")]
+	public void InvalidName_IsRefused(string name)
+	{
+		using AsyncServiceScope scope = _provider.CreateAsyncScope();
+		Assert.Throws<ArgumentException>(() => scope.ServiceProvider.GetRequiredService<IEventStore>().SubscribeToAllStreams(
+			new SubscribeToAllStreamsRequest { Name = name, OnEvent = (_, _) => ValueTask.CompletedTask }));
+	}
+
+	[Fact]
+	public async Task LongBatch_RenewsTheLeaseWithTheCheckpoint_BeforeTheBatchEnds()
+	{
+		var clock = new FakeTimeProvider();
+		await using ServiceProvider clocked = _database.CreateProvider(configure: services => services.AddSingleton<TimeProvider>(clock));
+		await AppendAsync(Guid.CreateVersion7(), 1m, 2m);
+		var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var received = new ConcurrentQueue<EventEnvelope>();
+		await using IAsyncDisposable subscription = Subscribe(clocked, "long", async (envelope, token) =>
+		{
+			received.Enqueue(envelope);
+			if (received.Count == 1)
+			{
+				// Past half of the 10-second lease: the lease is renewed, with the checkpoint, before the next event.
+				clock.Advance(TimeSpan.FromSeconds(6));
+				return;
+			}
+
+			await release.Task.WaitAsync(token);
+		});
+
+		await WaitUntilAsync(() => received.Count == 2);
+
+		// The second event is still being delivered: only the renewal inside the batch saved the first one.
+		Assert.Equal(received.First().Position, (await InfoAsync("long"))!.Position);
+		release.SetResult();
+		EventPosition last = received.Last().Position;
+		await WaitUntilAsync(async () => (await InfoAsync("long"))?.Position == last);
+	}
+
+	[Fact]
+	public async Task LostLease_StopsTheBatch()
+	{
+		var clock = new FakeTimeProvider();
+		await using ServiceProvider clocked = _database.CreateProvider(configure: services => services.AddSingleton<TimeProvider>(clock));
+		await AppendAsync(Guid.CreateVersion7(), 1m, 2m);
+		var received = new ConcurrentQueue<EventEnvelope>();
+		await using IAsyncDisposable subscription = Subscribe(clocked, "taken", (envelope, _) =>
+		{
+			received.Enqueue(envelope);
+			if (received.Count == 1)
+			{
+				// Another instance takes the lease while the first event is delivered, past half of the lease.
+				TakeLease("taken", "other");
+				clock.Advance(TimeSpan.FromSeconds(6));
+			}
+
+			return ValueTask.CompletedTask;
+		});
+
+		await WaitUntilAsync(() => received.Count == 1);
+		await Task.Delay(300);
+
+		Assert.Single(received);
+		Assert.Equal("other", (await InfoAsync("taken"))!.Owner);
+	}
+
+	// A subscription of `provider` with a 10-second lease, delivering through `onEvent`.
+	private static IAsyncDisposable Subscribe(ServiceProvider provider, string name, Func<EventEnvelope, CancellationToken, ValueTask> onEvent)
+	{
+		using AsyncServiceScope scope = provider.CreateAsyncScope();
+		return scope.ServiceProvider.GetRequiredService<IEventStore>().SubscribeToAllStreams(new SubscribeToAllStreamsRequest
+		{
+			Name = name,
+			PollingInterval = Poll,
+			Options = new SubscriptionOptions { LeaseDuration = TimeSpan.FromSeconds(10) },
+			OnEvent = onEvent,
+		});
+	}
+
+	private IAsyncDisposable Subscribe(
+		string name,
+		Action<EventEnvelope> onEvent,
+		SubscriptionStartFrom startFrom = SubscriptionStartFrom.Beginning,
+		SubscriptionErrorPolicy? onError = null)
+	{
+		// The creating scope ends at once: the subscription polls in scopes of its own.
+		using AsyncServiceScope scope = _provider.CreateAsyncScope();
+		return scope.ServiceProvider.GetRequiredService<IEventStore>().SubscribeToAllStreams(new SubscribeToAllStreamsRequest
+		{
+			Name = name,
+			StartFrom = startFrom,
+			PollingInterval = Poll,
+			Options = new SubscriptionOptions { OnError = onError ?? SubscriptionErrorPolicy.Retry(10) },
+			OnEvent = (envelope, _) => { onEvent(envelope); return ValueTask.CompletedTask; },
+		});
+	}
+
+	private async Task<Guid> AppendAsync(Guid id, params decimal[] amounts)
+	{
+		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
+		await scope.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(new AppendRequest
+		{
+			StreamId = id,
+			Events = [.. amounts.Select(amount => new SqliteDeposited { StreamId = id, Amount = amount })],
+		});
+		return id;
+	}
+
+	private async Task<EventSubscriptionInfo?> InfoAsync(string name)
+	{
+		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
+		return (await scope.ServiceProvider.GetRequiredService<IEventSubscriptionStore>().ListAsync()).SingleOrDefault(info => info.Name == name);
+	}
+
+	// What a second instance leaves: the row owned by another instance, its lease running for long.
+	private void TakeLease(string name, string owner)
+	{
+		using SqliteConnection connection = _database.OpenEventDatabase();
+		using SqliteCommand update = connection.CreateCommand();
+		update.CommandText = "UPDATE \"EventSubscriptions\" SET \"Owner\" = $owner, \"LeaseUntil\" = '9999-12-31 00:00:00' WHERE \"Name\" = $name";
+		update.Parameters.AddWithValue("$owner", owner);
+		update.Parameters.AddWithValue("$name", name);
+		update.ExecuteNonQuery();
+	}
+}

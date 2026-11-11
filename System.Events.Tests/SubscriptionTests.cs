@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 
 namespace System.Events.Tests;
 
-/// <summary>Polling subscriptions outlive the scope that created them, survive failures and honour the commit lag.</summary>
+/// <summary>Stream subscriptions outlive the scope that created them and survive failures.</summary>
 public sealed class SubscriptionTests : IDisposable
 {
 	private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(20);
@@ -182,36 +182,6 @@ public sealed class SubscriptionTests : IDisposable
 
 		await subscription.DisposeAsync();
 		await subscription.DisposeAsync();
-	}
-
-	[Fact]
-	public async Task AllStreams_CommitLag_HidesAYoungerRow()
-	{
-		Guid id = Guid.CreateVersion7();
-		await AppendAsync(id, 1m);
-		var lagged = new ConcurrentQueue<IDomainEvent>();
-		var unlagged = new ConcurrentQueue<IDomainEvent>();
-		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
-		IEventStore store = scope.ServiceProvider.GetRequiredService<IEventStore>();
-		await using IAsyncDisposable hidden = store.SubscribeToAllStreams(new SubscribeToAllStreamsRequest
-		{
-			FromPosition = 0,
-			PollingInterval = Poll,
-			CommitLag = TimeSpan.FromHours(1),
-			OnEvent = @event => { lagged.Enqueue(@event); return ValueTask.CompletedTask; },
-		});
-		await using IAsyncDisposable visible = store.SubscribeToAllStreams(new SubscribeToAllStreamsRequest
-		{
-			FromPosition = 0,
-			PollingInterval = Poll,
-			CommitLag = TimeSpan.Zero,
-			OnEvent = @event => { unlagged.Enqueue(@event); return ValueTask.CompletedTask; },
-		});
-
-		await WaitUntilAsync(() => !unlagged.IsEmpty);
-		await Task.Delay(200);
-
-		Assert.Empty(lagged);
 	}
 
 	private async Task AppendAsync(Guid id, decimal amount)

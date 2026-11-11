@@ -799,6 +799,24 @@ internal static class Program
 		Require(System.Events.DomainEvents.EventPosition.Parse(global[1].Position!.Value.ToString()) == global[1].Position, "event position round trip");
 		string positionJson = JsonSerializer.Serialize(global[1].Position!.Value, ProbeEventsJsonContext.Default.EventPosition);
 		Require(JsonSerializer.Deserialize(positionJson, ProbeEventsJsonContext.Default.EventPosition) == global[1].Position, "event position JSON round trip");
+
+		// A named all-streams subscription: delivered from the beginning, its checkpoint saved and listed.
+		IAsyncDisposable subscription = events.SubscribeToAllStreams(new System.Events.DomainEvents.SubscribeToAllStreamsRequest
+		{
+			Name = "probe",
+			PollingInterval = TimeSpan.FromMilliseconds(20),
+			OnEvent = static (_, _) => ValueTask.CompletedTask,
+		});
+		System.Events.DomainEvents.IEventSubscriptionStore subscriptions =
+			scope.ServiceProvider.GetRequiredService<System.Events.DomainEvents.IEventSubscriptionStore>();
+		var elapsed = System.Diagnostics.Stopwatch.StartNew();
+		while ((await subscriptions.ListAsync().ConfigureAwait(false)).SingleOrDefault()?.Position != global[1].Position)
+		{
+			Require(elapsed.Elapsed < TimeSpan.FromSeconds(10), "subscription checkpoint saved");
+			await Task.Delay(20).ConfigureAwait(false);
+		}
+
+		await subscription.DisposeAsync().ConfigureAwait(false);
 	}
 
 	private static async Task ExerciseDataSqliteAsync()

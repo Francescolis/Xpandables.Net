@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Data;
+using System.Data.Common;
 using System.Events.DomainEvents;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
@@ -50,8 +51,9 @@ public sealed class EventStore<
 	private readonly IEventConverter<TDataEventSnapshot, ISnapshotEvent> _snapshotConverter;
 	private readonly IDataUnitOfWork _unitOfWork;
 	private readonly IServiceScopeFactory? _scopeFactory;
+	private readonly IEventConverterProvider _converterProvider;
 	private readonly ILogger _logger;
-	// Stamps CreatedOn and DeletedOn, and computes the all-streams commit lag: one clock for both.
+	// Stamps CreatedOn and DeletedOn.
 	private readonly TimeProvider _clock;
 	private const string DeletedStatus = nameof(EventStatus.DELETED);
 
@@ -99,13 +101,6 @@ public sealed class EventStore<
 			.Take(100)
 			.Build());
 
-	private static readonly CompiledDataQuery<TDataEventDomain, long, DateTime, TDataEventDomain> AllPoll =
-		DataQuery.Compile<TDataEventDomain, long, DateTime, TDataEventDomain>(args => DataQuery.For<TDataEventDomain>()
-			.Where(e => e.Sequence > args.Value1 && e.Status != DeletedStatus && e.CreatedOn <= args.Value2)
-			.OrderBy(e => e.Sequence)
-			.Take(100)
-			.Build());
-
 	// The latest snapshot by stream version, and the events after that version: compiled, so a read binds them.
 	private static readonly CompiledDataQuery<TDataEventSnapshot, Guid, TDataEventSnapshot> LatestSnapshotByVersion =
 		DataQuery.Compile<TDataEventSnapshot, Guid, TDataEventSnapshot>(args => DataQuery.For<TDataEventSnapshot>()
@@ -142,8 +137,8 @@ public sealed class EventStore<
 	/// <param name="scopeFactory">The factory for the scope each subscription poll runs in; without it, subscriptions use
 	/// this store's unit of work (and end with its scope).</param>
 	/// <param name="logger">The logger for subscription failures; none when <see langword="null"/>.</param>
-	/// <param name="timeProvider">The clock that stamps <c>CreatedOn</c> and <c>DeletedOn</c>, and that the all-streams
-	/// commit lag compares them with; <see cref="TimeProvider.System"/> when <see langword="null"/>.</param>
+	/// <param name="timeProvider">The clock that stamps <c>CreatedOn</c> and <c>DeletedOn</c>; <see cref="TimeProvider.System"/>
+	/// when <see langword="null"/>.</param>
 	public EventStore(
 		[FromKeyedServices(EventStoreServiceKeys.UnitOfWork)] IDataUnitOfWork unitOfWork,
 		IEventConverterProvider converterProvider,
@@ -155,6 +150,7 @@ public sealed class EventStore<
 		ArgumentNullException.ThrowIfNull(converterProvider);
 
 		_unitOfWork = unitOfWork;
+		_converterProvider = converterProvider;
 		_scopeFactory = scopeFactory;
 		_logger = (ILogger?)logger ?? NullLogger.Instance;
 		_clock = timeProvider ?? TimeProvider.System;
@@ -526,65 +522,101 @@ public sealed class EventStore<
 	}
 
 	/// <inheritdoc/>
-	/// <remarks>As <see cref="SubscribeToStream"/>; an event is delivered only
-	/// <see cref="SubscribeToAllStreamsRequest.CommitLag"/> after it was stored.</remarks>
+	/// <remarks>Each poll runs in its own scope and unit of work when a scope factory is available, so the subscription
+	/// outlives the scope that created it. Without one the polls use this store's unit of work, whose scope must then run
+	/// nothing else while subscribed: a scope runs one operation at a time. Failures are logged.</remarks>
+	/// <exception cref="ArgumentException">The name is empty, longer than 200 characters or starts with <c>$</c>, or the
+	/// callback is missing.</exception>
+	/// <exception cref="NotSupportedException">The database is not SQL Server, PostgreSQL or SQLite.</exception>
 	public IAsyncDisposable SubscribeToAllStreams(
 		SubscribeToAllStreamsRequest request,
 		CancellationToken cancellationToken = default)
 	{
-		TimeSpan commitLag = request.CommitLag;
-		return new PollingSubscription<TDataEventDomain>(
-			request.FromPosition - 1,
-			(last, token) =>
-			{
-				DateTime cutoff = _clock.GetUtcNow().UtcDateTime - commitLag;
-				return PollAsync(AllPoll.Bind(last, cutoff), token);
-			},
-			static e => e.Sequence,
-			request.OnEvent,
-			_domainConverter,
-			request.PollingInterval,
-			_logger,
-			cancellationToken);
+		ArgumentException.ThrowIfNullOrWhiteSpace(request.Name, nameof(request));
+		if (request.Name.Length > 200 || request.Name[0] == '$')
+		{
+			throw new ArgumentException("A subscription name has at most 200 characters and does not start with '$' (reserved).", nameof(request));
+		}
+
+		if (request.OnEvent is null)
+		{
+			throw new ArgumentException("The subscription needs its OnEvent callback.", nameof(request));
+		}
+
+		_ = IEventStoreDialect.For(_unitOfWork.ConnectionScope.Dialect);
+		return new AllStreamsSubscription<TDataEventDomain, TDataEventSnapshot>(this, request, _logger, cancellationToken);
 	}
 
 	// Each poll runs in its own scope and unit of work when a scope factory is available: the subscription outlives the
-	// scope that created it, and does not share its connection with that scope's other commands. The poll's store is
-	// resolved as this one was, so it reads through the unit of work the store is registered with; a decorated or custom
-	// store falls back to the events unit of work (AddXEventUnitOfWork), then to the default one.
-	private async Task<List<TDataEventDomain>> PollAsync(
+	// scope that created it, and does not share its connection with that scope's other commands.
+	private Task<List<TDataEventDomain>> PollAsync(IDataQuery<TDataEventDomain, TDataEventDomain> query, CancellationToken cancellationToken) =>
+		InScopeAsync((store, token) => ToListAsync(store._domainRepository, query, token), cancellationToken);
+
+	private static async Task<List<TDataEventDomain>> ToListAsync(
+		IDataRepository<TDataEventDomain> repository,
 		IDataQuery<TDataEventDomain, TDataEventDomain> query,
+		CancellationToken cancellationToken)
+	{
+		var entities = new List<TDataEventDomain>();
+		await foreach (TDataEventDomain entity in repository.QueryAsync(query, cancellationToken).ConfigureAwait(false))
+		{
+			entities.Add(entity);
+		}
+
+		return entities;
+	}
+
+	/// <summary>The events unit of work.</summary>
+	internal IDataUnitOfWork UnitOfWork => _unitOfWork;
+
+	/// <summary>The store's clock.</summary>
+	internal TimeProvider Clock => _clock;
+
+	/// <summary>The converter of the domain rows.</summary>
+	internal IEventConverter<TDataEventDomain, IDomainEvent> DomainConverter => _domainConverter;
+
+	/// <summary>
+	/// Runs <paramref name="work"/> with the store of a fresh scope (or this store without a scope factory). The scope's
+	/// store is resolved as this one was; a decorated or custom store falls back to a store over the events unit of work
+	/// (AddXEventUnitOfWork), then the default one.
+	/// </summary>
+	internal async Task<T> InScopeAsync<T>(
+		Func<EventStore<TDataEventDomain, TDataEventSnapshot>, CancellationToken, Task<T>> work,
 		CancellationToken cancellationToken)
 	{
 		if (_scopeFactory is null)
 		{
-			return await ToListAsync(_domainRepository, query, cancellationToken).ConfigureAwait(false);
+			return await work(this, cancellationToken).ConfigureAwait(false);
 		}
 
 		AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
 		await using (scope.ConfigureAwait(false))
 		{
-			IDataRepository<TDataEventDomain> repository =
-				scope.ServiceProvider.GetService<IEventStore>() is EventStore<TDataEventDomain, TDataEventSnapshot> store
-					? store._domainRepository
-					: (scope.ServiceProvider.GetKeyedService<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork)
-						?? scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>()).GetRepository<TDataEventDomain>();
-			return await ToListAsync(repository, query, cancellationToken).ConfigureAwait(false);
+			EventStore<TDataEventDomain, TDataEventSnapshot> store =
+				scope.ServiceProvider.GetService<IEventStore>() as EventStore<TDataEventDomain, TDataEventSnapshot>
+				?? new EventStore<TDataEventDomain, TDataEventSnapshot>(
+					scope.ServiceProvider.GetKeyedService<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork)
+						?? scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>(),
+					_converterProvider,
+					scopeFactory: null,
+					logger: null,
+					_clock);
+			return await work(store, cancellationToken).ConfigureAwait(false);
 		}
+	}
 
-		static async Task<List<TDataEventDomain>> ToListAsync(
-			IDataRepository<TDataEventDomain> repository,
-			IDataQuery<TDataEventDomain, TDataEventDomain> query,
-			CancellationToken cancellationToken)
+	/// <summary>The position of the last committed event; <see cref="EventPosition.Start"/> on an empty store.</summary>
+	internal async Task<EventPosition> ReadHeadAsync(CancellationToken cancellationToken)
+	{
+		IEventStoreDialect sql = IEventStoreDialect.For(_unitOfWork.ConnectionScope.Dialect);
+		await foreach (EventPosition head in _domainRepository
+			.QueryRawAsync(sql.Head(Table), static (DbDataReader reader) => new EventPosition(reader.GetInt64(0), reader.GetInt64(1)), parameters: null, cancellationToken)
+			.ConfigureAwait(false))
 		{
-			var entities = new List<TDataEventDomain>();
-			await foreach (TDataEventDomain entity in repository.QueryAsync(query, cancellationToken).ConfigureAwait(false))
-			{
-				entities.Add(entity);
-			}
-
-			return entities;
+			return head;
 		}
+
+		return EventPosition.Start;
 	}
 
 	private async Task<long> GetStreamVersionCoreAsync(Guid streamId, bool includeDeleted, CancellationToken cancellationToken) =>

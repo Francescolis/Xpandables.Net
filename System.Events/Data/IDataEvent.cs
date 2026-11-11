@@ -49,7 +49,7 @@ public interface IDataEvent
 	/// Gets the creation date of the underlying instance.  
 	/// </summary>  
 	/// <remarks>The stores set it to the time of the insert, from their <see cref="TimeProvider"/>, replacing the value a
-	/// converter returns: the all-streams commit lag needs the insert time.</remarks>
+	/// converter returns.</remarks>
 	DateTime CreatedOn { get; set; }
 
 	/// <summary>  

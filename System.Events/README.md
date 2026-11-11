@@ -382,17 +382,39 @@ so run it outside a SNAPSHOT transaction. `EventPosition` serializes with System
 (`EventPositionJsonConverter`). MySQL and Oracle have no global read (`NotSupportedException`). Rows of the domain table are never updated
 except by a delete: an update would give a SQL Server row a new `rowversion`.
 
-**Subscriptions.** Subscriptions poll, 100 events at a time; a `PollingInterval` of zero or less polls every millisecond. Each poll runs in its own DI scope and unit of work (when
-the store was resolved from DI), so a subscription outlives the scope that created it. A failing poll or callback is
-logged (Warning) and retried after a backoff (the polling interval doubled per failure, capped at 30 s); the position
-only advances past a delivered event, so a failing callback sees the same event again. Only disposal, or the
-cancellation token given to `SubscribeToStream`, ends a subscription.
+**Subscriptions.** Subscriptions poll, 100 events at a time (an all-streams subscription: `SubscriptionOptions.BatchSize`); a `PollingInterval` of zero or less polls every millisecond. Each poll runs in its own DI scope and unit of work (when
+the store was resolved from DI), so a subscription outlives the scope that created it. A failing poll is logged
+(Warning) and retried after a backoff (the polling interval doubled per failure, capped at 30 s). A stream
+subscription's position only advances past a delivered event, so a failing callback sees the same event again; an
+all-streams subscription follows its poison policy (below). Only disposal, or the cancellation token given at
+subscription, ends a subscription. A stream subscription keeps its position in memory: it starts again at `FromVersion`.
 
-`SubscribeToAllStreams(new SubscribeToAllStreamsRequest { FromPosition, OnEvent, PollingInterval, CommitLag })`
-delivers events of every stream in global order, each only `CommitLag` (default 5 s) after it was stored: global
-positions are assigned at insert time, so without the lag a transaction that commits after a later one's would be
-skipped. A transaction slower than the lag can still be skipped; `CommitLag = TimeSpan.Zero` turns it off. The lag is measured
-with the registered `TimeProvider`, the clock that stamps `CreatedOn`.
+`SubscribeToAllStreams` delivers the events of every stream in commit order (see **Global order**) to a **named,
+durable** subscription:
+
+```csharp
+await using IAsyncDisposable subscription = store.SubscribeToAllStreams(new SubscribeToAllStreamsRequest
+{
+    Name = "order-projection",
+    StartFrom = SubscriptionStartFrom.Beginning,          // used when no checkpoint exists (or End)
+    Options = new SubscriptionOptions { OnError = SubscriptionErrorPolicy.Retry(10) },
+    OnEvent = async (envelope, ct) => await project.ApplyAsync(envelope.Event, envelope.Position, ct),
+}, ct);
+```
+
+- **Checkpoint.** The `EventSubscriptions` row of the name holds the position of the last delivered event, saved after
+  each batch (`SubscriptionOptions.BatchSize`, 100) in a statement of its own: a restart continues after it, and a batch
+  interrupted by a crash is delivered again (at least once — make the callback idempotent).
+- **One instance per name.** An instance delivers only while it holds the row's lease (`LeaseDuration`, 30 s), taken and
+  renewed on **database time** at every poll and, inside a long batch, with the checkpoint once half the lease has
+  elapsed (a batch stops when its lease is lost); another instance with the same name waits, and takes over when the lease
+  is released (disposal) or expires.
+- **Poison events.** A failing delivery is retried after a backoff; after `MaxAttempts`, `Retry` stops the subscription
+  (`EventSubscriptionStatus.Faulted`, with its error) until `IEventSubscriptionStore.ResumeAsync(name)`, and
+  `SkipToDeadLetter` writes the event's id, position and error to `EventSubscriptionDeadLetters` and goes on.
+- **Administration.** `IEventSubscriptionStore` (registered by `AddXEventStore()`) lists the subscriptions with their
+  position, status, owner, lease, failures and last error, moves a checkpoint (`ResetPositionAsync`, taken at the next
+  poll; a batch in flight does not overwrite it) and resumes a faulted one. Names starting with `$` are reserved.
 
 ### Snapshots
 
@@ -819,8 +841,8 @@ once the failed events' retries are due). A run that throws also counts. Retries
 - **Options.** Both the scheduler and the host read the options monitor: a configuration change applies from the next
   run.
 - **Clock.** A registered `TimeProvider` drives leases, retry times, timeouts, the breaker, the polling timer and the
-  backoff wait. The stores stamp `CreatedOn`, `UpdatedOn` and `DeletedOn` with it too, so the all-streams commit lag
-  compares rows with the clock that wrote them. Times read back are UTC, whatever kind the provider returns.
+  backoff wait. The stores stamp `CreatedOn`, `UpdatedOn` and `DeletedOn` with it too. Times read back are UTC, whatever
+  kind the provider returns.
 
 ### Health check
 
@@ -1007,7 +1029,7 @@ constraints.
 | Namespace | Types |
 |-----------|-------|
 | `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameAliasAttribute`, `EventTypeInfo`, `EventTypeRegistry`, `UnknownEventTypeException`, `EventSerializer`, `SerializedEvent`, `IEventUpcaster`, `EventUpcastException`, `EventStatus`, `IEventPublisher`, `IEventPublisherExtensions`, `IEventSubscriber`, `IEventConsumer<T>`, `EventPublisherSubscriber`, `CompositeEventPublisher`, `EventBusPublisher`, `EventRegistryMode`, `IEventConsumerRegistry`, `StaticEventConsumerRegistry`, `DynamicEventConsumerRegistry`, `CompositeEventConsumerRegistry`, `IEventConsumerWrapper`, `EventConsumerWrapper<T>`, `HostedScheduler`, `EventStoreServiceKeys` |
-| `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `IEventSourcingExtensions`, `IDomainEventEnricher`, `DefaultDomainEventEnricher`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `EventPosition`, `EventPositionJsonConverter`, `ReadStreamRequest`, `ReadAllStreamsRequest`, `SubscribeToStreamRequest`, `SubscribeToAllStreamsRequest`, `DeleteStreamRequest`, `TruncateStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `DomainEventMetaDataJsonStringConverter` |
+| `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `IEventSourcingExtensions`, `IDomainEventEnricher`, `DefaultDomainEventEnricher`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `EventPosition`, `EventPositionJsonConverter`, `ReadStreamRequest`, `ReadAllStreamsRequest`, `SubscribeToStreamRequest`, `SubscribeToAllStreamsRequest`, `SubscriptionStartFrom`, `SubscriptionOptions`, `SubscriptionErrorPolicy`, `EventEnvelope`, `IEventSubscriptionStore`, `EventSubscriptionInfo`, `EventSubscriptionStatus`, `DeleteStreamRequest`, `TruncateStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `DomainEventMetaDataJsonStringConverter` |
 | `System.Events.Domain` | `IAggregate`, `Aggregate`, `IAggregateFactory`, `IAggregateFactory<T>`, `CreateArgs`, `IAggregateStore`, `IAggregateStore<T>`, `AggregateStore<TAggregate>`, `AggregateStateContext<TState>`, `SnapshotOptions` |
 | `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IIntegrationEvent<T>`, `IntegrationEvent`, `IntegrationEvent<T>`, `IIntegrationEventEnricher`, `IntegrationEventEnricher`, `IEventBus`, `IOutboxStore`, `OutboxClaim`, `CompletedOutboxEvent`, `FailedOutboxEvent`, `IInboxStore`, `IInboxConsumer`, `InboxReceiveResult`, `CompletedInboxEvent`, `FailedInboxEvent`, `InboxOptions`, `InboxEventConsumerBehavior<TEvent, TConsumer>`, `InboxEventDeferredException`, `IPendingIntegrationEvents`, `PendingIntegrationEvents`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `EventSchedulerTrigger`, `SchedulerOptions`, `SchedulerBackoff`, `SchedulerHealthCheck` |
 | `System.Events.Integration` | `Scheduler` |

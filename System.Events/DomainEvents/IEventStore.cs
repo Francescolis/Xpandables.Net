@@ -107,23 +107,22 @@ public interface IEventStore
 	/// </summary>
 	/// <remarks>The subscription remains active until the returned <see cref="IAsyncDisposable"/> is disposed
 	/// or the cancellation token is triggered. Multiple concurrent subscriptions to the same stream are supported
-	/// unless otherwise specified by the implementation.</remarks>
+	/// unless otherwise specified by the implementation. Its position is kept in memory (see
+	/// <see cref="SubscribeToStreamRequest"/>).</remarks>
 	/// <param name="request">The subscription request specifying the stream to subscribe to and any additional options. Cannot be null.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the subscription operation.</param>
 	/// <returns>An object that implements <see cref="IAsyncDisposable"/>. Disposing this object will terminate the subscription.</returns>
 	IAsyncDisposable SubscribeToStream(SubscribeToStreamRequest request, CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Subscribes to all available streams and delivers events to the caller as they are received.
+	/// Subscribes, under a name, to the events of every stream in commit order (see <see cref="ReadAllStreamsAsync"/>).
 	/// </summary>
-	/// <remarks>The returned subscription remains active until disposed or until the cancellation token is
-	/// triggered. Events are delivered asynchronously as they arrive. Thread safety and event processing guarantees
-	/// depend on the implementation of the subscription.</remarks>
-	/// <param name="request">The subscription request specifying options for filtering, starting position, and event handling behavior.
-	/// Cannot be null.</param>
-	/// <param name="cancellationToken">A cancellation token that can be used to cancel the subscription operation.</param>
-	/// <returns>An <see cref="IAsyncDisposable"/> that can be disposed to terminate the subscription and release associated
-	/// resources.</returns>
+	/// <remarks>The checkpoint is durable and saved after each batch (at-least-once delivery); one instance per name
+	/// delivers, the holder of a lease taken on database time; a failing event follows
+	/// <see cref="SubscriptionOptions.OnError"/>. See <see cref="SubscribeToAllStreamsRequest"/>.</remarks>
+	/// <param name="request">The name, the start position, the options and the callback.</param>
+	/// <param name="cancellationToken">Ends the subscription.</param>
+	/// <returns>The subscription: disposing it ends it and releases its lease.</returns>
 	IAsyncDisposable SubscribeToAllStreams(SubscribeToAllStreamsRequest request, CancellationToken cancellationToken = default);
 
 	/// <summary>
