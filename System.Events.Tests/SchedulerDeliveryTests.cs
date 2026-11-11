@@ -516,7 +516,10 @@ public sealed class SchedulerDeliveryTests
 	public async Task UnreadableEvent_ThroughTheRealReceiver_IsParkedNamingIt_AndNeverProcessed()
 	{
 		using var database = new SqliteEventsDatabase();
-		await using ServiceProvider provider = database.CreateProvider(configure: services => services.AddXIntegrationEventReceiver());
+		// The store reads the parking limit from the container, the scheduler from its monitor: the same 1 on both sides.
+		await using ServiceProvider provider = database.CreateProvider(configure: services => services
+			.AddXIntegrationEventReceiver()
+			.Configure<SchedulerOptions>(options => options.MaxSchedulerRetries = 1));
 		var shipped = new SqliteShipped { Reference = "unreadable" };
 		await using (AsyncServiceScope seed = provider.CreateAsyncScope())
 		{
