@@ -82,6 +82,22 @@ public sealed class EventConsumerRegistrationGeneratorTests
 		Assert.DoesNotContain("AddXEventConsumer<global::Shop.Paid", run.Output);
 	}
 
+	[Fact] // a consumer of the integration event contract itself goes through the inbox too
+	public void ConsumerOfIIntegrationEvent_GoesThroughTheInbox()
+	{
+		GeneratorRun run = Run(Shapes + """
+
+			public sealed class Forwarder : IEventConsumer<IIntegrationEvent>
+			{
+				public Task ConsumeAsync(IIntegrationEvent @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""", "Shop.Orders");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("AddXIntegrationEventConsumer<global::System.Events.IntegrationEvents.IIntegrationEvent, global::Shop.Forwarder>(services)", run.Output);
+		Assert.DoesNotContain("AddXEventConsumer<global::System.Events.IntegrationEvents.IIntegrationEvent", run.Output);
+	}
+
 	[Fact]
 	public void OpenConsumer_IsClosedOverTheMatchingEvents()
 	{

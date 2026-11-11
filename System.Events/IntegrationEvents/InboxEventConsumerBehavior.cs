@@ -15,6 +15,8 @@
  *
 ********************************************************************************/
 using System.Data;
+using System.Security.Cryptography;
+using System.Text;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -25,7 +27,10 @@ namespace System.Events.IntegrationEvents;
 /// Decorates integration event handlers with inbox idempotency checks.
 /// </summary>
 /// <typeparam name="TEvent">Integration event type.</typeparam>
-/// <typeparam name="TEventConsumer">The consumer type; its inbox name is <see cref="IInboxConsumer.Consumer"/> when it implements <see cref="IInboxConsumer"/> (a blank one falls back), else its full type name.</typeparam>
+/// <typeparam name="TEventConsumer">The consumer type. Its inbox name is <see cref="IInboxConsumer.Consumer"/> when it
+/// implements <see cref="IInboxConsumer"/> (a blank one falls back), else <c>"{TEventConsumer} -&gt; {TEvent}"</c>, both
+/// written by <see cref="Type.ToString"/> (no assembly qualification); a default name longer than 500 characters keeps its
+/// first 435, a <c>#</c> and the lowercase hex SHA-256 of the whole name.</typeparam>
 /// <remarks>An event already processed by the consumer returns without running it. An event another receiver is
 /// processing, one that failed and waits for its retry, and one suspended after <see cref="InboxOptions.MaxAttempts"/>
 /// throw <see cref="InboxEventDeferredException"/>: the message must not be acknowledged.
@@ -41,6 +46,13 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 	where TEvent : class, IIntegrationEvent
 	where TEventConsumer : class, IEventConsumer<TEvent>
 {
+	// The inbox's Consumer column (DataEventInbox.Consumer, VARCHAR(500) in the scripts).
+	private const int MaxConsumerLength = 500;
+
+	// The consumer and its contract without assembly qualification (Type.ToString() writes no Version=): the same across
+	// deployments, and one name per contract, so a consumer of an event and of its base type runs for both.
+	private static readonly string DefaultConsumer = Fit($"{typeof(TEventConsumer)} -> {typeof(TEvent)}");
+
 	private readonly TEventConsumer _inner = inner ?? throw new ArgumentNullException(nameof(inner));
 	private readonly IInboxStore _inbox = inbox ?? throw new ArgumentNullException(nameof(inbox));
 	private readonly ILogger<InboxEventConsumerBehavior<TEvent, TEventConsumer>> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -52,7 +64,7 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 
 		string consumer = _inner is IInboxConsumer { Consumer: { } name } && !string.IsNullOrWhiteSpace(name)
 			? name
-			: _inner.GetType().FullName ?? _inner.GetType().Name;
+			: DefaultConsumer;
 
 		if (unitOfWork is null)
 		{
@@ -180,6 +192,18 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 		{
 			LogInboxCompleteError(_logger, exception, @event.EventId, consumer);
 		}
+	}
+
+	// A name longer than the column keeps a readable prefix and the SHA-256 of the whole name: stable, and distinct.
+	private static string Fit(string name)
+	{
+		if (name.Length <= MaxConsumerLength)
+		{
+			return name;
+		}
+
+		string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(name)));
+		return string.Concat(name.AsSpan(0, MaxConsumerLength - hash.Length - 1), "#", hash);
 	}
 
 	private Task<InboxReceiveResult> ReceiveAsync(TEvent @event, string consumer, CancellationToken cancellationToken) =>

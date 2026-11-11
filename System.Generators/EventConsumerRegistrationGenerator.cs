@@ -174,7 +174,9 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 		EquatableArray<ConsumedEvent> events = consumed
 			.Select(contract => new ConsumedEvent(
 				contract.TypeArguments[0].ToDisplayString(NameFormat),
-				integrationContract is not null && Symbols.Implements(contract.TypeArguments[0], integrationContract),
+				integrationContract is not null
+					&& (SymbolEqualityComparer.Default.Equals(contract.TypeArguments[0], integrationContract)
+						|| Symbols.Implements(contract.TypeArguments[0], integrationContract)),
 				Usage.SuppressedIds(contract.TypeArguments[0])))
 			.ToEquatableArray();
 

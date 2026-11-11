@@ -468,13 +468,29 @@ public static class IEventExtensions
 	/// every consumer of an assembly. A consumer type is registered once for an event, so that it runs once: a
 	/// registration without a factory adds nothing when the consumer is already registered, and one with a factory
 	/// replaces the consumer's earlier registration — generated or not, in whatever order — so the factory is used. A
-	/// factory typed as an abstract class or an interface cannot name its consumer: it is always added. A consumer of an integration event registered here runs without the inbox, so a redelivery runs it again: register it with <see cref="AddXIntegrationEventConsumer{TEvent, TEventConsumer}"/> (the generated registration does).
+	/// factory typed as an abstract class or an interface cannot name its consumer: it is always added.
+	/// <para>A consumer of an integration event registered with
+	/// <see cref="AddXIntegrationEventConsumer{TEvent, TEventConsumer}"/> too (the generated registration does), before or
+	/// after this call, keeps that registration: it runs once, through the inbox, and the factory builds the consumer the
+	/// inbox behavior wraps. Registered here alone, it runs without the inbox, so a redelivery runs it again.</para>
 	/// </remarks>
 	public static IServiceCollection AddXEventConsumer<TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventConsumer>(this IServiceCollection services, Func<IServiceProvider, TEventConsumer>? factory)
 		where TEvent : class, IEvent
 		where TEventConsumer : class, IEventConsumer<TEvent>
 	{
 		ArgumentNullException.ThrowIfNull(services);
+
+		// Registered through the inbox already: this call joins that registration, its factory builds the wrapped consumer.
+		if (HasInboxRegistration<TEvent, TEventConsumer>(services))
+		{
+			if (factory is not null)
+			{
+				services.RemoveAll<TEventConsumer>();
+				services.AddTransient(factory);
+			}
+
+			return services;
+		}
 
 		// The same consumer registered twice would run twice. A factory's own type (Func<IServiceProvider, TEventConsumer>)
 		// names its consumer, which TryAddEnumerable compares like a type registration.
@@ -517,8 +533,10 @@ public static class IEventExtensions
 	/// Registers <typeparamref name="TEventConsumer"/> as a consumer of the integration event <typeparamref name="TEvent"/>,
 	/// wrapped in <see cref="InboxEventConsumerBehavior{TEvent, TEventConsumer}"/>: each event is handled once per consumer
 	/// through the <see cref="IInboxStore"/>, so a redelivery runs only the consumers that have not completed it. The inbox
-	/// name is <see cref="IInboxConsumer.Consumer"/> when the consumer implements it, else its full type name. Also registers
-	/// the <see cref="IIntegrationEventReceiver"/> (Native AOT safe).
+	/// name is <see cref="IInboxConsumer.Consumer"/> when the consumer implements it, else
+	/// <c>"{TEventConsumer} -&gt; {TEvent}"</c> without assembly qualification (see
+	/// <see cref="InboxEventConsumerBehavior{TEvent, TEventConsumer}"/>). Also registers the
+	/// <see cref="IIntegrationEventReceiver"/> (Native AOT safe).
 	/// </summary>
 	/// <typeparam name="TEvent">The integration event type.</typeparam>
 	/// <typeparam name="TEventConsumer">The consumer type.</typeparam>
@@ -526,12 +544,37 @@ public static class IEventExtensions
 	/// <param name="factory">Builds the consumer the behavior wraps; it replaces an earlier registration of the consumer
 	/// (the generated one, say). Without it, the container builds the consumer unless it is registered already.</param>
 	/// <returns>The service collection for chaining.</returns>
+	/// <remarks>A registration of the same consumer through <see cref="AddXEventConsumer{TEvent, TEventConsumer}"/>, before
+	/// or after this call, joins this one: the consumer runs once, through the inbox, and that registration's factory builds
+	/// it unless this call has its own.</remarks>
 	public static IServiceCollection AddXIntegrationEventConsumer<TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventConsumer>(this IServiceCollection services,
 		Func<IServiceProvider, TEventConsumer>? factory = null)
 		where TEvent : class, IIntegrationEvent
 		where TEventConsumer : class, IEventConsumer<TEvent>
 	{
 		ArgumentNullException.ThrowIfNull(services);
+
+		// A direct registration of the consumer made before (AddXEventConsumer) would run it a second time, outside the
+		// inbox: it is removed, and its factory, the latest one, builds the wrapped consumer.
+		for (int index = services.Count - 1; index >= 0; index--)
+		{
+			ServiceDescriptor existing = services[index];
+			if (existing.ServiceType != typeof(IEventConsumer<TEvent>) || existing.IsKeyedService)
+			{
+				continue;
+			}
+
+			if (existing.ImplementationFactory?.GetType() == typeof(Func<IServiceProvider, TEventConsumer>))
+			{
+				factory ??= (Func<IServiceProvider, TEventConsumer>)existing.ImplementationFactory;
+				services.RemoveAt(index);
+			}
+			else if (existing.ImplementationType == typeof(TEventConsumer))
+			{
+				services.RemoveAt(index);
+			}
+		}
+
 		if (factory is null)
 		{
 			services.TryAddTransient<TEventConsumer>();
@@ -545,6 +588,26 @@ public static class IEventExtensions
 		services.XTryAddEnumerable(ServiceDescriptor.Transient<IEventConsumer<TEvent>, InboxEventConsumerBehavior<TEvent, TEventConsumer>>());
 		services.AddXIntegrationEventReceiver();
 		return services.AddXEventConsumerWrapper<TEvent>();
+	}
+
+	// Whether AddXIntegrationEventConsumer<TEvent, TEventConsumer> registered the consumer: an InboxEventConsumerBehavior
+	// over it, recognised from its generic definition (TEvent is not known to be an integration event here).
+	private static bool HasInboxRegistration<TEvent, TEventConsumer>(IServiceCollection services)
+		where TEvent : class, IEvent
+	{
+		foreach (ServiceDescriptor descriptor in services)
+		{
+			if (descriptor.ServiceType == typeof(IEventConsumer<TEvent>)
+				&& !descriptor.IsKeyedService
+				&& descriptor.ImplementationType is { IsGenericType: true } implementation
+				&& implementation.GetGenericTypeDefinition() == typeof(InboxEventConsumerBehavior<,>)
+				&& implementation.GenericTypeArguments[1] == typeof(TEventConsumer))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/// <summary>

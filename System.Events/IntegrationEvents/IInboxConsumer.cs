@@ -21,9 +21,11 @@ namespace System.Events.IntegrationEvents;
 /// </summary>
 /// <remarks>
 /// Optional on a consumer of an integration event: every such consumer runs through the inbox
-/// (<see cref="InboxEventConsumerBehavior{TEvent, TEventConsumer}"/>), under its full type name unless it implements this
-/// interface. <see cref="Consumer"/> is part of the inbox idempotency key: a stable name keeps the consumer's inbox rows
-/// when the class is renamed; a blank value falls back to the full type name.
+/// (<see cref="InboxEventConsumerBehavior{TEvent, TEventConsumer}"/>), under a name made of its type and the event type it
+/// consumes unless it implements this interface. <see cref="Consumer"/> is part of the inbox idempotency key: a stable name
+/// keeps the consumer's inbox rows when the class is renamed; a blank value falls back to the default name. The name is
+/// the same for every event type the class consumes: one event delivered to two of its contracts (an event and its base
+/// type) runs the first only, so give such a class no <see cref="IInboxConsumer"/>, or split it.
 /// </remarks>
 public interface IInboxConsumer
 {

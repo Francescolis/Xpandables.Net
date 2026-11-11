@@ -824,7 +824,7 @@ services.Configure<InboxOptions>(options => { options.MaxAttempts = 5; options.L
 ```csharp
 public sealed class OrderSubmittedHandler : IEventConsumer<OrderSubmittedIntegrationEvent>, IInboxConsumer
 {
-    public string Consumer => "OrderHandler";   // optional: the inbox name; without IInboxConsumer, the full type name
+    public string Consumer => "OrderHandler";   // optional: the inbox name; without IInboxConsumer, see below
     public Task ConsumeAsync(OrderSubmittedIntegrationEvent @event, CancellationToken ct) => Task.CompletedTask;
 }
 
@@ -833,11 +833,21 @@ services.AddXIntegrationEventConsumer<OrderSubmittedIntegrationEvent, OrderSubmi
 
 Every consumer of an integration event runs through the inbox: the generated `AddX{Assembly}EventConsumers()` registers
 each one with `AddXIntegrationEventConsumer`, which wraps it in `InboxEventConsumerBehavior` and registers the
-`IIntegrationEventReceiver`; register an `IInboxStore` (`AddXInboxStore()`). The inbox name is `IInboxConsumer.Consumer`
-when the consumer implements it (a blank one falls back), else the consumer's full type name: renaming the class changes
-its inbox rows, so give a consumer a stable `Consumer` when events may be redelivered across a deployment. A redelivered
-event runs only the consumers that have not completed it. A consumer of an integration event registered by hand with
-`AddXEventConsumer` runs without the inbox.
+`IIntegrationEventReceiver`; register an `IInboxStore` (`AddXInboxStore()`). A redelivered event runs only the consumers
+that have not completed it.
+
+The inbox name is `IInboxConsumer.Consumer` when the consumer implements it (a blank one falls back), else
+`"{consumer type} -> {event type}"`, both written by `Type.ToString()` (``Shop.Audit`1[Shop.Paid] -> Shop.Paid``): no
+assembly qualification, so the name does not change with the assembly version, and one name per event type, so a
+consumer of an event and of its base type or interface runs for both. A default name longer than the `Consumer` column
+(500) keeps its first 435 characters, a `#` and the lowercase hex SHA-256 of the whole name. Renaming the class, its
+namespace or the event changes the default name and so its inbox rows: give a consumer a stable `Consumer` when events
+may be redelivered across such a deployment. An explicit `Consumer` is the same for every event type the class consumes,
+so one event delivered to two of its contracts runs the first only: give such a class no `IInboxConsumer`.
+
+`AddXEventConsumer` for a consumer registered with `AddXIntegrationEventConsumer` too, before or after it, joins that
+registration: the consumer runs once, through the inbox, and the factory builds the consumer the behavior wraps. A
+consumer of an integration event registered with `AddXEventConsumer` alone runs without the inbox.
 
 The behavior receives the event with the inbox's lease, runs the consumer on `ACCEPTED` and completes it, or records the
 failure (with `CancellationToken.None`, so a cancellation is recorded too) and rethrows. It returns for a `DUPLICATE`
@@ -1061,7 +1071,7 @@ All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtension
 | `AddXEventPublisher<T>(lifetime)` | Your `IEventPublisher`, replacing any |
 | `AddXEventSubscriber()` / `<T>(lifetime)` | `IEventSubscriber`: the `EventPublisherSubscriber` singleton with its consumer registry, or yours (replacing any) |
 | `AddXEventConsumer<TEvent, TConsumer>(factory)` | One consumer (transient) and its wrapper |
-| `AddXIntegrationEventConsumer<TEvent, TConsumer>(factory)` | One consumer of an integration event wrapped in `InboxEventConsumerBehavior`, and the receiver; a factory replaces the consumer's registration (`AddXEventConsumer` with a factory refuses an `IInboxConsumer`) |
+| `AddXIntegrationEventConsumer<TEvent, TConsumer>(factory)` | One consumer of an integration event wrapped in `InboxEventConsumerBehavior`, and the receiver; a factory replaces the consumer's registration; `AddXEventConsumer` of the same consumer, before or after, joins it |
 | `AddXEventConsumerWrapper<TEvent>()` | The `EventConsumerWrapper<TEvent>` the static registry dispatches through |
 | `AddX{Assembly}EventConsumers()` (generated) | Every consumer of the assembly, closed |
 | `AddXEventBus<TEventBus>()` | `IEventBus` (singleton, replacing any): the relay publishes the integration events to it |

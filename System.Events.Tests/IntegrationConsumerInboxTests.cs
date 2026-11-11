@@ -17,8 +17,14 @@
 using System.Collections.Concurrent;
 using System.Events.IntegrationEvents;
 using System.Events.Tests.Support;
+using System.Security.Cryptography;
+using System.Text;
 
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+
+// A consumer whose name is longer than the inbox's Consumer column (500).
+using LongConsumer = System.Events.Tests.GenericShippedConsumer<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<System.Events.Tests.Pad<int>>>>>>>>>>>>>>>>>>>>>;
 
 namespace System.Events.Tests;
 
@@ -60,7 +66,155 @@ public sealed class IntegrationConsumerInboxTests : IDisposable
 		Assert.Equal(typeof(InboxEventConsumerBehavior<SqliteShipped, FlakyShippedConsumer>), consumer.ImplementationType);
 		Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(IIntegrationEventReceiver));
 	}
+
+	[Theory] // a hand registration of the same consumer joins the inbox registration, in either order; a factory builds the wrapped consumer
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public async Task AHandRegistration_JoinsTheInboxRegistration(bool handFirst, bool factory)
+	{
+		var runs = new ConsumerRuns();
+		await using ServiceProvider provider = _database.CreateProvider(configure: services =>
+		{
+			services.AddSingleton(runs).AddLogging().AddXEventPublisher();
+			if (handFirst)
+			{
+				RegisterByHand(services, factory);
+			}
+
+			services.AddXIntegrationEventConsumer<SqliteShipped, SourcedShippedConsumer>();
+			if (!handFirst)
+			{
+				RegisterByHand(services, factory);
+			}
+		});
+
+		await provider.GetRequiredService<IIntegrationEventReceiver>().ReceiveAsync(TestEnvelopes.Serialized(new SqliteShipped { Reference = "hand" }));
+
+		Assert.Equal(1, runs.Of(factory ? "factory" : "container"));
+		Assert.Equal(0, runs.Of(factory ? "container" : "factory"));
+		Assert.Single(await InboxConsumersAsync());   // it ran through the inbox
+	}
+
+	[Fact] // the default inbox name is per contract: a consumer of an event and of its interface runs both
+	public async Task AConsumerOfTwoContracts_RunsBoth()
+	{
+		var runs = new ConsumerRuns();
+		await using ServiceProvider provider = _database.CreateProvider(configure: services => services
+			.AddSingleton(runs)
+			.AddLogging()
+			.AddXEventPublisher()
+			.AddXIntegrationEventConsumer<SqliteShipped, TwoContractsConsumer>()
+			.AddXIntegrationEventConsumer<IIntegrationEvent, TwoContractsConsumer>());
+
+		await provider.GetRequiredService<IIntegrationEventReceiver>().ReceiveAsync(TestEnvelopes.Serialized(new SqliteShipped { Reference = "both" }));
+
+		Assert.Equal(1, runs.Of("shipped"));
+		Assert.Equal(1, runs.Of("integration"));
+		Assert.Equal(2, (await InboxConsumersAsync()).Count);
+	}
+
+	[Fact] // the default inbox name has no assembly qualification: it does not change with the assembly version
+	public async Task AGenericConsumer_DefaultName_IsAssemblyNeutral()
+	{
+		string name = Assert.Single(await ConsumeOnceAsync<GenericShippedConsumer<SqliteShipped>>());
+
+		Assert.Equal("System.Events.Tests.GenericShippedConsumer`1[System.Events.Tests.SqliteShipped] -> System.Events.Tests.SqliteShipped", name);
+		Assert.DoesNotContain("Version=", name, StringComparison.Ordinal);
+	}
+
+	[Fact] // a default name longer than the Consumer column keeps a readable prefix and the SHA-256 of the whole name
+	public async Task ALongDefaultName_IsShortenedStably_AndFitsTheColumn()
+	{
+		string full = $"{typeof(LongConsumer)} -> {typeof(SqliteShipped)}";
+		string expected = full[..435] + "#" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(full)));
+
+		string name = Assert.Single(await ConsumeOnceAsync<LongConsumer>());
+
+		Assert.True(full.Length > 500, $"the test name is {full.Length} characters long");
+		Assert.Equal(expected, name);
+		Assert.Equal(500, name.Length);
+	}
+
+	private static void RegisterByHand(IServiceCollection services, bool factory) =>
+		services.AddXEventConsumer<SqliteShipped, SourcedShippedConsumer>(factory
+			? provider => new SourcedShippedConsumer(provider.GetRequiredService<ConsumerRuns>()) { Source = "factory" }
+			: null);
+
+	// Delivers one event twice to TConsumer alone; the second delivery is a duplicate under the same name (a stable name).
+	private async Task<List<string>> ConsumeOnceAsync<TConsumer>()
+		where TConsumer : class, IEventConsumer<SqliteShipped>
+	{
+		var runs = new ConsumerRuns();
+		await using ServiceProvider provider = _database.CreateProvider(configure: services => services
+			.AddSingleton(runs)
+			.AddLogging()
+			.AddXEventPublisher()
+			.AddXIntegrationEventConsumer<SqliteShipped, TConsumer>());
+		IIntegrationEventReceiver receiver = provider.GetRequiredService<IIntegrationEventReceiver>();
+		IntegrationEventEnvelope envelope = TestEnvelopes.Serialized(new SqliteShipped { Reference = "named" });
+
+		await receiver.ReceiveAsync(envelope);
+		await receiver.ReceiveAsync(envelope);
+
+		Assert.Equal(1, runs.Of("generic"));
+		return await InboxConsumersAsync();
+	}
+
+	private async Task<List<string>> InboxConsumersAsync()
+	{
+		await using SqliteConnection connection = _database.OpenEventDatabase();
+		await using SqliteCommand select = connection.CreateCommand();
+		select.CommandText = """SELECT "Consumer" FROM "EventInbox" """;
+		List<string> consumers = [];
+		await using SqliteDataReader reader = await select.ExecuteReaderAsync();
+		while (await reader.ReadAsync())
+		{
+			consumers.Add(reader.GetString(0));
+		}
+
+		return consumers;
+	}
 }
+
+public sealed class SourcedShippedConsumer(ConsumerRuns runs) : IEventConsumer<SqliteShipped>
+{
+	public string Source { get; init; } = "container";
+
+	public Task ConsumeAsync(SqliteShipped @event, CancellationToken cancellationToken = default)
+	{
+		runs.Add(Source);
+		return Task.CompletedTask;
+	}
+}
+
+public sealed class TwoContractsConsumer(ConsumerRuns runs) : IEventConsumer<SqliteShipped>, IEventConsumer<IIntegrationEvent>
+{
+	public Task ConsumeAsync(SqliteShipped @event, CancellationToken cancellationToken = default)
+	{
+		runs.Add("shipped");
+		return Task.CompletedTask;
+	}
+
+	public Task ConsumeAsync(IIntegrationEvent @event, CancellationToken cancellationToken = default)
+	{
+		runs.Add("integration");
+		return Task.CompletedTask;
+	}
+}
+
+[ExcludeFromRegistration] // its type parameter is not the event: the generator cannot close it (XEC002)
+public sealed class GenericShippedConsumer<TPad>(ConsumerRuns runs) : IEventConsumer<SqliteShipped>
+{
+	public Task ConsumeAsync(SqliteShipped @event, CancellationToken cancellationToken = default)
+	{
+		runs.Add("generic");
+		return Task.CompletedTask;
+	}
+}
+
+public sealed class Pad<T>;
 
 public sealed class ConsumerRuns
 {
