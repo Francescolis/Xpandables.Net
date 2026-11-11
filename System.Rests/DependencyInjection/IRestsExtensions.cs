@@ -70,6 +70,26 @@ public static class IRestsExtensions
 		return builder;
 	}
 
+	// Every REST client sends the caller's correlation context (RestCorrelationHandler), read from the registered
+	// accessor or, without one, from the ambient scope. Added first, it is outside the resilience handler and the token
+	// handler: the headers are set once on the request, which every attempt re-sends. Once per client name: registering
+	// the same name again would stack a second handler.
+	private static IHttpClientBuilder WithCorrelation(IHttpClientBuilder builder)
+	{
+		if (builder.Services.Any(descriptor => descriptor.ServiceType == typeof(RestCorrelationRegistered)
+			&& Equals(descriptor.ServiceKey, builder.Name)))
+		{
+			return builder;
+		}
+
+		builder.Services.AddKeyedSingleton(builder.Name, new RestCorrelationRegistered());
+		return builder.AddHttpMessageHandler(provider => new RestCorrelationHandler(
+			provider.GetService<ICorrelationContextAccessor>() ?? new AsyncLocalCorrelationContextAccessor()));
+	}
+
+	// Marks the clients that have the correlation handler.
+	private sealed class RestCorrelationRegistered;
+
 	// Marks the clients that have the resilience handler: a second call would nest a pipeline in the first.
 	private sealed class RestResilienceRegistered;
 
@@ -89,6 +109,8 @@ public static class IRestsExtensions
 			RestClientOptions options = named
 				? context.ServiceProvider.GetRequiredService<Options.IOptionsMonitor<RestClientOptions>>().Get(name)
 				: RestClientOptions.From(context.ServiceProvider.GetService<Options.IOptions<RestClientOptions>>());
+
+			TimeProvider clock = context.ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
 
 			// Polly validates the options of each strategy as it is added, with DataAnnotations. RangeAttribute converts
 			// its TimeSpan bounds on first use, and that conversion is not thread-safe: two pipelines built at once can
@@ -115,35 +137,46 @@ public static class IRestsExtensions
 						// ShouldRetryAfterHeader: it honours the server's Retry-After itself (capped at MaxDelay). Jitter
 						// applies to the computed back-off only, never to a delay the server asked for.
 						DelayGenerator = args => ValueTask.FromResult(
-							RetryAfter(args.Outcome.Result, retry.MaxDelay)
-							?? (retry.JitterFactor > 0
-								? ApplyJitter(ComputeBaseDelay(retry, args.AttemptNumber), retry.JitterFactor, retry.MaxDelay)
-								: (TimeSpan?)null)),
+							RequestedDelay(args.Outcome.Result, clock) is { } requested
+								? requested > retry.MaxDelay ? retry.MaxDelay : requested
+								: retry.JitterFactor > 0
+									? ApplyJitter(ComputeBaseDelay(retry, args.AttemptNumber), retry.JitterFactor, retry.MaxDelay)
+									: (TimeSpan?)null),
 
 						BackoffType = retry.UseExponentialBackoff
 							? DelayBackoffType.Exponential
 							: DelayBackoffType.Constant,
 						ShouldHandle = args =>
 						{
-							// Only methods the options allow — by default the idempotent ones. Retrying a POST
-							// or a PATCH after a timeout or a 503 can apply it twice.
-							if (args.Context.GetRequestMessage() is { } requestMessage
-								&& !retry.RetryableMethods.Contains(requestMessage.Method.Method, StringComparer.OrdinalIgnoreCase))
+							// Only methods the options allow — by default the idempotent ones — or a request carrying
+							// the idempotency key, and only a body that can be sent again. Retrying a POST or a PATCH
+							// without a key after a timeout or a 503 can apply it twice; a stream read once fails every
+							// later attempt.
+							HttpRequestMessage? requestMessage = args.Context.GetRequestMessage();
+							if (requestMessage is not null
+								&& !IsRetried(requestMessage, retry))
 							{
 								return ValueTask.FromResult(false);
 							}
 
-							if (args.Outcome.Result is not null)
+							if (args.Outcome.Result is { } response)
 							{
-								int statusCode = (int)args.Outcome.Result.StatusCode;
-								bool shouldRetry = retry.RetryableStatusCodes.Contains(statusCode);
-								return ValueTask.FromResult(shouldRetry);
+								// A server asking to wait past the client's budget is answered at once: its 429 or 503,
+								// with the Retry-After, is returned rather than a 408 after waiting in vain.
+								return ValueTask.FromResult(
+									retry.RetryableStatusCodes.Contains((int)response.StatusCode)
+									&& !(RequestedDelay(response, clock) is { } wait
+										&& requestMessage is not null
+										&& requestMessage.Options.TryGetValue(RestMessageOptions.Deadline, out DateTimeOffset deadline)
+										&& clock.GetUtcNow() + wait > deadline));
 							}
 
-							// Cancellation is a decision, not a transient fault: a cancelled request is never
-							// re-issued.
+							// Cancellation is a decision, not a transient fault, and an open circuit is left alone
+							// until it closes: neither is re-issued.
 							return ValueTask.FromResult(
-								args.Outcome.Exception is not null and not OperationCanceledException);
+								args.Outcome.Exception is not null
+									and not OperationCanceledException
+									and not Polly.CircuitBreaker.BrokenCircuitException);
 						}
 					});
 				}
@@ -160,12 +193,13 @@ public static class IRestsExtensions
 					});
 				}
 
-				// Per-attempt timeout, shorter than the client's overall budget, which the RestClient enforces with its own
-				// linked CancellationTokenSource (options.Timeout). The derived value (AttemptTimeout) shares that budget
-				// between the attempts a retry may make, so it applies only to a method that is retried; a method that is
-				// never retried (a POST, a PATCH) has one attempt, which keeps the whole budget unless PerAttemptTimeout sets
-				// one. Without a retry and without a PerAttemptTimeout no timeout strategy is added: a second timer for the
-				// client's own limit would limit nothing.
+				// Per-attempt timeout, shorter than the client's overall budget, which the RestClient enforces with its
+				// own linked CancellationTokenSource (options.Timeout). The derived value (AttemptTimeout) shares that
+				// budget between the attempts a retry may make, so it applies only to a request that will be retried
+				// (IsRetried: its body can be sent again, and its method is idempotent or it carries the idempotency
+				// key). Any other request has one attempt, which keeps the whole budget unless PerAttemptTimeout sets
+				// one. Without a retry and without a PerAttemptTimeout no timeout strategy is added: a second timer for
+				// the client's own limit would limit nothing.
 				TimeSpan? explicitAttempt = options.PerAttemptTimeout is { } perAttempt && perAttempt > TimeSpan.Zero ? perAttempt : null;
 				if (options.Retry is not null || explicitAttempt is not null)
 				{
@@ -177,7 +211,7 @@ public static class IRestsExtensions
 						{
 							bool retried = retryOptions is not null
 								&& args.Context.GetRequestMessage() is { } message
-								&& retryOptions.RetryableMethods.Contains(message.Method.Method, StringComparer.OrdinalIgnoreCase);
+								&& IsRetried(message, retryOptions);
 
 							// InfiniteTimeSpan: Polly applies no timeout to this execution.
 							return ValueTask.FromResult(retried ? attemptTimeout : explicitAttempt ?? System.Threading.Timeout.InfiniteTimeSpan);
@@ -190,21 +224,23 @@ public static class IRestsExtensions
 		return builder;
 	}
 
-	/// <summary>The delay the server asked for with Retry-After (a delta, or a date from now), capped at
-	/// <paramref name="maxDelay"/>; null when it asked for none.</summary>
-	private static TimeSpan? RetryAfter(HttpResponseMessage? response, TimeSpan maxDelay)
-	{
-		TimeSpan? wait = response?.Headers.RetryAfter switch
+	/// <summary>Whether the retry policy may send <paramref name="message"/> again: its body can be sent again, and its
+	/// method is one of <see cref="RestRetryOptions.RetryableMethods"/> or it carries the configured idempotency
+	/// key.</summary>
+	private static bool IsRetried(HttpRequestMessage message, RestRetryOptions retry) =>
+		RestReplay.IsReplayable(message)
+		&& (retry.RetryableMethods.Contains(message.Method.Method, StringComparer.OrdinalIgnoreCase)
+			|| (retry.IdempotencyKeyHeader is { Length: > 0 } header && message.Headers.NonValidated.Contains(header)));
+
+	/// <summary>The delay the server asked for with Retry-After (a delta, or a date from now), never negative; null
+	/// when it asked for none.</summary>
+	private static TimeSpan? RequestedDelay(HttpResponseMessage? response, TimeProvider clock) =>
+		response?.Headers.RetryAfter switch
 		{
-			{ Delta: { } delta } => delta,
-			{ Date: { } date } => date - DateTimeOffset.UtcNow,
+			{ Delta: { } delta } => TimeSpan.FromTicks(Math.Max(0, delta.Ticks)),
+			{ Date: { } date } => TimeSpan.FromTicks(Math.Max(0, (date - clock.GetUtcNow()).Ticks)),
 			_ => null
 		};
-
-		return wait is { } value
-			? TimeSpan.FromTicks(Math.Clamp(value.Ticks, 0, maxDelay.Ticks))
-			: null;
-	}
 
 	/// <summary>
 	/// Computes the un-jittered delay for a retry attempt.
@@ -444,7 +480,7 @@ public static class IRestsExtensions
 		this IServiceCollection services,
 		Action<IServiceProvider, HttpClient> configureClient)
 		where TRestClient : class, IRestClient =>
-		services.AddXRestDefaults().AddHttpClient<IRestClient, TRestClient>(configureClient);
+		WithCorrelation(services.AddXRestDefaults().AddHttpClient<IRestClient, TRestClient>(configureClient));
 
 	/// <summary>
 	/// Adds a named REST client of the specified type to the dependency injection container and configures the
@@ -465,7 +501,7 @@ public static class IRestsExtensions
 		string name,
 		Action<IServiceProvider, HttpClient> configureClient)
 		where TRestClient : class, IRestClient =>
-		AddNamedClient<IRestClient, TRestClient>(services.AddXRestDefaults().AddHttpClient(name, configureClient));
+		AddNamedClient<IRestClient, TRestClient>(WithCorrelation(services.AddXRestDefaults().AddHttpClient(name, configureClient)));
 
 	/// <summary>
 	/// Adds a typed REST client with a custom service type to the dependency injection container and configures the
@@ -488,7 +524,7 @@ public static class IRestsExtensions
 		Action<IServiceProvider, HttpClient> configureClient)
 		where TRestClientService : class, IRestClient
 		where TRestClient : class, TRestClientService =>
-		services.AddXRestDefaults().AddHttpClient<TRestClientService, TRestClient>(configureClient);
+		WithCorrelation(services.AddXRestDefaults().AddHttpClient<TRestClientService, TRestClient>(configureClient));
 
 	/// <summary>
 	/// Adds a named and typed REST client with a custom service type to the dependency injection container and
@@ -513,7 +549,7 @@ public static class IRestsExtensions
 		Action<IServiceProvider, HttpClient> configureClient)
 		where TRestClientService : class, IRestClient
 		where TRestClient : class, TRestClientService =>
-		AddNamedClient<TRestClientService, TRestClient>(services.AddXRestDefaults().AddHttpClient(name, configureClient));
+		AddNamedClient<TRestClientService, TRestClient>(WithCorrelation(services.AddXRestDefaults().AddHttpClient(name, configureClient)));
 
 	/// <summary>
 	/// Adds and configures an XRest HTTP client for dependency injection using the specified client configuration
@@ -560,13 +596,16 @@ public static class IRestsExtensions
 	/// <remarks>
 	/// This method registers <see cref="RestClient"/> as <see cref="IRestClient"/>, as
 	/// <see cref="AddXRestClient(IServiceCollection, Action{IServiceProvider, HttpClient})"/> does, and adds the
-	/// <c>RestClientResilience</c> handler built from the configured <see cref="RestClientOptions"/> when the pipeline is
-	/// first created: a retry when <see cref="RestClientOptions.Retry"/> is set, a circuit breaker when
-	/// <see cref="RestClientOptions.CircuitBreaker"/> is set, and, when a retry or <see cref="RestClientOptions.PerAttemptTimeout"/> is set, a timeout per attempt:
-	/// <see cref="RestClientOptions.AttemptTimeout"/> per attempt of a method in <see cref="RestRetryOptions.RetryableMethods"/>,
-	/// <see cref="RestClientOptions.PerAttemptTimeout"/> (when set) for any other method.
-	/// The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.
-	/// The request and response composers are not registered.</remarks>
+	/// <c>RestClientResilience</c> handler built from the configured <see cref="RestClientOptions"/> when the pipeline
+	/// is first created: a retry when <see cref="RestClientOptions.Retry"/> is set, a circuit breaker when
+	/// <see cref="RestClientOptions.CircuitBreaker"/> is set, and, when a retry or
+	/// <see cref="RestClientOptions.PerAttemptTimeout"/> is set, a timeout per attempt:
+	/// <see cref="RestClientOptions.AttemptTimeout"/> per attempt of a request the retry policy may send again (its
+	/// body can be sent again, and its method is in <see cref="RestRetryOptions.RetryableMethods"/> or it carries
+	/// <see cref="RestRetryOptions.IdempotencyKeyHeader"/>), <see cref="RestClientOptions.PerAttemptTimeout"/> (when
+	/// set) for any other request, which otherwise keeps the whole <see cref="RestClientOptions.Timeout"/>. The
+	/// attribute provider and the request and response factories are registered when absent; a custom one, registered
+	/// before or after, is kept. The request and response composers are not registered.</remarks>
 	/// <param name="configureClient">A delegate that configures the underlying <see cref="HttpClient"/> instance.</param>
 	/// <returns>An <see cref="IHttpClientBuilder"/> that can be used to further configure the HTTP client.</returns>
 	public static IHttpClientBuilder AddXRestClientWithResilience(
@@ -579,14 +618,19 @@ public static class IRestsExtensions
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>
-	/// This method registers <see cref="RestClient"/> as <see cref="IRestClient"/> with a named <see cref="HttpClient"/>, keyed by <paramref name="name"/> only: resolve it with <c>GetRequiredKeyedService&lt;IRestClient&gt;(name)</c> or <c>[FromKeyedServices(name)]</c>,
-	/// and adds the <c>RestClientResilience</c> handler built from the configured <see cref="RestClientOptions"/> when the
-	/// pipeline is first created: a retry when <see cref="RestClientOptions.Retry"/> is set, a circuit breaker when
-	/// <see cref="RestClientOptions.CircuitBreaker"/> is set, and, when a retry or <see cref="RestClientOptions.PerAttemptTimeout"/> is set, a timeout per attempt:
-	/// <see cref="RestClientOptions.AttemptTimeout"/> per attempt of a method in <see cref="RestRetryOptions.RetryableMethods"/>,
-	/// <see cref="RestClientOptions.PerAttemptTimeout"/> (when set) for any other method.
-	/// The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.
-	/// The request and response composers are not registered.</remarks>
+	/// This method registers <see cref="RestClient"/> as <see cref="IRestClient"/> with a named
+	/// <see cref="HttpClient"/>, keyed by <paramref name="name"/> only: resolve it with
+	/// <c>GetRequiredKeyedService&lt;IRestClient&gt;(name)</c> or <c>[FromKeyedServices(name)]</c>, and adds the
+	/// <c>RestClientResilience</c> handler built from the configured <see cref="RestClientOptions"/> when the pipeline
+	/// is first created: a retry when <see cref="RestClientOptions.Retry"/> is set, a circuit breaker when
+	/// <see cref="RestClientOptions.CircuitBreaker"/> is set, and, when a retry or
+	/// <see cref="RestClientOptions.PerAttemptTimeout"/> is set, a timeout per attempt:
+	/// <see cref="RestClientOptions.AttemptTimeout"/> per attempt of a request the retry policy may send again (its
+	/// body can be sent again, and its method is in <see cref="RestRetryOptions.RetryableMethods"/> or it carries
+	/// <see cref="RestRetryOptions.IdempotencyKeyHeader"/>), <see cref="RestClientOptions.PerAttemptTimeout"/> (when
+	/// set) for any other request, which otherwise keeps the whole <see cref="RestClientOptions.Timeout"/>. The
+	/// attribute provider and the request and response factories are registered when absent; a custom one, registered
+	/// before or after, is kept. The request and response composers are not registered.</remarks>
 	/// <param name="name">The logical name of the <see cref="HttpClient"/> to configure.</param>
 	/// <param name="configureClient">A delegate that configures the underlying <see cref="HttpClient"/> instance.</param>
 	/// <returns>An <see cref="IHttpClientBuilder"/> that can be used to further configure the HTTP client.</returns>
@@ -603,13 +647,18 @@ public static class IRestsExtensions
 	/// <remarks>
 	/// This method registers <typeparamref name="TRestClient"/> as <typeparamref name="TRestClientService"/>, a typed
 	/// <see cref="HttpClient"/> client, and adds the <c>RestClientResilience</c> handler built from the configured
-	/// <see cref="RestClientOptions"/> when the pipeline is first created: a retry when <see cref="RestClientOptions.Retry"/>
-	/// is set, a circuit breaker when <see cref="RestClientOptions.CircuitBreaker"/> is set, and, when a retry or <see cref="RestClientOptions.PerAttemptTimeout"/> is set, a timeout per attempt:
-	/// <see cref="RestClientOptions.AttemptTimeout"/> per attempt of a method in <see cref="RestRetryOptions.RetryableMethods"/>,
-	/// <see cref="RestClientOptions.PerAttemptTimeout"/> (when set) for any other method.
-	/// It also registers the attribute provider and the request and response factories when absent; a custom one, registered before or after, is kept.
-	/// The request and response composers are not registered: call <see cref="AddXRestRequestComposers(IServiceCollection)"/>
-	/// and <see cref="AddXRestResponseComposers(IServiceCollection)"/>.</remarks>
+	/// <see cref="RestClientOptions"/> when the pipeline is first created: a retry when
+	/// <see cref="RestClientOptions.Retry"/> is set, a circuit breaker when
+	/// <see cref="RestClientOptions.CircuitBreaker"/> is set, and, when a retry or
+	/// <see cref="RestClientOptions.PerAttemptTimeout"/> is set, a timeout per attempt:
+	/// <see cref="RestClientOptions.AttemptTimeout"/> per attempt of a request the retry policy may send again (its
+	/// body can be sent again, and its method is in <see cref="RestRetryOptions.RetryableMethods"/> or it carries
+	/// <see cref="RestRetryOptions.IdempotencyKeyHeader"/>), <see cref="RestClientOptions.PerAttemptTimeout"/> (when
+	/// set) for any other request, which otherwise keeps the whole <see cref="RestClientOptions.Timeout"/>. It also
+	/// registers the attribute provider and the request and response factories when absent; a custom one, registered
+	/// before or after, is kept. The request and response composers are not registered: call
+	/// <see cref="AddXRestRequestComposers(IServiceCollection)"/> and
+	/// <see cref="AddXRestResponseComposers(IServiceCollection)"/>.</remarks>
 	/// <typeparam name="TRestClientService">The service type to register the REST client as. Must implement <see cref="IRestClient"/>.</typeparam>
 	/// <typeparam name="TRestClient">The implementation type of the REST client. Must implement <typeparamref name="TRestClientService"/> and have a
 	/// public constructor.</typeparam>
@@ -631,15 +680,21 @@ public static class IRestsExtensions
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>
-	/// This method registers <typeparamref name="TRestClient"/> as <typeparamref name="TRestClientService"/>, keyed by <paramref name="name"/> only (resolve it with <c>GetRequiredKeyedService&lt;TRestClientService&gt;(name)</c> or <c>[FromKeyedServices(name)]</c>), with a named
-	/// <see cref="HttpClient"/>, and adds the <c>RestClientResilience</c> handler built from the configured
-	/// <see cref="RestClientOptions"/> when the pipeline is first created: a retry when <see cref="RestClientOptions.Retry"/>
-	/// is set, a circuit breaker when <see cref="RestClientOptions.CircuitBreaker"/> is set, and, when a retry or <see cref="RestClientOptions.PerAttemptTimeout"/> is set, a timeout per attempt:
-	/// <see cref="RestClientOptions.AttemptTimeout"/> per attempt of a method in <see cref="RestRetryOptions.RetryableMethods"/>,
-	/// <see cref="RestClientOptions.PerAttemptTimeout"/> (when set) for any other method.
-	/// It also registers the attribute provider and the request and response factories when absent; a custom one, registered before or after, is kept.
-	/// The request and response composers are not registered: call <see cref="AddXRestRequestComposers(IServiceCollection)"/>
-	/// and <see cref="AddXRestResponseComposers(IServiceCollection)"/>.</remarks>
+	/// This method registers <typeparamref name="TRestClient"/> as <typeparamref name="TRestClientService"/>, keyed by
+	/// <paramref name="name"/> only (resolve it with <c>GetRequiredKeyedService&lt;TRestClientService&gt;(name)</c> or
+	/// <c>[FromKeyedServices(name)]</c>), with a named <see cref="HttpClient"/>, and adds the
+	/// <c>RestClientResilience</c> handler built from the configured <see cref="RestClientOptions"/> when the pipeline
+	/// is first created: a retry when <see cref="RestClientOptions.Retry"/> is set, a circuit breaker when
+	/// <see cref="RestClientOptions.CircuitBreaker"/> is set, and, when a retry or
+	/// <see cref="RestClientOptions.PerAttemptTimeout"/> is set, a timeout per attempt:
+	/// <see cref="RestClientOptions.AttemptTimeout"/> per attempt of a request the retry policy may send again (its
+	/// body can be sent again, and its method is in <see cref="RestRetryOptions.RetryableMethods"/> or it carries
+	/// <see cref="RestRetryOptions.IdempotencyKeyHeader"/>), <see cref="RestClientOptions.PerAttemptTimeout"/> (when
+	/// set) for any other request, which otherwise keeps the whole <see cref="RestClientOptions.Timeout"/>. It also
+	/// registers the attribute provider and the request and response factories when absent; a custom one, registered
+	/// before or after, is kept. The request and response composers are not registered: call
+	/// <see cref="AddXRestRequestComposers(IServiceCollection)"/> and
+	/// <see cref="AddXRestResponseComposers(IServiceCollection)"/>.</remarks>
 	/// <typeparam name="TRestClientService">The service type to register the REST client as. Must implement <see cref="IRestClient"/>.</typeparam>
 	/// <typeparam name="TRestClient">The implementation type of the REST client. Must implement <typeparamref name="TRestClientService"/> and have a
 	/// public constructor.</typeparam>
@@ -656,6 +711,45 @@ public static class IRestsExtensions
 		where TRestClient : class, TRestClientService =>
 		ConfigureResilience(
 			services.AddXRestClient<TRestClientService, TRestClient>(name, configureClient), named: true);
+
+	/// <summary>
+	/// Sends the token of <typeparamref name="TProvider"/> with the secured requests of this REST client
+	/// (<see cref="RestAttribute.IsSecured"/>) that carry no <c>Authorization</c> header of their own.
+	/// </summary>
+	/// <remarks>The provider is a singleton keyed by the client's name (a second call replaces it): it is called from
+	/// the client's message handler, outside the caller's scope. The client keeps the token until 30 seconds before its
+	/// <see cref="RestToken.ExpiresOn"/> and asks the provider for one token at a time. A <c>401</c> to a secured
+	/// request drops the token. When the body can be sent again, the client asks for a new one
+	/// (<see cref="RestTokenContext.ForceRefresh"/>) and sends the request once more; a body that cannot be sent again
+	/// gets the <c>401</c>, and the next request asks for a new token. Call it after
+	/// <c>AddXRestClientWithResilience</c>: each attempt then carries the current token. A request whose message
+	/// carries an <c>Authorization</c> header when it is sent (an interceptor's, or the client's
+	/// <see cref="HttpClient.DefaultRequestHeaders"/>) keeps it. Without a token provider, a secured request goes out
+	/// without a header of its own.</remarks>
+	/// <typeparam name="TProvider">The token provider.</typeparam>
+	/// <param name="builder">The builder of the REST client.</param>
+	/// <returns>The builder.</returns>
+	public static IHttpClientBuilder AddXRestTokenProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TProvider>(
+		this IHttpClientBuilder builder)
+		where TProvider : class, IRestTokenProvider
+	{
+		ArgumentNullException.ThrowIfNull(builder);
+		string name = builder.Name;
+		builder.Services.RemoveAllKeyed<IRestTokenProvider>(name);
+		builder.Services.AddKeyedSingleton<IRestTokenProvider, TProvider>(name);
+
+		// One cache and one handler per client, whatever the number of calls.
+		if (builder.Services.Any(descriptor => descriptor.ServiceType == typeof(RestTokenCache) && Equals(descriptor.ServiceKey, name)))
+		{
+			return builder;
+		}
+
+		builder.Services.AddKeyedSingleton(name, (provider, _) => new RestTokenCache(
+			name,
+			provider.GetRequiredKeyedService<IRestTokenProvider>(name),
+			provider.GetService<TimeProvider>() ?? TimeProvider.System));
+		return builder.AddHttpMessageHandler(provider => new RestAuthorizationHandler(provider.GetRequiredKeyedService<RestTokenCache>(name)));
+	}
 
 	/// <summary>
 	/// Registers the default set of REST request composer implementations with the dependency injection container.

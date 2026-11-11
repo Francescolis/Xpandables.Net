@@ -23,7 +23,7 @@ public sealed class RestApiShapeTests
 
 	[Fact]
 	public void LogLevel_IsTheLoggingLogLevel() =>
-		Assert.Equal(typeof(LogLevel), typeof(RestClientOptions).GetProperty(nameof(RestClientOptions.LogLevel))!.PropertyType);
+		Assert.Equal(typeof(LogLevel), typeof(RestLoggingOptions).GetProperty(nameof(RestLoggingOptions.LogLevel))!.PropertyType);
 
 	[Fact]
 	public void BuilderTakesAPath() =>

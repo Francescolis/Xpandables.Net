@@ -361,10 +361,11 @@ RestResponse<Product> typedResponse = response.ToRestResponseValidated<Product>(
 
 ### REST Client Resilience
 
-Xpandables.Rests retries only when `AddXRestClientWithResilience` is used with `RestClientOptions.Retry` set, and then
-only the idempotent methods by default (`RestRetryOptions.RetryableMethods`: GET, HEAD, OPTIONS, TRACE, PUT, DELETE):
-a POST or PATCH retried after a timeout could be applied twice. Request and response bodies are logged only when
-`LogRequestBody` / `LogResponseBody` are set, truncated to `MaxLoggedBodyLength`.
+Xpandables.Rests retries only when `AddXRestClientWithResilience` is used with `RestClientOptions.Retry` set, and
+then only the idempotent methods by default (`RestRetryOptions.RetryableMethods`: GET, HEAD, OPTIONS, TRACE, PUT,
+DELETE): a POST or PATCH retried after a timeout could be applied twice. Request and response bodies are logged
+only when `Logging.LogRequestBody` / `Logging.LogResponseBody` are set, truncated to `Logging.MaxLoggedBodyLength`;
+the request URI is logged without its query string unless `Logging.LogQueryString` is set.
 
 ## See Also
 

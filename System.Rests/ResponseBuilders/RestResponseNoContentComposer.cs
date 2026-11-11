@@ -39,6 +39,6 @@ public sealed class RestResponseNoContentComposer : IRestResponseComposer
 		RestResponseContext context, CancellationToken cancellationToken = default)
 	{
 		RestResponses.EnsureCanCompose(this, context);
-		return new(RestResponses.Create(context.Message, Result.Success(context.Message.StatusCode)));
+		return new(RestResponses.Create(context, Result.Success(context.Message.StatusCode)));
 	}
 }

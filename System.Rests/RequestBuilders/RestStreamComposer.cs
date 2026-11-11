@@ -14,12 +14,15 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Diagnostics.CodeAnalysis;
+
 using static System.Rests.RestSettings;
 
 namespace System.Rests.RequestBuilders;
 
 /// <summary>
-/// Composes the body of an <see cref="IRestStream"/> request (<see cref="BodyFormat.Stream"/>) from its stream content.
+/// Composes the body of an <see cref="IRestStream"/> request (<see cref="BodyFormat.Stream"/>) from its stream, and
+/// records whether it can be sent again.
 /// </summary>
 public sealed class RestStreamComposer : IRestRequestComposer
 {
@@ -36,6 +39,8 @@ public sealed class RestStreamComposer : IRestRequestComposer
     }
 
     /// <inheritdoc/>
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "Ownership of the content passes to the HttpRequestMessage, which disposes it with the message.")]
     public ValueTask ComposeAsync(RestRequestContext context, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -43,7 +48,12 @@ public sealed class RestStreamComposer : IRestRequestComposer
 
         RestComposition.EnsureCanCompose(this, context);
 
-        StreamContent streamContent = ((IRestStream)context.Request).GetStreamContent();
+        Stream stream = ((IRestStream)context.Request).GetStream();
+        var streamContent = new StreamContent(stream);
+        if (stream.CanSeek)
+        {
+            context.Message.Options.Set(RestMessageOptions.SeekableBody, streamContent);
+        }
 
         RestComposition.SetBody(context, streamContent);
         return ValueTask.CompletedTask;

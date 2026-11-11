@@ -128,41 +128,6 @@ public sealed partial class RestClientCorrectnessTests
 		public void Dispose() => Disposed = true;
 	}
 
-	[Fact] // explicit credentials win: an authorization handler is not asked to fill a header that is already filled
-	public async Task ExplicitAuthorization_IsNotFlaggedForTheAuthorizationHandler()
-	{
-		HttpRequestMessage? sent = null;
-		IRestClient client = RestClientBehaviourTests.Client(new RestClientBehaviourTests.StubHandler((request, _) =>
-		{
-			sent = request;
-			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
-		}));
-
-		using RestResponse _ = await client.SendAsync(
-			RestRequestBuilder.Create().Get("/x").RequiresAuthentication("Basic", "dXNlcjpwdw==").Build());
-
-		Assert.Equal("Basic dXNlcjpwdw==", sent!.Headers.Authorization!.ToString());
-		Assert.False(sent.Options.TryGetValue(new HttpRequestOptionsKey<bool?>(nameof(RestAttribute.IsSecured)), out bool? secured)
-			&& secured == true);
-	}
-
-	[Fact] // a secured request without credentials is flagged, with the scheme for the handler to complete
-	public async Task SecuredRequestWithoutCredentials_IsFlaggedForTheAuthorizationHandler()
-	{
-		HttpRequestMessage? sent = null;
-		IRestClient client = RestClientBehaviourTests.Client(new RestClientBehaviourTests.StubHandler((request, _) =>
-		{
-			sent = request;
-			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
-		}));
-
-		using RestResponse _ = await client.SendAsync(RestRequestBuilder.Create().Get("/x").RequiresAuthorization().Build());
-
-		Assert.True(sent!.Options.TryGetValue(new HttpRequestOptionsKey<bool?>(nameof(RestAttribute.IsSecured)), out bool? secured)
-			&& secured == true);
-		Assert.Equal("Bearer", sent.Headers.Authorization!.Scheme);
-	}
-
 	[Fact] // HttpClient.Timeout is a timeout of the whole send too: the same 408 and TimeoutException, not a 504
 	public async Task HttpClientTimeout_IsA408WithATimeoutException()
 	{
@@ -429,14 +394,14 @@ public sealed partial class RestClientCorrectnessTests
 			Assert.IsType<ObjectDisposedException>(response.Result.Exception);
 		});
 
-		Assert.False(thrown is RestConfigurationException, thrown?.Message);
+		Assert.Null(thrown);
 	}
 
 	private sealed class UnbuildableInterceptor : IRestRequestInterceptor
 	{
 		public UnbuildableInterceptor() => throw new InvalidOperationException("The interceptor cannot be built here.");
 
-		public ValueTask InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+		public ValueTask<RestResponse?> InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default) => default;
 	}
 
 	[Fact] // two bodies cannot both be sent: the string body replaced the patch without a word
@@ -459,9 +424,9 @@ public sealed partial class RestClientCorrectnessTests
 			new RestClientBehaviourTests.StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)),
 			configureServices: services => services.AddSingleton<IRestRequestComposer, FailingAfterBodyComposer>());
 
-		using RestResponse response = await SendAsync(provider, new UploadRequest(body));
+		// A composer that fails is a programming error: thrown, the message it was building disposed.
+		await Assert.ThrowsAsync<InvalidOperationException>(() => SendAsync(provider, new UploadRequest(body)));
 
-		Assert.False(response.Result.IsSuccess);
 		Assert.True(body.Disposed, "The request message holding the body was never disposed.");
 	}
 
@@ -554,7 +519,7 @@ public sealed partial class RestClientCorrectnessTests
 	[RestPost("/upload", BodyFormat = RestSettings.BodyFormat.Stream)]
 	public sealed partial class UploadRequest(Stream body) : IRestStream
 	{
-		public StreamContent GetStreamContent() => new(body);
+		public Stream GetStream() => body;
 	}
 
 	/// <summary>Runs after the body composer and fails, leaving a message that already holds the body.</summary>
@@ -570,11 +535,11 @@ public sealed partial class RestClientCorrectnessTests
 
 	public sealed class MarkingInterceptor : IRestRequestInterceptor
 	{
-		public ValueTask InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default)
+		public ValueTask<RestResponse?> InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default)
 		{
 			ArgumentNullException.ThrowIfNull(context);
 			context.Message.Headers.TryAddWithoutValidation("X-Marked", "1");
-			return ValueTask.CompletedTask;
+			return default;
 		}
 	}
 

@@ -70,7 +70,7 @@ public sealed partial record BytesItemsRequest : IRestRequest, IRestByteArray
 [RestPost("/items", BodyFormat = RestSettings.BodyFormat.Stream, ContentType = "application/octet-stream", IsSecured = false)]
 public sealed partial record StreamItemsRequest : IRestRequest, IRestStream
 {
-	public StreamContent GetStreamContent() => new(new MemoryStream(AttributePayloads.Bytes, writable: false));
+	public Stream GetStream() => new MemoryStream(AttributePayloads.Bytes, writable: false);
 }
 
 [RestPost("/items", BodyFormat = RestSettings.BodyFormat.FormUrlEncoded, ContentType = "application/x-www-form-urlencoded", IsSecured = false)]

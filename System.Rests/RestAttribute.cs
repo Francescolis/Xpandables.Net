@@ -15,7 +15,6 @@
  *
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
-using System.Net.Http.Headers;
 using System.Net.Mime;
 
 using static System.Rests.RestSettings;
@@ -28,10 +27,10 @@ namespace System.Rests;
 /// </summary>
 /// <remarks>Apply this attribute to a class or struct to define how it should be mapped to a RESTful endpoint.
 /// The attribute allows configuration of the request path, HTTP method, body format, content types, and
-/// security settings. When the IsSecured property is set to <see langword="true"/>, the request will include an
-/// authorization header using the specified scheme. This attribute is typically used in conjunction with a REST client
-/// or framework that interprets these settings to construct and send HTTP requests. Immutable: the generated builder
-/// returns one shared instance per request type.</remarks>
+/// security settings. When <see cref="IsSecured"/> is <see langword="true"/>, the client's
+/// <see cref="IRestTokenProvider"/> supplies the authorization header. This attribute is typically used in conjunction
+/// with a REST client or framework that interprets these settings to construct and send HTTP requests. Immutable: the
+/// generated builder returns one shared instance per request type.</remarks>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = true)]
 [SuppressMessage("Performance", "CA1813:Avoid unsealed attributes", Justification = "The base of RestGet/RestPost/... and of the attributes IRestAttributeBuilder implementations return; it cannot be sealed.")]
 public class RestAttribute : Attribute
@@ -73,23 +72,20 @@ public class RestAttribute : Attribute
 
     /// <summary>
     /// Gets the value indicating whether the request needs authorization.
-    /// The default value is <see langword="false" />. If <see langword="true" /> and the message
-    /// carries no credentials yet (no <c>Authorization</c> header, or one without a parameter),
-    /// the message is flagged as secured and given an <see cref="AuthenticationHeaderValue" />
-    /// with the <see cref="Scheme" /> value and no parameter; a derived implementation of
-    /// <see cref="RestAuthorizationHandler" /> is called for it to fill it in. Credentials set by the
-    /// request or an interceptor are sent as they are.
-    /// You need to configure the <see cref="IRestClient" />
-    /// registration with one of the extension methods like
-    /// <see langword="ConfigurePrimaryHttpMessageHandler{THandler}(IHttpClientBuilder)" />
-    /// Or you can use a custom implementation to
-    /// fill the authentication header value.
+    /// The default value is <see langword="false" /> (<see langword="true" /> for <see cref="RestPostAttribute"/>,
+    /// <see cref="RestPutAttribute"/>, <see cref="RestDeleteAttribute"/> and <see cref="RestPatchAttribute"/>).
     /// </summary>
+    /// <remarks>A secured request that carries no <c>Authorization</c> header of its own is flagged in its
+    /// <see cref="HttpRequestMessage.Options"/> with <see cref="Scheme"/>; the client's
+    /// <see cref="IRestTokenProvider"/> (registered with <c>AddXRestTokenProvider</c>) then writes the header. Without
+    /// a token provider the message goes out as it is, and the <see cref="HttpClient.DefaultRequestHeaders"/> apply.
+    /// Credentials the request carries (<see cref="IRestBasicAuthentication"/>, <c>RequiresAuthentication</c>, an
+    /// interceptor) are sent as given.</remarks>
     public bool IsSecured { get; init; }
 
     /// <summary>
-    /// Gets or sets the authorization scheme.
-    /// The default value is "Bearer".
+    /// Gets or sets the authorization scheme of a secured request, passed to the token provider
+    /// (<see cref="RestTokenContext.Scheme"/>). The default value is "Bearer".
     /// </summary>
     public string Scheme { get; init; } = "Bearer";
 }

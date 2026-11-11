@@ -38,7 +38,7 @@ public sealed class RestFailureComposerTests
 			await message.Content.LoadIntoBufferAsync();
 		}
 
-		var composer = new RestResponseFailureComposer(Options.Create(new RestClientOptions { MaxLoggedBodyLength = maxBodyLength }));
+		var composer = new RestResponseFailureComposer(Options.Create(new RestClientOptions { Logging = { MaxLoggedBodyLength = maxBodyLength } }));
 		return await composer.ComposeAsync(new RestResponseContext { Message = message, Request = new Plain() });
 	}
 

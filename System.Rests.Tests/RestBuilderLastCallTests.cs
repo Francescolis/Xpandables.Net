@@ -90,7 +90,6 @@ public sealed class RestBuilderLastCallTests
 			Attribute = new RestPatchAttribute("/items/7"),
 			Request = new NullValuesPatch(),
 			Message = new HttpRequestMessage(),
-			IsAborted = false,
 		};
 
 		await new RestPatchComposer(new TestJsonSerializerContext()).ComposeAsync(context);

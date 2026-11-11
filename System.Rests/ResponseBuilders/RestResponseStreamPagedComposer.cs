@@ -56,6 +56,6 @@ public sealed class RestResponseStreamPagedComposer(
 
 		object sequence = deserializer.DeserializeAsAsyncPagedEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken);
 
-		return new(RestResponses.Create(response, Result.Success(sequence, response.StatusCode)));
+		return new(RestResponses.Create(context, Result.Success(sequence, response.StatusCode)));
 	}
 }
