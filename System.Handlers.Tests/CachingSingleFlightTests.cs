@@ -151,6 +151,190 @@ public sealed class CachingSingleFlightTests : IDisposable
 		await Assert.ThrowsAsync<InvalidOperationException>(() => waiter);
 		Assert.Equal("up", await behavior.HandleAsync(new ScopedQuery("k", null), () => new ValueTask<string>("up")));
 	}
+
+	[Fact]
+	public async Task CancelledWaiter_LeavesTheRunToItsLeader()
+	{
+		var behavior = new CachingBehavior<ScopedQuery, string>(_cache);
+		var gate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+		using var waiterCancellation = new CancellationTokenSource();
+		int runs = 0;
+		RequestHandler<string> handler = () =>
+		{
+			Interlocked.Increment(ref runs);
+			return new ValueTask<string>(gate.Task);
+		};
+
+		Task<string> leader = behavior.HandleAsync(new ScopedQuery("k", null), handler).AsTask();
+		Task<string> waiter = behavior
+			.HandleAsync(new ScopedQuery("k", null), handler, waiterCancellation.Token)
+			.AsTask();
+		waiterCancellation.Cancel();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiter);
+		gate.SetResult("value");
+
+		Assert.Equal("value", await leader);
+		Assert.Equal("value", await behavior.HandleAsync(new ScopedQuery("k", null), handler));
+		Assert.Equal(1, runs);
+	}
+
+	[Fact]
+	public async Task RemovedRun_LeavesTheKeyToTheRunThatStartedAfterTheRemoval()
+	{
+		var behavior = new CachingBehavior<ScopedQuery, string>(_cache);
+		var staleGate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var freshGate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+		int runs = 0;
+		RequestHandler<string> Gated(TaskCompletionSource<string> gate) => () =>
+		{
+			Interlocked.Increment(ref runs);
+			return new ValueTask<string>(gate.Task);
+		};
+
+		Task<string> stale = behavior.HandleAsync(new ScopedQuery("k", null), Gated(staleGate)).AsTask();
+		_cache.Remove<ScopedQuery>("k");
+		Task<string> fresh = behavior.HandleAsync(new ScopedQuery("k", null), Gated(freshGate)).AsTask();
+		staleGate.SetResult("stale");
+		Assert.Equal("stale", await stale);
+		Task<string> joined = behavior.HandleAsync(new ScopedQuery("k", null), Gated(staleGate)).AsTask();
+		freshGate.SetResult("fresh");
+
+		Assert.Equal("fresh", await fresh);
+		Assert.Equal("fresh", await joined);
+		Assert.Equal("fresh", await behavior.HandleAsync(new ScopedQuery("k", null), Gated(staleGate)));
+		Assert.Equal(2, runs);
+	}
+
+	[Fact]
+	public async Task RemovedRun_CompletingAfterTheNewRun_KeepsTheNewEntry()
+	{
+		var behavior = new CachingBehavior<ScopedQuery, string>(_cache);
+		var staleGate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+		int runs = 0;
+
+		Task<string> stale = behavior
+			.HandleAsync(new ScopedQuery("k", null), () => new ValueTask<string>(staleGate.Task))
+			.AsTask();
+		_cache.Remove<ScopedQuery>("k");
+		string fresh = await behavior.HandleAsync(new ScopedQuery("k", null), () => new ValueTask<string>("fresh"));
+		staleGate.SetResult("stale");
+		Assert.Equal("stale", await stale);
+
+		string later = await behavior.HandleAsync(
+			new ScopedQuery("k", null),
+			() => new ValueTask<string>($"run {Interlocked.Increment(ref runs)}"));
+
+		Assert.Equal("fresh", fresh);
+		Assert.Equal("fresh", later);
+		Assert.Equal(0, runs);
+	}
+
+	[Fact]
+	public async Task HandlerCancellation_IsSharedWithTheWaiters_LikeAnyFailure()
+	{
+		var behavior = new CachingBehavior<ScopedQuery, string>(_cache);
+		var gate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+		int runs = 0;
+
+		Task<string> leader = behavior
+			.HandleAsync(new ScopedQuery("k", null), () =>
+			{
+				Interlocked.Increment(ref runs);
+				return new ValueTask<string>(gate.Task);
+			})
+			.AsTask();
+		Task<string> waiter = behavior
+			.HandleAsync(new ScopedQuery("k", null), () =>
+			{
+				Interlocked.Increment(ref runs);
+				return new ValueTask<string>("waiter");
+			})
+			.AsTask();
+		gate.SetException(new TaskCanceledException("timeout"));
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => leader);
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiter);
+		Assert.Equal(1, runs);
+	}
+
+	[Fact]
+	public async Task CancelledLeader_HandsTheRunToOneWaiter()
+	{
+		var behavior = new CachingBehavior<ScopedQuery, string>(_cache);
+		using var leaderCancellation = new CancellationTokenSource();
+		var never = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var gate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+		int runs = 0;
+		RequestHandler<string> handler = () =>
+		{
+			Interlocked.Increment(ref runs);
+			return new ValueTask<string>(gate.Task);
+		};
+
+		Task<string> leader = behavior.HandleAsync(
+			new ScopedQuery("k", null),
+			() =>
+			{
+				Interlocked.Increment(ref runs);
+				return new ValueTask<string>(never.Task.WaitAsync(leaderCancellation.Token));
+			},
+			leaderCancellation.Token).AsTask();
+		Task<string>[] waiters =
+		[
+			.. Enumerable.Range(0, 5).Select(_ => behavior.HandleAsync(new ScopedQuery("k", null), handler).AsTask())
+		];
+		leaderCancellation.Cancel();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => leader);
+		gate.SetResult("again");
+
+		Assert.All(await Task.WhenAll(waiters), result => Assert.Equal("again", result));
+		Assert.Equal(2, runs);
+	}
+
+	[Fact]
+	public async Task ConcurrentVoidMisses_RunTheHandlerOnce()
+	{
+		var behavior = new CachingBehavior<CachedCommand>(_cache);
+		var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		int runs = 0;
+		RequestHandler handler = () =>
+		{
+			Interlocked.Increment(ref runs);
+			return new ValueTask(gate.Task);
+		};
+
+		Task[] calls =
+		[
+			.. Enumerable.Range(0, 10).Select(_ => behavior.HandleAsync(new CachedCommand(), handler).AsTask())
+		];
+		gate.SetResult();
+		await Task.WhenAll(calls);
+
+		Assert.Equal(1, runs);
+	}
+
+	[Fact]
+	public async Task UncachedResponse_ReachesTheWaiters_AndIsNotCached()
+	{
+		var behavior = new CachingBehavior<NeverCachedQuery, string>(_cache);
+		var gate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+		int runs = 0;
+		RequestHandler<string> handler = () =>
+		{
+			Interlocked.Increment(ref runs);
+			return new ValueTask<string>(gate.Task);
+		};
+
+		Task<string> leader = behavior.HandleAsync(new NeverCachedQuery(), handler).AsTask();
+		Task<string> waiter = behavior.HandleAsync(new NeverCachedQuery(), handler).AsTask();
+		gate.SetResult("value");
+
+		Assert.Equal("value", await leader);
+		Assert.Equal("value", await waiter);
+		Assert.Equal(1, runs);
+		Assert.Equal("value", await behavior.HandleAsync(new NeverCachedQuery(), handler));
+		Assert.Equal(2, runs);
+	}
 }
 
 public sealed record ScopedQuery(string CacheKey, string? CacheScope) : IRequest<string>, ICacheableRequest;

@@ -265,7 +265,7 @@ public sealed record GetProductQuery(int ProductId) : IRequest<Product>, ICachea
 | `CacheKey` | — (required) | Identifies the result among the requests of the same type and `CacheScope`. |
 | `CacheScope` | `null` | The caller the response belongs to (a user or tenant id) when it depends on who asks; `null` when every caller gets the same response. |
 | `AbsoluteExpirationRelativeToNow` | 5 minutes | Lifetime of the entry. |
-| `ShouldCache(object? response)` | `true` except for a result that is not a success (2xx): a failure, or a redirect | Whether a response is stored; `null` is stored too. |
+| `ShouldCache(object? response)` | `true` except for a result that is not a success (2xx): a failure, or a redirect | Whether a response is stored; `null` is stored too. A response that is not cached is still returned to the concurrent misses that waited for its run. |
 
 - Entries live in `IMemoryCache` under the request type, `CacheScope` and `CacheKey`, so two request types or two
   scopes never share an entry. Each entry has a size of 1, so an `IMemoryCache` with a `SizeLimit` accepts it.

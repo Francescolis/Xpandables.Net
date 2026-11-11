@@ -50,6 +50,7 @@ public interface ICacheableRequest
 	/// <summary>
 	/// Returns whether <paramref name="response"/> is cached. By default every response is, including
 	/// <see langword="null"/>, except a <see cref="Result"/> that is not a success (2xx): a failure, or a redirect.
+	/// A response that is not cached is still returned to the concurrent misses that waited for its run.
 	/// </summary>
 	/// <param name="response">The response the handler returned.</param>
 	/// <returns><see langword="true"/> to cache the response; otherwise, <see langword="false"/>.</returns>
@@ -82,7 +83,9 @@ public interface IRequestCache
 public sealed class RequestCache(IMemoryCache cache) : IRequestCache
 {
 	private readonly IMemoryCache _cache = cache ?? throw new ArgumentNullException(nameof(cache));
-	private readonly ConcurrentDictionary<string, Task<object>> _runs = new(StringComparer.Ordinal);
+	// Each run in progress, by key. A run's completion source is also its lock: the run stores its entry only while it
+	// is registered, and a removal unregisters it under the same lock, so a removed run never writes the cache.
+	private readonly ConcurrentDictionary<string, TaskCompletionSource<object>> _runs = new(StringComparer.Ordinal);
 
 	/// <inheritdoc/>
 	public void Remove<TRequest>(string cacheKey, string? scope = null)
@@ -91,15 +94,21 @@ public sealed class RequestCache(IMemoryCache cache) : IRequestCache
 		ArgumentNullException.ThrowIfNull(cacheKey);
 		string key = CacheEntries.Key<TRequest>(scope, cacheKey);
 
-		// The run in progress is forgotten first: when it completes, it finds its run gone and drops what it cached.
-		_ = _runs.TryRemove(key, out _);
+		if (_runs.TryGetValue(key, out TaskCompletionSource<object>? running))
+		{
+			lock (running)
+			{
+				_ = _runs.TryRemove(new KeyValuePair<string, TaskCompletionSource<object>>(key, running));
+			}
+		}
+
 		_cache.Remove(key);
 	}
 
 	/// <summary>
 	/// Returns the entry cached under <paramref name="key"/>, or the one the single run of <paramref name="run"/> for
 	/// that key produces: a concurrent miss waits for the run in progress instead of starting its own, and runs it
-	/// itself when the run it waited for was cancelled.
+	/// itself when the caller of the run it waited for cancelled it.
 	/// </summary>
 	internal async ValueTask<object> GetOrRunAsync<TState>(
 		string key,
@@ -116,20 +125,22 @@ public sealed class RequestCache(IMemoryCache cache) : IRequestCache
 			}
 
 			var lead = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
-			Task<object> running = _runs.GetOrAdd(key, lead.Task);
-			if (ReferenceEquals(running, lead.Task))
+			TaskCompletionSource<object> running = _runs.GetOrAdd(key, lead);
+			if (ReferenceEquals(running, lead))
 			{
-				return await LeadAsync(key, lead, state, run, options).ConfigureAwait(false);
+				return await LeadAsync(key, lead, state, run, options, cancellationToken).ConfigureAwait(false);
 			}
 
 			try
 			{
-				return await running.WaitAsync(cancellationToken).ConfigureAwait(false);
+				return await running.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
 			}
-			catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+			catch (OperationCanceledException)
+				when (running.Task.IsCanceled && !cancellationToken.IsCancellationRequested)
 			{
-				// The run this miss waited for was cancelled with its own caller and is no longer registered: this
-				// miss looks the key up again and runs it.
+				// The caller of the run this miss waited for cancelled it, and the run is no longer registered: this
+				// miss looks the key up again and runs it. Any other failure, a handler's own cancellation included,
+				// is shared.
 			}
 		}
 	}
@@ -139,44 +150,49 @@ public sealed class RequestCache(IMemoryCache cache) : IRequestCache
 		TaskCompletionSource<object> lead,
 		TState state,
 		Func<TState, ValueTask<(object Entry, bool Store)>> run,
-		MemoryCacheEntryOptions options)
+		MemoryCacheEntryOptions options,
+		CancellationToken cancellationToken)
 	{
-		var registered = new KeyValuePair<string, Task<object>>(key, lead.Task);
-		object entry;
-		bool stored = false;
+		var registered = new KeyValuePair<string, TaskCompletionSource<object>>(key, lead);
 		try
 		{
 			// A run that completed between the lookup and this one cached its entry: it is not run again.
-			if (_cache.TryGetValue(key, out object? cached))
+			(object entry, bool store) = _cache.TryGetValue(key, out object? cached)
+				? (cached!, false)
+				: await run(state).ConfigureAwait(false);
+
+			// Unregistered before the waiters wake, so none of them finds this run again. A removal during the run
+			// unregistered it already: what it computed predates the removal and is not stored.
+			lock (lead)
 			{
-				entry = cached!;
-			}
-			else
-			{
-				(entry, stored) = await run(state).ConfigureAwait(false);
-				if (stored)
+				if (store
+					&& _runs.TryGetValue(key, out TaskCompletionSource<object>? current)
+					&& ReferenceEquals(current, lead))
 				{
 					_cache.Set(key, entry, options);
 				}
+
+				_ = _runs.TryRemove(registered);
 			}
+
+			lead.SetResult(entry);
+			return entry;
 		}
 		catch (Exception exception)
 		{
-			// Unregistered before the waiters wake, so a waiter that runs it again never waits for it a second time.
 			_ = _runs.TryRemove(registered);
-			lead.SetException(exception);
-			_ = lead.Task.Exception; // observed: a run nobody waited for is no unobserved task exception
+			if (exception is OperationCanceledException && cancellationToken.IsCancellationRequested)
+			{
+				_ = lead.TrySetCanceled(cancellationToken);
+			}
+			else
+			{
+				_ = lead.TrySetException(exception);
+				_ = lead.Task.Exception; // observed: a run nobody waited for is no unobserved task exception
+			}
+
 			throw;
 		}
-
-		// A removal during the run took it away: what the run cached predates the removal and is dropped.
-		if (!_runs.TryRemove(registered) && stored)
-		{
-			_cache.Remove(key);
-		}
-
-		lead.SetResult(entry);
-		return entry;
 	}
 }
 

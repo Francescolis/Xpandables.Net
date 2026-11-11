@@ -56,6 +56,22 @@ public sealed class RegistrationTests
 	}
 
 	[Fact]
+	public void CachingBehaviors_ShareOneRequestCache()
+	{
+		var services = new ServiceCollection();
+		services
+			.AddXCachingBehavior<RegisteredCommand>()
+			.AddXCachingBehavior<RegisteredQuery, string>();
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		RequestCache cache = provider.GetRequiredService<RequestCache>();
+
+		Assert.Same(cache, provider.GetRequiredService<IRequestCache>());
+		Assert.Single(services, descriptor => descriptor.ServiceType == typeof(RequestCache));
+		Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IRequestCache));
+	}
+
+	[Fact]
 	public void Library_HasNoTrimmingOrDynamicCodeRequirement()
 	{
 		const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
