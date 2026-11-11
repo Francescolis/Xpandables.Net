@@ -17,6 +17,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Events.DomainEvents;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 
@@ -608,25 +609,37 @@ public sealed partial class EventStore<
 	}
 
 	/// <inheritdoc/>
+	/// <remarks>One statement deletes the events, in the active transaction when there is one: the store opens none.</remarks>
+	/// <exception cref="InvalidOperationException">The stream has events and no snapshot with a known stream version.</exception>
 	public async Task TruncateStreamAsync(
 		TruncateStreamRequest request,
 		CancellationToken cancellationToken = default)
 	{
+		// A soft-deleted stream (its tombstone and events DELETED) reads as missing: nothing to truncate.
 		long currentVersion = await GetStreamVersionCoreAsync(request.StreamId, includeDeleted: false, cancellationToken)
 			.ConfigureAwait(false);
 
-		if (currentVersion == -1)
+		if (currentVersion == -1 || request.TruncateBeforeVersion <= 0)
 		{
 			return;
 		}
 
-		DataQuery<TDataEventDomain, TDataEventDomain> query = DataQuery
-			.For<TDataEventDomain>()
-			.Where(e => e.StreamId == request.StreamId && e.StreamVersion < request.TruncateBeforeVersion)
-			.Build();
+		// Only events a snapshot covers can go: the aggregate is then rebuilt from the snapshot and the events after it.
+		TDataEventSnapshot? snapshot = SnapshotsStoreTheirVersion
+			? await _snapshotRepository.QueryFirstOrDefaultAsync(LatestSnapshotByVersion.Bind(request.StreamId), cancellationToken).ConfigureAwait(false)
+			: null;
+		if (snapshot is not { StreamVersion: >= 0 })
+		{
+			throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
+				$"Stream {request.StreamId} has no snapshot with a known stream version: truncating it would leave a stream that cannot be read back."));
+		}
 
+		// The head row stays: it is the stream's version, the one the next append is checked against.
+		long before = Math.Min(Math.Min(request.TruncateBeforeVersion, snapshot.StreamVersion + 1), currentVersion);
 		await _domainRepository
-			.DeleteAsync(query, cancellationToken)
+			.DeleteAsync(
+				DataQuery.For<TDataEventDomain>().Where(e => e.StreamId == request.StreamId && e.StreamVersion < before).Build(),
+				cancellationToken)
 			.ConfigureAwait(false);
 	}
 

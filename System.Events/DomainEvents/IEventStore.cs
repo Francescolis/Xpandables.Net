@@ -99,7 +99,11 @@ public interface IEventStore
 	/// Asynchronously truncates a stream, removing the events before <c>TruncateBeforeVersion</c>.
 	/// </summary>
 	/// <remarks>Truncating a stream is an irreversible operation that permanently removes the events before the specified
-	/// version (typically once a snapshot covers them). Truncated events cannot be recovered.</remarks>
+	/// version (typically once a snapshot covers them). Truncated events cannot be recovered. Events with a version less than
+	/// <see cref="TruncateStreamRequest.TruncateBeforeVersion"/> are removed, but never past the latest snapshot: the value
+	/// is clamped to that snapshot's stream version + 1, and a stream without a snapshot is refused
+	/// (<see cref="InvalidOperationException"/>). The stream's last event is always kept: it carries the stream's version.
+	/// Truncating a missing or soft-deleted stream does nothing.</remarks>
 	/// <param name="request">The request containing the stream identifier and the position at which to truncate. Cannot be null.</param>
 	/// <param name="cancellationToken">A token to monitor for cancellation requests. The default value is None.</param>
 	/// <returns>A task that represents the asynchronous truncate operation.</returns>

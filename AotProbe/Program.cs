@@ -818,6 +818,20 @@ internal static class Program
 
 		await subscription.DisposeAsync().ConfigureAwait(false);
 
+		// A truncation needs a snapshot that covers the events it removes: without one it is refused.
+		bool truncationRefused = false;
+		try
+		{
+			await events.TruncateStreamAsync(new System.Events.DomainEvents.TruncateStreamRequest { StreamId = id, TruncateBeforeVersion = 1 })
+				.ConfigureAwait(false);
+		}
+		catch (InvalidOperationException)
+		{
+			truncationRefused = true;
+		}
+
+		Require(truncationRefused && await events.GetStreamVersionAsync(id).ConfigureAwait(false) == 1, "a truncation without a snapshot is refused");
+
 		// A soft delete at the expected version leaves a tombstone: the stream refuses appends.
 		await events.DeleteStreamAsync(new System.Events.DomainEvents.DeleteStreamRequest { StreamId = id, HardDelete = false, ExpectedVersion = 1 })
 			.ConfigureAwait(false);

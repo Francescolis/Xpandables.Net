@@ -335,7 +335,8 @@ await using IAsyncDisposable subscription = store.SubscribeToStream(new Subscrib
 // claims the next version first, as a soft delete does.
 await store.DeleteStreamAsync(new DeleteStreamRequest { StreamId = streamId, HardDelete = false, ExpectedVersion = version }, ct);
 
-// Truncate: removes the events before a version, for good (typically once a snapshot covers them)
+// Truncate: removes the events before a version, for good — never past the latest snapshot (clamped to its version + 1)
+// nor the last event; a stream without a snapshot is refused
 await store.TruncateStreamAsync(new TruncateStreamRequest { StreamId = streamId, TruncateBeforeVersion = 100 }, ct);
 ```
 
@@ -369,7 +370,8 @@ catch (EventStreamConcurrencyException)
 **Reads.** Soft-deleted events and snapshots are invisible to every read, version query and subscription: a
 soft-deleted stream reports version `-1` and `StreamExistsAsync` false. A soft delete's tombstone row (`$StreamDeleted`) is never returned. `ReadStreamRequest.MaxCount` and
 `ReadAllStreamsRequest.MaxCount` read everything when 0 or less. Truncating a soft-deleted or missing stream does
-nothing.
+nothing; truncating a stream without a snapshot throws `InvalidOperationException`. A truncated stream is read back from
+its snapshot: if that snapshot cannot be read, the aggregate throws `EventStreamCorruptedException`.
 
 **Global order.** `ReadAllStreamsAsync` and `SubscribeToAllStreams` return the rows of every stream in commit order, and
 only below the database's low-water mark — no transaction that could still commit a lower position is open — so a reader
@@ -521,6 +523,8 @@ order = await store.ReadAsync(order.StreamId, ct);
 - `StreamVersion` is the version of the last event, uncommitted included (`-1` for a new aggregate);
   `ExpectedStreamVersion` is the persisted one, which the store appends against. `IsEmpty` is true until the aggregate
   has an id.
+- A replayed history must be contiguous: an event whose version is not the one after the version reached (the
+  snapshot's, or -1) throws `EventStreamCorruptedException` (`StreamId`, `ExpectedVersion`, `ActualVersion`).
 - `BusinessVersion` starts at 1 and grows by one for each event `IsSignificantBusinessEvent` returns true for (false by
   default); override `UpdateBusinessVersionFromEvent` for another rule. It runs for appended and replayed events alike.
 - `IEventSourcing` declares `GetUncommittedEvents()`, `DequeueUncommittedEvents()`, `MarkEventsAsCommitted()`,
@@ -1032,7 +1036,7 @@ constraints.
 | Namespace | Types |
 |-----------|-------|
 | `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameAliasAttribute`, `EventTypeInfo`, `EventTypeRegistry`, `UnknownEventTypeException`, `EventSerializer`, `SerializedEvent`, `IEventUpcaster`, `EventUpcastException`, `EventStatus`, `IEventPublisher`, `IEventPublisherExtensions`, `IEventSubscriber`, `IEventConsumer<T>`, `EventPublisherSubscriber`, `CompositeEventPublisher`, `EventBusPublisher`, `EventRegistryMode`, `IEventConsumerRegistry`, `StaticEventConsumerRegistry`, `DynamicEventConsumerRegistry`, `CompositeEventConsumerRegistry`, `IEventConsumerWrapper`, `EventConsumerWrapper<T>`, `HostedScheduler`, `EventStoreServiceKeys` |
-| `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `IEventSourcingExtensions`, `IDomainEventEnricher`, `DefaultDomainEventEnricher`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `EventPosition`, `EventPositionJsonConverter`, `ReadStreamRequest`, `ReadAllStreamsRequest`, `SubscribeToStreamRequest`, `SubscribeToAllStreamsRequest`, `SubscriptionStartFrom`, `SubscriptionOptions`, `SubscriptionErrorPolicy`, `EventEnvelope`, `IEventSubscriptionStore`, `EventSubscriptionInfo`, `EventSubscriptionStatus`, `DeleteStreamRequest`, `TruncateStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `DomainEventMetaDataJsonStringConverter` |
+| `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `IEventSourcingExtensions`, `IDomainEventEnricher`, `DefaultDomainEventEnricher`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `EventPosition`, `EventPositionJsonConverter`, `ReadStreamRequest`, `ReadAllStreamsRequest`, `SubscribeToStreamRequest`, `SubscribeToAllStreamsRequest`, `SubscriptionStartFrom`, `SubscriptionOptions`, `SubscriptionErrorPolicy`, `EventEnvelope`, `IEventSubscriptionStore`, `EventSubscriptionInfo`, `EventSubscriptionStatus`, `DeleteStreamRequest`, `TruncateStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `EventStreamCorruptedException`, `DomainEventMetaDataJsonStringConverter` |
 | `System.Events.Domain` | `IAggregate`, `Aggregate`, `IAggregateFactory`, `IAggregateFactory<T>`, `CreateArgs`, `IAggregateStore`, `IAggregateStore<T>`, `AggregateStore<TAggregate>`, `AggregateStateContext<TState>`, `SnapshotOptions` |
 | `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IIntegrationEvent<T>`, `IntegrationEvent`, `IntegrationEvent<T>`, `IIntegrationEventEnricher`, `IntegrationEventEnricher`, `IEventBus`, `IOutboxStore`, `OutboxClaim`, `CompletedOutboxEvent`, `FailedOutboxEvent`, `IInboxStore`, `IInboxConsumer`, `InboxReceiveResult`, `CompletedInboxEvent`, `FailedInboxEvent`, `InboxOptions`, `InboxEventConsumerBehavior<TEvent, TConsumer>`, `InboxEventDeferredException`, `IPendingIntegrationEvents`, `PendingIntegrationEvents`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `EventSchedulerTrigger`, `SchedulerOptions`, `SchedulerBackoff`, `SchedulerHealthCheck` |
 | `System.Events.Integration` | `Scheduler` |

@@ -117,6 +117,14 @@ public abstract class Aggregate : IAggregate
 	{
 		ArgumentNullException.ThrowIfNull(@event);
 
+		// The history continues where the aggregate is: version 0 on an empty aggregate, the snapshot's version + 1 after a
+		// restore, the previous event's + 1 after it.
+		long expected = StreamVersion + 1;
+		if (@event.StreamVersion != expected)
+		{
+			throw new EventStreamCorruptedException(@event.StreamId == Guid.Empty ? StreamId : @event.StreamId, expected, @event.StreamVersion);
+		}
+
 		bool replaying = _replaying;
 		_replaying = true;
 		try

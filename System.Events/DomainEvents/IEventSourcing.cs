@@ -47,13 +47,16 @@ public interface IEventSourcing
 	/// </summary>
 	/// <remarks>This method is typically used to restore an aggregate's state from its event history, such as
 	/// when rehydrating from an event store. The method does not clear existing state before applying the events;
-	/// ensure the target object is in a valid initial state before calling this method.</remarks>
+	/// ensure the target object is in a valid initial state before calling this method. <c>Aggregate</c> throws
+	/// <see cref="EventStreamCorruptedException"/> when an event's version is not the one after the version reached.</remarks>
 	/// <param name="events">The collection of domain events to apply in order. The events should be provided in the order they occurred.</param>
 	void LoadFromHistory(IEnumerable<IDomainEvent> events);
 
 	/// <summary>
 	/// Replays the specified domain event to restore the object's state from its event history.
 	/// </summary>
+	/// <remarks><c>Aggregate</c> throws <see cref="EventStreamCorruptedException"/> when an event's version is not the one
+	/// after the version reached.</remarks>
 	/// <param name="event">The domain event to apply. Cannot be null.</param>
 	void LoadFromHistory(IDomainEvent @event);
 
