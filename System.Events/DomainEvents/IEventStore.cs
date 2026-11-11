@@ -92,11 +92,15 @@ public interface IEventStore
 	/// a hard delete at an expected version first claims the next version as a soft delete does.
 	/// <para>Inside a caller's transaction a delete joins it, and a delete that fails (a stale expected version included)
 	/// marks it rollback-only: the caller's commit then fails too. Of two soft deletes without an expected version, the
-	/// one that finds the other's tombstone does nothing. A hard delete at <c>-1</c> of a missing stream leaves everything
-	/// as it is, its leftover snapshots included. An append blocked by a hard delete's claim goes on once the delete
-	/// commits: the stream then restarts at that version with no events below it, and reading its aggregate throws
-	/// <see cref="EventStreamCorruptedException"/>. The tombstone and the claim copy the head row: a custom record with a
-	/// unique constraint on another copied column makes both deletes fail with the database's own exception.</para>
+	/// one that finds the other's tombstone does nothing (on PostgreSQL inside an ambient System.Transactions transaction,
+	/// which cannot be read after the refused tombstone, it throws <see cref="EventStreamConcurrencyException"/>). A hard
+	/// delete at <c>-1</c> of a missing stream leaves everything as it is, its leftover snapshots included. An append
+	/// blocked by a hard delete's claim goes on once the delete commits: the stream then restarts at that version with no
+	/// events below it, and reading its aggregate throws <see cref="EventStreamCorruptedException"/>. The tombstone and
+	/// the claim copy the head row: a custom record with a unique constraint on another copied column makes both deletes
+	/// fail with the database's own exception.</para>
+	/// <para>A hard delete's events are gone from <see cref="ReadAllStreamsAsync"/> and every all-streams subscription
+	/// too: a subscription behind them, or one rebuilt from the beginning, never receives them.</para>
 	/// </remarks>
 	/// <param name="request">The request containing the details of the stream to delete. Cannot be null.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the delete operation.</param>
@@ -116,7 +120,10 @@ public interface IEventStore
 	/// Truncating a missing or soft-deleted stream, or before version 0 or less, does nothing.
 	/// <para>A truncated stream is read back only through its latest snapshot: an aggregate store with snapshots disabled,
 	/// or a latest snapshot that cannot be restored (one appended with <see cref="ISnapshotEvent.BusinessVersion"/> 0, for
-	/// instance), replays it from its first event and throws <see cref="EventStreamCorruptedException"/>.</para></remarks>
+	/// instance), replays it from its first event and throws <see cref="EventStreamCorruptedException"/>.</para>
+	/// <para>Truncated events are gone from <see cref="ReadAllStreamsAsync"/> and every all-streams subscription too:
+	/// truncate only below the checkpoint of every subscription that needs them; a projection rebuilt from the beginning
+	/// sees the truncated part of the stream only through the aggregate's snapshot, never as events.</para></remarks>
 	/// <param name="request">The request containing the stream identifier and the position at which to truncate. Cannot be null.</param>
 	/// <param name="cancellationToken">A token to monitor for cancellation requests. The default value is None.</param>
 	/// <returns>A task that represents the asynchronous truncate operation.</returns>
@@ -146,8 +153,10 @@ public interface IEventStore
 	IAsyncDisposable SubscribeToAllStreams(SubscribeToAllStreamsRequest request, CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Asynchronously retrieves the latest snapshot event for the specified owner.
+	/// Asynchronously retrieves the latest snapshot event for the specified owner: by stream version, then by insertion
+	/// order, as reads, truncation and pruning take it.
 	/// </summary>
+	/// <remarks>A snapshot type that does not store its stream version is taken by insertion order only.</remarks>
 	/// <param name="ownerId">The unique identifier of the owner whose snapshot event is to be retrieved. Cannot be null or empty.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation.</param>
 	/// <returns>A task that represents the asynchronous operation. The task result contains the <see cref="EnvelopeResult"/> of

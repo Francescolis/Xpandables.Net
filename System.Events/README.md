@@ -341,8 +341,9 @@ await store.DeleteStreamAsync(new DeleteStreamRequest { StreamId = streamId, Har
 await store.TruncateStreamAsync(new TruncateStreamRequest { StreamId = streamId, TruncateBeforeVersion = 100 }, ct);
 ```
 
-An `EnvelopeResult` carries the event and its `EventId`, `EventName`, `GlobalPosition` (the row's sequence),
-`Position` (a global read's `EventPosition`), `OccurredOn` (when the row was stored, UTC), `StreamId`, `StreamName`, `StreamVersion`, `CausationId` and
+An `EnvelopeResult` carries the event and its `EventId`, `EventName`, `GlobalPosition` (the row's sequence: insertion
+order, not commit order, so resume a global read from `Position`), `Position` (a global read's `EventPosition`),
+`OccurredOn` (when the row was stored, UTC), `StreamId`, `StreamName`, `StreamVersion`, `CausationId` and
 `CorrelationId`.
 
 **Appending.** Only domain events can be appended (`ArgumentException` otherwise). The store stamps each event with the
@@ -353,7 +354,9 @@ stream id and the next version. An empty batch appends nothing, but is checked l
 `ExpectedVersion`, `ActualVersion`; it derives from `InvalidOperationException`) — also when two writers race and the
 database's unique `(StreamId, StreamVersion)` index refuses the loser, under any isolation level. Under a snapshot (SQL
 Server SNAPSHOT, PostgreSQL REPEATABLE READ or SERIALIZABLE), or when the database rolled the transaction back, the
-winner cannot be read, so `ActualVersion` is `null`.
+winner cannot be read, so `ActualVersion` is `null`; so is it on PostgreSQL inside an ambient `System.Transactions`
+transaction, which takes no savepoint: the refused insert ends the transaction, and the transaction scope must be
+disposed without completing it.
 On SQLite, an append refused because another connection holds the write lock (`SQLITE_BUSY`, `SQLITE_LOCKED`, after the
 connection's busy timeout) throws it too, with `ActualVersion` `null`. Reload and retry:
 
@@ -371,11 +374,15 @@ catch (EventStreamConcurrencyException)
 **Deleting.** Inside a caller's transaction, a delete joins it; a delete that fails — a stale `ExpectedVersion`
 included — marks that transaction rollback-only, so the caller's commit then fails too. Two soft deletes without an
 `ExpectedVersion` can race: the stream ends deleted either way, and the one that finds the other's tombstone does
-nothing. A hard delete at `ExpectedVersion = -1` of a missing stream leaves everything as it is, its leftover snapshots
-included. An append blocked by a hard delete's claim of the next version goes on once the delete commits: the stream
-then restarts at that version, with no events below it, and reading its aggregate throws `EventStreamCorruptedException`
-until it is deleted again. A tombstone (and a hard delete's claim) is a copy of the head row: a custom record with a
-unique constraint on another copied column makes both deletes fail with the database's own exception.
+nothing (on PostgreSQL inside an ambient `System.Transactions` transaction, which cannot be read after the refused
+tombstone, it throws `EventStreamConcurrencyException`). A hard delete at `ExpectedVersion = -1` of a missing stream
+leaves everything as it is, its leftover snapshots included. An append blocked by a hard delete's claim of the next
+version goes on once the delete commits: the stream then restarts at that version, with no events below it, and
+reading its aggregate throws `EventStreamCorruptedException` until it is deleted again. A tombstone (and a hard
+delete's claim) is a copy of the head row: a custom record with a unique constraint on another copied column makes both
+deletes fail with the database's own exception. A hard delete's events are gone from `ReadAllStreamsAsync` and every
+all-streams subscription too: a subscription behind them, or one rebuilt with `StartFrom.Beginning`, never receives
+them.
 
 **Reads.** Soft-deleted events and snapshots are invisible to every read, version query and subscription: a
 soft-deleted stream reports version `-1` and `StreamExistsAsync` false. A soft delete's tombstone row (`$StreamDeleted`)
@@ -391,7 +398,9 @@ the snapshot, an `AggregateStore` with snapshots disabled, or a latest snapshot 
 `AppendSnapshotAsync` with `BusinessVersion` 0, for instance), the stream is replayed from its first event and the read
 throws `EventStreamCorruptedException`; when the latest snapshot cannot be read at all it throws
 `InvalidOperationException`, the snapshot's failure as its inner exception. Both derive from
-`InvalidOperationException`.
+`InvalidOperationException`. Truncated events are gone from `ReadAllStreamsAsync` and every all-streams subscription
+too: truncate only below the checkpoint of every subscription that needs them; a projection rebuilt from the beginning
+sees the truncated part of the stream only through the aggregate's snapshot, never as events.
 
 **Global order.** `ReadAllStreamsAsync` and `SubscribeToAllStreams` return the rows of every stream in commit order,
 and only below the database's low-water mark — no transaction that could still commit a lower position is open — so a
@@ -416,8 +425,10 @@ the scope that created it. A failing poll is logged (Warning) and retried after 
 per failure, capped at 30 s). A stream subscription's position only advances past a delivered event, so a failing
 callback sees the same event again; an all-streams subscription follows its poison policy (below). Only disposal, or
 the cancellation token given at subscription, ends a subscription; disposing it from its own callback is allowed (it
-returns at once, and the subscription ends after that callback). A stream subscription keeps its position in memory: it
-starts again at `FromVersion`.
+returns at once, and the subscription ends after that callback). Disposed from elsewhere, or ended by its token, a
+subscription waits for the delivery in flight only: the rest of the batch is not delivered, and an all-streams
+subscription does not save it, so the next holder delivers it again from the last saved checkpoint. A stream
+subscription keeps its position in memory: it starts again at `FromVersion`.
 
 `SubscribeToAllStreams` delivers the events of every stream in commit order (see **Global order**) to a **named,
 durable** subscription:
@@ -434,7 +445,11 @@ await using IAsyncDisposable subscription = store.SubscribeToAllStreams(new Subs
 
 - **Checkpoint.** The `EventSubscriptions` row of the name holds the position of the last delivered event, saved after
   each batch (`SubscriptionOptions.BatchSize`, 100) in a statement of its own: a restart continues after it, and a batch
-  interrupted by a crash is delivered again (at least once — make the callback idempotent).
+  interrupted by a crash is delivered again (at least once — make the callback idempotent). The name is unique in the
+  **database**: the `EventSubscriptions` table is shared by every event store and every service using the `Event`
+  schema of that database, so two of them subscribing under one name share one checkpoint and one lease and skip or
+  replay each other's events. Give each store or service names of its own, for example prefixed with its name
+  (`billing:order-projection`).
 - **One instance per name.** An instance delivers only while it holds the row's lease (`LeaseDuration`, 30 s, at most
   `int.MaxValue` seconds), taken and renewed on **database time** at every poll and, inside a long batch, with the
   checkpoint once half the lease has elapsed, between two deliveries (a batch stops when its lease is lost); another
@@ -488,8 +503,10 @@ failure is its inner exception) rather than replaying a stream whose first event
 public sealed record OrderMemento(string? OrderNumber, decimal TotalAmount) : IMemento;
 ```
 
-`IEventStore.AppendSnapshotAsync` and `GetLatestSnapshotAsync` (the newest visible snapshot of a stream, or `null`) are
-available for custom stores. Reads use the latest snapshot by stream version only: a snapshot appended at a stream's
+`IEventStore.AppendSnapshotAsync` and `GetLatestSnapshotAsync` (the newest visible snapshot of a stream by stream
+version, then insertion order, or `null`) are available for custom stores. Reads, truncation, pruning and
+`GetLatestSnapshotAsync` agree on that latest snapshot (a snapshot type that does not store its stream version is
+ordered by insertion only). Reads use the latest snapshot by stream version only: a snapshot appended at a stream's
 head with `BusinessVersion` 0 (unknown) hides the restorable one before it, and on a truncated stream it makes the
 aggregate unreadable (see **Truncating**). `ReadFromLatestSnapshotAsync(streamId)` returns the latest snapshot and the
 events after its stream version (the whole stream without one) as a `StreamFromSnapshot`: the data store reads both
@@ -984,7 +1001,9 @@ lease, status and last error) and `EventSubscriptionDeadLetters` (indexed on `Cr
 names in schema `Event` whatever the schema given to the script (the script creates the schema when missing; SQLite has
 no schemas): their records are the library's own and map `Event`, while the four event tables follow the given schema
 and names. The drop script drops them too, whatever its schema: dropping the event tables of one schema also drops the
-subscriptions of every event store in the database.
+subscriptions of every event store in the database. Since every store and service using the database shares these two
+tables, a subscription name must be unique in the database across all of them (prefix it with the store's or the
+service's name).
 
 The scripts create the unique `(StreamId, StreamVersion)` index the concurrency check relies on, the inbox's
 `(KeyId, Consumer)` key, the claim and retry indexes of the outbox and inbox, and index the snapshot table on

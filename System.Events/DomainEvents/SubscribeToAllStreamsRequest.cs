@@ -38,6 +38,10 @@ public readonly record struct SubscribeToAllStreamsRequest
     /// <summary>
     /// Gets the subscription's name: 1 to 200 characters, not starting with <c>$</c> (reserved).
     /// </summary>
+    /// <remarks>A name is unique in the database: the <c>EventSubscriptions</c> table is shared by every event store
+    /// and every service using the <c>Event</c> schema of that database, and two of them subscribing under one name
+    /// share one checkpoint and one lease, so each skips or replays the other's events. Give each store or service
+    /// names of its own, for example prefixed with its name (<c>billing:order-projection</c>).</remarks>
     public readonly required string Name { get; init; }
 
     /// <summary>
