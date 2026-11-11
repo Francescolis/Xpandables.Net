@@ -537,9 +537,17 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 				(5, "e", null, null, null, null, null, 6),
 			],
 			rows.Select(row => (row.Id, row.Ref, row.Token, row.Code, row.State, row.Level, row.At, row.Qty)));
+
+		// The enum stored as text holds its name.
+		Func<string, string> q = Db.Q;
+		await using DbCommand raw = Db.Connection.CreateCommand();
+		raw.CommandText = $"SELECT {q("State")} FROM {q("Merges")} WHERE {q("Id")} = 2";
+		Assert.Equal("Closed", await raw.ExecuteScalarAsync());
 	}
 
-	[Fact] // E8: more rows than one statement holds (Oracle: 1 000 rows a MERGE): every statement runs, in one transaction
+	// E8: more rows than one statement holds (SQL Server: 262 rows of 8 parameters, Oracle: 1 000 rows a MERGE; PostgreSQL
+	// and MySQL run one statement): every statement runs, in one transaction.
+	[Fact]
 	public async Task Upsert_PastOneStatement_RunsEveryStatement()
 	{
 		var commands = new UpsertCounter();
@@ -549,17 +557,27 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 
 		int affected = await merges.UpsertAsync(Enumerable.Range(0, 1500).Select(i => new MergeRow { Id = i, Ref = $"r{i}", Code = i % 2 == 0 ? null : "odd", Qty = i }));
 
-		SqlDialectDefinition definition = ((DataSqlBuilder)Db.Builder).Definition;
-		int rowsPerStatement = Math.Min(definition.MaxRowsPerInsert, (definition.MaxParametersPerCommand - 1) / 8);
-		Assert.Equal((1500 + rowsPerStatement - 1) / rowsPerStatement, commands.Count);
-		if (Db.Dialect == SqlDialect.Oracle)
+		int statements = Db.Dialect switch
 		{
-			Assert.Equal(2, commands.Count);
-		}
-
+			SqlDialect.SqlServer => 6,
+			SqlDialect.Oracle => 2,
+			_ => 1,
+		};
+		Assert.Equal(statements, commands.Count);
 		Assert.Equal(Db.Dialect == SqlDialect.MySql ? 1501 : 1500, affected);
 		Assert.Equal(1500L, await merges.CountAsync(DataQuery.For<MergeRow>().Build()));
 		Assert.Equal(749L, await merges.CountAsync(DataQuery.For<MergeRow>().Where(row => row.Code == null && row.Qty > 0).Build()));
+		if (statements == 1)
+		{
+			return;
+		}
+
+		// The last statement fails (its last row repeats the unique Ref of row 0 under a new Id): the earlier ones roll back.
+		commands.Count = 0;
+		await Assert.ThrowsAnyAsync<DbException>(() => merges.UpsertAsync(
+			Enumerable.Range(1500, 1500).Select(i => new MergeRow { Id = i, Ref = i == 2999 ? "r0" : $"r{i}", Qty = i })));
+		Assert.Equal(statements, commands.Count);
+		Assert.Equal(1500L, await merges.CountAsync(DataQuery.For<MergeRow>().Build()));
 	}
 
 	[Fact] // E8: a record of keys only - DO NOTHING on PostgreSQL, k = k on MySQL, a MERGE without WHEN MATCHED elsewhere

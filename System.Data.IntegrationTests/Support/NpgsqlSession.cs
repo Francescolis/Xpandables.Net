@@ -54,8 +54,8 @@ internal sealed class NpgsqlLog : ILoggerFactory, ILogger
 
 	public void Clear() => _messages.Clear();
 
-	// Every operation Npgsql sends is one user action: a command, a savepoint, a release, a commit. Returning the connection
-	// to the pool is an empty user action (nothing between its start and its end): it sends nothing.
+	// Every operation Npgsql sends is one user action: a command, a savepoint, a release, a commit. An action with no event
+	// between its start and its end sent nothing (today: returning the connection to the pool).
 	public int RoundTrips
 	{
 		get
