@@ -121,14 +121,15 @@ public sealed partial class HandlerSourceGenerator
 						display,
 						marker,
 						request.Request.IsValueType ? "value-type" : request.Shape == RequestShape.Paged ? "paged" : "stream"));
-					continue;
 				}
 
-				// An application that handles a marked request without Xpandables.AspNetCore.Net would run it unprotected. A
-				// library may: the application that references the package closes the behaviors of its requests.
+				// An application that handles a marked request without Xpandables.AspNetCore.Net would run it
+				// unprotected. A library may: the application that references the package closes the behaviors of
+				// its requests.
 				if (availability.Application
 					&& !availability.AspNetCore
-					&& services.FirstOrDefault(service => service.Kind == ServiceKind.Handler && service.Request.Key == request.Key) is { } handler)
+					&& services.FirstOrDefault(service =>
+						service.Kind == ServiceKind.Handler && service.Request.Key == request.Key) is { } handler)
 				{
 					// A request declared elsewhere is reported where this application handles it.
 					Location location = (request.Declaration ?? handler.Location)?.ToLocation() ?? Location.None;
@@ -136,7 +137,7 @@ public sealed partial class HandlerSourceGenerator
 					{
 						context.ReportDiagnostic(Diagnostic.Create(MissingBehaviorPackage, location, display, missing));
 					}
-				}
+					}
 			}
 
 			// The requests the AspNetCore.Net behaviors are closed for: this assembly's, and those of the referenced
@@ -362,15 +363,20 @@ public sealed partial class HandlerSourceGenerator
 				AspNetCoreExtensions);
 		}
 
-		/// <summary>The markers of <paramref name="request"/> whose behaviors are in Xpandables.AspNetCore.Net.</summary>
+		/// <summary>
+		/// The markers of <paramref name="request"/> whose behaviors are in Xpandables.AspNetCore.Net and apply to its
+		/// shape (the rules of <c>WriteBuiltIns</c>).
+		/// </summary>
 		private static IEnumerable<string> AspNetCoreMarkers(RequestModel request)
 		{
-			if (request.IsValidated)
+			if (request.IsValidated && !request.Request.IsValueType)
 			{
 				yield return "IRequiresValidation";
 			}
 
-			if (request.IsTransactional)
+			if (request.IsTransactional
+				&& !request.Request.IsValueType
+				&& request.Shape is RequestShape.Void or RequestShape.Response)
 			{
 				yield return "IRequiresDataUnitOfWork";
 			}

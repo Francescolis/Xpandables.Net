@@ -266,7 +266,7 @@ public sealed class HandlerSourceGeneratorTests
 	[Fact]
 	public void UnrelatedEdit_KeepsOutputCached()
 	{
-		CSharpCompilation compilation = Compile(EveryShape, "Shapes");
+		CSharpCompilation compilation = Compile(EveryShape, "Shapes", OutputKind.DynamicallyLinkedLibrary);
 		GeneratorDriver driver = CSharpGeneratorDriver.Create(
 			[new HandlerSourceGenerator().AsSourceGenerator()],
 			driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
@@ -557,6 +557,74 @@ public sealed class HandlerSourceGeneratorTests
 		GeneratorRun run = RunApplication(source, "Declared", DataReference());
 
 		Assert.DoesNotContain(run.Diagnostics, diagnostic => diagnostic.Id == "XHG005");
+	}
+
+	[Fact] // A1: an application that references the package closes the behaviors of its marked requests
+	public void MarkedRequests_InAnApplicationWithTheReference_ReportNothing()
+	{
+		const string source = Usings + AspNetCoreBehaviorStubs + """
+			namespace WithWeb
+			{
+				public static class Program { public static void Main() { } }
+				public sealed record CreateOrder : IRequest<int>, System.ComponentModel.DataAnnotations.IRequiresValidation, System.Data.IRequiresDataUnitOfWork;
+				public sealed class CreateOrderHandler : IRequestHandler<CreateOrder, int> { public ValueTask<int> HandleAsync(CreateOrder request, CancellationToken cancellationToken = default) => new(1); }
+			}
+			""";
+
+		GeneratorRun run = RunApplication(source, "WithWeb", DataReference());
+
+		Assert.Empty(run.Errors);
+		Assert.DoesNotContain(run.Diagnostics, diagnostic => diagnostic.Id == "XHG005");
+		Assert.Contains("AddXValidationBehavior<global::WithWeb.CreateOrder", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact] // A1: a marker no behavior serves on a request declared elsewhere is not a missing package
+	public void UnservedMarkerOfALibraryRequest_HandledInAnApplicationWithoutTheReference_ReportsNothing()
+	{
+		const string library = Usings + """
+			namespace StreamContracts
+			{
+				public sealed record Numbers : IStreamRequest<int>, System.Data.IRequiresDataUnitOfWork;
+			}
+			""";
+		const string consumer = Usings + """
+			namespace StreamHandlers
+			{
+				public static class Program { public static void Main() { } }
+				public sealed class NumbersHandler : IStreamRequestHandler<StreamContracts.Numbers, int>
+				{
+					public async IAsyncEnumerable<int> HandleAsync(StreamContracts.Numbers request, [EnumeratorCancellation] CancellationToken cancellationToken = default) { await Task.Yield(); yield return 1; }
+				}
+			}
+			""";
+
+		MetadataReference contracts = Run(library, "StreamContracts", DataReference()).Reference;
+		GeneratorRun run = RunApplication(consumer, "StreamHandlers", DataReference(), contracts);
+
+		Assert.DoesNotContain(run.Diagnostics, diagnostic => diagnostic.Id is "XHG004" or "XHG005");
+	}
+
+	[Fact] // A1: an unserved marker and a servable one on the same request are both reported
+	public void UnservedAndServableMarkers_InAnApplicationWithoutTheReference_ReportXHG004AndXHG005()
+	{
+		const string source = Usings + """
+			namespace Both
+			{
+				public static class Program { public static void Main() { } }
+				public sealed record Numbers : IStreamRequest<int>, System.ComponentModel.DataAnnotations.IRequiresValidation, System.Data.IRequiresDataUnitOfWork;
+				public sealed class NumbersHandler : IStreamRequestHandler<Numbers, int>
+				{
+					public async IAsyncEnumerable<int> HandleAsync(Numbers request, [EnumeratorCancellation] CancellationToken cancellationToken = default) { await Task.Yield(); yield return 1; }
+				}
+			}
+			""";
+
+		GeneratorRun run = RunApplication(source, "Both", DataReference(), ValidationsReference());
+
+		Diagnostic unserved = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG004");
+		Assert.Contains("IRequiresDataUnitOfWork", unserved.GetMessage(), StringComparison.Ordinal);
+		Diagnostic missing = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG005");
+		Assert.Contains("IRequiresValidation", missing.GetMessage(), StringComparison.Ordinal);
 	}
 
 	[Fact] // handlers in a library without ASP.NET Core get their behaviors from the application that references AspNetCore.Net
@@ -1306,32 +1374,32 @@ public sealed class HandlerSourceGeneratorTests
 		public MetadataReference Reference => Compilation.ToMetadataReference();
 	}
 
-	private static GeneratorRun Run(string source, string assemblyName, params MetadataReference[] references)
+	private static GeneratorRun Run(string source, string assemblyName, params MetadataReference[] references) =>
+		Generate(Compile(source, assemblyName, OutputKind.DynamicallyLinkedLibrary, references));
+
+	private static GeneratorRun RunApplication(
+		string source,
+		string assemblyName,
+		params MetadataReference[] references) =>
+		Generate(Compile(source, assemblyName, OutputKind.ConsoleApplication, references));
+
+	private static GeneratorRun Generate(CSharpCompilation compilation)
 	{
-		CSharpCompilation compilation = Compile(source, assemblyName, references);
 		GeneratorDriver driver = CSharpGeneratorDriver.Create(new HandlerSourceGenerator())
 			.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
 		return new GeneratorRun(output, driver.GetRunResult());
 	}
 
-	private static GeneratorRun RunApplication(string source, string assemblyName, params MetadataReference[] references)
-	{
-		CSharpCompilation compilation = CSharpCompilation.Create(
-			assemblyName,
-			[CSharpSyntaxTree.ParseText(source)],
-			[.. GetReferences(), .. references],
-			new CSharpCompilationOptions(OutputKind.ConsoleApplication, nullableContextOptions: NullableContextOptions.Enable));
-		GeneratorDriver driver = CSharpGeneratorDriver.Create(new HandlerSourceGenerator())
-			.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
-		return new GeneratorRun(output, driver.GetRunResult());
-	}
-
-	private static CSharpCompilation Compile(string source, string assemblyName, params MetadataReference[] references) =>
+	private static CSharpCompilation Compile(
+		string source,
+		string assemblyName,
+		OutputKind outputKind,
+		params MetadataReference[] references) =>
 		CSharpCompilation.Create(
 			assemblyName,
 			[CSharpSyntaxTree.ParseText(source)],
 			[.. GetReferences(), .. references],
-			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+			new CSharpCompilationOptions(outputKind, nullableContextOptions: NullableContextOptions.Enable));
 
 	private static MetadataReference[] GetReferences()
 	{

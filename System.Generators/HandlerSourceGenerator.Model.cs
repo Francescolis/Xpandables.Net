@@ -79,7 +79,10 @@ public sealed partial class HandlerSourceGenerator
 	/// <summary>The built-in behavior registrations the compilation can call.</summary>
 	/// <param name="AspNetCore">Whether AspNetCore.Net's closed behavior registrations are referenced.</param>
 	/// <param name="Imported">The marked requests of referenced libraries that do not reference AspNetCore.Net.</param>
-	/// <param name="Application">Whether the compilation is an application (not a class library): only an application must reference Xpandables.AspNetCore.Net to handle a marked request (XHG005).</param>
+	/// <param name="Application">
+	/// Whether the compilation is an application (not a class library): only an application must reference
+	/// Xpandables.AspNetCore.Net to handle a marked request (XHG005).
+	/// </param>
 	private sealed record BuiltInAvailability(bool AspNetCore, EquatableArray<RequestModel> Imported, bool Application);
 
 	/// <summary>A closed service a concrete class provides for one request.</summary>

@@ -508,7 +508,7 @@ first read of `Lazy<T>.Value`, which must happen while the resolving scope is al
 |----|----------|--------------|
 | `XSR001` | Warning | an `IAddService` / `IUseService` the generated code cannot instantiate (nested in a generic type, `[Obsolete]`, no accessible parameterless constructor, required members without `[SetsRequiredMembers]`) |
 | `XSR002` | Warning | an `IMinimalEndpointRoute` that cannot be registered (private or file-local, nested in a generic type, a struct, `[Obsolete]`, no public constructor) |
-| `XHG004` | Error | a request marker no built-in behavior applies to that request shape (`IRequiresDataUnitOfWork` on a stream request) |
+| `XHG004` | Error | a request marker no built-in behavior applies to that request shape (`IRequiresDataUnitOfWork` on a stream or paged request, or either marker on a value type) |
 | `XHG005` | Error | an application handling a request carrying `IRequiresValidation` or `IRequiresDataUnitOfWork` without this package |
 
 ---
