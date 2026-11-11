@@ -74,13 +74,20 @@ None of these libraries falls back to reflection.
 ### Xpandables.AsyncPaged
 
 - `IAsyncPagedEnumerable<T>` and `IAsyncPagedEnumerator<T>`: async sequences carrying pagination metadata, with offset
-  (`Pagination`) and cursor (`CursorOptions<T>`) strategies. The `pagination` of a paged JSON body is a fixed contract:
-  `totalCount`, `pageSize`, `currentPage` and `continuationToken` are always written in camelCase whatever the
-  serializer options (the items follow them), and read back in any casing.
+  paging and keyset paging (`CursorOptions<T>`: key and tie-breaker, filter after the applied position, look-ahead row,
+  token from the last row, or from the look-ahead row for an inclusive cursor; expressions for query providers,
+  delegates in memory). One opaque continuation token (`ContinuationToken`, versioned binary in base64url) for both,
+  optionally signed (`ICursorTokenProtector`, `HmacCursorTokenProtector`); `Pagination.FromRequest` validates a page
+  request against `PaginationLimits`. An `IQueryable<T>` is counted synchronously only in memory (otherwise
+  asynchronously or not at all, `PaginationOptions.SkipTotal`); a source without a pagination factory streams with an
+  unknown total. The `pagination` of a paged JSON body is a fixed contract: `totalCount`, `pageSize`, `currentPage` and
+  `continuationToken` are always written in camelCase whatever the serializer options (the items follow them), and read
+  back in any casing.
 - Paged LINQ operators aligned with `System.Linq.AsyncEnumerable`: filtering, projection, partitioning, ordering, joins,
-  grouping, set operations, aggregation and windowing.
-- JSON streaming to a `PipeWriter` or `Stream` and from a `PipeReader`, `Stream` or `HttpContent`, and `IQueryable<T>`
-  pagination normalization.
+  grouping, set operations, aggregation and windowing; a projection keeps the source's total and token, any other
+  operator reports the page size and current page only.
+- JSON streaming to a `PipeWriter` or `Stream` and from a `PipeReader`, `Stream` or `HttpContent`, read with a bounded
+  header (`PagedJsonReaderOptions`) that skips unknown root properties, and `IQueryable<T>` pagination normalization.
 
 ### Xpandables.Data
 
@@ -151,9 +158,11 @@ None of these libraries falls back to reflection.
 ### Xpandables.AspNetCore.AsyncPaged
 
 - `AsyncPagedResult<TResult>`, an `IResult` that streams an `IAsyncPagedEnumerable<TResult>` as JSON to the response
-  `PipeWriter`.
+  `PipeWriter`, links the next page (`Link: <…>; rel="next"`, `AsyncPagedLinkOptions`) and answers 400 to a continuation
+  token or a page size the client got wrong.
 - `AsyncPagedEndpointFilter<TResult>` (`WithXAsyncPagedSupport<TResult>()`) that wraps endpoint results returning a
-  paged sequence in the streaming result.
+  paged sequence in the streaming result and declares the `AsyncPagedEnvelope<TResult>` response to OpenAPI;
+  `AddXAsyncPaged()` registers a continuation-token protector over ASP.NET Core Data Protection and `PaginationLimits`.
 
 ### Xpandables.AspNetCore.Mvc
 
