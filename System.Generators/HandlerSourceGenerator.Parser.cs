@@ -335,7 +335,8 @@ public sealed partial class HandlerSourceGenerator
 		/// Whether the compilation can close the AspNetCore.Net behaviors, and the marked public requests of the
 		/// referenced libraries that reference Xpandables.Handlers but not Xpandables.AspNetCore.Net: their own generated
 		/// registration cannot name the behaviors, so the application closes them — or, without AspNetCore.Net, reports
-		/// them (XHG005). A class library without AspNetCore.Net collects nothing.
+		/// those of the libraries that generate a registration (XHG005): they have handlers the application registers.
+		/// A class library without AspNetCore.Net collects nothing.
 		/// </summary>
 		public static BuiltInAvailability Availability(Compilation compilation, CancellationToken cancellationToken)
 		{
@@ -354,7 +355,11 @@ public sealed partial class HandlerSourceGenerator
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 
-				if (Symbols.IsGloballyNamed(compilation, assembly) && NeedsTheApplication(assembly))
+				// Without AspNetCore.Net only the libraries with handlers to register matter: a contracts-only library
+				// generates no registration, its requests are handled (and protected) elsewhere.
+				if (Symbols.IsGloballyNamed(compilation, assembly)
+					&& NeedsTheApplication(assembly)
+					&& (aspNetCore || assembly.GetTypeByMetadataName(Emitter.MetadataName(assembly.Name)) is not null))
 				{
 					CollectMarkedRequests(assembly.GlobalNamespace, compilation, imported, cancellationToken);
 				}

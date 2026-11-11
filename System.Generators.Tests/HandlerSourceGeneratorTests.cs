@@ -660,6 +660,26 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains(IdempotencyBehavior + "WorkerLib.Charge, int>(services)", host.Output);
 	}
 
+	[Fact] // A1: a client over a contracts-only library (no handlers, no registration) runs none of its requests
+	public void ApplicationWithoutTheReference_OverAContractsOnlyLibrary_ReportsNothing()
+	{
+		const string contracts = Usings + """
+			namespace ShopContracts
+			{
+				public sealed record PlaceOrder : IRequest<int>, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork
+				{
+					public string IdempotencyKey { get; init; } = "";
+				}
+			}
+			""";
+
+		GeneratorRun lib = Run(contracts, "ShopContracts", DataReference());
+		GeneratorRun client = RunApplication(Usings + WorkerProgram, "ShopClient", DataReference(), lib.Reference);
+
+		Assert.Empty(lib.Result.GeneratedTrees);
+		Assert.DoesNotContain(client.Diagnostics, diagnostic => diagnostic.Id == "XHG005");
+	}
+
 	[Fact] // A1: neither a library over the marked library nor a host over unmarked requests is reported
 	public void LibraryOverMarkedRequests_AndApplicationOverUnmarkedOnes_ReportNothing()
 	{
