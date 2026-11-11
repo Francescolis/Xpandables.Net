@@ -34,6 +34,8 @@ public interface IIntegrationEventReceiver
 	/// <remarks>Every consumer runs, even after another failed. One failure is rethrown as it is; several are thrown together
 	/// in an <see cref="AggregateException"/>. An event without consumers is delivered.</remarks>
 	/// <exception cref="InboxEventDeferredException">Every consumer that did not complete deferred the event (the one with the
-	/// latest <see cref="InboxEventDeferredException.RetryAfter"/> is thrown): deliver it again later.</exception>
+	/// latest <see cref="InboxEventDeferredException.RetryAfter"/> is thrown; when none tells a time, the first is, without
+	/// one): deliver it again later.</exception>
+	/// <exception cref="InvalidOperationException">The envelope names an event that is not an integration event.</exception>
 	Task ReceiveAsync(IntegrationEventEnvelope envelope, CancellationToken cancellationToken = default);
 }

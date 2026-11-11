@@ -241,7 +241,9 @@ public static class IEventExtensions
 	}
 
 	/// <summary>
-	/// Adds the default Scheduler implementation, and the <see cref="IIntegrationEventReceiver"/> it delivers to when no <see cref="IEventBus"/> is registered.
+	/// Adds the default Scheduler implementation, and the <see cref="IIntegrationEventReceiver"/> it delivers to when no
+	/// <see cref="IEventBus"/> is registered (the receiver needs the <see cref="EventSerializer"/> of
+	/// <c>AddXEventConverters()</c>).
 	/// </summary>
 	/// <returns>The updated <see cref="IServiceCollection"/> instance with Scheduler services registered.</returns>
 	public static IServiceCollection AddXScheduler(this IServiceCollection services)

@@ -30,7 +30,8 @@ public sealed record IntegrationEventEnvelope
 	public required string EventName { get; init; }
 
 	/// <summary>Gets the version of the payload's shape: a version below the type's runs the upcasters before the payload is
-	/// read. The default is 1.</summary>
+	/// read. The default is 1: a broker adapter must carry the version the outbox stored (<c>EventVersion</c>), or a payload
+	/// of a later shape is read as version 1 and run through the upcasters.</summary>
 	public int EventVersion { get; init; } = 1;
 
 	/// <summary>Gets the key that orders the event's delivery (<see cref="IIntegrationEvent.PartitionKey"/>): a broker adapter

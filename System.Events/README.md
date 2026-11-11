@@ -721,7 +721,10 @@ Integration events are usually enqueued by the aggregate store, in the append's 
   events whose retry is due, and events whose last claim's lease expired (the worker died or hung). It is one statement
   (SQL Server, PostgreSQL, SQLite) that reads its candidates without waiting for the rows another worker's claim holds
   (`UPDLOCK, READPAST`; `FOR UPDATE SKIP LOCKED`) and marks them claimed at once: two workers never take the same row,
-  and neither waits for the other. An event with a `PartitionKey` is claimed only when no earlier event of its key is
+  and neither waits for another's claim (on SQL Server under locking `READ COMMITTED` a claim may wait on a row another
+  statement writes, and a deadlock is retried in a new transaction: `DataRetryOptions`). On SQL Server the claim seeks
+  the rows it holds by `KeyId` (`FORCESEEK`): a table of your own needs that index, and its `PartitionKey` must be
+  `VARCHAR(100)` as in the scripts. An event with a `PartitionKey` is claimed only when no earlier event of its key is
   unfinished (pending, failing, claimed or parked) outside the claim. It returns at most 1000 events as
   `IntegrationEventEnvelope`s (the stored JSON, name and version), with their attempt counts (`OutboxClaim.AttemptCounts`);
   `OutboxClaim.Contended` says it returned fewer than asked while claimable events remain.
@@ -740,7 +743,9 @@ on an `IntegrationEvent`): the events of one key are delivered one after another
 an event waits while an earlier event of its key is not delivered. The aggregate store gives an event without a key the
 stream id of the aggregate it appends, so the events of one aggregate arrive in order; a scheduled event (`NotBefore`)
 keeps no key, so that it does not hold back the stream's later events until its time. An event without a key is
-delivered without order. `EnqueueAsync` throws `ArgumentException` for a longer key.
+delivered without order. `EnqueueAsync` throws `ArgumentException` for a longer key, before writing anything (inside an
+aggregate's append, its transaction rolls back). Keys are compared as SQL Server's default collation does, ignoring case
+and trailing spaces: `Order-1` and `order-1 ` are one key; give keys that differ in more than that.
 
 ### Scheduled events
 
@@ -899,7 +904,12 @@ consumer of an event and of its base type or interface runs for both. A default 
 (500) keeps its first 435 characters, a `#` and the lowercase hex SHA-256 of the whole name. Renaming the class, its
 namespace or the event changes the default name and so its inbox rows: give a consumer a stable `Consumer` when events
 may be redelivered across such a deployment. An explicit `Consumer` is the same for every event type the class consumes,
-so one event delivered to two of its contracts runs the first only: give such a class no `IInboxConsumer`.
+so one event delivered to two of its contracts runs the first only: give such a class no `IInboxConsumer`. On SQL Server
+the `Consumer` column has the database's default collation, which usually ignores case: names that differ only in case
+share a key there. A consumer of a contract that domain and integration events share (`IEventConsumer<IEvent>`) is
+registered as a domain consumer and runs outside the inbox, also for integration events; consume the integration
+event type to get the inbox. `IEventSubscriber.Subscribe<T>` delegates run for events published in process; the relay
+delivers integration events through the receiver, which runs the registered consumers only.
 
 `AddXEventConsumer` registers a consumer of an integration event (`TEvent` is an `IIntegrationEvent`) the same way as
 `AddXIntegrationEventConsumer`: through the inbox, the factory building the consumer the behavior wraps. The consumer is
@@ -1007,10 +1017,13 @@ once the failed events' retries are due). A run that throws also counts. Retries
   the breaker; at `CircuitBreakerFailureThreshold` it opens and runs are skipped for `CircuitBreakerTimeoutMs`. Then one
   run probes (half-open): it closes the breaker when anything published (or when it finds nothing to publish and no
   retry is pending), and reopens it when it throws or publishes none of the events it claimed while one failed; a probe
-  whose events were all deferred settles nothing, and the next run probes again.
+  whose events were all deferred settles nothing, and the next run probes again. An event whose stored name or version
+  cannot be read fails like any delivery, so a batch made only of such events (an event type removed) counts as a
+  failed run until they wait for their retry.
 - **Backoff.** After a failed run the hosted loop waits `SchedulerBackoff.GetDelay(ConsecutiveFailures, options)`:
   `BackoffBaseDelayMs` doubled per consecutive failure, capped at `BackoffMaxDelayMs`, with jitter between the base delay and that ceiling.
-- **Shutdown.** Once the hosted scheduler starts stopping, no claim and no event start: not a new partition key, not a
+- **Shutdown.** Once the hosted scheduler starts stopping, no new claim and no event start (a claim already running
+  completes, and its events are released): not a new partition key, not a
   key's next event. The events in flight end within `DrainTimeout` (default 20 s) or the host's shutdown timeout,
   whichever comes first, and are then cancelled. Stopping waits for the run to complete what it delivered and to release
   the rest: events not started and events cancelled in flight are pending again, attempt not counted. Keep `DrainTimeout`
@@ -1180,7 +1193,7 @@ All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtension
 | `AddXPendingIntegrationEvents()` | `IPendingIntegrationEvents` (scoped buffer drained by the aggregate store) |
 | `AddXAggregateStore<TAggregate>()` | `IAggregateStore<TAggregate>` (scoped), the events unit of work and the scheduler trigger |
 | `AddXAggregateStore()` / `(Type)` | The open generic `IAggregateStore<>` (scoped), the events unit of work and the scheduler trigger |
-| `AddXScheduler()` / `<T>()` | `IScheduler` (singleton; `Scheduler` by default) |
+| `AddXScheduler()` / `<T>()` | `IScheduler` (singleton; `Scheduler` by default) and the `IIntegrationEventReceiver` (it needs the `EventSerializer` of `AddXEventConverters()`) |
 | `AddXHostedScheduler()` / `<T>()` | `IHostedScheduler` as a hosted service, and the scheduler trigger |
 | `AddXSchedulerHealthCheck(name, failureStatus, tags)` | The `SchedulerHealthCheck` singleton, checked under `name` once (a second call with the name adds nothing) |
 | `AddXEventRetention(configure)` | `EventRetentionService` (hosted), the built-in `IRetentionPurge`s and the validated `EventRetentionOptions` |

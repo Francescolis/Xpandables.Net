@@ -52,7 +52,7 @@ public sealed record SchedulerOptions
 	public uint SchedulerFrequency { get; set; } = 15000;
 
 	/// <summary>
-	/// The most events one claim returns: the claim passes one query parameter per claimed event id.
+	/// The most events one claim returns, a bound on the claim's batch and on the run's memory.
 	/// </summary>
 	public const int MaxBatchSize = 1000;
 
@@ -85,13 +85,15 @@ public sealed record SchedulerOptions
 	public TimeSpan EventRetryBaseDelay { get; set; } = TimeSpan.FromSeconds(20);
 
 	/// <summary>
-	/// Gets or sets the longest delay between two retries of a failed event. The default is 10 minutes.
+	/// Gets or sets the longest delay between two retries of a failed event, before the ±20 % of
+	/// <see cref="UseBackoffJitter"/> (a retry may come up to 20 % later). The default is 10 minutes.
 	/// </summary>
 	public TimeSpan EventRetryMaxDelay { get; set; } = TimeSpan.FromMinutes(10);
 
 	/// <summary>
 	/// Gets or sets how many times a consumer may defer an event before the deferrals count: an event a consumer defers
-	/// (<see cref="InboxEventDeferredException"/>: another receiver holds it, or it waits for its retry) is rescheduled at its
+	/// (<see cref="InboxEventDeferredException"/>: another receiver holds it, it waits for its retry, or it is suspended for
+	/// that consumer) is rescheduled at its
 	/// <see cref="InboxEventDeferredException.RetryAfter"/> without counting the attempt, up to this many times; then each
 	/// deferral counts as an attempt. The default is 100.
 	/// </summary>
