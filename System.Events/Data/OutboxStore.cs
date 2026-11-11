@@ -114,9 +114,10 @@ public sealed class OutboxStore<
 			entity.SetStatus(nameof(EventStatus.PENDING), now);
 			entity.CreatedOn = now;
 
-			// A pending row is claimable once NextAttemptOn is reached: a time already past is no wait. Always UTC: SQLite
+			// A pending row is claimable once NextAttemptOn is reached, on the database's clock: every NotBefore is stored (one
+			// already past is no wait), so that an instance whose clock runs ahead does not deliver early. Always UTC: SQLite
 			// compares the stored text.
-			entity.NextAttemptOn = @event.NotBefore is { } notBefore && notBefore.UtcDateTime > now ? notBefore.UtcDateTime : null;
+			entity.NextAttemptOn = @event.NotBefore is { } notBefore && notBefore != default ? notBefore.UtcDateTime : null;
 			list.Add(entity);
 		}
 
@@ -244,7 +245,8 @@ public sealed class OutboxStore<
 			.Build();
 
 		TDataEventOutbox? row = await _outboxRepository.QueryFirstOrDefaultAsync(query, cancellationToken).ConfigureAwait(false);
-		return row is null ? null : StoredTime.ToOffset(row.NextAttemptOn ?? row.CreatedOn);
+		// Waiting since its due time, or since it was enqueued when its NotBefore was already past.
+		return row is null ? null : StoredTime.ToOffset(row.NextAttemptOn is { } due && due > row.CreatedOn ? due : row.CreatedOn);
 	}
 
 	/// <inheritdoc />
@@ -316,7 +318,7 @@ public sealed class OutboxStore<
 				Math.Max(row.AttemptCount, 1),
 				options.EventRetryBaseDelay,
 				options.EventRetryMaxDelay);
-			double delayMs = (options.UseBackoffJitter ? SchedulerBackoff.Jitter(delay) : delay).TotalMilliseconds;
+			double delayMs = Milliseconds(options.UseBackoffJitter ? SchedulerBackoff.Jitter(delay) : delay);
 
 			// Due on the database's clock, as the claim compares it.
 			DataUpdater<TDataEventOutbox> updater = DataUpdater
@@ -340,7 +342,12 @@ public sealed class OutboxStore<
 	}
 
 	/// <inheritdoc />
-	public async Task DeferAsync(IEnumerable<DeferredOutboxEvent> deferrals, CancellationToken cancellationToken = default)
+	/// <remarks>A <see cref="DeferredOutboxEvent.RetryAfter"/> already past, or none, waits the retry delay of the event's
+	/// deferral count (<see cref="SchedulerOptions.EventRetryBaseDelay"/> doubled per deferral up to
+	/// <see cref="SchedulerOptions.EventRetryMaxDelay"/>, ±20 % with <see cref="SchedulerOptions.UseBackoffJitter"/>); one
+	/// later than <see cref="SchedulerOptions.EventRetryMaxDelay"/> from now waits that delay instead, so that a far time
+	/// neither hides the event nor holds its key back indefinitely.</remarks>
+	public async Task<IReadOnlyCollection<Guid>> DeferAsync(IEnumerable<DeferredOutboxEvent> deferrals, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(deferrals);
 		List<DeferredOutboxEvent> deferralList = [.. deferrals];
@@ -348,30 +355,54 @@ public sealed class OutboxStore<
 
 		SchedulerOptions options = _options?.CurrentValue ?? new SchedulerOptions();
 		int maxDeferrals = options.MaxDeferrals;
-		double fallbackMs = options.EventRetryBaseDelay.TotalMilliseconds;
 		DateTime now = UtcNow;
 
+		// The deferral counts so far: the retry delay grows with them.
+		List<Guid> ids = [.. deferralList.Select(static deferral => deferral.EventId).Distinct()];
+		var deferralCounts = new Dictionary<Guid, int>(ids.Count);
+		await foreach (TDataEventOutbox row in _outboxRepository
+			.QueryAsync(DataQuery.For<TDataEventOutbox>().Where(e => ids.Contains(e.KeyId)).Build(), cancellationToken).ConfigureAwait(false))
+		{
+			deferralCounts[row.KeyId] = row.DeferralCount;
+		}
+
+		var counted = new List<Guid>();
 		foreach (DeferredOutboxEvent deferral in deferralList)
 		{
+			TimeSpan delay = SchedulerBackoff.GetRetryDelay(
+				deferralCounts.GetValueOrDefault(deferral.EventId) + 1,
+				options.EventRetryBaseDelay,
+				options.EventRetryMaxDelay);
+			double fallbackMs = Milliseconds(options.UseBackoffJitter ? SchedulerBackoff.Jitter(delay) : delay);
+			DateTime? retryAfter = deferral.RetryAfter is { } requested && StoredTime.AsUtc(requested) > now
+				? (StoredTime.AsUtc(requested) - now > options.EventRetryMaxDelay ? now + options.EventRetryMaxDelay : StoredTime.AsUtc(requested))
+				: null;
+
 			// Under the bound the claim's attempt is taken back; at the bound the deferral counts. Only a row being processed
 			// is deferred: without a claim id the update is not fenced, and must not touch a delivered or released row.
 			int updated = await _outboxRepository
 				.UpdateAsync(
 					Fenced([deferral.EventId], deferral.ClaimId, e => e.Status == nameof(EventStatus.PROCESSING) && e.DeferralCount < maxDeferrals),
-					Deferred(deferral, fallbackMs, now, takeBackTheAttempt: true),
+					Deferred(deferral.Reason, retryAfter, fallbackMs, now, takeBackTheAttempt: true),
 					cancellationToken)
 				.ConfigureAwait(false);
-			if (updated == 0)
-			{
-				_ = await _outboxRepository
+			if (updated == 0
+				&& await _outboxRepository
 					.UpdateAsync(
 						Fenced([deferral.EventId], deferral.ClaimId, e => e.Status == nameof(EventStatus.PROCESSING) && e.DeferralCount >= maxDeferrals),
-						Deferred(deferral, fallbackMs, now, takeBackTheAttempt: false),
+						Deferred(deferral.Reason, retryAfter, fallbackMs, now, takeBackTheAttempt: false),
 						cancellationToken)
-					.ConfigureAwait(false);
+					.ConfigureAwait(false) > 0)
+			{
+				counted.Add(deferral.EventId);
 			}
 		}
+
+		return counted;
 	}
+
+	// A delay in whole milliseconds, at most int.MaxValue (about 24.8 days): SQL Server's DATEADD takes an int.
+	private static double Milliseconds(TimeSpan delay) => Math.Min(int.MaxValue, Math.Ceiling(delay.TotalMilliseconds));
 
 	/// <inheritdoc />
 	public async Task ReleaseAsync(
@@ -468,19 +499,20 @@ public sealed class OutboxStore<
 
 	private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
 
-	// Failing with the deferral's reason, due at its RetryAfter (else after the base delay on the database's clock).
-	private static DataUpdater<TDataEventOutbox> Deferred(DeferredOutboxEvent deferral, double fallbackMs, DateTime now, bool takeBackTheAttempt)
+	// Failing with the deferral's reason, due at its (bounded) RetryAfter, else after the fallback delay on the database's
+	// clock.
+	private static DataUpdater<TDataEventOutbox> Deferred(string reason, DateTime? retryAfter, double fallbackMs, DateTime now, bool takeBackTheAttempt)
 	{
 		DataUpdater<TDataEventOutbox> updater = DataUpdater
 			.For<TDataEventOutbox>()
 			.SetProperty(e => e.Status, nameof(EventStatus.ONERROR))
-			.SetProperty(e => e.ErrorMessage, deferral.Reason)
+			.SetProperty(e => e.ErrorMessage, reason)
 			.SetProperty(e => e.ClaimId, (Guid?)null)
 			.SetProperty(e => e.DeferralCount, e => e.DeferralCount + 1)
 			.SetProperty(e => e.UpdatedOn, now);
 
-		updater = deferral.RetryAfter is { } retryAfter
-			? updater.SetProperty(e => e.NextAttemptOn, (DateTime?)StoredTime.AsUtc(retryAfter))
+		updater = retryAfter is { } due
+			? updater.SetProperty(e => e.NextAttemptOn, (DateTime?)due)
 			: updater.SetProperty(e => e.NextAttemptOn, e => (DateTime?)DataFunctions.UtcNow().AddMilliseconds(fallbackMs));
 
 		return takeBackTheAttempt ? updater.SetProperty(e => e.AttemptCount, e => e.AttemptCount - 1) : updater;

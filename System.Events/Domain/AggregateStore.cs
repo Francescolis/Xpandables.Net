@@ -172,7 +172,7 @@ public sealed partial class AggregateStore<TAggregate>(
 			// does not hold back the stream's later events until its time.
 			IIntegrationEvent[] drained = [.. integrationEvents, .. carried, .. _pendingIntegrationEvents.Drain()];
 			string? streamKey = aggregate.StreamId == Guid.Empty ? null : aggregate.StreamId.ToString();
-			outgoing = streamKey is null
+			outgoing = streamKey is null || drained.Length == 0
 				? drained
 				: Array.ConvertAll(drained, @event => @event.PartitionKey is null && @event.NotBefore is null ? @event.WithPartitionKey(streamKey) : @event);
 			if (outgoing.Length > 0)

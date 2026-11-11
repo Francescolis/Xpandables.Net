@@ -596,7 +596,7 @@ public static class IEventExtensions
 		if (typeof(TEventConsumer).IsAbstract || typeof(TEventConsumer).IsInterface)
 		{
 			throw new InvalidOperationException(
-				$"'{typeof(TEventConsumer).Name}' is abstract or an interface: a consumer of the integration event '{typeof(TEvent).Name}' runs through the inbox, which names it by its type. Register its concrete type.");
+				$"'{typeof(TEventConsumer)}' is abstract or an interface: a consumer of the integration event '{typeof(TEvent)}' runs through the inbox, which names it by its type. Register its concrete type.");
 		}
 
 		if (factory is null)

@@ -143,16 +143,17 @@ public interface IOutboxStore
 	Task<IReadOnlyCollection<Guid>> FailAsync(IEnumerable<FailedOutboxEvent> failures, CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Reschedules deferred events at their <see cref="DeferredOutboxEvent.RetryAfter"/> (else after
-	/// <see cref="SchedulerOptions.EventRetryBaseDelay"/>, on the database's clock): the claim's attempt is taken back while
-	/// the event was deferred fewer than <see cref="SchedulerOptions.MaxDeferrals"/> times, then each deferral counts.
+	/// Reschedules deferred events at their <see cref="DeferredOutboxEvent.RetryAfter"/> (else after the retry delay of their
+	/// deferral count, on the database's clock): the claim's attempt is taken back while the event was deferred fewer than
+	/// <see cref="SchedulerOptions.MaxDeferrals"/> times, then each deferral counts.
 	/// </summary>
 	/// <param name="deferrals">The deferred events. Must not be empty.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
-	/// <returns>A task that represents the asynchronous operation.</returns>
+	/// <returns>The ids of the events whose deferral counted as an attempt: once one of them reaches
+	/// <see cref="SchedulerOptions.MaxSchedulerRetries"/> attempts it is parked.</returns>
 	/// <remarks>A store of your own that does not implement it records the deferrals as failures
 	/// (<see cref="FailAsync"/>): each counts as an attempt.</remarks>
-	Task DeferAsync(IEnumerable<DeferredOutboxEvent> deferrals, CancellationToken cancellationToken = default) =>
+	Task<IReadOnlyCollection<Guid>> DeferAsync(IEnumerable<DeferredOutboxEvent> deferrals, CancellationToken cancellationToken = default) =>
 		FailAsync(
 			[.. deferrals.Select(static deferral => new FailedOutboxEvent(deferral.EventId, deferral.Reason) { ClaimId = deferral.ClaimId })],
 			cancellationToken);

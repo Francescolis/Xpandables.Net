@@ -984,14 +984,14 @@ public sealed class SchedulerDeliveryTests
 
 		public IReadOnlyList<DeferredOutboxEvent> Deferrals { get { lock (_deferrals) { return [.. _deferrals]; } } }
 
-		public Task DeferAsync(IEnumerable<DeferredOutboxEvent> deferrals, CancellationToken cancellationToken = default)
+		public Task<IReadOnlyCollection<Guid>> DeferAsync(IEnumerable<DeferredOutboxEvent> deferrals, CancellationToken cancellationToken = default)
 		{
 			lock (_deferrals)
 			{
 				_deferrals.AddRange(deferrals);
 			}
 
-			return Task.CompletedTask;
+			return Task.FromResult<IReadOnlyCollection<Guid>>([]);
 		}
 	}
 

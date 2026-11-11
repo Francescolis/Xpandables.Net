@@ -242,10 +242,14 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 							// out, on the run's token only, so that the events in flight are not cancelled) or once the run is
 							// cancelled; nor a key's next event once it could outlast the lease. It stays unattempted, and the
 							// end of the run releases it.
-							if (stoppingToken.IsCancellationRequested
-								|| token.IsCancellationRequested
-								|| (position > 0 && _clock.GetUtcNow() - claimedAt > startWithin))
+							if (stoppingToken.IsCancellationRequested || token.IsCancellationRequested)
 							{
+								return;
+							}
+
+							if (position > 0 && _clock.GetUtcNow() - claimedAt > startWithin)
+							{
+								LogKeyTailReleasedAtLeaseMargin(_logger, unit.Length - position);
 								return;
 							}
 
@@ -282,17 +286,17 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 				// recorded and what was never attempted is released, instead of all waiting for the lease to expire.
 				await CompletePublishedAsync(claim, outcomes).ConfigureAwait(false);
 				await RecordFailuresAsync(claim, outcomes, errors, options).ConfigureAwait(false);
-				await RecordDeferralsAsync(claim, outcomes, errors, retryAfters).ConfigureAwait(false);
+				await RecordDeferralsAsync(claim, outcomes, errors, retryAfters, options).ConfigureAwait(false);
 				await ReleaseUnattemptedAsync(claim, outcomes).ConfigureAwait(false);
 
 				// The recorded failures wait for their retry: an empty poll before then is no recovery.
-				Interlocked.Exchange(ref _retriesDueTicks, RetriesDueTicks(claim, outcomes, options));
+				ExtendRetriesDue(RetriesDueTicks(claim, outcomes, options));
 				throw;
 			}
 
 			await CompletePublishedAsync(claim, outcomes).ConfigureAwait(false);
 			await RecordFailuresAsync(claim, outcomes, errors, options).ConfigureAwait(false);
-			await RecordDeferralsAsync(claim, outcomes, errors, retryAfters).ConfigureAwait(false);
+			await RecordDeferralsAsync(claim, outcomes, errors, retryAfters, options).ConfigureAwait(false);
 
 			// The key's events not started (behind a failure, or past the lease's margin) go back without an attempt.
 			await ReleaseUnattemptedAsync(claim, outcomes).ConfigureAwait(false);
@@ -337,7 +341,9 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 	private static List<int[]> Units(IReadOnlyList<IntegrationEventEnvelope> events)
 	{
 		var units = new List<List<int>>();
-		var byKey = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+		// Keys equal on SQL Server's default collation (case and trailing spaces ignored) are one key for the claim there: they
+		// are grouped the same way here. On a database that tells them apart this only runs them in sequence.
+		var byKey = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
 		for (int index = 0; index < events.Count; index++)
 		{
 			if (events[index].PartitionKey is not { } key)
@@ -346,6 +352,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 				continue;
 			}
 
+			key = key.TrimEnd(' ');
 			if (!byKey.TryGetValue(key, out List<int>? unit))
 			{
 				unit = [];
@@ -509,7 +516,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 
 	// Records the run's deferrals in one call; a failing recording is logged, the lease expiry recovers the events.
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed status update is logged; the lease expiry recovers the events.")]
-	private async Task RecordDeferralsAsync(OutboxClaim claim, Outcome[] outcomes, string?[] errors, DateTime?[] retryAfters)
+	private async Task RecordDeferralsAsync(OutboxClaim claim, Outcome[] outcomes, string?[] errors, DateTime?[] retryAfters, SchedulerOptions options)
 	{
 		var deferrals = new List<DeferredOutboxEvent>();
 		for (int index = 0; index < outcomes.Length; index++)
@@ -528,12 +535,13 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			return;
 		}
 
+		IReadOnlyCollection<Guid> counted;
 		try
 		{
 			AsyncServiceScope deferScope = _serviceScopeFactory.CreateAsyncScope();
 			await using (deferScope.ConfigureAwait(false))
 			{
-				await deferScope.ServiceProvider
+				counted = await deferScope.ServiceProvider
 					.GetRequiredService<IOutboxStore>()
 					.DeferAsync(deferrals, CancellationToken.None)
 					.ConfigureAwait(false);
@@ -542,6 +550,20 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		catch (Exception exception)
 		{
 			LogDeferralsNotRecorded(_logger, exception, deferrals.Count);
+			return;
+		}
+
+		// A deferral past MaxDeferrals counts as an attempt: one that reached the attempt limit parks its event, reported as a
+		// failure that parks it is.
+		foreach (IntegrationEventEnvelope @event in claim.Events)
+		{
+			if (counted.Contains(@event.EventId)
+				&& claim.AttemptCounts.TryGetValue(@event.EventId, out int attempts)
+				&& attempts >= options.MaxSchedulerRetries)
+			{
+				_ = Interlocked.Increment(ref _parkedEvents);
+				LogEventParked(_logger, @event.EventId, @event.EventName, attempts);
+			}
 		}
 	}
 
@@ -602,7 +624,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		int published = outcomes.Count(static outcome => outcome == Outcome.Published);
 		int failed = outcomes.Count(static outcome => outcome is Outcome.Failed or Outcome.Parked);
 
-		Interlocked.Exchange(ref _retriesDueTicks, RetriesDueTicks(claim, outcomes, options));
+		ExtendRetriesDue(RetriesDueTicks(claim, outcomes, options));
 
 		if (options.EnableMetrics)
 		{
@@ -680,6 +702,23 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 	}
 
 	// The latest time a failed (not parked) event of the run is due again, plus one polling period to claim it.
+	// The failures recorded so far wait until the latest of their retries: a run of deferrals only, or of events never
+	// attempted, does not bring that time forward, so an empty poll before then is still no recovery.
+	private void ExtendRetriesDue(long ticks)
+	{
+		long current = Interlocked.Read(ref _retriesDueTicks);
+		while (ticks > current)
+		{
+			long seen = Interlocked.CompareExchange(ref _retriesDueTicks, ticks, current);
+			if (seen == current)
+			{
+				return;
+			}
+
+			current = seen;
+		}
+	}
+
 	private long RetriesDueTicks(OutboxClaim claim, Outcome[] outcomes, SchedulerOptions options)
 	{
 		TimeSpan latest = TimeSpan.Zero;

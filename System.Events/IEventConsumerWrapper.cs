@@ -109,7 +109,7 @@ public sealed class EventConsumerWrapper<TEvent>(IServiceProvider rootProvider) 
 
 		if (RequestScopeAccessor.Current is { } provider)
 		{
-			return await EventConsumerRunner.ConsumeEachAsync(provider.GetServices<IEventConsumer<TEvent>>(), instance, cancellationToken).ConfigureAwait(false);
+			return await EventConsumerRunner.ConsumeEachAsync(provider, instance, cancellationToken).ConfigureAwait(false);
 		}
 
 		IServiceScopeFactory scopeFactory = _scopeFactory ??= rootProvider.GetRequiredService<IServiceScopeFactory>();
@@ -118,7 +118,7 @@ public sealed class EventConsumerWrapper<TEvent>(IServiceProvider rootProvider) 
 		{
 			using (RequestScopeAccessor.BeginScope(scope.ServiceProvider))
 			{
-				return await EventConsumerRunner.ConsumeEachAsync(scope.ServiceProvider.GetServices<IEventConsumer<TEvent>>(), instance, cancellationToken).ConfigureAwait(false);
+				return await EventConsumerRunner.ConsumeEachAsync(scope.ServiceProvider, instance, cancellationToken).ConfigureAwait(false);
 			}
 		}
 	}
@@ -178,6 +178,30 @@ internal interface IDirectEventConsumerWrapper : IEventConsumerWrapper;
 // Runs every consumer of an event, each one even when one before it failed.
 internal static class EventConsumerRunner
 {
+	/// <summary>
+	/// Resolves the consumers of <paramref name="event"/> from <paramref name="provider"/> and runs each one (see the other
+	/// overload). A consumer that cannot be resolved (a dependency not registered) is returned as a failure, not thrown.
+	/// </summary>
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A resolution failure is returned as the delivery's failure.")]
+	public static Task<IReadOnlyList<Exception>> ConsumeEachAsync<TEvent>(
+		IServiceProvider provider,
+		TEvent @event,
+		CancellationToken cancellationToken)
+		where TEvent : class, IEvent
+	{
+		IEnumerable<IEventConsumer<TEvent>> consumers;
+		try
+		{
+			consumers = provider.GetServices<IEventConsumer<TEvent>>();
+		}
+		catch (Exception exception) when (exception is not OperationCanceledException)
+		{
+			return Task.FromResult<IReadOnlyList<Exception>>([exception]);
+		}
+
+		return ConsumeEachAsync(consumers, @event, cancellationToken);
+	}
+
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Each failure is returned to the caller, which reports them together.")]
 	public static async Task<IReadOnlyList<Exception>> ConsumeEachAsync<TEvent>(
 		IEnumerable<IEventConsumer<TEvent>> consumers,
@@ -188,6 +212,8 @@ internal static class EventConsumerRunner
 		List<Exception>? failures = null;
 		foreach (IEventConsumer<TEvent> consumer in consumers)
 		{
+			cancellationToken.ThrowIfCancellationRequested();   // no further consumer runs once the caller cancelled
+
 			try
 			{
 				await consumer.ConsumeAsync(@event, cancellationToken).ConfigureAwait(false);

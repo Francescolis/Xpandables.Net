@@ -44,8 +44,12 @@ public sealed class IntegrationEventReceiver(
 		ArgumentNullException.ThrowIfNull(envelope);
 
 		// The payload is read as UTF-8 bytes: no string is made of it. A name that resolves to another kind of event is the
-		// sender's error, reported as an InvalidCastException like any failure of the delivery.
-		var @event = (IIntegrationEvent)_serializer.Deserialize(envelope.EventName, envelope.EventVersion, envelope.Payload.Span);
+		// sender's error, reported with the envelope's name and id like any failure of the delivery.
+		if (_serializer.Deserialize(envelope.EventName, envelope.EventVersion, envelope.Payload.Span) is not IIntegrationEvent @event)
+		{
+			throw new InvalidOperationException(
+				$"The event {envelope.EventId} named '{envelope.EventName}' (version {envelope.EventVersion}) is not an integration event.");
+		}
 
 		IReadOnlyList<IEventConsumerWrapper> wrappers = _registry.GetWrappers(@event.GetType());
 		if (wrappers.Count == 0)

@@ -235,7 +235,7 @@ public sealed partial class InboxStore<
 				.SetProperty(e => e.ErrorMessage, failure.Error)
 				.SetProperty(e => e.ClaimId, (Guid?)null)
 				.SetProperty(e => e.UpdatedOn, now);
-			double delayMs = RetryDelay(attempts, retry).TotalMilliseconds;
+			double delayMs = Math.Min(int.MaxValue, Math.Ceiling(RetryDelay(attempts, retry).TotalMilliseconds));   // SQL Server's DATEADD takes an int
 			updater = suspended
 				? updater.SetProperty(e => e.NextAttemptOn, (DateTime?)null)
 				: updater.SetProperty(e => e.NextAttemptOn, e => (DateTime?)DataFunctions.UtcNow().AddMilliseconds(delayMs));
