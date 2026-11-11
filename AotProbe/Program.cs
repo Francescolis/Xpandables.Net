@@ -902,8 +902,8 @@ internal static class Program
 		services.AddOptions();
 		services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
 		services.AddXData(data => data.UseDataSource(SqliteFactory.Instance.CreateDataSource(ConnectionString), SqlDialect.SQLite));
-		services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(
-			new Dictionary<string, Type> { [nameof(ProbeDeposited)] = typeof(ProbeDeposited) }));
+		services.AddXCacheTypesGenerated();
+		services.AddXEventUpcaster<ProbeRenamedFromVersionOne>();
 		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
 			new JsonSerializerOptions { TypeInfoResolver = ProbeEventsJsonContext.Default }));
 		services.AddXEventContextAccessor();
@@ -932,6 +932,86 @@ internal static class Program
 		}
 
 		Require(total == 3m, "event stream read");
+
+		// A payload stored at version 1 under the former name, read through the alias and the upcaster.
+		var upcast = (ProbeRenamed)provider.GetRequiredService<System.Events.EventSerializer>()
+			.Deserialize("Probe.Renamed.Old", 1, """{"StreamId":"0199b0a4-7c3e-7d2a-9f10-1a2b3c4d5e6f","Value":5}"""u8);
+		Require(upcast.Amount == 5m, "event upcast through an alias");
+
+		// The global read: every committed event after a position, in commit order.
+		List<System.Events.DomainEvents.EnvelopeResult> global = [];
+		await foreach (System.Events.DomainEvents.EnvelopeResult envelope in events
+			.ReadAllStreamsAsync(new System.Events.DomainEvents.ReadAllStreamsRequest())
+			.ConfigureAwait(false))
+		{
+			global.Add(envelope);
+		}
+
+		Require(global.Count == 2 && global[0].Position < global[1].Position, "global read in commit order");
+		Require(System.Events.DomainEvents.EventPosition.Parse(global[1].Position!.Value.ToString()) == global[1].Position, "event position round trip");
+		string positionJson = JsonSerializer.Serialize(global[1].Position!.Value, ProbeEventsJsonContext.Default.EventPosition);
+		Require(JsonSerializer.Deserialize(positionJson, ProbeEventsJsonContext.Default.EventPosition) == global[1].Position, "event position JSON round trip");
+
+		// A named all-streams subscription: delivered from the beginning, its checkpoint saved and listed.
+		IAsyncDisposable subscription = events.SubscribeToAllStreams(new System.Events.DomainEvents.SubscribeToAllStreamsRequest
+		{
+			Name = "probe",
+			PollingInterval = TimeSpan.FromMilliseconds(20),
+			OnEvent = static (_, _) => ValueTask.CompletedTask,
+		});
+		System.Events.DomainEvents.IEventSubscriptionStore subscriptions =
+			scope.ServiceProvider.GetRequiredService<System.Events.DomainEvents.IEventSubscriptionStore>();
+		var elapsed = System.Diagnostics.Stopwatch.StartNew();
+		while ((await subscriptions.ListAsync().ConfigureAwait(false)).SingleOrDefault()?.Position != global[1].Position)
+		{
+			Require(elapsed.Elapsed < TimeSpan.FromSeconds(10), "subscription checkpoint saved");
+			await Task.Delay(20).ConfigureAwait(false);
+		}
+
+		await subscription.DisposeAsync().ConfigureAwait(false);
+
+		// A truncation needs a snapshot that covers the events it removes: without one it is refused.
+		bool truncationRefused = false;
+		try
+		{
+			await events.TruncateStreamAsync(new System.Events.DomainEvents.TruncateStreamRequest { StreamId = id, TruncateBeforeVersion = 1 })
+				.ConfigureAwait(false);
+		}
+		catch (InvalidOperationException)
+		{
+			truncationRefused = true;
+		}
+
+		Require(truncationRefused && await events.GetStreamVersionAsync(id).ConfigureAwait(false) == 1, "a truncation without a snapshot is refused");
+
+		// Snapshots pruned to the newest, which the stream is then read from.
+		await events.AppendSnapshotAsync(new System.Events.DomainEvents.SnapshotEvent { OwnerId = id, StreamVersion = 0, BusinessVersion = 1, Memento = new ProbeMemento(1) })
+			.ConfigureAwait(false);
+		await events.AppendSnapshotAsync(new System.Events.DomainEvents.SnapshotEvent { OwnerId = id, StreamVersion = 1, BusinessVersion = 2, Memento = new ProbeMemento(3) })
+			.ConfigureAwait(false);
+		await events.PruneSnapshotsAsync(id, keep: 1).ConfigureAwait(false);
+		System.Events.DomainEvents.StreamFromSnapshot fromSnapshot = await events.ReadFromLatestSnapshotAsync(id).ConfigureAwait(false);
+		Require(fromSnapshot.Snapshot?.Event is System.Events.DomainEvents.ISnapshotEvent { Memento: ProbeMemento(3) } && fromSnapshot.Events.Count == 0,
+			"snapshots pruned, the stream read from the newest");
+
+		// A soft delete at the expected version leaves a tombstone: the stream refuses appends.
+		await events.DeleteStreamAsync(new System.Events.DomainEvents.DeleteStreamRequest { StreamId = id, HardDelete = false, ExpectedVersion = 1 })
+			.ConfigureAwait(false);
+		bool refused = false;
+		try
+		{
+			await events.AppendToStreamAsync(new System.Events.DomainEvents.AppendRequest
+			{
+				StreamId = id,
+				Events = [new ProbeDeposited { StreamId = id, Amount = 3m }],
+			}).ConfigureAwait(false);
+		}
+		catch (System.Events.DomainEvents.EventStreamDeletedException)
+		{
+			refused = true;
+		}
+
+		Require(refused, "a soft-deleted stream refuses appends");
 	}
 
 	private static async Task ExerciseDataSqliteAsync()
@@ -1313,7 +1393,39 @@ internal sealed record ProbeDeposited : System.Events.DomainEvents.DomainEvent
 	public decimal Amount { get; init; }
 }
 
+[System.Events.EventName("Probe.Renamed", Version = 2)]
+[System.Events.EventNameAlias("Probe.Renamed.Old")]
+internal sealed record ProbeRenamed : System.Events.DomainEvents.DomainEvent
+{
+	public decimal Amount { get; init; }
+}
+
+/// <summary>Version 1 called the amount "Value".</summary>
+internal sealed class ProbeRenamedFromVersionOne : System.Events.IEventUpcaster
+{
+	public string EventName => "Probe.Renamed";
+
+	public int FromVersion => 1;
+
+	public void Upcast(ref Utf8JsonReader source, Utf8JsonWriter target)
+	{
+		System.Text.Json.Nodes.JsonObject payload = System.Text.Json.Nodes.JsonNode.Parse(ref source)!.AsObject();
+		if (payload.Remove("Value", out System.Text.Json.Nodes.JsonNode? value))
+		{
+			payload["Amount"] = value;
+		}
+
+		payload.WriteTo(target);
+	}
+}
+
+[System.CacheType("Probe.Memento")]
+internal sealed record ProbeMemento(int Count) : System.States.IMemento;
+
 [JsonSerializable(typeof(ProbeDeposited))]
+[JsonSerializable(typeof(ProbeRenamed))]
+[JsonSerializable(typeof(ProbeMemento))]
+[JsonSerializable(typeof(System.Events.DomainEvents.EventPosition))]
 internal sealed partial class ProbeEventsJsonContext : JsonSerializerContext;
 
 internal sealed class ProbeStringRequest : IRestString

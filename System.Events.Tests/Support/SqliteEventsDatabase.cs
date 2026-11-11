@@ -1,5 +1,6 @@
 ﻿using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Events.Data;
 using System.Events.Data.Scripts;
 using System.Events.DomainEvents;
@@ -36,34 +37,36 @@ internal sealed class SqliteEventsDatabase : IDisposable
 	}
 
 	/// <summary>
-	/// Registers Xpandables.Data over this database, the event stores and converters, a type resolver for
-	/// <paramref name="types"/> (plus the SQLite test events) and a JSON context over <paramref name="json"/> (the SQLite
-	/// test events' context when null); <paramref name="configure"/> adds or overrides registrations and
-	/// <paramref name="configureData"/> configures the database (interceptors).
+	/// Registers Xpandables.Data over this database, the event stores and converters, a memento resolver for
+	/// <paramref name="types"/> (the generated one when null), the generated event registry and a JSON context over
+	/// <paramref name="json"/> (the SQLite test events' context when null); <paramref name="configure"/> adds or overrides
+	/// registrations and <paramref name="configureData"/> configures the database (interceptors);
+	/// <paramref name="connectionStringSuffix"/> is appended to the connection string, e.g. <c>;Default Timeout=1</c>;
+	/// <paramref name="dataSource"/>, when given, replaces the data source over this database.
 	/// </summary>
 	public ServiceProvider CreateProvider(
 		IReadOnlyDictionary<string, Type>? types = null,
 		IJsonTypeInfoResolver? json = null,
 		Action<IServiceCollection>? configure = null,
-		Action<DataBuilder>? configureData = null)
+		Action<DataBuilder>? configureData = null,
+		string? connectionStringSuffix = null,
+		DbDataSource? dataSource = null)
 	{
-		var resolved = new Dictionary<string, Type>
-		{
-			[nameof(SqliteDeposited)] = typeof(SqliteDeposited),
-			[nameof(SqliteShipped)] = typeof(SqliteShipped),
-		};
-		foreach (KeyValuePair<string, Type> type in types ?? new Dictionary<string, Type>())
-		{
-			resolved[type.Key] = type.Value;
-		}
-
 		var services = new ServiceCollection();
 		services.AddXData(data =>
 		{
-			_ = data.UseDataSource(SqliteFactory.Instance.CreateDataSource($"Data Source={_main};Pooling=False"), SqlDialect.SQLite);
+			_ = data.UseDataSource(
+				dataSource ?? SqliteFactory.Instance.CreateDataSource($"Data Source={_main};Pooling=False{connectionStringSuffix}"),
+				SqlDialect.SQLite);
 			configureData?.Invoke(data);
 		});
-		services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(resolved));
+		if (types is not null)
+		{
+			services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(types));
+		}
+
+		// The test assembly's events, by the generated registry (a memento resolver above is kept: TryAdd).
+		services.AddXCacheTypesGenerated();
 		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
 			new JsonSerializerOptions { TypeInfoResolver = json ?? SqliteEventsJsonContext.Default }));
 		services.AddXEventContextAccessor();
@@ -76,6 +79,62 @@ internal sealed class SqliteEventsDatabase : IDisposable
 		configure?.Invoke(services);
 		return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 	}
+
+	/// <summary>Appends <paramref name="count"/> <see cref="SqliteDeposited"/> of 1 to <paramref name="id"/>, in a scope of
+	/// its own; returns the id.</summary>
+	public static async Task<Guid> AppendAsync(ServiceProvider provider, Guid id, int count = 1, long? expectedVersion = null)
+	{
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		await scope.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(new AppendRequest
+		{
+			StreamId = id,
+			Events = [.. Enumerable.Range(0, count).Select(_ => new SqliteDeposited { StreamId = id, Amount = 1m })],
+			ExpectedVersion = expectedVersion,
+		});
+		return id;
+	}
+
+	/// <summary>Reads the whole of stream <paramref name="id"/>, in a scope of its own.</summary>
+	public static async Task<List<EnvelopeResult>> ReadStreamAsync(ServiceProvider provider, Guid id)
+	{
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		List<EnvelopeResult> read = [];
+		await foreach (EnvelopeResult envelope in scope.ServiceProvider.GetRequiredService<IEventStore>()
+			.ReadStreamAsync(new ReadStreamRequest { StreamId = id, FromVersion = 0, MaxCount = 0 }))
+		{
+			read.Add(envelope);
+		}
+
+		return read;
+	}
+
+	/// <summary>Reads every stream with <paramref name="request"/>, in a scope of its own.</summary>
+	public static async Task<List<EnvelopeResult>> ReadAllAsync(ServiceProvider provider, ReadAllStreamsRequest request)
+	{
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		List<EnvelopeResult> read = [];
+		await foreach (EnvelopeResult envelope in scope.ServiceProvider.GetRequiredService<IEventStore>().ReadAllStreamsAsync(request))
+		{
+			read.Add(envelope);
+		}
+
+		return read;
+	}
+
+	/// <summary>Polls <paramref name="condition"/> every 20 ms; fails the test after <paramref name="seconds"/>.</summary>
+	public static async Task WaitUntilAsync(Func<Task<bool>> condition, int seconds = 10)
+	{
+		var elapsed = Stopwatch.StartNew();
+		while (!await condition())
+		{
+			Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(seconds), $"The condition was not met within {seconds} seconds.");
+			await Task.Delay(20);
+		}
+	}
+
+	/// <inheritdoc cref="WaitUntilAsync(Func{Task{bool}}, int)"/>
+	public static Task WaitUntilAsync(Func<bool> condition, int seconds = 10) =>
+		WaitUntilAsync(() => Task.FromResult(condition()), seconds);
 
 	public void Dispose()
 	{

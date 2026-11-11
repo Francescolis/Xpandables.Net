@@ -122,6 +122,30 @@ public sealed class AggregateBehaviorTests
 	}
 
 	[Fact]
+	public void History_WithAVersionGap_ThrowsTheCorruptedException()
+	{
+		var counter = new ProbeCounter();
+		Guid id = Guid.CreateVersion7();
+
+		EventStreamCorruptedException gap = Assert.Throws<EventStreamCorruptedException>(() =>
+			counter.LoadFromHistory([new ProbeCounted { StreamId = id, StreamVersion = 0 }, new ProbeCounted { StreamId = id, StreamVersion = 2 }]));
+
+		Assert.Equal((id, 1L, 2L), (gap.StreamId, gap.ExpectedVersion, gap.ActualVersion));
+	}
+
+	[Fact]
+	public void History_NotStartingAtZero_ThrowsTheCorruptedException()
+	{
+		var counter = new ProbeCounter();
+		Guid id = Guid.CreateVersion7();
+
+		EventStreamCorruptedException missing = Assert.Throws<EventStreamCorruptedException>(() =>
+			counter.LoadFromHistory([new ProbeCounted { StreamId = id, StreamVersion = 3 }]));
+
+		Assert.Equal((0L, 3L), (missing.ExpectedVersion, missing.ActualVersion));
+	}
+
+	[Fact]
 	public void EventsWithoutMetadata_ShareOneEmptyDictionary() =>
 		Assert.Same(new CascadeStarted { StreamId = Guid.Empty }.Metadata, new CascadeFollowed { StreamId = Guid.Empty }.Metadata);
 }

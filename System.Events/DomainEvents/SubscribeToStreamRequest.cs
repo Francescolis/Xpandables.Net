@@ -22,7 +22,9 @@ namespace System.Events.DomainEvents;
 /// </summary>
 /// <remarks>Use this type to initiate a subscription to a specific event stream. The subscription will begin from
 /// the specified version, replaying historical events if necessary, and will invoke the provided callback for each
-/// event received.</remarks>
+/// event received. The position is kept in memory: a new subscription starts again at <see cref="FromVersion"/>; use a
+/// named all-streams subscription (<see cref="SubscribeToAllStreamsRequest"/>) for a checkpoint that survives a
+/// restart.</remarks>
 public readonly record struct SubscribeToStreamRequest
 {
     /// <summary>

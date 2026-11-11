@@ -5,6 +5,7 @@ using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
 using System.Events.Tests.Support;
 
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace System.Events.Tests;
@@ -133,6 +134,170 @@ public sealed class AggregateStoreTransactionTests
 		Assert.Equal(1, trigger.Signals);
 	}
 
+	[Fact] // a deadlock victim, or any error under XACT_ABORT: the server ends the transaction, and the savepoint with it
+	public async Task AppendAsync_SnapshotAndItsSavepointRollbackFail_ThrowsTheSnapshotFailure_SoARetrySeesIt()
+	{
+		var snapshotFailure = new FakeDbException();
+		var unitOfWork = new FakeUnitOfWork(active: false) { Scope = new SavepointScope() };
+		var logger = new ListLogger<AggregateStore<SnapshotCounter>>();
+		var store = new AggregateStore<SnapshotCounter>(
+			new FakeEventStore { SnapshotFailure = snapshotFailure },
+			new IdentityEnricher(),
+			Options.Create(new SnapshotOptions { SnapshotFrequency = 1 }),
+			new ListOutbox(),
+			new NoPublisher(),
+			unitOfWork,
+			new PendingIntegrationEvents(),
+			new CountingTrigger(),
+			logger: logger);
+		var counter = new SnapshotCounter();
+		counter.Increment(Guid.CreateVersion7());
+
+		FakeDbException thrown = await Assert.ThrowsAsync<FakeDbException>(() => store.AppendAsync(counter));
+
+		Assert.Same(snapshotFailure, thrown);
+		Assert.True(unitOfWork.Last!.IsRolledBack);
+		Assert.Contains(logger.Entries, entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Error);
+	}
+
+	[Fact] // SqlClient reports a cancelled command as a SqlException: the cancellation, not the exception's type, decides
+	public async Task AppendAsync_SnapshotFailsOnceCancelled_FailsTheAppend_WithoutASnapshotWarning()
+	{
+		using var cancellation = new CancellationTokenSource();
+		var snapshotFailure = new FakeDbException();
+		var unitOfWork = new FakeUnitOfWork(active: false) { Scope = new SavepointScope { RollbackFails = false } };
+		var logger = new ListLogger<AggregateStore<SnapshotCounter>>();
+		AggregateStore<SnapshotCounter> store = SnapshotStore(
+			new FakeEventStore { SnapshotFailure = snapshotFailure, OnSnapshot = cancellation.Cancel }, unitOfWork, logger);
+		var counter = new SnapshotCounter();
+		counter.Increment(Guid.CreateVersion7());
+
+		FakeDbException thrown = await Assert.ThrowsAsync<FakeDbException>(() => store.AppendAsync(counter, cancellation.Token));
+
+		Assert.Same(snapshotFailure, thrown);
+		Assert.True(unitOfWork.Last!.IsRolledBack);
+		Assert.DoesNotContain(logger.Entries, entry => entry.Level == LogLevel.Warning);
+	}
+
+	[Fact] // an ambient transaction takes no savepoint: a failure before the database is logged, the append commits
+	public async Task AppendAsync_InAnAmbientTransaction_MementoFailure_IsLogged_AndTheAppendCommits()
+	{
+		var unitOfWork = new FakeUnitOfWork(active: false) { Ambient = true };
+		var logger = new ListLogger<AggregateStore<SnapshotCounter>>();
+		AggregateStore<SnapshotCounter> store = SnapshotStore(
+			new FakeEventStore { SnapshotFailure = new InvalidOperationException("the memento cannot be written") }, unitOfWork, logger);
+		var counter = new SnapshotCounter();
+		counter.Increment(Guid.CreateVersion7());
+
+		await store.AppendAsync(counter);
+
+		Assert.True(unitOfWork.Last!.IsCommitted);
+		Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Warning
+			&& entry.Message.Contains("failed; the append goes on without it", StringComparison.Ordinal));
+	}
+
+	[Fact] // ... and a database failure, which may have aborted the transaction, fails the append
+	public async Task AppendAsync_InAnAmbientTransaction_DatabaseFailure_FailsTheAppend()
+	{
+		var snapshotFailure = new FakeDbException();
+		var unitOfWork = new FakeUnitOfWork(active: false) { Ambient = true };
+		AggregateStore<SnapshotCounter> store = SnapshotStore(
+			new FakeEventStore { SnapshotFailure = snapshotFailure }, unitOfWork, new ListLogger<AggregateStore<SnapshotCounter>>());
+		var counter = new SnapshotCounter();
+		counter.Increment(Guid.CreateVersion7());
+
+		Assert.Same(snapshotFailure, await Assert.ThrowsAsync<FakeDbException>(() => store.AppendAsync(counter)));
+		Assert.True(unitOfWork.Last!.IsRolledBack);
+	}
+
+	[Fact] // the server already ended the transaction (a deadlock victim, XACT_ABORT): its rollback failure is no error
+	public async Task AppendAsync_CommitFails_InATransactionTheDatabaseEnded_LogsNoRollbackError()
+	{
+		var commitFailure = new FakeDbException();
+		var unitOfWork = new FakeUnitOfWork(active: false)
+		{
+			CommitFailure = commitFailure,
+			RollbackFailure = new InvalidOperationException("This SqlTransaction has completed; it is no longer usable."),
+			Ended = true,
+		};
+		var logger = new ListLogger<AggregateStore<ProbeCounter>>();
+		AggregateStore<ProbeCounter> store = Create(unitOfWork, new CountingTrigger(), new ListOutbox(), logger);
+		var counter = new ProbeCounter();
+		counter.Increment(Guid.CreateVersion7());
+
+		Assert.Same(commitFailure, await Assert.ThrowsAsync<FakeDbException>(() => store.AppendAsync(counter)));
+		Assert.DoesNotContain(logger.Entries, entry => entry.Level == LogLevel.Error);
+	}
+
+	private static AggregateStore<SnapshotCounter> SnapshotStore(FakeEventStore events, FakeUnitOfWork unitOfWork, ListLogger<AggregateStore<SnapshotCounter>> logger) =>
+		new(
+			events,
+			new IdentityEnricher(),
+			Options.Create(new SnapshotOptions { SnapshotFrequency = 1 }),
+			new ListOutbox(),
+			new NoPublisher(),
+			unitOfWork,
+			new PendingIntegrationEvents(),
+			new CountingTrigger(),
+			logger: logger);
+
+	private sealed class FakeDbException() : DbException("chosen as the deadlock victim");
+
+	// A provider transaction: the database ended it when it has no connection any more (ADO.NET's zombied transaction).
+	private sealed class FakeDbTransaction(bool ended) : DbTransaction
+	{
+		private static readonly Microsoft.Data.Sqlite.SqliteConnection Live = new();
+
+		public override IsolationLevel IsolationLevel => IsolationLevel.Unspecified;
+
+		protected override DbConnection? DbConnection => ended ? null : Live;
+
+		public override void Commit()
+		{
+		}
+
+		public override void Rollback()
+		{
+		}
+	}
+
+	// By default its savepoints cannot be rolled back: the server already ended the transaction.
+	private sealed class SavepointScope : IDataConnectionScope
+	{
+		public bool RollbackFails { get; init; } = true;
+
+		public DbConnection Connection => throw new NotSupportedException();
+
+		public SqlDialect Dialect => throw new NotSupportedException();
+
+		public SqlDialectDefinition Definition => throw new NotSupportedException();
+
+		public IDataTransaction? CurrentTransaction => throw new NotSupportedException();
+
+		public bool HasActiveTransaction => throw new NotSupportedException();
+
+		public Task<IDataTransaction> BeginTransactionAsync(IsolationLevel isolationLevel = IsolationLevel.Unspecified, CancellationToken cancellationToken = default) =>
+			throw new NotSupportedException();
+
+		public IDataTransaction BeginTransaction(IsolationLevel isolationLevel = IsolationLevel.Unspecified) => throw new NotSupportedException();
+
+		public Task<IDataTransaction> BeginSavepointAsync(string? name = null, CancellationToken cancellationToken = default) =>
+			Task.FromResult<IDataTransaction>(new RecordingTransaction(joined: false)
+			{
+				RollbackFailure = RollbackFails ? new InvalidOperationException("This SqlTransaction has completed; it is no longer usable.") : null,
+			});
+
+		public DbCommand CreateCommand() => throw new NotSupportedException();
+
+		public DbCommand CreateCommand(SqlQueryResult queryResult) => throw new NotSupportedException();
+
+		public void Dispose()
+		{
+		}
+
+		public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+	}
+
 	private static AggregateStore<ProbeCounter> Create(
 		FakeUnitOfWork unitOfWork,
 		CountingTrigger trigger,
@@ -160,6 +325,8 @@ public sealed class AggregateStoreTransactionTests
 
 		public Exception? RollbackFailure { get; init; }
 
+		public bool Ended { get; init; }
+
 		public CancellationToken RollbackToken { get; private set; }
 
 		public void OnCommitted(Action callback)
@@ -179,7 +346,7 @@ public sealed class AggregateStoreTransactionTests
 
 		public void RollbackOuter() => _callbacks.Clear();
 
-		public DbTransaction DbTransaction => throw new NotSupportedException();
+		public DbTransaction DbTransaction => new FakeDbTransaction(Ended);
 
 		public IsolationLevel IsolationLevel => IsolationLevel.Unspecified;
 
@@ -235,9 +402,17 @@ public sealed class AggregateStoreTransactionTests
 
 		public Exception? BeginFailure { get; init; }
 
-		public IDataConnectionScope ConnectionScope => throw new NotSupportedException();
+		// The database ended the transactions it begins.
+		public bool Ended { get; init; }
 
-		public IDataTransaction? CurrentTransaction => Last;
+		// An ambient System.Transactions transaction: no local transaction, so no savepoint.
+		public bool Ambient { get; init; }
+
+		public IDataConnectionScope? Scope { get; init; }
+
+		public IDataConnectionScope ConnectionScope => Scope ?? throw new NotSupportedException();
+
+		public IDataTransaction? CurrentTransaction => Ambient ? null : Last;
 
 		public bool HasActiveTransaction => active;
 
@@ -251,7 +426,7 @@ public sealed class AggregateStoreTransactionTests
 				throw BeginFailure;
 			}
 
-			Last = new RecordingTransaction(joined: active) { CommitFailure = CommitFailure, RollbackFailure = RollbackFailure };
+			Last = new RecordingTransaction(joined: active) { CommitFailure = CommitFailure, RollbackFailure = RollbackFailure, Ended = Ended };
 			return Task.FromResult<IDataTransaction>(Last);
 		}
 
@@ -292,7 +467,18 @@ public sealed class AggregateStoreTransactionTests
 
 		public Task<EnvelopeResult?> GetLatestSnapshotAsync(Guid ownerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-		public Task AppendSnapshotAsync(ISnapshotEvent @event, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+		public Exception? SnapshotFailure { get; init; }
+
+		// Runs as the snapshot is written, before it fails.
+		public Action? OnSnapshot { get; init; }
+
+		public Task AppendSnapshotAsync(ISnapshotEvent @event, CancellationToken cancellationToken = default)
+		{
+			OnSnapshot?.Invoke();
+			throw SnapshotFailure ?? new NotSupportedException();
+		}
+
+		public Task PruneSnapshotsAsync(Guid ownerId, int keep, CancellationToken cancellationToken = default) => Task.CompletedTask;
 	}
 
 	private sealed class ListOutbox : IOutboxStore

@@ -15,61 +15,60 @@
  *
 ********************************************************************************/
 
+using Microsoft.Extensions.DependencyInjection;
+
 namespace System.Events.Tests;
 
 /// <summary>
-/// Covers the persisted event-name discriminator.
+/// The persisted event-name discriminator, as the generated registry gives it.
 /// </summary>
-/// <remarks>
-/// <para><c>GetEventName()</c> returned <c>GetType().Name</c>, so the store's discriminator was the simple CLR type
-/// name. That couples persisted rows to the class name — renaming the class orphans every row already written —
-/// and it is not unique: two events with the same class name in different namespaces are indistinguishable once
-/// stored.</para>
-/// <para>The type registry made the second problem silent. It registered names with <c>TryAdd</c>, so on a
-/// collision it kept whichever type was enumerated first and discarded the other with no diagnostic; rows written
-/// for the losing type then resolved to the wrong CLR type or failed to resolve at all, arbitrarily far from the
-/// cause.</para>
-/// </remarks>
+/// <remarks>The simple CLR type name couples persisted rows to the class name — renaming the class orphans every row
+/// already written — and is not unique: two events with the same class name in different namespaces collide. A declared
+/// name is a wire contract, read at compile time.</remarks>
 public sealed class EventNameTests
 {
-    [Fact]
-    public void UndecoratedEvent_StillUsesTheSimpleTypeName() =>
-        // The fallback is kept so stores already written without the attribute keep resolving.
-        Assert.Equal(nameof(PlainEvent), ((IEvent)new PlainEvent()).GetEventName());
+	private static readonly EventTypeRegistry Generated = CreateGenerated();
 
-    [Fact]
-    public void DecoratedEvent_UsesTheDeclaredName() =>
-        Assert.Equal("Ordering.OrderPlaced.v1", ((IEvent)new DecoratedEvent()).GetEventName());
+	[Fact]
+	public void UndecoratedEvent_IsWrittenUnderItsSimpleTypeName() =>
+		Assert.Equal(nameof(PlainEvent), Generated.GetInfo(typeof(PlainEvent)).Name);
 
-    [Fact]
-    public void DeclaredName_SurvivesARenameOfTheClass() =>
-        // The point of the attribute: the wire contract is stated separately from the type, so the class can
-        // be renamed or moved without orphaning stored rows.
-        Assert.Equal("Ordering.OrderPlaced.v1", EventNameResolver.GetName(typeof(DecoratedEvent)));
+	[Fact]
+	public void DecoratedEvent_IsWrittenUnderTheDeclaredName() =>
+		Assert.Equal("Ordering.OrderPlaced.v1", Generated.GetInfo(typeof(DecoratedEvent)).Name);
 
-    [Fact]
-    public void HasDeclaredName_DistinguishesTheTwo()
-    {
-        Assert.True(EventNameResolver.HasDeclaredName(typeof(DecoratedEvent)));
-        Assert.False(EventNameResolver.HasDeclaredName(typeof(PlainEvent)));
-    }
+	[Fact]
+	public void EventName_IsNotInheritedFromABaseType() =>
+		// An inherited name would make a derived event masquerade as its base in the store.
+		Assert.Equal(nameof(DerivedFromDecorated), Generated.GetInfo(typeof(DerivedFromDecorated)).Name);
 
-    [Fact]
-    public void EventName_IsNotInheritedFromABaseType() =>
-        // An inherited name would make a derived event masquerade as its base in the store.
-        Assert.Equal(nameof(DerivedFromDecorated), ((IEvent)new DerivedFromDecorated()).GetEventName());
+	[Fact]
+	public void EmptyName_IsRejected() =>
+		Assert.Throws<ArgumentException>(() => new EventNameAttribute("  "));
 
-    [Fact]
-    public void EmptyName_IsRejected() =>
-        Assert.Throws<ArgumentException>(() => new EventNameAttribute("  "));
+	[Fact]
+	public void VersionBelowOne_IsRejected() =>
+		Assert.Throws<ArgumentOutOfRangeException>(() => new EventNameAttribute("Ordering.Voided") { Version = 0 });
 
-    [Fact]
-    public void NullType_IsRejected() =>
-        Assert.Throws<ArgumentNullException>(() => EventNameResolver.GetName(null!));
+	[Fact]
+	public void EmptyAlias_IsRejected() =>
+		Assert.Throws<ArgumentException>(() => new EventNameAliasAttribute(" "));
 
-    [Fact]
-    public void Resolver_ResolvesARegisteredName() =>
-        Assert.Equal(typeof(PlainEvent), new CacheTypeResolver(new Dictionary<string, Type> { [nameof(PlainEvent)] = typeof(PlainEvent) }).Resolve(nameof(PlainEvent)));
+	[Fact]
+	public void FormerName_ResolvesToTheRenamedType_WhichIsWrittenUnderItsNewName()
+	{
+		// RegistryRenamed (EventTypeRegistryTests.cs, Task F.3) keeps "Tests.Registry.Old" as an [EventNameAlias].
+		EventTypeInfo renamed = Generated.Resolve("Tests.Registry.Old");
+
+		Assert.Equal((typeof(RegistryRenamed), "Tests.Registry.Renamed"), (renamed.Type, renamed.Name));
+	}
+
+	private static EventTypeRegistry CreateGenerated()
+	{
+		var services = new ServiceCollection();
+		services.AddXCacheTypesGenerated();
+		return services.BuildServiceProvider().GetRequiredService<EventTypeRegistry>();
+	}
 }
 
 public sealed record PlainEvent : EventBase;

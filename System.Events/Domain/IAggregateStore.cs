@@ -104,6 +104,12 @@ public interface IAggregateStore<TAggregate> : IAggregateStore
 	/// <returns>A task that represents the asynchronous read operation. The task result contains the read aggregate of type
 	/// TAggregate.</returns>
 	/// <exception cref="ValidationException">Thrown when the aggregate is not found.</exception>
+	/// <exception cref="EventStreamCorruptedException">The events read do not follow on from the snapshot or from version
+	/// 0: a truncated stream read without a restorable snapshot (snapshots disabled, or a latest snapshot whose versions
+	/// are unknown), or a stream restarted by a hard delete.</exception>
+	/// <exception cref="InvalidOperationException">The latest snapshot of a truncated stream cannot be read (the inner
+	/// exception says why). <see cref="EventStreamCorruptedException"/> derives from it: one handler takes both.
+	/// </exception>
 	new Task<TAggregate> ReadAsync(Guid streamId, CancellationToken cancellationToken = default);
 
 	[EditorBrowsable(EditorBrowsableState.Never)]

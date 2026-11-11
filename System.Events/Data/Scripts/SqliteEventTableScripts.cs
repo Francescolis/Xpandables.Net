@@ -32,7 +32,8 @@ public sealed class SqliteEventTableScripts : IEventTableScriptProvider
 		EventTableScriptProviders.ThrowIfInvalidNames(schema, eventDomain, eventInbox, eventOutbox, eventSnapshot);
 		return $$"""
 CREATE TABLE IF NOT EXISTS "{{eventDomain}}" (
-    "KeyId" TEXT NOT NULL PRIMARY KEY,
+    "Sequence" INTEGER PRIMARY KEY AUTOINCREMENT,
+    "KeyId" TEXT NOT NULL UNIQUE,
     "StreamId" TEXT NOT NULL,
     "StreamVersion" INTEGER NOT NULL,
     "StreamName" TEXT NOT NULL,
@@ -43,11 +44,12 @@ CREATE TABLE IF NOT EXISTS "{{eventDomain}}" (
     "UpdatedOn" TEXT NULL,
     "DeletedOn" TEXT NULL,
     "EventName" TEXT NOT NULL,
-    "EventData" TEXT NOT NULL,
-    "Sequence" INTEGER NOT NULL DEFAULT 0
+    "EventVersion" INTEGER NOT NULL DEFAULT 1,
+    "EventData" TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS "{{eventInbox}}" (
+    "Sequence" INTEGER PRIMARY KEY AUTOINCREMENT,
     "KeyId" TEXT NOT NULL,
     "ErrorMessage" TEXT NULL,
     "AttemptCount" INTEGER NOT NULL DEFAULT 0,
@@ -61,12 +63,13 @@ CREATE TABLE IF NOT EXISTS "{{eventInbox}}" (
     "UpdatedOn" TEXT NULL,
     "DeletedOn" TEXT NULL,
     "EventName" TEXT NOT NULL,
-    "Sequence" INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY ("KeyId", "Consumer")
+    "EventVersion" INTEGER NOT NULL DEFAULT 1,
+    UNIQUE ("KeyId", "Consumer")
 );
 
 CREATE TABLE IF NOT EXISTS "{{eventOutbox}}" (
-    "KeyId" TEXT NOT NULL PRIMARY KEY,
+    "Sequence" INTEGER PRIMARY KEY AUTOINCREMENT,
+    "KeyId" TEXT NOT NULL UNIQUE,
     "ErrorMessage" TEXT NULL,
     "AttemptCount" INTEGER NOT NULL DEFAULT 0,
     "NextAttemptOn" TEXT NULL,
@@ -78,12 +81,13 @@ CREATE TABLE IF NOT EXISTS "{{eventOutbox}}" (
     "UpdatedOn" TEXT NULL,
     "DeletedOn" TEXT NULL,
     "EventName" TEXT NOT NULL,
-    "EventData" TEXT NOT NULL,
-    "Sequence" INTEGER NOT NULL DEFAULT 0
+    "EventVersion" INTEGER NOT NULL DEFAULT 1,
+    "EventData" TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS "{{eventSnapshot}}" (
-    "KeyId" TEXT NOT NULL PRIMARY KEY,
+    "Sequence" INTEGER PRIMARY KEY AUTOINCREMENT,
+    "KeyId" TEXT NOT NULL UNIQUE,
     "OwnerId" TEXT NOT NULL,
     "StreamVersion" INTEGER NOT NULL DEFAULT 0,
     "BusinessVersion" INTEGER NOT NULL DEFAULT 0,
@@ -94,62 +98,44 @@ CREATE TABLE IF NOT EXISTS "{{eventSnapshot}}" (
     "UpdatedOn" TEXT NULL,
     "DeletedOn" TEXT NULL,
     "EventName" TEXT NOT NULL,
-    "EventData" TEXT NOT NULL,
-    "Sequence" INTEGER NOT NULL DEFAULT 0
+    "EventVersion" INTEGER NOT NULL DEFAULT 1,
+    "EventData" TEXT NOT NULL
 );
-
--- Auto-increment triggers for Sequence columns
-CREATE TRIGGER IF NOT EXISTS "TR_{{eventDomain}}_Sequence"
-AFTER INSERT ON "{{eventDomain}}"
-FOR EACH ROW WHEN NEW."Sequence" = 0
-BEGIN
-    UPDATE "{{eventDomain}}"
-    SET "Sequence" = (SELECT COALESCE(MAX("Sequence"), 0) + 1 FROM "{{eventDomain}}")
-    WHERE "KeyId" = NEW."KeyId";
-END;
-
-CREATE TRIGGER IF NOT EXISTS "TR_{{eventInbox}}_Sequence"
-AFTER INSERT ON "{{eventInbox}}"
-FOR EACH ROW WHEN NEW."Sequence" = 0
-BEGIN
-    UPDATE "{{eventInbox}}"
-    SET "Sequence" = (SELECT COALESCE(MAX("Sequence"), 0) + 1 FROM "{{eventInbox}}")
-    WHERE "KeyId" = NEW."KeyId" AND "Consumer" = NEW."Consumer";
-END;
-
-CREATE TRIGGER IF NOT EXISTS "TR_{{eventOutbox}}_Sequence"
-AFTER INSERT ON "{{eventOutbox}}"
-FOR EACH ROW WHEN NEW."Sequence" = 0
-BEGIN
-    UPDATE "{{eventOutbox}}"
-    SET "Sequence" = (SELECT COALESCE(MAX("Sequence"), 0) + 1 FROM "{{eventOutbox}}")
-    WHERE "KeyId" = NEW."KeyId";
-END;
-
-CREATE TRIGGER IF NOT EXISTS "TR_{{eventSnapshot}}_Sequence"
-AFTER INSERT ON "{{eventSnapshot}}"
-FOR EACH ROW WHEN NEW."Sequence" = 0
-BEGIN
-    UPDATE "{{eventSnapshot}}"
-    SET "Sequence" = (SELECT COALESCE(MAX("Sequence"), 0) + 1 FROM "{{eventSnapshot}}")
-    WHERE "KeyId" = NEW."KeyId";
-END;
 
 CREATE UNIQUE INDEX IF NOT EXISTS "IX_{{eventDomain}}_StreamId_StreamVersion_Unique" ON "{{eventDomain}}" ("StreamId", "StreamVersion");
 CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_StreamName" ON "{{eventDomain}}" ("StreamName");
-CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_Sequence" ON "{{eventDomain}}" ("Sequence");
 
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_ClaimId" ON "{{eventInbox}}" ("ClaimId");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Processing" ON "{{eventInbox}}" ("Status", "NextAttemptOn", "Sequence");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Retry" ON "{{eventInbox}}" ("Status", "AttemptCount", "NextAttemptOn");
-CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Sequence" ON "{{eventInbox}}" ("Sequence");
 
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_ClaimId" ON "{{eventOutbox}}" ("ClaimId");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Processing" ON "{{eventOutbox}}" ("Status", "NextAttemptOn", "Sequence");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Retry" ON "{{eventOutbox}}" ("Status", "AttemptCount", "NextAttemptOn");
-CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Sequence" ON "{{eventOutbox}}" ("Sequence");
 
-CREATE INDEX IF NOT EXISTS "IX_{{eventSnapshot}}_OwnerId_Sequence" ON "{{eventSnapshot}}" ("OwnerId", "Sequence" DESC);
+CREATE INDEX IF NOT EXISTS "IX_{{eventSnapshot}}_OwnerId_StreamVersion" ON "{{eventSnapshot}}" ("OwnerId", "StreamVersion" DESC, "Sequence" DESC);
+
+CREATE TABLE IF NOT EXISTS "EventSubscriptions" (
+    "Name" TEXT NOT NULL PRIMARY KEY,
+    "Position" TEXT NOT NULL,
+    "Owner" TEXT NULL,
+    "LeaseUntil" TEXT NULL,
+    "Status" TEXT NOT NULL,
+    "Failures" INTEGER NOT NULL DEFAULT 0,
+    "LastError" TEXT NULL,
+    "UpdatedOn" TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS "EventSubscriptionDeadLetters" (
+    "SubscriptionName" TEXT NOT NULL,
+    "EventId" TEXT NOT NULL,
+    "Position" TEXT NOT NULL,
+    "Error" TEXT NOT NULL,
+    "CreatedOn" TEXT NOT NULL,
+    PRIMARY KEY ("SubscriptionName", "EventId")
+);
+
+CREATE INDEX IF NOT EXISTS "IX_EventSubscriptionDeadLetters_CreatedOn" ON "EventSubscriptionDeadLetters" ("CreatedOn");
 """;
 	}
 
@@ -163,10 +149,8 @@ CREATE INDEX IF NOT EXISTS "IX_{{eventSnapshot}}_OwnerId_Sequence" ON "{{eventSn
 	{
 		EventTableScriptProviders.ThrowIfInvalidNames(schema, eventDomain, eventInbox, eventOutbox, eventSnapshot);
 		return $$"""
-DROP TRIGGER IF EXISTS "TR_{{eventSnapshot}}_Sequence";
-DROP TRIGGER IF EXISTS "TR_{{eventOutbox}}_Sequence";
-DROP TRIGGER IF EXISTS "TR_{{eventInbox}}_Sequence";
-DROP TRIGGER IF EXISTS "TR_{{eventDomain}}_Sequence";
+DROP TABLE IF EXISTS "EventSubscriptionDeadLetters";
+DROP TABLE IF EXISTS "EventSubscriptions";
 DROP TABLE IF EXISTS "{{eventSnapshot}}";
 DROP TABLE IF EXISTS "{{eventOutbox}}";
 DROP TABLE IF EXISTS "{{eventInbox}}";

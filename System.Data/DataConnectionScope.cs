@@ -100,6 +100,9 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	public SqlDialect Dialect { get; } = dialect;
 
 	/// <inheritdoc />
+	public SqlDialectDefinition Definition => _definition;
+
+	/// <inheritdoc />
 	/// <remarks>
 	/// This implementation uses a <see cref="SemaphoreSlim"/> to ensure only one
 	/// concurrent caller opens the connection, making it safe for use from
@@ -654,9 +657,6 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			&& value is string text
 			&& (text.Equals("true", StringComparison.OrdinalIgnoreCase) || text.Equals("yes", StringComparison.OrdinalIgnoreCase));
 	}
-
-	/// <summary>Gets the dialect definition the scope runs.</summary>
-	internal SqlDialectDefinition Definition => _definition;
 
 	/// <summary>
 	/// Whether a command run now is retried on a transient failure: retries are on and no transaction is active, neither the

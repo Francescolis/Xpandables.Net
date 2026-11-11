@@ -67,7 +67,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		}
 		""";
 
-	/// <summary>The System.Events surface: events are cache types too.</summary>
+	/// <summary>The System.Events surface: events are cache types too, and the registry of their names and versions.</summary>
 	private const string EventStubs = """
 		namespace System.Events
 		{
@@ -77,6 +77,21 @@ public sealed class ServiceRegistrationGeneratorTests
 			public sealed class EventNameAttribute(string name) : Attribute
 			{
 				public string Name { get; } = name;
+
+				public int Version { get; set; } = 1;
+			}
+
+			[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false, AllowMultiple = true)]
+			public sealed class EventNameAliasAttribute(string name) : Attribute
+			{
+				public string Name { get; } = name;
+			}
+
+			public sealed record EventTypeInfo(Type Type, string Name, int Version, System.Collections.Generic.IReadOnlyList<string> Aliases);
+
+			public sealed class EventTypeRegistry(System.Collections.Generic.IEnumerable<EventTypeInfo> types)
+			{
+				public System.Collections.Generic.IEnumerable<EventTypeInfo> Types { get; } = types;
 			}
 		}
 		""";
@@ -1062,6 +1077,117 @@ public sealed class ServiceRegistrationGeneratorTests
 	}
 
 	[Fact]
+	public void Event_Registry_Should_Carry_Names_Versions_And_Aliases()
+	{
+		const string source = """
+			using System;
+			using System.Events;
+
+			namespace App;
+
+			public sealed record Shipped : IEvent { }
+
+			[EventName("billing.invoiced", Version = 3)]
+			[EventNameAlias("billing.invoiced.v1"), EventNameAlias("Invoiced")]
+			public sealed record Invoiced : IEvent { }
+
+			[CacheType("orders.view")]
+			public sealed record OrderView { }
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, EventStubs, source);
+		string generated = GetSource(result, CacheTypesHint);
+
+		Assert.Contains("TryAddSingleton<global::System.Events.EventTypeRegistry>(services, new global::System.Events.EventTypeRegistry(new global::System.Events.EventTypeInfo[]", generated, StringComparison.Ordinal);
+		Assert.Contains("new global::System.Events.EventTypeInfo(typeof(global::App.Invoiced), \"billing.invoiced\", 3, new string[] { \"billing.invoiced.v1\", \"Invoiced\" }),", generated, StringComparison.Ordinal);
+		Assert.Contains("new global::System.Events.EventTypeInfo(typeof(global::App.Shipped), \"Shipped\", 1, global::System.Array.Empty<string>()),", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("EventTypeInfo(typeof(global::App.OrderView)", generated, StringComparison.Ordinal);
+		Assert.Contains("[\"orders.view\"] = typeof(global::App.OrderView),", generated, StringComparison.Ordinal);
+		Assert.Empty(result.Diagnostics);
+		AssertCompiles(result, output);
+	}
+
+	[Fact]
+	public void Duplicate_Event_Alias_Should_Report_XCT003_And_Keep_The_First_Claim()
+	{
+		const string source = """
+			using System.Events;
+
+			namespace App;
+
+			[EventName("orders.placed")]
+			public sealed record Placed : IEvent { }
+
+			[EventName("orders.created"), EventNameAlias("orders.placed"), EventNameAlias("orders.old")]
+			public sealed record Created : IEvent { }
+
+			[EventName("orders.opened"), EventNameAlias("orders.old")]
+			public sealed record Opened : IEvent { }
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, EventStubs, source);
+
+		List<Diagnostic> duplicates = [.. result.Diagnostics.Where(d => d.Id == "XCT003")];
+		Assert.Equal(2, duplicates.Count);
+		Assert.All(duplicates, d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
+		Assert.Contains(duplicates, d => d.GetMessage().Contains("'global::App.Placed' and 'global::App.Created' both resolve the event name 'orders.placed'", StringComparison.Ordinal));
+		Assert.Contains(duplicates, d => d.GetMessage().Contains("'global::App.Created' and 'global::App.Opened' both resolve the event name 'orders.old'", StringComparison.Ordinal));
+
+		// The second claim is left out: the emitted registry stays valid C#, and valid at run time.
+		string generated = GetSource(result, CacheTypesHint);
+		Assert.Contains("typeof(global::App.Created), \"orders.created\", 1, new string[] { \"orders.old\" }", generated, StringComparison.Ordinal);
+		Assert.Contains("typeof(global::App.Opened), \"orders.opened\", 1, global::System.Array.Empty<string>()", generated, StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
+	[Fact]
+	public void Event_Version_Below_One_Should_Report_XCT004_And_Skip()
+	{
+		const string source = """
+			using System.Events;
+
+			namespace App;
+
+			[EventName("orders.voided", Version = 0)]
+			public sealed record Voided : IEvent { }
+
+			public sealed record Kept : IEvent { }
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, EventStubs, source);
+
+		Diagnostic version = Assert.Single(result.Diagnostics, d => d.Id == "XCT004");
+		Assert.Equal(DiagnosticSeverity.Error, version.Severity);
+		Assert.Contains("'global::App.Voided' declares the event version 0", version.GetMessage(), StringComparison.Ordinal);
+		string generated = GetSource(result, CacheTypesHint);
+		Assert.DoesNotContain("Voided", generated, StringComparison.Ordinal);
+		Assert.Contains("typeof(global::App.Kept)", generated, StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
+	[Fact]
+	public void Empty_Event_Alias_Should_Report_XCT002_And_Skip()
+	{
+		const string source = """
+			using System.Events;
+
+			namespace App;
+
+			[EventNameAlias(" ")]
+			public sealed record Blanked : IEvent { }
+
+			public sealed record Kept : IEvent { }
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, EventStubs, source);
+
+		Diagnostic empty = Assert.Single(result.Diagnostics, d => d.Id == "XCT002");
+		Assert.Contains("global::App.Blanked", empty.GetMessage(), StringComparison.Ordinal);
+		Assert.DoesNotContain("Blanked", GetSource(result, CacheTypesHint), StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
+	[Fact]
 	public void No_Cache_File_When_CacheTypeAttribute_Is_Absent()
 	{
 		const string source = """
@@ -1207,6 +1333,45 @@ public sealed class ServiceRegistrationGeneratorTests
 		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, source);
 
 		Assert.Contains("[\"a\\\"b\\\\c\"] = typeof(global::App.Tricky),", GetSource(result, CacheTypesHint), StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
+	[Fact]
+	public void Referenced_Events_Should_Reach_The_Registry_With_Their_Versions_And_Aliases()
+	{
+		CSharpCompilation contracts = CreateCompilation("Xpandables.Net", [CacheStubs, EventStubs]);
+
+		const string pluginSource = """
+			using System.Events;
+
+			namespace Plugin;
+
+			[EventName("plugin.shipped", Version = 2), EventNameAlias("plugin.sent"), EventNameAlias("shared.old")]
+			public sealed record PluginShipped : IEvent { }
+			""";
+
+		(_, Compilation plugin) = Run(CreateCompilation("Plugin", [pluginSource], contracts.ToMetadataReference()));
+
+		const string appSource = """
+			using System.Events;
+
+			namespace App;
+
+			[EventName("app.placed"), EventNameAlias("shared.old")]
+			public sealed record AppPlaced : IEvent { }
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(
+			CreateCompilation("App", [appSource], contracts.ToMetadataReference(), plugin.ToMetadataReference()));
+
+		// The application's types come first: its claim on "shared.old" is kept, the referenced one is left out.
+		Diagnostic duplicate = Assert.Single(result.Diagnostics, d => d.Id == "XCT003");
+		Assert.Contains("'global::App.AppPlaced' and 'global::Plugin.PluginShipped' both resolve the event name 'shared.old'", duplicate.GetMessage(), StringComparison.Ordinal);
+		Assert.Equal(Location.None, duplicate.Location);
+
+		string generated = GetSource(result, CacheTypesHint);
+		Assert.Contains("new global::System.Events.EventTypeInfo(typeof(global::Plugin.PluginShipped), \"plugin.shipped\", 2, new string[] { \"plugin.sent\" }),", generated, StringComparison.Ordinal);
+		Assert.Contains("new global::System.Events.EventTypeInfo(typeof(global::App.AppPlaced), \"app.placed\", 1, new string[] { \"shared.old\" }),", generated, StringComparison.Ordinal);
 		AssertCompiles(result, output);
 	}
 

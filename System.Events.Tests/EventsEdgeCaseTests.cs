@@ -49,7 +49,7 @@ public sealed class EventsEdgeCaseTests : IDisposable
 		Assert.Equal(0, publisher.Count);
 	}
 
-	[Fact] // the rows are stamped by the injected clock, the one the all-streams commit lag compares with
+	[Fact] // the rows are stamped by the injected clock
 	public async Task EventStore_StampsCreatedOnAndDeletedOnFromItsClock()
 	{
 		await using ServiceProvider provider = Provider(new FakeTimeProvider(Now));
@@ -60,10 +60,12 @@ public sealed class EventsEdgeCaseTests : IDisposable
 		await events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = -1 });
 		DataEventDomain appended = await SingleAsync<DataEventDomain>(scope, e => e.StreamId == id);
 		await events.DeleteStreamAsync(new DeleteStreamRequest { StreamId = id, HardDelete = false });
-		DataEventDomain deleted = await SingleAsync<DataEventDomain>(scope, e => e.StreamId == id);
+		DataEventDomain deleted = await SingleAsync<DataEventDomain>(scope, e => e.StreamId == id && e.StreamVersion == 0);
+		DataEventDomain tombstone = await SingleAsync<DataEventDomain>(scope, e => e.StreamId == id && e.StreamVersion == 1);
 
 		Assert.Equal(Now.UtcDateTime, appended.CreatedOn);
 		Assert.Equal(Now.UtcDateTime, deleted.DeletedOn);
+		Assert.Equal((Now.UtcDateTime, (DateTime?)Now.UtcDateTime), (tombstone.CreatedOn, tombstone.DeletedOn));
 	}
 
 	[Fact] // a stored time is UTC: OccurredOn is the stored instant whatever the host's time zone
@@ -84,32 +86,6 @@ public sealed class EventsEdgeCaseTests : IDisposable
 		EnvelopeResult single = Assert.Single(read);
 		Assert.Equal(TimeSpan.Zero, single.OccurredOn.Offset);
 		Assert.Equal(Now, single.OccurredOn);
-	}
-
-	[Fact] // the commit lag is measured with the clock that stamped the rows
-	public async Task SubscribeToAllStreams_DeliversAfterTheCommitLagOfTheInjectedClock()
-	{
-		var clock = new FakeTimeProvider(Now);
-		await using ServiceProvider provider = Provider(clock);
-		await using AsyncServiceScope scope = provider.CreateAsyncScope();
-		IEventStore events = scope.ServiceProvider.GetRequiredService<IEventStore>();
-		Guid id = Guid.CreateVersion7();
-		await events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = -1 });
-
-		var delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		await using IAsyncDisposable subscription = events.SubscribeToAllStreams(new SubscribeToAllStreamsRequest
-		{
-			FromPosition = 0,
-			PollingInterval = TimeSpan.FromMilliseconds(20),
-			CommitLag = TimeSpan.FromHours(1),
-			OnEvent = _ => { delivered.TrySetResult(); return ValueTask.CompletedTask; }
-		});
-
-		await Task.Delay(300);
-		Assert.False(delivered.Task.IsCompleted);
-
-		clock.Advance(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(1));
-		await delivered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 	}
 
 	[Fact] // the outbox and the inbox stamp CreatedOn with the injected clock too

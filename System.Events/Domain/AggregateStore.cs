@@ -16,6 +16,8 @@
  ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
 using System.Data;
+using System.Data.Common;
+using System.Events.Data;
 using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
 using System.States;
@@ -192,7 +194,7 @@ public sealed partial class AggregateStore<TAggregate>(
 			// A cancelled operation must still roll back; a failing rollback must not hide the failure that caused it.
 			if (transaction is not null)
 			{
-				await RollbackKeepingTheFailureAsync(transaction).ConfigureAwait(false);
+				await Savepoints.RollbackKeepingTheFailureAsync(transaction, failure => LogRollbackFailed(_logger, failure)).ConfigureAwait(false);
 			}
 
 			throw;
@@ -238,30 +240,19 @@ public sealed partial class AggregateStore<TAggregate>(
 	[LoggerMessage(Level = LogLevel.Warning, Message = "The scheduler signal failed after a committed append; its next poll delivers the integration events")]
 	private static partial void LogSignalFailed(ILogger logger, Exception exception);
 
-	/// <summary>
-	/// Rolls back after a failed append without letting a failing rollback replace the failure: the caller rethrows the
-	/// original exception, and the rollback's is logged.
-	/// </summary>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
-		Justification = "The original failure is rethrown by the caller; a failing rollback must not hide it.")]
-	private async Task RollbackKeepingTheFailureAsync(IDataTransaction transaction)
-	{
-		try
-		{
-			await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
-		}
-		catch (Exception rollbackFailure)
-		{
-			LogRollbackFailed(_logger, rollbackFailure);
-		}
-	}
-
 	[LoggerMessage(Level = LogLevel.Error, Message = "Rolling back a failed append failed; the append's own failure is rethrown")]
 	private static partial void LogRollbackFailed(ILogger logger, Exception exception);
 
 	/// <summary>
 	/// Appends a snapshot when the append crosses a multiple of <see cref="SnapshotOptions.SnapshotFrequency"/> events
-	/// (the aggregate's event count, not the last version alone, so batches of any size are caught).
+	/// (the aggregate's event count, not the last version alone, so batches of any size are caught), then prunes the older
+	/// snapshots down to <see cref="SnapshotOptions.Keep"/>. A snapshot is an optimisation: in a local transaction the
+	/// snapshot, then the prune, each run under a savepoint of its own, and a failure is undone alone and logged — the
+	/// append goes on (a failed prune keeps the snapshot), and the aggregate is read from an older snapshot or replayed.
+	/// When the database ended the whole transaction with the failure (a deadlock victim, XACT_ABORT), the failure is
+	/// rethrown as is, so a retry still recognises it. In an ambient transaction (no savepoint) only a failure before the
+	/// database (the memento cannot be written) is logged; a database failure fails the append, whose transaction it may
+	/// have aborted. A cancelled append fails, whatever exception its cancellation raised.
 	/// </summary>
 	private async Task AppendSnapshotIfDueAsync(TAggregate aggregate, long expectedVersion, CancellationToken cancellationToken)
 	{
@@ -276,19 +267,52 @@ public sealed partial class AggregateStore<TAggregate>(
 			return;
 		}
 
-		var snapshotEvent = new SnapshotEvent
+		if (await Savepoints.TryRunAsync(
+				_unitOfWork,
+				_logger,
+				token => _eventStore.AppendSnapshotAsync(
+					new SnapshotEvent
+					{
+						EventId = Guid.CreateVersion7(),
+						Memento = originator.Save(),
+						OwnerId = aggregate.StreamId,
+						StreamVersion = aggregate.StreamVersion,
+						BusinessVersion = aggregate.BusinessVersion
+					},
+					token),
+				IsUndone,
+				static _ => false,
+				cancellationToken).ConfigureAwait(false) is { } snapshotFailure)
 		{
-			EventId = Guid.CreateVersion7(),
-			Memento = originator.Save(),
-			OwnerId = aggregate.StreamId,
-			StreamVersion = aggregate.StreamVersion,
-			BusinessVersion = aggregate.BusinessVersion
-		};
+			LogSnapshotFailed(_logger, snapshotFailure.Exception, aggregate.StreamId, aggregate.StreamVersion);
+			return;
+		}
 
-		await _eventStore
-			.AppendSnapshotAsync(snapshotEvent, cancellationToken)
-			.ConfigureAwait(false);
+		if (_options.Keep > 0
+			&& await Savepoints.TryRunAsync(
+				_unitOfWork,
+				_logger,
+				token => _eventStore.PruneSnapshotsAsync(aggregate.StreamId, _options.Keep, token),
+				IsUndone,
+				static _ => false,
+				cancellationToken).ConfigureAwait(false) is { } pruneFailure)
+		{
+			LogPruneFailed(_logger, pruneFailure.Exception, aggregate.StreamId);
+		}
+
+		// Not when the append is cancelled: SqlClient reports a cancelled command as a SqlException. Without a savepoint, not
+		// a database failure either: it may have aborted the transaction.
+		bool IsUndone(Exception exception, bool underSavepoint) =>
+			exception is not OperationCanceledException
+			&& !cancellationToken.IsCancellationRequested
+			&& (underSavepoint || exception is not DbException);
 	}
+
+	[LoggerMessage(Level = LogLevel.Warning, Message = "The snapshot of stream {StreamId} at version {StreamVersion} failed; the append goes on without it")]
+	private static partial void LogSnapshotFailed(ILogger logger, Exception exception, Guid streamId, long streamVersion);
+
+	[LoggerMessage(Level = LogLevel.Warning, Message = "Pruning the snapshots of stream {StreamId} failed; the new snapshot is kept, and the older ones until the next prune")]
+	private static partial void LogPruneFailed(ILogger logger, Exception exception, Guid streamId);
 
 	/// <summary>Whether snapshots are enabled, with a positive frequency, for an aggregate that is an originator.</summary>
 	private bool IsSnapshotting =>
@@ -335,7 +359,7 @@ public sealed partial class AggregateStore<TAggregate>(
 		// snapshot whose business version is unknown (0) cannot be restored: the stream is replayed in full.
 		if (read.Snapshot is { Event: ISnapshotEvent { StreamVersion: >= 0 } snapshot })
 		{
-			if (snapshot.BusinessVersion < 1 || aggregate is not IOriginator originator)
+			if (!SnapshotRestore.IsRestorable(snapshot.StreamVersion, snapshot.BusinessVersion) || aggregate is not IOriginator originator)
 			{
 				return await ReadFullStreamAsync(streamId, cancellationToken)
 					.ConfigureAwait(false);

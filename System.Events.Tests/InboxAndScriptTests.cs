@@ -60,13 +60,20 @@ public sealed class InboxAndScriptTests : IDisposable
 	public void SqliteDropScript_DropsTheTables()
 	{
 		using SqliteConnection connection = _database.OpenEventDatabase();
+		Assert.Equal(6L, Count());
+
 		using SqliteCommand drop = connection.CreateCommand();
 		drop.CommandText = new SqliteEventTableScripts().GetDropAllTablesScript();
 		drop.ExecuteNonQuery();
 
-		using SqliteCommand count = connection.CreateCommand();
-		count.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'Event%'";
-		Assert.Equal(0L, (long)count.ExecuteScalar()!);
+		Assert.Equal(0L, Count());
+
+		long Count()
+		{
+			using SqliteCommand count = connection.CreateCommand();
+			count.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'Event%'";
+			return (long)count.ExecuteScalar()!;
+		}
 	}
 
 	[Fact]
@@ -101,8 +108,14 @@ public sealed class InboxAndScriptTests : IDisposable
 	}
 
 	[Fact]
-	public void SqliteScript_KeysTheInboxPerConsumer() =>
-		Assert.Contains("PRIMARY KEY (\"KeyId\", \"Consumer\")", new SqliteEventTableScripts().GetCreateAllTablesScript(), StringComparison.Ordinal);
+	public void SqliteScript_KeysTheInboxPerConsumer_AndNumbersEveryRowOnce()
+	{
+		string script = new SqliteEventTableScripts().GetCreateAllTablesScript();
+
+		Assert.Contains("UNIQUE (\"KeyId\", \"Consumer\")", script, StringComparison.Ordinal);
+		Assert.Equal(4, script.Split("\"Sequence\" INTEGER PRIMARY KEY AUTOINCREMENT").Length - 1);
+		Assert.DoesNotContain("TRIGGER", script, StringComparison.Ordinal);
+	}
 
 	[Theory]
 	[InlineData("SqlServer")]
@@ -118,10 +131,62 @@ public sealed class InboxAndScriptTests : IDisposable
 		};
 		string normalized = script.Replace("\"", "]", StringComparison.Ordinal);
 
-		Assert.Contains("IX_EventSnapshot_OwnerId_Sequence", script, StringComparison.Ordinal);
+		Assert.Contains("IX_EventSnapshot_OwnerId_StreamVersion", script, StringComparison.Ordinal);
 		Assert.DoesNotContain("IX_EventDomain_StreamId]", normalized, StringComparison.Ordinal);
 		Assert.DoesNotContain("_Status_NextAttemptOn", script, StringComparison.Ordinal);
 	}
+
+	[Theory]
+	[InlineData("SqlServer")]
+	[InlineData("PostgreSql")]
+	[InlineData("Sqlite")]
+	public void Scripts_CarryEveryObjectOfTheEventStore(string dialect)
+	{
+		IEventTableScriptProvider provider = dialect switch
+		{
+			"SqlServer" => EventTableScriptProviders.SqlServer,
+			"PostgreSql" => EventTableScriptProviders.PostgreSql,
+			_ => EventTableScriptProviders.Sqlite,
+		};
+		string create = Normalize(provider.GetCreateAllTablesScript());
+		string drop = provider.GetDropAllTablesScript();
+
+		Assert.Equal(4, create.Split("]EventVersion] ").Length - 1);
+		Assert.Contains("]EventSubscriptions]", create, StringComparison.Ordinal);
+		Assert.Contains("]EventSubscriptionDeadLetters]", create, StringComparison.Ordinal);
+		Assert.Contains("IX_EventSubscriptionDeadLetters_CreatedOn", create, StringComparison.Ordinal);
+		Assert.Contains("IX_EventSnapshot_OwnerId_StreamVersion", create, StringComparison.Ordinal);
+		Assert.Contains("EventSubscriptionDeadLetters", drop, StringComparison.Ordinal);
+		Assert.Contains("EventSubscriptions", drop, StringComparison.Ordinal);
+		if (dialect != "Sqlite")
+		{
+			// The subscription tables stay in schema Event whatever the schema given; the event tables follow it.
+			string ledger = Normalize(provider.GetCreateAllTablesScript("Ledger"));
+			Assert.Contains("]Ledger].]EventDomain]", ledger, StringComparison.Ordinal);
+			Assert.Contains("]Event].]EventSubscriptions]", ledger, StringComparison.Ordinal);
+			Assert.Contains("]Event].]EventSubscriptionDeadLetters]", ledger, StringComparison.Ordinal);
+			Assert.DoesNotContain("]Ledger].]EventSubscriptions]", ledger, StringComparison.Ordinal);
+		}
+
+		switch (dialect)
+		{
+			case "SqlServer":
+				Assert.Contains("]CommitToken] ROWVERSION NOT NULL", create, StringComparison.Ordinal);
+				Assert.Contains("IX_EventDomain_CommitToken", create, StringComparison.Ordinal);
+				break;
+			case "PostgreSql":
+				Assert.Contains("]CommitToken] XID8 NOT NULL DEFAULT pg_current_xact_id()", create, StringComparison.Ordinal);
+				Assert.Contains("IX_EventDomain_CommitToken", create, StringComparison.Ordinal);
+				break;
+			default:
+				Assert.DoesNotContain("CommitToken", create, StringComparison.Ordinal);
+				Assert.Equal(4, create.Split("]Sequence] INTEGER PRIMARY KEY AUTOINCREMENT").Length - 1);
+				break;
+		}
+	}
+
+	private static string Normalize(string script) =>
+		script.Replace("\"", "]", StringComparison.Ordinal).Replace("[", "]", StringComparison.Ordinal);
 
 	[Theory]
 	[InlineData(null)]

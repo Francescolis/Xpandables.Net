@@ -18,7 +18,8 @@ namespace System.Events.Data.Scripts;
 
 /// <summary>
 /// SQL Server event table scripts: the schema and the EventDomain, EventInbox, EventOutbox and EventSnapshot tables
-/// with their indexes, created only when missing.
+/// with their indexes, then the EventSubscriptions and EventSubscriptionDeadLetters tables in schema Event, created only
+/// when missing.
 /// </summary>
 public sealed class SqlServerEventTableScripts : IEventTableScriptProvider
 {
@@ -48,6 +49,8 @@ CREATE TABLE [{{schema}}].[{{eventDomain}}] (
     [UpdatedOn] DATETIME2 NULL,
     [DeletedOn] DATETIME2 NULL,
     [EventName] NVARCHAR(500) NOT NULL,
+    [EventVersion] INT NOT NULL CONSTRAINT DF_{{eventDomain}}_EventVersion DEFAULT 1,
+    [CommitToken] ROWVERSION NOT NULL,
     [EventData] NVARCHAR(MAX) NOT NULL,
     [Sequence] BIGINT IDENTITY(1,1) NOT NULL
 );
@@ -67,6 +70,7 @@ CREATE TABLE [{{schema}}].[{{eventInbox}}] (
     [UpdatedOn] DATETIME2 NULL,
     [DeletedOn] DATETIME2 NULL,
 	[EventName] NVARCHAR(500) NOT NULL,
+	[EventVersion] INT NOT NULL CONSTRAINT DF_{{eventInbox}}_EventVersion DEFAULT 1,
     [Sequence] BIGINT IDENTITY(1,1) NOT NULL,
     CONSTRAINT [PK_{{eventInbox}}] PRIMARY KEY NONCLUSTERED ([KeyId], [Consumer])
 );
@@ -85,6 +89,7 @@ CREATE TABLE [{{schema}}].[{{eventOutbox}}] (
     [UpdatedOn] DATETIME2 NULL,
     [DeletedOn] DATETIME2 NULL,
     [EventName] NVARCHAR(500) NOT NULL,
+    [EventVersion] INT NOT NULL CONSTRAINT DF_{{eventOutbox}}_EventVersion DEFAULT 1,
     [EventData] NVARCHAR(MAX) NOT NULL,
     [Sequence] BIGINT IDENTITY(1,1) NOT NULL
 );
@@ -102,6 +107,7 @@ CREATE TABLE [{{schema}}].[{{eventSnapshot}}] (
     [UpdatedOn] DATETIME2 NULL,
     [DeletedOn] DATETIME2 NULL,
     [EventName] NVARCHAR(500) NOT NULL,
+    [EventVersion] INT NOT NULL CONSTRAINT DF_{{eventSnapshot}}_EventVersion DEFAULT 1,
     [EventData] NVARCHAR(MAX) NOT NULL,
     [Sequence] BIGINT IDENTITY(1,1) NOT NULL
 );
@@ -113,6 +119,8 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventDomain}}_Stream
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventDomain}}_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventDomain}}]'))
     AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE type = 1 AND object_id = OBJECT_ID('[{{schema}}].[{{eventDomain}}]'))
     CREATE UNIQUE CLUSTERED INDEX [IX_{{eventDomain}}_Sequence] ON [{{schema}}].[{{eventDomain}}] ([Sequence]);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventDomain}}_CommitToken' AND object_id = OBJECT_ID('[{{schema}}].[{{eventDomain}}]'))
+    CREATE INDEX [IX_{{eventDomain}}_CommitToken] ON [{{schema}}].[{{eventDomain}}] ([CommitToken]);
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_ClaimId' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
     CREATE INDEX [IX_{{eventInbox}}_ClaimId] ON [{{schema}}].[{{eventInbox}}] ([ClaimId]);
@@ -137,8 +145,36 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_Sequen
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventSnapshot}}_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventSnapshot}}]'))
     AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE type = 1 AND object_id = OBJECT_ID('[{{schema}}].[{{eventSnapshot}}]'))
     CREATE UNIQUE CLUSTERED INDEX [IX_{{eventSnapshot}}_Sequence] ON [{{schema}}].[{{eventSnapshot}}] ([Sequence]);
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventSnapshot}}_OwnerId_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventSnapshot}}]'))
-    CREATE INDEX [IX_{{eventSnapshot}}_OwnerId_Sequence] ON [{{schema}}].[{{eventSnapshot}}] ([OwnerId], [Sequence] DESC);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventSnapshot}}_OwnerId_StreamVersion' AND object_id = OBJECT_ID('[{{schema}}].[{{eventSnapshot}}]'))
+    CREATE INDEX [IX_{{eventSnapshot}}_OwnerId_StreamVersion] ON [{{schema}}].[{{eventSnapshot}}] ([OwnerId], [StreamVersion] DESC, [Sequence] DESC);
+
+IF NOT EXISTS (SELECT * FROM sys.schemas WHERE name = 'Event')
+    EXEC('CREATE SCHEMA [Event]');
+
+IF OBJECT_ID('[Event].[EventSubscriptions]', 'U') IS NULL
+CREATE TABLE [Event].[EventSubscriptions] (
+    [Name] NVARCHAR(200) NOT NULL PRIMARY KEY,
+    [Position] NVARCHAR(100) NOT NULL,
+    [Owner] NVARCHAR(200) NULL,
+    [LeaseUntil] DATETIME2 NULL,
+    [Status] NVARCHAR(50) NOT NULL,
+    [Failures] INT NOT NULL CONSTRAINT DF_EventSubscriptions_Failures DEFAULT 0,
+    [LastError] NVARCHAR(4000) NULL,
+    [UpdatedOn] DATETIME2 NOT NULL
+);
+
+IF OBJECT_ID('[Event].[EventSubscriptionDeadLetters]', 'U') IS NULL
+CREATE TABLE [Event].[EventSubscriptionDeadLetters] (
+    [SubscriptionName] NVARCHAR(200) NOT NULL,
+    [EventId] UNIQUEIDENTIFIER NOT NULL,
+    [Position] NVARCHAR(100) NOT NULL,
+    [Error] NVARCHAR(4000) NOT NULL,
+    [CreatedOn] DATETIME2 NOT NULL,
+    CONSTRAINT [PK_EventSubscriptionDeadLetters] PRIMARY KEY ([SubscriptionName], [EventId])
+);
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EventSubscriptionDeadLetters_CreatedOn' AND object_id = OBJECT_ID('[Event].[EventSubscriptionDeadLetters]'))
+    CREATE INDEX [IX_EventSubscriptionDeadLetters_CreatedOn] ON [Event].[EventSubscriptionDeadLetters] ([CreatedOn]);
 """;
 	}
 
@@ -152,6 +188,8 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventSnapshot}}_Owne
 	{
 		EventTableScriptProviders.ThrowIfInvalidNames(schema, eventDomain, eventInbox, eventOutbox, eventSnapshot);
 		return $$"""
+DROP TABLE IF EXISTS [Event].[EventSubscriptionDeadLetters];
+DROP TABLE IF EXISTS [Event].[EventSubscriptions];
 DROP TABLE IF EXISTS [{{schema}}].[{{eventSnapshot}}];
 DROP TABLE IF EXISTS [{{schema}}].[{{eventOutbox}}];
 DROP TABLE IF EXISTS [{{schema}}].[{{eventInbox}}];

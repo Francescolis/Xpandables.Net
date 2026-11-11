@@ -312,12 +312,16 @@ public sealed record OrderPlaced : EventBase;                          // "Order
 
 When two cache types share a name, the first in ordinal full-name order is kept and `XCT001` fails the build.
 
+Events also get an `EventTypeRegistry` (registered by the same `AddXCacheTypesGenerated()`): each event's name, its `[EventName(…, Version = n)]` version (1 by default) and its `[EventNameAlias]` former names.
+
 | Diagnostic | Severity | Meaning |
 |------------|----------|---------|
 | `XSR001` | Warning | An `IAddService` or `IUseService` implementation cannot be instantiated by the generated code and is not registered: no accessible, non-`[Obsolete]` parameterless constructor (marked `[SetsRequiredMembers]` when the type has required members), the type or a containing type is `[Obsolete]`, or it is nested in a generic type (reported where it is declared). The message says which. For a type of a referenced assembly the warning has no source location. |
 | `XSR002` | Warning | An `IMinimalEndpointRoute` the project declares cannot be registered (not accessible, nested in a generic type, a struct, `[Obsolete]`, or no public constructor that is not `[Obsolete]`); the message says which. |
 | `XCT001` | Error | Two cache types share a name. The message names both types and the name; it is reported once per pair, with no source location. |
-| `XCT002` | Error | A `[CacheType("...")]` name (non-event types) or an `[EventName("...")]` name (events) is empty or whitespace. An empty `[CacheType]` argument on an event is ignored, not reported. For a type of a referenced assembly the diagnostic has no source location. |
+| `XCT002` | Error | A `[CacheType("...")]` name (non-event types), or an `[EventName("...")]` name or an `[EventNameAlias("...")]` (events), is empty or whitespace; the type is not registered. An empty `[CacheType]` argument on an event is ignored, not reported. For a type of a referenced assembly the diagnostic has no source location. |
+| `XCT003` | Error | An `[EventNameAlias]` repeats the name or an alias of another event. The message names both types and the name; the second claim is left out of the registry. |
+| `XCT004` | Error | An `[EventName]` declares a `Version` below 1; the type is not registered. |
 
 ---
 
@@ -531,7 +535,9 @@ All diagnostics are in the `Usage` category and enabled by default.
 | `XSR001` | Warning | Service type cannot be registered | `ServiceRegistrationGenerator` |
 | `XSR002` | Warning | Endpoint route cannot be registered | `ServiceRegistrationGenerator` |
 | `XCT001` | Error | Duplicate cache type name | `ServiceRegistrationGenerator` |
-| `XCT002` | Error | Cache type name is empty | `ServiceRegistrationGenerator` |
+| `XCT002` | Error | Cache type name, event name or alias is empty | `ServiceRegistrationGenerator` |
+| `XCT003` | Error | Duplicate event name or alias | `ServiceRegistrationGenerator` |
+| `XCT004` | Error | Event version is not positive | `ServiceRegistrationGenerator` |
 | `XOJ001` | Warning | `Optional<T>` converter cannot be generated | `OptionalJsonConverterGenerator` |
 | `XRR001` | Error | REST attribute cannot be rebuilt | `RestRequestGenerator` |
 | `XRR002` | Error | REST request is file-local | `RestRequestGenerator` |

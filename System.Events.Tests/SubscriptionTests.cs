@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 
 namespace System.Events.Tests;
 
-/// <summary>Polling subscriptions outlive the scope that created them, survive failures and honour the commit lag.</summary>
+/// <summary>Stream subscriptions outlive the scope that created them and survive failures.</summary>
 public sealed class SubscriptionTests : IDisposable
 {
 	private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(20);
@@ -168,6 +168,51 @@ public sealed class SubscriptionTests : IDisposable
 		await dispose;
 	}
 
+	[Fact] // Task.Delay takes at most about 49.7 days
+	public void Subscription_PollingIntervalBeyondItsBound_IsRefused()
+	{
+		using AsyncServiceScope scope = _provider.CreateAsyncScope();
+		Assert.Throws<ArgumentOutOfRangeException>(() => scope.ServiceProvider.GetRequiredService<IEventStore>().SubscribeToStream(new SubscribeToStreamRequest
+		{
+			StreamId = Guid.CreateVersion7(),
+			FromVersion = 0,
+			PollingInterval = TimeSpan.FromDays(50),
+			OnEvent = _ => ValueTask.CompletedTask,
+		}));
+	}
+
+	[Fact]
+	public async Task Subscription_DisposedFromItsCallback_Returns_AndDeliversNoFurtherEvent()
+	{
+		Guid id = Guid.CreateVersion7();
+		await AppendAsync(id, 1m);
+		await AppendAsync(id, 2m);
+		await AppendAsync(id, 3m);
+		var subscribed = new TaskCompletionSource<IAsyncDisposable>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var received = new ConcurrentQueue<IDomainEvent>();
+		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
+		IAsyncDisposable subscription = scope.ServiceProvider.GetRequiredService<IEventStore>().SubscribeToStream(new SubscribeToStreamRequest
+		{
+			StreamId = id,
+			FromVersion = 0,
+			PollingInterval = Poll,
+			OnEvent = async @event =>
+			{
+				received.Enqueue(@event);
+				await (await subscribed.Task).DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+				disposed.TrySetResult();
+			},
+		});
+		subscribed.SetResult(subscription);
+
+		await disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+		await Task.Delay(200);
+		await subscription.DisposeAsync();
+
+		Assert.Single(received);
+	}
+
 	[Fact]
 	public async Task Subscription_DisposedTwice_DoesNotThrow()
 	{
@@ -184,36 +229,6 @@ public sealed class SubscriptionTests : IDisposable
 		await subscription.DisposeAsync();
 	}
 
-	[Fact]
-	public async Task AllStreams_CommitLag_HidesAYoungerRow()
-	{
-		Guid id = Guid.CreateVersion7();
-		await AppendAsync(id, 1m);
-		var lagged = new ConcurrentQueue<IDomainEvent>();
-		var unlagged = new ConcurrentQueue<IDomainEvent>();
-		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
-		IEventStore store = scope.ServiceProvider.GetRequiredService<IEventStore>();
-		await using IAsyncDisposable hidden = store.SubscribeToAllStreams(new SubscribeToAllStreamsRequest
-		{
-			FromPosition = 0,
-			PollingInterval = Poll,
-			CommitLag = TimeSpan.FromHours(1),
-			OnEvent = @event => { lagged.Enqueue(@event); return ValueTask.CompletedTask; },
-		});
-		await using IAsyncDisposable visible = store.SubscribeToAllStreams(new SubscribeToAllStreamsRequest
-		{
-			FromPosition = 0,
-			PollingInterval = Poll,
-			CommitLag = TimeSpan.Zero,
-			OnEvent = @event => { unlagged.Enqueue(@event); return ValueTask.CompletedTask; },
-		});
-
-		await WaitUntilAsync(() => !unlagged.IsEmpty);
-		await Task.Delay(200);
-
-		Assert.Empty(lagged);
-	}
-
 	private async Task AppendAsync(Guid id, decimal amount)
 	{
 		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
@@ -225,13 +240,5 @@ public sealed class SubscriptionTests : IDisposable
 		});
 	}
 
-	private static async Task WaitUntilAsync(Func<bool> condition)
-	{
-		DateTime deadline = DateTime.UtcNow.AddSeconds(5);
-		while (!condition())
-		{
-			Assert.True(DateTime.UtcNow < deadline, "The condition was not met within 5 seconds.");
-			await Task.Delay(20);
-		}
-	}
+	private static Task WaitUntilAsync(Func<bool> condition) => SqliteEventsDatabase.WaitUntilAsync(condition, seconds: 5);
 }

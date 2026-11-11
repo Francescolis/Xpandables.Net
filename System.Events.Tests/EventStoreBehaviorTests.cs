@@ -61,23 +61,6 @@ public sealed class EventStoreBehaviorTests : IDisposable
 	}
 
 	[Fact]
-	public async Task ReadAllStreams_FromPosition_IsInclusive_AndMaxCountZeroMeansNoLimit()
-	{
-		await using Store store = Open();
-		Guid id = Guid.CreateVersion7();
-		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), Deposit(id), Deposit(id)], ExpectedVersion = -1 });
-		long first = (await ReadStreamAsync(store.Events, id, 0))[0].GlobalPosition;
-
-		List<EnvelopeResult> all = [];
-		await foreach (EnvelopeResult envelope in store.Events.ReadAllStreamsAsync(new ReadAllStreamsRequest { FromPosition = first, MaxCount = 0 }))
-		{
-			all.Add(envelope);
-		}
-
-		Assert.Equal(3, all.Count);
-	}
-
-	[Fact]
 	public async Task SoftDelete_HidesTheStream()
 	{
 		await using Store store = Open();
@@ -187,6 +170,46 @@ public sealed class EventStoreBehaviorTests : IDisposable
 		Assert.IsAssignableFrom<InvalidOperationException>(conflict);
 	}
 
+	[Fact]
+	public async Task EmptyAppend_ToASoftDeletedStream_ThrowsTheDeletedException()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = -1 });
+		await store.Events.DeleteStreamAsync(new DeleteStreamRequest { StreamId = id, HardDelete = false });
+
+		EventStreamDeletedException deleted = await Assert.ThrowsAsync<EventStreamDeletedException>(() =>
+			store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [] }));
+
+		Assert.Equal(id, deleted.StreamId);
+	}
+
+	[Fact]
+	public async Task EmptyAppend_WithAStaleExpectedVersion_ThrowsTheConcurrencyException()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), Deposit(id)], ExpectedVersion = -1 });
+
+		EventStreamConcurrencyException conflict = await Assert.ThrowsAsync<EventStreamConcurrencyException>(() =>
+			store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [], ExpectedVersion = 0 }));
+
+		Assert.Equal((0L, (long?)1L), (conflict.ExpectedVersion, conflict.ActualVersion));
+	}
+
+	[Fact]
+	public async Task EmptyAppend_AtTheCurrentVersion_AppendsNothing()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), Deposit(id)], ExpectedVersion = -1 });
+
+		AppendResult result = await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [], ExpectedVersion = 1 });
+
+		Assert.Equal((2L, 1L), (result.FirstAssignedStreamVersion, result.LastAssignedStreamVersion));
+		Assert.Equal(new long[] { 0L, 1L }, await store.VersionsAsync(id, fromVersion: 0));
+	}
+
 	private static SqliteDeposited Deposit(Guid id) => new() { StreamId = id, Amount = 1m };
 
 	private static async Task<List<EnvelopeResult>> ReadStreamAsync(IEventStore store, Guid id, long fromVersion)
@@ -201,7 +224,7 @@ public sealed class EventStoreBehaviorTests : IDisposable
 	}
 
 	private Store Open() => new(_database.CreateProvider(
-		types: new Dictionary<string, Type> { ["Tests.StoreMemento"] = typeof(StoreMemento), [nameof(SnapshotEvent)] = typeof(SnapshotEvent) },
+		types: new Dictionary<string, Type> { ["Tests.StoreMemento"] = typeof(StoreMemento) },
 		json: StoreJsonContext.Default));
 
 	private sealed class Store(ServiceProvider provider) : IAsyncDisposable

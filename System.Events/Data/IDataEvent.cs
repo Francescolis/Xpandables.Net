@@ -49,7 +49,7 @@ public interface IDataEvent
 	/// Gets the creation date of the underlying instance.  
 	/// </summary>  
 	/// <remarks>The stores set it to the time of the insert, from their <see cref="TimeProvider"/>, replacing the value a
-	/// converter returns: the all-streams commit lag needs the insert time.</remarks>
+	/// converter returns.</remarks>
 	DateTime CreatedOn { get; set; }
 
 	/// <summary>  
@@ -80,6 +80,12 @@ public interface IDataEvent
 	/// Gets the name of the event associated with the current instance.
 	/// </summary>
 	string EventName { get; }
+
+	/// <summary>
+	/// Gets the version the event's payload was written at (<see cref="EventNameAttribute.Version"/>); a row older than its
+	/// event type's version is upcast when it is read.
+	/// </summary>
+	int EventVersion { get; }
 
 	/// <summary>
 	/// Gets the current sequence number associated with the instance, which is used to track the order of events.

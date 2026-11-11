@@ -35,7 +35,10 @@ public readonly record struct TruncateStreamRequest
     /// <summary>
     /// Gets the version number before which all events should be truncated.
     /// </summary>
-    /// <remarks>Use this property to specify the cutoff version for event retention. Events with a version
-    /// less than this value are considered eligible for truncation and may be removed from storage.</remarks>
+    /// <remarks>Events with a version less than this value are removed, but never past the latest snapshot: the value is
+    /// clamped to that snapshot's stream version + 1, and a stream whose latest snapshot is missing or cannot be restored
+    /// (a stream version below 0 or a business version below 1) is refused
+    /// (<see cref="InvalidOperationException"/>). The stream's last event is always kept: it carries the stream's
+    /// version. A value of 0 or less truncates nothing.</remarks>
     public readonly required long TruncateBeforeVersion { get; init; } = 0;
 }

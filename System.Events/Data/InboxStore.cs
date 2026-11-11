@@ -309,8 +309,8 @@ public sealed partial class InboxStore<
 		entity.AttemptCount = 1;
 
 		// The (KeyId, Consumer) primary key raises 2627 on SQL Server.
-		InsertFailure? failure = await SavepointInsert
-			.TryInsertAsync(_unitOfWork, _inboxRepository, [entity], "2627", cancellationToken)
+		InsertFailure? failure = await Savepoints
+			.TryInsertAsync(_unitOfWork, _logger, _inboxRepository, [entity], "2627", cancellationToken)
 			.ConfigureAwait(false);
 
 		if (failure is null)

@@ -91,7 +91,7 @@ Create the tables with the [built-in scripts](#supported-databases-built-in-sql-
 Every event implements `IEvent`: `EventId` (a version 7 GUID by default), `OccurredOn` (UTC now by default),
 `CausationId` and `CorrelationId` (strings; for HTTP flows the correlation header value (`X-Correlation-Id` by
 default), else the trace id of the request's W3C activity, else a new identifier - never the `traceparent` trace
-context), `GetEventName()`, and `TryGetCausationGuidId`/`TryGetCorrelationGuidId` to parse those ids as GUIDs.
+context), and `TryGetCausationGuidId`/`TryGetCorrelationGuidId` to parse those ids as GUIDs.
 
 | Base type | Namespace | Use |
 |---|---|---|
@@ -107,13 +107,15 @@ context), `GetEventName()`, and `TryGetCausationGuidId`/`TryGetCorrelationGuidId
 primitives only (`string`, `int`, `long`, `float`, `double`, `decimal`, `bool`, `null`); any other value throws
 `JsonException` when it is written, and numbers are read back as `long` (integers) or `double`.
 
-### Event names
+### Event names and versions
 
-An event is persisted under `GetEventName()`: its `[EventName]` value, else its simple type name. The name is a wire
-contract: renaming or moving the class must not change it, so declare it on every persisted event.
+An event is persisted under its `[EventName]` value, else its simple type name, and at its `Version` (1 by default).
+The name is a wire contract: renaming or moving the class must not change it, so declare it on every persisted event.
+A renamed event keeps its former names in `[EventNameAlias]` (repeatable): rows stored under them are read back as it.
 
 ```csharp
-[EventName("Ordering.OrderCreated.v1")]
+[EventName("Ordering.OrderCreated", Version = 2)]
+[EventNameAlias("Ordering.OrderCreated.v1")]
 public sealed record OrderCreatedEvent : DomainEvent
 {
     public required string OrderNumber { get; init; }
@@ -121,9 +123,44 @@ public sealed record OrderCreatedEvent : DomainEvent
 }
 ```
 
-An empty or whitespace name throws `ArgumentException`. `EventNameResolver.GetName(Type)` returns the name (cached per
-type), and `EventNameResolver.HasDeclaredName(Type)` tells whether a type declares one, for a startup check. Two event
-types of an assembly sharing a name fail the build (`XCT001`).
+Names, versions and aliases are read at compile time into the `EventTypeRegistry` that the generated
+`AddXCacheTypesGenerated()` registers; nothing reads them at run time, and an event type the registry does not list
+cannot be stored (`InvalidOperationException`). A row whose name is neither a name nor an alias throws
+`UnknownEventTypeException` (`EventName`). Two event types sharing a name fail the build (`XCT001`), as do an alias that
+repeats the name or an alias of another event (`XCT003`), an empty name or alias (`XCT002`) and a version below 1
+(`XCT004`).
+
+### Event versions and upcasting
+
+Every row stores the version its payload was written at (`EventVersion`). A row stored at an older version is upcast
+before it is deserialized: the `IEventUpcaster`s of the event (registered under its current name, never an alias) run
+from the stored version to the type's, each turning version `FromVersion` into `FromVersion + 1`. A missing step throws
+`EventUpcastException` (`EventName`, `FromVersion`, `ToVersion`), as does a row stored at a version above the type's.
+
+```csharp
+public sealed class OrderCreatedFromVersionOne : IEventUpcaster
+{
+    public string EventName => "Ordering.OrderCreated";
+    public int FromVersion => 1;
+
+    // Version 1 called the amount "Total".
+    public void Upcast(ref Utf8JsonReader source, Utf8JsonWriter target)
+    {
+        JsonObject payload = JsonNode.Parse(ref source)!.AsObject();
+        if (payload.Remove("Total", out JsonNode? total))
+        {
+            payload["Amount"] = total;
+        }
+
+        payload.WriteTo(target);
+    }
+}
+
+services.AddXEventUpcaster<OrderCreatedFromVersionOne>();
+```
+
+`EventSerializer` (registered by `AddXEventConverters()`) is the component that writes and reads the payloads: the
+stores use it, and an adapter reading events from a broker does too (`Deserialize(name, version, utf8Payload)`).
 
 ### Event status
 
@@ -274,9 +311,10 @@ await foreach (EnvelopeResult envelope in store.ReadStreamAsync(
     ProcessEvent(envelope.Event);
 }
 
-// Read every stream in global order: FromPosition is inclusive; MaxCount 0 means no limit
+// Read every stream in commit order, after a position (EventPosition.Start, the default, reads from the first event);
+// MaxCount 0 means no limit. Continue from the last envelope's Position.
 await foreach (EnvelopeResult envelope in store.ReadAllStreamsAsync(
-    new ReadAllStreamsRequest { FromPosition = 0, MaxCount = 0 }, ct)) { }
+    new ReadAllStreamsRequest { After = EventPosition.Start, MaxCount = 0 }, ct)) { }
 
 long version = await store.GetStreamVersionAsync(streamId, ct);   // -1 when the stream does not exist
 bool exists = await store.StreamExistsAsync(streamId, ct);
@@ -290,27 +328,39 @@ await using IAsyncDisposable subscription = store.SubscribeToStream(new Subscrib
     OnEvent = @event => { ProcessEvent(@event); return ValueTask.CompletedTask; },
 }, ct);
 
-// Delete: a soft delete hides the stream and keeps its id taken (a tombstone: appending to it throws
-// EventStreamDeletedException); a hard delete removes its events and its snapshots, and frees the id.
-await store.DeleteStreamAsync(new DeleteStreamRequest { StreamId = streamId, HardDelete = false }, ct);
+// Delete, in one transaction (the store's own when none is active). A soft delete appends a tombstone at the next
+// version (a concurrent append makes one of them fail) and hides the stream: its id stays taken (appending throws
+// EventStreamDeletedException). A hard delete removes its events and its snapshots, and frees the id.
+// ExpectedVersion (optional, -1 for a soft-deleted stream) is enforced by both: at an expected version, a hard delete
+// claims the next version first, as a soft delete does.
+await store.DeleteStreamAsync(new DeleteStreamRequest { StreamId = streamId, HardDelete = false, ExpectedVersion = version }, ct);
 
-// Truncate: removes the events before a version, for good (typically once a snapshot covers them)
+// Truncate: removes the events before a version, for good — never past the latest snapshot (clamped to its version + 1)
+// nor the last event; a stream without a restorable snapshot (StreamVersion >= 0, BusinessVersion >= 1) is refused,
+// and TruncateBeforeVersion 0 or less does nothing
 await store.TruncateStreamAsync(new TruncateStreamRequest { StreamId = streamId, TruncateBeforeVersion = 100 }, ct);
 ```
 
-An `EnvelopeResult` carries the event and its `EventId`, `EventName`, `GlobalPosition` (the row's sequence),
+An `EnvelopeResult` carries the event and its `EventId`, `EventName`, `GlobalPosition` (the row's sequence: insertion
+order, not commit order, so resume a global read from `Position`), `Position` (a global read's `EventPosition`),
 `OccurredOn` (when the row was stored, UTC), `StreamId`, `StreamName`, `StreamVersion`, `CausationId` and
 `CorrelationId`.
 
 **Appending.** Only domain events can be appended (`ArgumentException` otherwise). The store stamps each event with the
-stream id and the next version. An empty batch appends nothing and checks nothing. A soft-deleted stream throws
-`EventStreamDeletedException` (`StreamId`).
+stream id and the next version. An empty batch appends nothing, but is checked like any append. A soft-deleted stream throws
+`EventStreamDeletedException` (`StreamId`); a stale `ExpectedVersion` throws `EventStreamConcurrencyException`.
 
 **Concurrency.** An append based on a stale version throws `EventStreamConcurrencyException` (`StreamId`,
 `ExpectedVersion`, `ActualVersion`; it derives from `InvalidOperationException`) — also when two writers race and the
 database's unique `(StreamId, StreamVersion)` index refuses the loser, under any isolation level. Under a snapshot (SQL
 Server SNAPSHOT, PostgreSQL REPEATABLE READ or SERIALIZABLE), or when the database rolled the transaction back, the
-winner cannot be read, so `ActualVersion` is `null`. Reload and retry:
+winner cannot be read, so `ActualVersion` is `null`; so is it on PostgreSQL inside an ambient `System.Transactions`
+transaction, which takes no savepoint: the refused insert ends the transaction, and the transaction scope must be
+disposed without completing it. There, any unique violation of the append (a reused `EventId`, a custom unique column)
+and a serialization failure (`40001`) are reported as the concurrency exception, the provider's error as its
+`InnerException`.
+On SQLite, an append refused because another connection holds the write lock (`SQLITE_BUSY`, `SQLITE_LOCKED`, after the
+connection's busy timeout) throws it too, with `ActualVersion` `null`. Reload and retry:
 
 ```csharp
 try
@@ -323,28 +373,115 @@ catch (EventStreamConcurrencyException)
 }
 ```
 
+**Deleting.** Inside a caller's transaction, a delete joins it; a delete that fails — a stale `ExpectedVersion`
+included — marks that transaction rollback-only, so the caller's commit then fails too. Two soft deletes without an
+`ExpectedVersion` can race: the stream ends deleted either way, and the one that finds the other's tombstone does
+nothing (on PostgreSQL inside an ambient `System.Transactions` transaction, which cannot be read after the refused
+tombstone, it throws `EventStreamConcurrencyException`). A hard delete at `ExpectedVersion = -1` of a missing stream
+leaves everything as it is, its leftover snapshots included. An append blocked by a hard delete's claim of the next
+version goes on once the delete commits: the stream then restarts at that version, with no events below it, and
+reading its aggregate throws `EventStreamCorruptedException` until it is deleted again. A tombstone (and a hard
+delete's claim) is a copy of the head row: a custom record with a unique constraint on another copied column makes both
+deletes fail with the database's own exception. A hard delete's events are gone from `ReadAllStreamsAsync` and every
+all-streams subscription too: a subscription behind them, or one rebuilt with `StartFrom.Beginning`, never receives
+them.
+
 **Reads.** Soft-deleted events and snapshots are invisible to every read, version query and subscription: a
-soft-deleted stream reports version `-1` and `StreamExistsAsync` false. `ReadStreamRequest.MaxCount` and
-`ReadAllStreamsRequest.MaxCount` read everything when 0 or less. Truncating a soft-deleted or missing stream does
-nothing.
+soft-deleted stream reports version `-1` and `StreamExistsAsync` false. A soft delete's tombstone row (`$StreamDeleted`)
+is never returned. `ReadStreamRequest.MaxCount` and `ReadAllStreamsRequest.MaxCount` read everything when 0 or less.
 
-**Subscriptions.** Subscriptions poll, 100 events at a time; a `PollingInterval` of zero or less polls every millisecond. Each poll runs in its own DI scope and unit of work (when
-the store was resolved from DI), so a subscription outlives the scope that created it. A failing poll or callback is
-logged (Warning) and retried after a backoff (the polling interval doubled per failure, capped at 30 s); the position
-only advances past a delivered event, so a failing callback sees the same event again. Only disposal, or the
-cancellation token given to `SubscribeToStream`, ends a subscription.
+**Truncating.** Truncating a soft-deleted or missing stream, or with `TruncateBeforeVersion` 0 or less, does nothing;
+truncating a stream whose latest snapshot is missing or cannot be restored (`StreamVersion` below 0 or `BusinessVersion`
+below 1, which the aggregate store replays in full) throws `InvalidOperationException`. The truncation is one `DELETE`,
+in the active transaction when there is one; the store opens none, and the clamp is read before it: do not truncate a
+stream that may be hard-deleted and recreated meanwhile (the `DELETE` would remove the new stream's first events). A
+truncated stream is read back only through its latest snapshot, so keep snapshotting enabled for its aggregate: without
+the snapshot, an `AggregateStore` with snapshots disabled, or a latest snapshot that cannot be restored (an
+`AppendSnapshotAsync` with `BusinessVersion` 0, for instance), the stream is replayed from its first event and the read
+throws `EventStreamCorruptedException`; when the latest snapshot cannot be read at all it throws
+`InvalidOperationException`, the snapshot's failure as its inner exception. Both derive from
+`InvalidOperationException`. Truncated events are gone from `ReadAllStreamsAsync` and every all-streams subscription
+too: truncate only below the checkpoint of every subscription that needs them; a projection rebuilt from the beginning
+sees the truncated part of the stream only through the aggregate's snapshot, never as events.
 
-`SubscribeToAllStreams(new SubscribeToAllStreamsRequest { FromPosition, OnEvent, PollingInterval, CommitLag })`
-delivers events of every stream in global order, each only `CommitLag` (default 5 s) after it was stored: global
-positions are assigned at insert time, so without the lag a transaction that commits after a later one's would be
-skipped. A transaction slower than the lag can still be skipped; `CommitLag = TimeSpan.Zero` turns it off. The lag is measured
-with the registered `TimeProvider`, the clock that stamps `CreatedOn`.
+**Global order.** `ReadAllStreamsAsync` and `SubscribeToAllStreams` return the rows of every stream in commit order,
+and only below the database's low-water mark — no transaction that could still commit a lower position is open — so a
+reader that continues from the last `Position` never skips a row that committed late. A position is an
+`EventPosition`: opaque, comparable, written as text by `ToString()` and read back by `EventPosition.Parse`. SQL Server
+orders by the domain table's `CommitToken` (`rowversion`, below `MIN_ACTIVE_ROWVERSION()`), PostgreSQL by `CommitToken`
+(`xid8`: the writing transaction, below `pg_snapshot_xmin(pg_current_snapshot())`) then `Sequence`, and SQLite (one
+writer at a time) by `Sequence`; the scripts create the column and its index. A transaction left open anywhere holds
+back every row written after it began, not only one of the event store: on SQL Server any open transaction that wrote a
+`rowversion` in the database, on PostgreSQL any transaction holding a transaction id in the cluster, prepared
+transactions included. On SQL Server a global read refuses to run inside a SNAPSHOT transaction (error 50000): its
+snapshot could predate rows committed below the mark, so run it outside a SNAPSHOT transaction. `EventPosition`
+serializes with System.Text.Json as its text (`EventPositionJsonConverter`). MySQL and Oracle have no global read
+(`NotSupportedException`). Rows of the domain table are never updated except by a delete: an update would give a SQL
+Server row a new `rowversion`.
+
+**Subscriptions.** Subscriptions poll, 100 events at a time (an all-streams subscription:
+`SubscriptionOptions.BatchSize`); a `PollingInterval` of zero or less polls every millisecond, and one above
+`uint.MaxValue - 1` milliseconds (about 49.7 days, the longest `Task.Delay`) is refused (`ArgumentOutOfRangeException`).
+Each poll runs in its own DI scope and unit of work (when the store was resolved from DI), so a subscription outlives
+the scope that created it. A failing poll is logged (Warning) and retried after a backoff (the polling interval doubled
+per failure, capped at 30 s). A stream subscription's position only advances past a delivered event, so a failing
+callback sees the same event again; an all-streams subscription follows its poison policy (below). Only disposal, or
+the cancellation token given at subscription, ends a subscription; disposing it from its own callback is allowed (it
+returns at once, and the subscription ends after that callback). Disposed from elsewhere, or ended by its token, a
+subscription waits for the delivery in flight only: the rest of the batch is not delivered, and an all-streams
+subscription does not save it, so the next holder delivers it again from the last saved checkpoint. A stream
+subscription keeps its position in memory: it starts again at `FromVersion`.
+
+`SubscribeToAllStreams` delivers the events of every stream in commit order (see **Global order**) to a **named,
+durable** subscription:
+
+```csharp
+await using IAsyncDisposable subscription = store.SubscribeToAllStreams(new SubscribeToAllStreamsRequest
+{
+    Name = "order-projection",
+    StartFrom = SubscriptionStartFrom.Beginning,          // used when no checkpoint exists (or End)
+    Options = new SubscriptionOptions { OnError = SubscriptionErrorPolicy.Retry(10) },
+    OnEvent = async (envelope, ct) => await project.ApplyAsync(envelope.Event, envelope.Position, ct),
+}, ct);
+```
+
+- **Checkpoint.** The `EventSubscriptions` row of the name holds the position of the last delivered event, saved after
+  each batch (`SubscriptionOptions.BatchSize`, 100) in a statement of its own: a restart continues after it, and a batch
+  interrupted by a crash is delivered again (at least once — make the callback idempotent). The name is unique in the
+  **database**: the `EventSubscriptions` table is shared by every event store and every service using the `Event`
+  schema of that database, so two of them subscribing under one name share one checkpoint and one lease and skip or
+  replay each other's events. Give each store or service names of its own, for example prefixed with its name
+  (`billing:order-projection`).
+- **One instance per name.** An instance delivers only while it holds the row's lease (`LeaseDuration`, 30 s, at most
+  `int.MaxValue` seconds), taken and renewed on **database time** at every poll and, inside a long batch, with the
+  checkpoint once half the lease has elapsed, between two deliveries (a batch stops when its lease is lost); another
+  instance with the same name waits, and takes over when the lease is released (disposal, or the end of the
+  subscription's cancellation token) or expires. The lease is renewed between deliveries only: keep each delivery well
+  under half the lease, or a delivery that outlasts it lets another instance deliver at the same time (the late holder's
+  checkpoint save then fails, so the checkpoint stays right).
+- **Poison events.** A failing delivery is retried after a backoff; after `MaxAttempts`, `Retry` stops the subscription
+  (`EventSubscriptionStatus.Faulted`, with its error) until `IEventSubscriptionStore.ResumeAsync(name)`, and
+  `SkipToDeadLetter` writes the event's id, position and error to `EventSubscriptionDeadLetters` and goes on.
+- **Administration.** `IEventSubscriptionStore` (registered by `AddXEventStore()`) lists the subscriptions with their
+  position, status, owner, lease, failures and last error, moves a checkpoint (`ResetPositionAsync`, taken at the next
+  poll: it also releases the lease, so a batch in flight stops and never saves over it, even when it started from that
+  very position) and resumes a faulted one. Names starting with `$` are reserved: listed by neither, refused by both
+  (`ArgumentException`). A row whose status or position the library cannot read makes `ListAsync` throw
+  `InvalidOperationException` naming it.
 
 ### Snapshots
 
 An aggregate implementing `IOriginator` (`System.States`) is snapshotted by `AggregateStore` every time an append
 crosses a multiple of `SnapshotOptions.SnapshotFrequency` events (default 50); `SnapshotOptions.IsSnapshotEnabled =
-false`, or a frequency of `0` or less, disables snapshots. The snapshot is written in the append's transaction.
+false`, or a frequency of `0` or less, disables snapshots. The snapshot is written in the append's transaction,
+under a savepoint: a snapshot that fails (a memento the JSON context does not know, a database error) is logged
+(Warning) and undone alone — the append is stored — unless the database ended the whole transaction with it (a
+deadlock victim, `XACT_ABORT`, a SQLite I/O error): the append then fails with that error. A cancelled append fails
+whatever its snapshot reports. In an ambient `System.Transactions` transaction, which takes no savepoint, only a memento
+that cannot be written is logged; a database error fails the append. After a snapshot is written, the aggregate's older
+snapshots are deleted down to `SnapshotOptions.Keep` (default 2; 0 or less keeps them all;
+`IEventStore.PruneSnapshotsAsync`), under a savepoint of their own: a prune that fails is logged (Warning) and keeps
+the snapshot.
 
 ```csharp
 services.Configure<SnapshotOptions>(options => options.SnapshotFrequency = 100);
@@ -356,19 +493,29 @@ identity and versions (on an `Aggregate`; an `IAggregate` of your own sets them 
 after it. A snapshot whose stream version (`-1`) or business version (`0`)
 is unknown is ignored and the stream is replayed in full. The memento type must therefore be registered with the type
 resolver (mark it `[CacheType]`: the generated `AddXCacheTypesGenerated()` registers it) and be known to the JSON
-serializer context; an unregistered memento throws `InvalidOperationException` when the snapshot is read.
+serializer context. When an aggregate is read (`IAggregateStore.ReadAsync`, `IEventStore.ReadFromLatestSnapshotAsync`),
+a latest snapshot that cannot be read — an unregistered memento, a payload that no longer deserializes — is logged
+(Warning) and the stream is replayed in full: a memento's shape can change freely, the next snapshot replaces it.
+`GetLatestSnapshotAsync` still throws `InvalidOperationException` for an unregistered memento. A truncated stream relies
+on its snapshot: when that snapshot cannot be read, the read throws `InvalidOperationException` saying so (the snapshot's
+failure is its inner exception) rather than replaying a stream whose first events are gone.
 
 ```csharp
 [CacheType("Orders.OrderMemento")]
 public sealed record OrderMemento(string? OrderNumber, decimal TotalAmount) : IMemento;
 ```
 
-`IEventStore.AppendSnapshotAsync` and `GetLatestSnapshotAsync` (the newest visible snapshot of a stream, or `null`) are
-available for custom stores. `ReadFromLatestSnapshotAsync(streamId)` returns the latest snapshot and the events after
-its stream version (the whole stream without one) as a `StreamFromSnapshot`: the data store reads both queries at once —
-one round trip where the provider batches commands — when its snapshot rows store their stream version, and the
-aggregate store reads a snapshotted aggregate through it. Its default implementation, for a store of your own, reads the
-snapshot then the events.
+`IEventStore.AppendSnapshotAsync` and `GetLatestSnapshotAsync` (the newest visible snapshot of a stream by stream
+version, then insertion order, or `null`) are available for custom stores. Reads, truncation, pruning and
+`GetLatestSnapshotAsync` agree on that latest snapshot (a snapshot type that does not store its stream version is
+ordered by insertion only). Reads use the latest snapshot by stream version only: a snapshot appended at a stream's
+head with `BusinessVersion` 0 (unknown) hides the restorable one before it, and on a truncated stream it makes the
+aggregate unreadable (see **Truncating**). `ReadFromLatestSnapshotAsync(streamId)` returns the latest snapshot and the
+events after its stream version (the whole stream without one) as a `StreamFromSnapshot`: the data store reads both
+queries at once — one round trip where the provider batches commands — when its snapshot rows store their stream
+version, and the aggregate store reads a snapshotted aggregate through it; when a newer snapshot was committed between
+the two queries, the events after the snapshot read are read again. Its default implementation, for a store of your
+own, reads the snapshot then the events.
 
 ---
 
@@ -442,6 +589,8 @@ order = await store.ReadAsync(order.StreamId, ct);
 - `StreamVersion` is the version of the last event, uncommitted included (`-1` for a new aggregate);
   `ExpectedStreamVersion` is the persisted one, which the store appends against. `IsEmpty` is true until the aggregate
   has an id.
+- A replayed history must be contiguous: an event whose version is not the one after the version reached (the
+  snapshot's, or -1) throws `EventStreamCorruptedException` (`StreamId`, `ExpectedVersion`, `ActualVersion`).
 - `BusinessVersion` starts at 1 and grows by one for each event `IsSignificantBusinessEvent` returns true for (false by
   default); override `UpdateBusinessVersionFromEvent` for another rule. It runs for appended and replayed events alike.
 - `IEventSourcing` declares `GetUncommittedEvents()`, `DequeueUncommittedEvents()`, `MarkEventsAsCommitted()`,
@@ -628,7 +777,9 @@ that loses the insert race to a concurrent one reports the winner's state, as a 
 (`PROCESSING`, or `DUPLICATE`, `SUSPENDED` or `ONERROR` when the winner already settled or failed it); under a snapshot
 (SQL Server SNAPSHOT, PostgreSQL REPEATABLE READ or SERIALIZABLE), or when the database rolled the transaction back, the
 winner cannot be read and the result is `PROCESSING` with no `RetryAfter`. Inside a transaction, the insert runs under
-a savepoint, so the transaction can still commit after losing the race.
+a savepoint, so the transaction can still commit after losing the race. On PostgreSQL inside an ambient
+`System.Transactions` transaction, which takes no savepoint, a receipt that loses the race reports `PROCESSING` without
+a `RetryAfter`, and the transaction scope must be disposed without completing it.
 An `ACCEPTED` result carries a `ClaimId`: pass it to `CompletedInboxEvent`/`FailedInboxEvent` so that a receiver whose
 lease expired cannot overwrite the row another receiver now owns. The lease is the visibility timeout, else
 `InboxOptions.Lease` (default 5 minutes): set it above the longest time a consumer takes. A failure retries after the
@@ -765,8 +916,8 @@ once the failed events' retries are due). A run that throws also counts. Retries
 - **Options.** Both the scheduler and the host read the options monitor: a configuration change applies from the next
   run.
 - **Clock.** A registered `TimeProvider` drives leases, retry times, timeouts, the breaker, the polling timer and the
-  backoff wait. The stores stamp `CreatedOn`, `UpdatedOn` and `DeletedOn` with it too, so the all-streams commit lag
-  compares rows with the clock that wrote them. Times read back are UTC, whatever kind the provider returns.
+  backoff wait. The stores stamp `CreatedOn`, `UpdatedOn` and `DeletedOn` with it too. Times read back are UTC, whatever
+  kind the provider returns.
 
 ### Health check
 
@@ -805,8 +956,10 @@ custom `IDataUnitOfWork` must tolerate repeated disposal.
 
 The built-in entities are `DataEventDomain`, `DataEventSnapshot`, `DataEventOutbox` and `DataEventInbox`, mapped to the
 `Event` schema's `EventDomain`, `EventSnapshot`, `EventOutbox` and `EventInbox` tables. Domain, snapshot and outbox
-events are stored as JSON, written by their runtime type through the registered `IJsonSerializerContext` and read back
-by their stored name through the `ICacheTypeResolver`; the inbox stores only the event's id, name and correlation.
+events are stored as JSON through the `EventSerializer` — written by their runtime type under their registered name and
+version, read back by their stored name or alias and upcast to the type's version — and a snapshot's memento by its
+`[CacheType]` name, read back through the `ICacheTypeResolver`; the inbox stores only the event's id, name, version and
+correlation.
 `AddXEventConverters()` registers the four built-in converters (`EventConverterDomain`, `EventConverterSnapshot`,
 `EventConverterOutbox`, `EventConverterInbox`), except for a pair that already has one (yours, registered before with
 `AddXEventConverter`, which replaces the converter of its pair), so calling it twice adds nothing; and
@@ -838,19 +991,31 @@ your own mapped to them.
 
 | Database | Script Provider | Tables |
 |----------|----------------|--------|
-| SQL Server | `SqlServerEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
-| PostgreSQL | `PostgreSqlEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
-| SQLite | `SqliteEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
+| SQL Server | `SqlServerEventTableScripts` | EventDomain (with `CommitToken ROWVERSION`), EventInbox, EventOutbox, EventSnapshot, EventSubscriptions, EventSubscriptionDeadLetters |
+| PostgreSQL | `PostgreSqlEventTableScripts` | EventDomain (with `CommitToken XID8`), EventInbox, EventOutbox, EventSnapshot, EventSubscriptions, EventSubscriptionDeadLetters |
+| SQLite | `SqliteEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot, EventSubscriptions, EventSubscriptionDeadLetters |
 
 `IEventTableScriptProvider` gives `GetCreateAllTablesScript(schema, eventDomain, eventInbox, eventOutbox,
 eventSnapshot)` and `GetDropAllTablesScript(...)`; every argument defaults to the built-in names (`Event`,
 `EventDomain`, ...). `EventTableScriptProviders.SqlServer`, `.PostgreSql` and `.Sqlite` hold the built-in providers.
 The scripts create only missing objects.
 
+Every event table has an `EventVersion` column (default 1). `EventSubscriptions` (a named subscription's checkpoint,
+lease, status and last error) and `EventSubscriptionDeadLetters` (indexed on `CreatedOn`) are created with these fixed
+names in schema `Event` whatever the schema given to the script (the script creates the schema when missing; SQLite has
+no schemas): their records are the library's own and map `Event`, while the four event tables follow the given schema
+and names. The drop script drops them too, whatever its schema: dropping the event tables of one schema also drops the
+subscriptions of every event store in the database. Since every store and service using the database shares these two
+tables, a subscription name must be unique in the database across all of them (prefix it with the store's or the
+service's name).
+
 The scripts create the unique `(StreamId, StreamVersion)` index the concurrency check relies on, the inbox's
-`(KeyId, Consumer)` primary key, the claim and retry indexes of the outbox and inbox, and index the snapshot table on
-`(OwnerId, Sequence DESC)` (loading an aggregate seeks its newest snapshot). On SQL Server the GUID primary keys are
-non-clustered and every table is clustered on its `Sequence` identity, so inserts append instead of splitting pages.
+`(KeyId, Consumer)` key, the claim and retry indexes of the outbox and inbox, and index the snapshot table on
+`(OwnerId, StreamVersion DESC, Sequence DESC)` (loading an aggregate seeks its newest snapshot, a prune walks them in
+that order). On SQL Server the GUID primary keys are non-clustered and every table is clustered on its `Sequence`
+identity, so inserts append instead of splitting pages.
+On SQLite every table's `Sequence` is its `INTEGER PRIMARY KEY AUTOINCREMENT` rowid — never given twice, even after the
+last rows are deleted — and the GUID key is a `UNIQUE` column.
 
 On SQLite, which has no schemas, the dialect writes bare table names (`"EventDomain"`), so the SQLite script ignores
 `schema` and its tables live in the main database. `new SqliteDialect { SchemaAsAttachedDatabase = true }` (with `DataBuilder.UseSqlDialect`) writes
@@ -883,9 +1048,10 @@ All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtension
 | `AddXEventBus<TEventBus>()` | `IEventBus` (singleton, replacing any) and `EventBusPublisher` under its own type |
 | `AddXCompositeEventPublisher()` | Replaces `IEventPublisher` with the composite of the in-process publisher, a publisher of your own and the bus |
 | `AddXEventConverterProvider()` / `<T>()` | `IEventConverterProvider` (singleton) |
-| `AddXEventConverters()` | The four built-in converters, except where a pair has one |
+| `AddXEventConverters()` | The four built-in converters, except where a pair has one, and the `EventSerializer` (singleton) |
+| `AddXEventUpcaster<TUpcaster>()` | One `IEventUpcaster` (singleton, once per type) |
 | `AddXEventConverter<TDataEvent, TEvent, TConverter>()` | One converter (singleton), replacing the converter of its pair |
-| `AddXEventStore()` / `<T>()` | `IEventStore` (scoped; `EventStore<DataEventDomain, DataEventSnapshot>` by default) |
+| `AddXEventStore()` / `<T>()` | `IEventStore` (scoped; `EventStore<DataEventDomain, DataEventSnapshot>` by default) and `IEventSubscriptionStore` (scoped) |
 | `AddXOutboxStore()` / `<T>()` | `IOutboxStore` (scoped; `OutboxStore<DataEventOutbox>` by default) |
 | `AddXInboxStore()` / `<T>()` | `IInboxStore` (scoped; `InboxStore<DataEventInbox>` by default) |
 | `AddXAllEventStores()` | The three default stores |
@@ -898,7 +1064,7 @@ All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtension
 | `AddXSchedulerHealthCheck(name, failureStatus, tags)` | The `SchedulerHealthCheck` singleton, checked under `name` once (a second call with the name adds nothing) |
 
 The stores also need Xpandables.Data (`AddXData`), an `IJsonSerializerContext` and an `ICacheTypeResolver`
-(Xpandables.Net; `AddXCacheTypesGenerated()` registers the generated event-name registry). `SnapshotOptions`,
+(Xpandables.Net), and an `EventTypeRegistry`: the generated `AddXCacheTypesGenerated()` registers both. `SnapshotOptions`,
 `SchedulerOptions` and `InboxOptions` are bound with `services.Configure<T>(...)`.
 
 ---
@@ -911,7 +1077,7 @@ time, and no member requires unreferenced or dynamic code.
 - Consumers are registered by the generated `AddX{Assembly}EventConsumers()` or by hand with the closed methods.
 - `AddXAggregateStore<TAggregate>()` registers a closed store. The open generic `AddXAggregateStore()` and
   `AddXAggregateStore(Type)` leave the container to close `AggregateStore<>` for each aggregate when it is resolved.
-- Events are read back through the generated `AddXCacheTypesGenerated()` (name = `[EventName]`, else the type name).
+- Event names, versions and aliases come from the generated `EventTypeRegistry` (`AddXCacheTypesGenerated()`); upcasters work on the JSON (`Utf8JsonReader`, `Utf8JsonWriter`, `JsonNode`).
 - The built-in entities (`DataEventDomain`, `DataEventSnapshot`, `DataEventInbox`, `DataEventOutbox`) are
   `[DataRecord]`s, mapped by generated code.
 - Events and mementos are serialized through the registered `JsonSerializerContext`.
@@ -936,7 +1102,9 @@ constraints.
 | `XEC001` | Warning | A consumer cannot be referenced by generated code (it or its event type is not accessible, it is nested in a generic type, or it or its event type is `[Obsolete]` as an error) and is not registered |
 | `XEC002` | Warning | An open-generic consumer matches no event of the assembly, or its type parameters are not just the event |
 | `XCT001` | Error | Two event types (or cache types) share a persisted name |
-| `XCT002` | Error | An `[EventName]`/`[CacheType]` name is empty |
+| `XCT002` | Error | An `[EventName]`/`[EventNameAlias]`/`[CacheType]` name is empty |
+| `XCT003` | Error | An event name or alias resolves to two event types (an `[EventNameAlias]` repeats the name or an alias of another event) |
+| `XCT004` | Error | An `[EventName]` `Version` is below 1 |
 | `XGN001` | Warning | The generated registration class collides with one generated by a referenced assembly whose name maps to the same identifier |
 
 ---
@@ -945,8 +1113,8 @@ constraints.
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameResolver`, `EventStatus`, `IEventPublisher`, `IEventPublisherExtensions`, `IEventSubscriber`, `IEventConsumer<T>`, `EventPublisherSubscriber`, `CompositeEventPublisher`, `EventBusPublisher`, `EventRegistryMode`, `IEventConsumerRegistry`, `StaticEventConsumerRegistry`, `DynamicEventConsumerRegistry`, `CompositeEventConsumerRegistry`, `IEventConsumerWrapper`, `EventConsumerWrapper<T>`, `HostedScheduler`, `EventStoreServiceKeys` |
-| `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `IEventSourcingExtensions`, `IDomainEventEnricher`, `DefaultDomainEventEnricher`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `ReadStreamRequest`, `ReadAllStreamsRequest`, `SubscribeToStreamRequest`, `SubscribeToAllStreamsRequest`, `DeleteStreamRequest`, `TruncateStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `DomainEventMetaDataJsonStringConverter` |
+| `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameAliasAttribute`, `EventTypeInfo`, `EventTypeRegistry`, `UnknownEventTypeException`, `EventSerializer`, `SerializedEvent`, `IEventUpcaster`, `EventUpcastException`, `EventStatus`, `IEventPublisher`, `IEventPublisherExtensions`, `IEventSubscriber`, `IEventConsumer<T>`, `EventPublisherSubscriber`, `CompositeEventPublisher`, `EventBusPublisher`, `EventRegistryMode`, `IEventConsumerRegistry`, `StaticEventConsumerRegistry`, `DynamicEventConsumerRegistry`, `CompositeEventConsumerRegistry`, `IEventConsumerWrapper`, `EventConsumerWrapper<T>`, `HostedScheduler`, `EventStoreServiceKeys` |
+| `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `IEventSourcingExtensions`, `IDomainEventEnricher`, `DefaultDomainEventEnricher`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `EventPosition`, `EventPositionJsonConverter`, `ReadStreamRequest`, `ReadAllStreamsRequest`, `SubscribeToStreamRequest`, `SubscribeToAllStreamsRequest`, `SubscriptionStartFrom`, `SubscriptionOptions`, `SubscriptionErrorPolicy`, `EventEnvelope`, `IEventSubscriptionStore`, `EventSubscriptionInfo`, `EventSubscriptionStatus`, `DeleteStreamRequest`, `TruncateStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `EventStreamCorruptedException`, `DomainEventMetaDataJsonStringConverter` |
 | `System.Events.Domain` | `IAggregate`, `Aggregate`, `IAggregateFactory`, `IAggregateFactory<T>`, `CreateArgs`, `IAggregateStore`, `IAggregateStore<T>`, `AggregateStore<TAggregate>`, `AggregateStateContext<TState>`, `SnapshotOptions` |
 | `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IIntegrationEvent<T>`, `IntegrationEvent`, `IntegrationEvent<T>`, `IIntegrationEventEnricher`, `IntegrationEventEnricher`, `IEventBus`, `IOutboxStore`, `OutboxClaim`, `CompletedOutboxEvent`, `FailedOutboxEvent`, `IInboxStore`, `IInboxConsumer`, `InboxReceiveResult`, `CompletedInboxEvent`, `FailedInboxEvent`, `InboxOptions`, `InboxEventConsumerBehavior<TEvent, TConsumer>`, `InboxEventDeferredException`, `IPendingIntegrationEvents`, `PendingIntegrationEvents`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `EventSchedulerTrigger`, `SchedulerOptions`, `SchedulerBackoff`, `SchedulerHealthCheck` |
 | `System.Events.Integration` | `Scheduler` |

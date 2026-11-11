@@ -43,9 +43,15 @@ public readonly record struct EnvelopeResult
     /// </summary>
     public readonly required IEvent Event { get; init; }
     /// <summary>
-    /// Gets the global position of the entity in a sequence or stream.
+    /// Gets the row's <c>Sequence</c>: its insertion order in its table, which is not the commit order on SQL Server
+    /// and PostgreSQL. Resume a global read from <see cref="Position"/>, never from this value.
     /// </summary>
     public readonly required long GlobalPosition { get; init; }
+    /// <summary>
+    /// Gets the event's position in the store's commit order, given by <see cref="IEventStore.ReadAllStreamsAsync"/> and the
+    /// all-streams subscription; <see langword="null"/> for a read of one stream.
+    /// </summary>
+    public readonly EventPosition? Position { get; init; }
     /// <summary>
     /// Gets the unique identifier of the stream associated with this instance.
     /// </summary>

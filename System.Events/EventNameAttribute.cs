@@ -15,12 +15,10 @@
  *
 ********************************************************************************/
 
-using System.Reflection;
-
 namespace System.Events;
 
 /// <summary>
-/// Declares the stable, persisted name of an event type.
+/// Declares the stable, persisted name of an event type, and the version its events are written at.
 /// </summary>
 /// <remarks>
 /// <para>Without this attribute an event is persisted under its simple CLR type name, which couples stored data to
@@ -28,12 +26,17 @@ namespace System.Events;
 /// no longer resolves to any type, and those events can never be replayed. And two events with the same class name
 /// in different namespaces collide: two event types sharing a name fail the build (<c>XCT001</c>,
 /// Xpandables.Generators).</para>
-/// <para>The name is a wire contract. Once events have been written under it, it must not change even if the class
-/// is renamed or moved — that is the whole point of stating it separately from the type.</para>
+/// <para>The name is a wire contract. To rename an event, give it the new name and keep the old one in
+/// <see cref="EventNameAliasAttribute"/>. When the payload's shape changes, raise <see cref="Version"/> and register an
+/// upcaster that reads the previous version (<c>IEventUpcaster</c>, <c>AddXEventUpcaster</c>).</para>
+/// <para>The name, the version and the aliases are read at compile time by Xpandables.Generators into the
+/// <see cref="EventTypeRegistry"/> that <c>AddXCacheTypesGenerated()</c> registers; nothing reads them by reflection. A
+/// version below 1 fails the build (<c>XCT004</c>).</para>
 /// </remarks>
 /// <example>
 /// <code>
-/// [EventName("Ordering.OrderPlaced.v1")]
+/// [EventName("Ordering.OrderPlaced", Version = 2)]
+/// [EventNameAlias("Ordering.OrderPlaced.v1")]
 /// public sealed record OrderPlaced : EventBase { }
 /// </code>
 /// </example>
@@ -41,49 +44,26 @@ namespace System.Events;
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false, AllowMultiple = false)]
 public sealed class EventNameAttribute(string name) : Attribute
 {
+	private int _version = 1;
+
 	/// <summary>
 	/// Gets the stable name persisted for the decorated event type.
 	/// </summary>
 	public string Name { get; } = string.IsNullOrWhiteSpace(name)
 		? throw new ArgumentException("An event name must not be null or whitespace.", nameof(name))
 		: name;
-}
-
-/// <summary>
-/// Resolves the persisted name of an event type.
-/// </summary>
-public static class EventNameResolver
-{
-	/// <summary>
-	/// Gets the persisted name for <paramref name="eventType"/>: the value of its <see cref="EventNameAttribute"/>
-	/// when present, otherwise the simple type name.
-	/// </summary>
-	/// <remarks>
-	/// The attribute lookup is cached per type, so the reflection cost is paid once per event type for the life of
-	/// the process rather than on every persisted event.
-	/// </remarks>
-	/// <param name="eventType">The event type.</param>
-	/// <returns>The name under which events of this type are persisted.</returns>
-	public static string GetName(Type eventType)
-	{
-		ArgumentNullException.ThrowIfNull(eventType);
-
-		return CacheTypeNames.Of<EventNameAttribute>(eventType, static attribute => attribute.Name);
-	}
 
 	/// <summary>
-	/// Gets a value indicating whether <paramref name="eventType"/> declares a stable name.
+	/// Gets or sets the version the events of the type are written at; <c>1</c> by default.
 	/// </summary>
-	/// <remarks>
-	/// Useful for a startup check: a store that already holds events is safer if every event type states its name
-	/// explicitly, because then no rename can orphan a row.
-	/// </remarks>
-	/// <param name="eventType">The event type.</param>
-	/// <returns><see langword="true"/> when the type carries an <see cref="EventNameAttribute"/>.</returns>
-	public static bool HasDeclaredName(Type eventType)
+	/// <exception cref="ArgumentOutOfRangeException">The value is less than 1.</exception>
+	public int Version
 	{
-		ArgumentNullException.ThrowIfNull(eventType);
-
-		return eventType.GetCustomAttribute<EventNameAttribute>(inherit: false) is not null;
+		get => _version;
+		set
+		{
+			ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+			_version = value;
+		}
 	}
 }

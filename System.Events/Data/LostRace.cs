@@ -24,10 +24,13 @@ namespace System.Events.Data;
 /// </summary>
 /// <remarks>
 /// A re-read sees the winner, except in a transaction that reads a snapshot — SQL Server SNAPSHOT, PostgreSQL REPEATABLE
-/// READ or SERIALIZABLE — or one the database already rolled back: then only the error says it. PostgreSQL reports the
-/// unique violation as SqlState 23505 and the serialization failure as 40001. SqlClient sets no SqlState: it writes the
-/// server's error number into <c>Exception.Data["HelpLink.EvtID"]</c> (with <c>Data["HelpLink.EvtSrc"]</c> =
-/// <c>"MSSQLServer"</c>), read here without any reference to it; 3960 is the snapshot update conflict.
+/// READ or SERIALIZABLE — or one the database already rolled back, or while the winner still holds SQLite's write lock:
+/// then only the error says it. The codes are read through System.Data's dialect definitions
+/// (<see cref="SqlDialectDefinition.GetErrorCode"/>), without any reference to a provider: PostgreSQL's SqlState (23505 a
+/// unique violation, 40001 a serialization failure), SQL Server's error number (2601/2627 a duplicate key, 3960 a snapshot
+/// update conflict) and SQLite's primary result code: <c>SQLITE_CONSTRAINT</c> (19) with SQLite's unique-violation message
+/// (the extended codes <c>SQLITE_CONSTRAINT_PRIMARYKEY</c> 1555 and <c>SQLITE_CONSTRAINT_UNIQUE</c> 2067 live only in a
+/// property of Microsoft.Data.Sqlite's own exception type), <c>SQLITE_BUSY</c> (5) and <c>SQLITE_LOCKED</c> (6).
 /// </remarks>
 internal static class LostRace
 {
@@ -39,13 +42,28 @@ internal static class LostRace
 			IsolationLevel: IsolationLevel.Snapshot or IsolationLevel.RepeatableRead or IsolationLevel.Serializable,
 		};
 
-	/// <summary>Whether <paramref name="failure"/> says the key was taken, or the snapshot conflicted.</summary>
+	/// <summary>Whether <paramref name="failure"/> says the key was taken: the row exists, written by another writer.</summary>
 	/// <param name="failure">The provider's exception.</param>
 	/// <param name="sqlServerUniqueError">The SQL Server error the contested key raises: 2601 for a unique index (a
-	/// stream's version), 2627 for a primary key (an inbox row).</param>
+	/// stream's version), 2627 for a primary key (an inbox row, a subscription row, a dead letter).</param>
+	public static bool IsDuplicateKey(DbException failure, string sqlServerUniqueError) =>
+		SqlDialectDefinition.PostgreSql.GetErrorCode(failure) == "23505"
+		|| SqlDialectDefinition.SqlServer.GetErrorCode(failure) == sqlServerUniqueError
+		|| (SqlDialectDefinition.Sqlite.GetErrorCode(failure) == "19"
+			&& failure.Message.Contains("UNIQUE constraint failed", StringComparison.Ordinal));
+
+	/// <summary>Whether <paramref name="failure"/> says the key was taken, the snapshot conflicted, or another SQLite
+	/// connection holds the write lock: another writer may hold the contested key.</summary>
+	/// <param name="failure">The provider's exception.</param>
+	/// <param name="sqlServerUniqueError">The SQL Server error the contested key raises (see <see cref="IsDuplicateKey"/>).</param>
 	public static bool IsReportedBy(DbException failure, string sqlServerUniqueError) =>
-		failure.SqlState is "23505" or "40001"
-		|| (failure.Data["HelpLink.EvtSrc"] is "MSSQLServer"
-			&& failure.Data["HelpLink.EvtID"] is string number
-			&& (number == sqlServerUniqueError || number == "3960"));
+		IsDuplicateKey(failure, sqlServerUniqueError)
+		|| SqlDialectDefinition.PostgreSql.GetErrorCode(failure) == "40001"
+		|| SqlDialectDefinition.SqlServer.GetErrorCode(failure) == "3960"
+		|| IsBusy(failure);
+
+	/// <summary>Whether SQLite refused the write because another connection holds the database (<c>SQLITE_BUSY</c>,
+	/// <c>SQLITE_LOCKED</c>): the other writer may take the same version, and a re-read cannot show it before it commits.</summary>
+	/// <param name="failure">The provider's exception.</param>
+	public static bool IsBusy(DbException failure) => SqlDialectDefinition.Sqlite.IsTransientWithoutEffect(failure);
 }

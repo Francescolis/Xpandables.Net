@@ -14,50 +14,55 @@
  * limitations under the License.
  *
 ********************************************************************************/
-
 namespace System.Events.DomainEvents;
 
 /// <summary>
-/// Represents a request to subscribe to all event streams, starting from a specified global position.
+/// A request to subscribe, under a name, to the events of every stream in commit order.
 /// </summary>
-/// <remarks>Use this type to initiate a subscription that receives events from all streams, beginning at the
-/// given position. The subscription will invoke the provided callback for each event received. This request is
-/// typically used in event sourcing or message-driven systems to process or react to all events in the
-/// system.</remarks>
+/// <remarks>The subscription's checkpoint, lease and status live in the <c>EventSubscriptions</c> table under
+/// <see cref="Name"/>: a restart continues after the checkpoint, which is saved after each batch (delivery is at least
+/// once: a batch interrupted by a crash is delivered again). One instance per name delivers — the holder of the lease,
+/// taken and renewed on database time, between two deliveries (keep each delivery well under half of
+/// <see cref="SubscriptionOptions.LeaseDuration"/>, or another instance may deliver at the same time); another instance
+/// waits and takes over when the lease is released (disposal, or the end of the subscription's cancellation token) or
+/// expires. <see cref="IEventSubscriptionStore"/> lists, resets and resumes the subscriptions.</remarks>
 public readonly record struct SubscribeToAllStreamsRequest
 {
     /// <summary>
-    /// Initializes a new instance of the SubscribeToAllRequest class.
+    /// Initializes a new instance of the <see cref="SubscribeToAllStreamsRequest"/> struct.
     /// </summary>
     public SubscribeToAllStreamsRequest()
     {
     }
 
     /// <summary>
-    /// Gets the starting position to subscribe from (inclusive).
+    /// Gets the subscription's name: 1 to 200 characters, not starting with <c>$</c> (reserved).
     /// </summary>
-    /// <remarks>The stored events from this global position on are delivered first, then each new one (once
-    /// <see cref="CommitLag"/> has passed). A position after the current one delivers only the events stored from then
-    /// on.</remarks>
-    public readonly required long FromPosition { get; init; } = 0;
+    /// <remarks>A name is unique in the database: the <c>EventSubscriptions</c> table is shared by every event store
+    /// and every service using the <c>Event</c> schema of that database, and two of them subscribing under one name
+    /// share one checkpoint and one lease, so each skips or replays the other's events. Give each store or service
+    /// names of its own, for example prefixed with its name (<c>billing:order-projection</c>).</remarks>
+    public readonly required string Name { get; init; }
 
     /// <summary>
-    /// Gets the interval at which polling operations are performed.
+    /// Gets where the subscription starts when it has no checkpoint yet; <see cref="SubscriptionStartFrom.Beginning"/> by
+    /// default.
     /// </summary>
-    /// <remarks>The default value is set to 1 second; a value of zero or less polls every millisecond.</remarks>
+    public readonly SubscriptionStartFrom StartFrom { get; init; } = SubscriptionStartFrom.Beginning;
+
+    /// <summary>
+    /// Gets the wait between polls when there is nothing new; 1 second by default, 1 millisecond when zero or less, and
+    /// at most <c>uint.MaxValue - 1</c> milliseconds (about 49.7 days, the longest <see cref="Task.Delay(TimeSpan)"/>).
+    /// </summary>
     public readonly TimeSpan PollingInterval { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// Gets how long an event must have been stored before it is delivered. The default is 5 seconds.
+    /// Gets the poison policy, the lease duration and the batch size.
     /// </summary>
-    /// <remarks>Global positions are assigned when an event is inserted, not when its transaction commits: a transaction
-    /// that commits after a later one's would otherwise be skipped once the subscription moved past its position. Waiting
-    /// this long lets such transactions commit first. A transaction slower than the lag can still be skipped;
-    /// <see cref="TimeSpan.Zero"/> turns the lag off.</remarks>
-    public readonly TimeSpan CommitLag { get; init; } = TimeSpan.FromSeconds(5);
+    public readonly SubscriptionOptions Options { get; init; } = new();
 
     /// <summary>
-    /// Gets the callback function to invoke when an event is received.
+    /// Gets the callback that receives each event with its position; the token ends with the subscription.
     /// </summary>
-    public readonly required Func<IDomainEvent, ValueTask> OnEvent { get; init; }
+    public readonly required Func<EventEnvelope, CancellationToken, ValueTask> OnEvent { get; init; }
 }

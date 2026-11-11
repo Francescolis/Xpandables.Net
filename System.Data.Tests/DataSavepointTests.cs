@@ -183,6 +183,8 @@ public sealed class DataSavepointTests
 
 		public SqlDialect Dialect => inner.Dialect;
 
+		public SqlDialectDefinition Definition => inner.Definition;
+
 		public IDataTransaction? CurrentTransaction => inner.CurrentTransaction;
 
 		public bool HasActiveTransaction => inner.HasActiveTransaction;

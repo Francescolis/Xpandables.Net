@@ -393,6 +393,7 @@ public sealed class TrackingConnectionScope : IDataConnectionScope
 
 	public DbConnection Connection => throw new NotSupportedException();
 	public SqlDialect Dialect => SqlDialect.SqlServer;
+	public SqlDialectDefinition Definition => SqlDialectDefinition.SqlServer;
 	public IDataTransaction? CurrentTransaction => null;
 	public bool HasActiveTransaction => false;
 

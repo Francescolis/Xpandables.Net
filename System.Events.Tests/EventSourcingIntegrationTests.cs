@@ -463,7 +463,7 @@ public sealed class EventSourcingIntegrationTests
                     yield return new EnvelopeResult
                     {
                         EventId = stored.Event.EventId,
-                        EventName = stored.Event.GetEventName(),
+                        EventName = stored.Event.GetType().Name,
                         OccurredOn = stored.OccurredOn,
                         Event = stored.Event,
                         GlobalPosition = stored.GlobalPosition,
@@ -519,6 +519,9 @@ public sealed class EventSourcingIntegrationTests
         public Task AppendSnapshotAsync(
             ISnapshotEvent @event,
             CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task PruneSnapshotsAsync(Guid ownerId, int keep, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
     }
 

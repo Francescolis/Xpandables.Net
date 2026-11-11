@@ -281,4 +281,35 @@ public sealed class PostgreSqlDeliveryTests(PostgreSqlEventsFixture fixture) : D
 
 		Assert.Equal(EventStatus.PROCESSING, result.Status);
 	}
+
+	// An ambient transaction takes no savepoint, and PostgreSQL ends it at the unique violation: the lost receipt is
+	// PROCESSING without a retry time, not the error of a re-read in the aborted transaction.
+	[Fact]
+	public async Task InboxInsertRace_InsideATransactionScope_ReportsProcessing()
+	{
+		var hook = new CommandHook();
+		await using ServiceProvider provider = Fixture.CreateProvider(
+			configure: services => services.AddSingleton(hook),
+			configureData: data => data.AddInterceptor<HookInterceptor>());
+		var received = new IntegrationShipped { Reference = "ambient-race" };
+		hook.Once(context => CommandHook.IsInsertInto(context, "EventInbox"), async () =>
+		{
+			using var suppressed = new System.Transactions.TransactionScope(
+				System.Transactions.TransactionScopeOption.Suppress, System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
+			await using AsyncServiceScope rival = provider.CreateAsyncScope();
+			await rival.ServiceProvider.GetRequiredService<IInboxStore>().ReceiveAsync(received, "billing");
+		});
+
+		InboxReceiveResult result;
+		using (new System.Transactions.TransactionScope(
+			System.Transactions.TransactionScopeOption.Required,
+			new System.Transactions.TransactionOptions { IsolationLevel = System.Transactions.IsolationLevel.ReadCommitted },
+			System.Transactions.TransactionScopeAsyncFlowOption.Enabled))
+		{
+			await using AsyncServiceScope scope = provider.CreateAsyncScope();
+			result = await scope.ServiceProvider.GetRequiredService<IInboxStore>().ReceiveAsync(received, "billing");
+		}
+
+		Assert.Equal((EventStatus.PROCESSING, (DateTime?)null), (result.Status, result.RetryAfter));
+	}
 }

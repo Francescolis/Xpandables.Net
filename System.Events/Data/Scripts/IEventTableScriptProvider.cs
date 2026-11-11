@@ -22,7 +22,9 @@ namespace System.Events.Data.Scripts;
 public interface IEventTableScriptProvider
 {
 	/// <summary>
-	/// Gets the SQL script to create all event tables.
+	/// Gets the SQL script to create all event tables: the four named by the arguments and, in schema <c>Event</c> whatever
+	/// <paramref name="schema"/> is (created when missing), <c>EventSubscriptions</c> and <c>EventSubscriptionDeadLetters</c>
+	/// (fixed names and schema: the internal subscription records map them there).
 	/// </summary>
 	/// <param name="schema">Schema name for the tables.</param>
 	/// <param name="eventDomain">Table name for the event domain.</param>
@@ -40,8 +42,11 @@ public interface IEventTableScriptProvider
 		string eventSnapshot = "EventSnapshot");
 
 	/// <summary>
-	/// Gets the SQL script to drop all event tables.
+	/// Gets the SQL script to drop all event tables, the subscription tables included.
 	/// </summary>
+	/// <remarks>The subscription tables have fixed names in schema <c>Event</c>, whatever <paramref name="schema"/>: they
+	/// are dropped with the event tables of any schema, and with them the subscriptions of every event store in the
+	/// database.</remarks>
 	/// <param name="schema">Schema name for the tables.</param>
 	/// <param name="eventDomain">Table name for the event domain.</param>
 	/// <param name="eventInbox">Table name for the event inbox.</param>
