@@ -418,8 +418,9 @@ builder.Services
 
 The validation, unit-of-work and idempotency behaviors, and the `Idempotency-Key` setters, are closed by the generated
 registration of the assembly that references this package: for its own marked requests and for those of the class
-libraries it references that do not reference it. An application that handles a marked request without this package
-is error `XHG005`. The closed registrations (`TryAddEnumerable`, scoped) can also be called directly:
+libraries it references that do not reference it. An application without this package that handles a marked request,
+or references a library declaring a public one (a worker host over the application layer), is error `XHG005`, once
+per request and marker. The closed registrations (`TryAddEnumerable`, scoped) can also be called directly:
 
 | Method | Request shape |
 |--------|---------------|
@@ -446,19 +447,43 @@ is error `XHG005`. The closed registrations (`TryAddEnumerable`, scoped) can als
   `InvalidOperationException`, so a request that requires a unit of work never runs outside one. A stream request gets none —
   a transaction cannot span a lazily enumerated stream — and error `XHG004` says so.
 - **Idempotency** (void and response requests implementing `IIdempotentRequest` and `IRequiresDataUnitOfWork`, order
-  15): opens the request's transaction (the unit-of-work behavior joins it), looks the key up and returns the stored
-  response without running the handler, or runs it and stores the response — serialized with the response's
-  `JsonTypeInfo` from the HTTP JSON options, so an AOT application declares it in its `JsonSerializerContext` — in the
-  same transaction as the handler's writes. A failed `Result` (4xx or 5xx) or an exception stores nothing. A
-  concurrent request with the same key that commits first makes the save fail: the transaction is rolled back and
-  `ResultException` 409 Conflict is thrown. An invalid key is `ValidationException` (400). Entries expire after
-  `IdempotencyOptions.Retention` (24 hours; a non-positive retention fails when the host starts). Only a response its
-  declared type replays exactly is stored: a subtype of the response type, or a non-generic `Result` carrying a value,
-  throws `InvalidOperationException` and rolls back — declare `IRequest<Result<T>>` or the exact response type. The
-  behavior owns the request's transaction: inside a transaction begun before it, a failed save propagates as is,
-  without the 409, since the key cannot be read again in the caller's transaction. Entries are keyed by the request
-  type's `ToString()` (full name, generic arguments by full name); a name longer than 400 characters or not ASCII
-  throws `InvalidOperationException`.
+  15): commits a command at most once per key. It opens the request's transaction (the unit-of-work behavior joins
+  it), looks the key up and returns the stored response without running the handler, or runs it and stores the
+  response — serialized with the response's `JsonTypeInfo` from the HTTP JSON options, so an AOT application declares
+  it in its `JsonSerializerContext` — in the same transaction as the handler's writes. The pre-behaviors (order 35)
+  run inside that transaction too. A failed `Result` (4xx or 5xx) or an exception stores nothing. An invalid key is
+  `ValidationException` (400). Entries expire after `IdempotencyOptions.Retention` (24 hours; a non-positive
+  retention fails when the host starts).
+
+  A concurrent duplicate — a client that times out and retries while its first request still runs — is not held
+  back: its handler runs too, and when its save (or a write of its own unique key) fails because the first request
+  committed the key, its transaction is rolled back and `ResultException` 409 Conflict is thrown. Only its database
+  writes are undone: a side effect outside the database (a payment API, an e-mail) belongs in the transaction,
+  through the outbox, so that it leaves with the commit and never twice.
+
+  `IdempotencyKey` is chosen by the client, so two callers may choose the same one. When a key belongs to a caller,
+  return the caller's identity from `IdempotencyScope` — a user id, a tenant id, 1 to 200 visible ASCII characters —
+  and each caller gets its own entries: another caller's key runs the handler instead of replaying a response that is
+  not theirs. The default, `null`, shares one key space between every caller of the request type:
+
+  ```csharp
+  public sealed record PlaceOrder(string Item) : IRequest<Result<Guid>>, IIdempotentRequest, IRequiresDataUnitOfWork
+  {
+      public string IdempotencyKey { get; init; } = "";
+      public string? IdempotencyScope { get; init; } // set by the endpoint from the authenticated user
+  }
+  ```
+
+  An invalid scope throws `InvalidOperationException` before any transaction: the application sets it, not the
+  client.
+
+  Only a response its declared type replays exactly is stored: a subtype of the response type, or a non-generic
+  `Result` carrying a value, throws `InvalidOperationException` and rolls back — declare `IRequest<Result<T>>` or the
+  exact response type. The behavior owns the request's transaction: inside a transaction begun before it, a replay
+  commits its participant (the caller's transaction stays committable) and a failure propagates as is, without the
+  409, since the key cannot be read again in the caller's transaction. Entries are keyed by the request type's
+  `ToString()` (full name, generic arguments by full name); a name longer than 400 characters or not ASCII throws
+  `InvalidOperationException`.
 
   The store over Xpandables.Data:
 
@@ -471,13 +496,15 @@ is error `XHG005`. The closed registrations (`TryAddEnumerable`, scoped) can als
   string ddl = IdempotencyTableScripts.GetCreateTableScript(SqlDialect.PostgreSql);
   ```
 
-  `DataIdempotencyStore` writes `IdempotencyEntries` (key, request name, status, response JSON, created on, expires
-  on; primary key key + request name; index on the expiry) through the request's `IDataUnitOfWork`, so an entry
-  commits or rolls back with the handler's writes. Scripts exist for SQL Server, PostgreSQL, MySQL, Oracle and SQLite;
-  keys compare case-sensitively on each (binary collations on SQL Server and MySQL). Its times are UTC: an entry with
-  another `DateTimeKind` is refused with `ArgumentException`.
-  An entry found expired is deleted at once so its key runs again; `PurgeExpiredAsync(batchSize)` removes the others,
-  and the retention service of Xpandables.Events calls it.
+  `DataIdempotencyStore` writes `IdempotencyEntries` (key, request name, scope, status, response JSON, created on,
+  expires on; primary key key + request name + scope; index on the expiry) through the request's `IDataUnitOfWork`,
+  so an entry commits or rolls back with the handler's writes. Scripts exist for SQL Server, PostgreSQL, MySQL, Oracle
+  and SQLite; keys and scopes compare case-sensitively on each (binary collations on SQL Server and MySQL). An
+  unscoped key is stored with a single space in `Scope`, a primary key column that cannot be `NULL` (and Oracle stores
+  an empty string as `NULL`). Its times are UTC: an entry with another `DateTimeKind` is refused with
+  `ArgumentException`.
+  An entry found expired is deleted at once so its key runs again; `PurgeExpiredAsync(batchSize)` removes the others:
+  call it periodically, from a scheduled job or a hosted service.
 
   The `Idempotency-Key` header:
 
@@ -562,8 +589,8 @@ first read of `Lazy<T>.Value`, which must happen while the resolving scope is al
 |----|----------|--------------|
 | `XSR001` | Warning | an `IAddService` / `IUseService` the generated code cannot instantiate (nested in a generic type, `[Obsolete]`, no accessible parameterless constructor, required members without `[SetsRequiredMembers]`) |
 | `XSR002` | Warning | an `IMinimalEndpointRoute` that cannot be registered (private or file-local, nested in a generic type, a struct, `[Obsolete]`, no public constructor) |
-| `XHG004` | Error | a request marker no built-in behavior applies to that request shape (`IRequiresDataUnitOfWork` or `IIdempotentRequest` on a stream, paged or value-type request, or `IRequiresValidation` on a value type) |
-| `XHG005` | Error | an application handling a request carrying `IRequiresValidation`, `IRequiresDataUnitOfWork` or `IIdempotentRequest` without this package |
+| `XHG004` | Error | a request marker no built-in behavior applies to that request shape (`IRequiresDataUnitOfWork` or `IIdempotentRequest` on a stream, paged or value-type request, `ICacheableRequest` on a stream or paged request, or `IRequiresValidation` on a value type) |
+| `XHG005` | Error | an application without this package handling a request carrying `IRequiresValidation`, `IRequiresDataUnitOfWork` or `IIdempotentRequest`, or referencing a library that declares one (once per request and marker, naming the library) |
 | `XHG007` | Error | a request implementing `IIdempotentRequest` without `IRequiresDataUnitOfWork`: its response must be stored in the handler's transaction |
 
 ---

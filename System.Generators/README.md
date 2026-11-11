@@ -158,10 +158,14 @@ namespace System.Handlers.Generated
   constraints skip nullable type arguments; a `new()` constraint follows the required-members rule above.
 - The built-in behaviors are registered per request by its markers: `Authorization` for `IAuthorizedRequest`;
   `Caching` for void and response `ICacheableRequest`; in an assembly that references Xpandables.AspNetCore.Net,
-  validation for `IRequiresValidation` (every shape) and unit of work for void and response `IRequiresDataUnitOfWork`.
-  The exception behavior is registered with each exception handler. Such an assembly (the web host) also closes the
-  validation and unit-of-work behaviors for the public marked requests of the referenced libraries that reference
-  Xpandables.Handlers but not Xpandables.AspNetCore.Net: call the host's `AddX{Host}Handlers()`.
+  validation for `IRequiresValidation` (every shape), unit of work for void and response `IRequiresDataUnitOfWork`,
+  and idempotency for those also implementing `IIdempotentRequest`, with `AddXIdempotencyKey<T>` when the key is
+  settable (an accessible `set`, or an accessible `init` on a record). The exception behavior is registered with each
+  exception handler. Such an assembly (the web host) also closes the validation, unit-of-work and idempotency
+  behaviors, and the key setters, for the public marked requests of the referenced libraries that reference
+  Xpandables.Handlers but not Xpandables.AspNetCore.Net: call the host's `AddX{Host}Handlers()`. An application without
+  Xpandables.AspNetCore.Net (a worker host) reports those requests instead (`XHG005`, once per request and marker,
+  naming the library).
 - Behaviors and exception handlers are registered even when the request's handler lives in another assembly (`XHG003`).
 - The registrations go through `TryAdd`/`TryAddEnumerable`: calling the method again registers nothing more, and a
   handler already registered for a request keeps its registration.
@@ -173,8 +177,8 @@ namespace System.Handlers.Generated
 | `XHG001` | Warning | A handler or behavior cannot be referenced by the generated code (private or protected nested, file-local, nested in a generic type, `[Obsolete]` as an error, or its request or response type cannot be referenced) and is not registered; the message says which. |
 | `XHG002` | Warning | A generic behavior matches no request of the assembly (shape and constraints) and is not registered. |
 | `XHG003` | Info | A request has behaviors but no handler in the assembly; the behaviors are registered here, the handler must be registered by the assembly that declares it. |
-| `XHG004` | Error | A request carries a marker no built-in behavior serves (`IRequiresDataUnitOfWork` or `IIdempotentRequest` on a stream, paged or value-type request, `IRequiresValidation` on a value-type request); it is not applied. |
-| `XHG005` | Error | An application handles a request carrying a marker whose behavior is in Xpandables.AspNetCore.Net without referencing it (`IRequiresValidation`, `IRequiresDataUnitOfWork` or `IIdempotentRequest`). |
+| `XHG004` | Error | A request carries a marker no built-in behavior serves (`IRequiresDataUnitOfWork` or `IIdempotentRequest` on a stream, paged or value-type request, `ICacheableRequest` on a stream or paged request, `IRequiresValidation` on a value-type request); it is not applied. |
+| `XHG005` | Error | An application without Xpandables.AspNetCore.Net handles a request carrying a marker whose behavior is in it (`IRequiresValidation`, `IRequiresDataUnitOfWork` or `IIdempotentRequest`), or references a library declaring such a public request; reported once per request and marker, naming the assembly that declares the request. |
 | `XHG006` | Error | Two handlers of one request in the assembly; the second is not registered. |
 | `XHG007` | Error | A request implements `IIdempotentRequest` without `IRequiresDataUnitOfWork`: its response must be stored in the handler's transaction. |
 

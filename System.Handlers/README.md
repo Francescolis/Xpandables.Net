@@ -24,8 +24,10 @@
 
 Every request interface derives from the marker `IRequestBase`; request types are classes (records included).
 
-Every shape runs its pre-behaviors, then its behaviors (outermost first), the handler, and its post-behaviors. Three
-behaviors are built in: exception handling, authorization and caching. Everything is registered with closed types —
+Every shape runs its behaviors, outermost first, with its pre-behaviors among them (after the exception,
+authorization, idempotency, validation and caching behaviors, before the unit of work), then the handler and its
+post-behaviors (see [Pipeline](#-pipeline)). Three behaviors are built in: exception handling, authorization and
+caching. Everything is registered with closed types —
 by hand, or by the `AddX{Assembly}Handlers` method that [Xpandables.Generators](../System.Generators/README.md), which
 comes with this package, writes at compile time — so the mediator and the pipelines run under trimming and Native AOT
 without reflection.
@@ -116,8 +118,10 @@ behavior and post-behavior of the request, and runs, outermost first:
 A pre-behavior therefore never runs for a caller the authorization behavior refuses, for a request the validation
 behavior rejects, or on a cache hit. For void and response requests, a pre- or post-behavior failure reaches the
 exception behavior, the post-behaviors run inside the unit of work, before it commits, and a failure in the chain
-skips them. For streams, the pre-behaviors run on the first enumeration step (the sequence is returned at once), and
-each post-behavior wraps the whole sequence, the first one outermost.
+skips them. The pre-behaviors run outside the unit of work's transaction, except for an `IIdempotentRequest`: the
+idempotency behavior opens the transaction at 15, so their writes join it and roll back with a failure or a 409. For
+streams, the pre-behaviors run on the first enumeration step (the sequence is returned at once), and each
+post-behavior wraps the whole sequence, the first one outermost.
 
 The pipeline of a request type is known after its first dispatch in a container: the kinds of behaviors it has and
 their order (registrations are fixed once the container is built; a container that adds registrations per scope is
@@ -170,7 +174,7 @@ public sealed class MaskingPostBehavior : IPipelinePostBehavior<GetOrderQuery, O
 | `ExceptionBehavior<>`, `ExceptionBehavior<,>`, `StreamExceptionBehavior<,>`, `PagedExceptionBehavior<,>` | a request with an exception handler | Hands a failure to the request's `IRequestHandlerException<…>`, whose result becomes the response (streams end with that one item). |
 | `AuthorizationBehavior<>`, `AuthorizationBehavior<,>`, `StreamAuthorizationBehavior<,>`, `PagedAuthorizationBehavior<,>` | `IAuthorizedRequest` | Checks authentication, roles and policy before the handler runs. |
 | `CachingBehavior<>`, `CachingBehavior<,>` | `ICacheableRequest` (void and response) | Caches the response in `IMemoryCache`; de-duplicates a void request. |
-| `IdempotencyBehavior<>`, `IdempotencyBehavior<,>` ([Xpandables.AspNetCore.Net](../AspNetCore.Net/README.md)) | `IIdempotentRequest` with `IRequiresDataUnitOfWork` (void and response) | Runs a command once per key; a repeated key returns the stored response. |
+| `IdempotencyBehavior<>`, `IdempotencyBehavior<,>` ([Xpandables.AspNetCore.Net](../AspNetCore.Net/README.md)) | `IIdempotentRequest` with `IRequiresDataUnitOfWork` (void and response) | Commits a command at most once per key and scope: a repeated key returns the stored response; a concurrent duplicate runs its handler, and its database writes are rolled back (409). |
 
 Each is registered per request with closed types: by the generated method for every request carrying its marker (the
 exception behavior with the request's exception handler), or with the `AddX…Behavior` methods listed under
@@ -303,14 +307,28 @@ public sealed record PlaceOrder(string Sku, int Quantity)
     : IRequest<Result<Guid>>, IIdempotentRequest, IRequiresDataUnitOfWork
 {
     public string IdempotencyKey { get; init; } = "";
+
+    // Optional: one key space per caller, set by the application (here, the user id the endpoint read).
+    public string? IdempotencyScope { get; init; }
 }
 ```
 
-`IIdempotentRequest.IdempotencyKey` (1 to 200 visible ASCII characters) identifies one execution chosen by the client.
-`IIdempotencyStore` keeps the responses: `FindAsync(key, requestName)`, `SaveAsync(entry)` and
+| Member | Default | Meaning |
+|--------|---------|---------|
+| `IdempotencyKey` | — (required) | Identifies one execution, chosen by the client: 1 to 200 visible ASCII characters. |
+| `IdempotencyScope` | `null` | The caller the key belongs to (a user or tenant id, 1 to 200 visible ASCII characters) when callers choose their keys independently; `null` when one key space serves every caller of the request type. |
+
+A command commits at most once per key and scope: a repeated key returns the stored response without running the
+handler. A concurrent duplicate — a client that times out and retries while its first request still runs — runs its
+handler too, and only its database writes are rolled back (409 Conflict): keep side effects outside the database (a
+payment API, an e-mail) in the transaction, through the outbox. Without a scope, a caller reusing a key another
+caller chose for the same request type receives that caller's stored response: return the caller's identity from
+`IdempotencyScope` whenever the response depends on who asks.
+
+`IIdempotencyStore` keeps the responses: `FindAsync(key, requestName, scope)`, `SaveAsync(entry)` and
 `PurgeExpiredAsync(batchSize)`; `IdempotencyEntry` holds the key, the request type's name (`Type.ToString()`), the
-response's status and JSON, and its creation and expiry times (UTC). An expired entry is not found and does not block
-its key. The behavior and the Data-backed store are in Xpandables.AspNetCore.Net.
+scope, the response's status and JSON, and its creation and expiry times (UTC). An expired entry is never found, and
+finding it frees its key for the save. The behavior and the Data-backed store are in Xpandables.AspNetCore.Net.
 
 ---
 
@@ -440,16 +458,19 @@ registered for each request that asks for them — the markers are the contract:
 |-------------|------|
 | has an exception handler (`IRequestHandlerException<…>`) | the exception behavior, registered with the exception handler |
 | implements `IAuthorizedRequest` | the authorization behavior |
-| implements `ICacheableRequest` (void and response) | the caching behavior |
+| implements `ICacheableRequest` (void and response; error `XHG004` on a stream or paged request) | the caching behavior |
 | implements `IRequiresValidation` | the validation behavior of [Xpandables.AspNetCore.Net](../AspNetCore.Net/README.md) |
 | implements `IRequiresDataUnitOfWork` (void and response) | the unit-of-work behavior of Xpandables.AspNetCore.Net |
 | implements `IIdempotentRequest` and `IRequiresDataUnitOfWork` (void and response) | the idempotency behavior of Xpandables.AspNetCore.Net, and the `Idempotency-Key` setter when the key is settable (an accessible `set`, or an accessible `init` on a record) |
 
 The validation, unit-of-work and idempotency behaviors live in Xpandables.AspNetCore.Net. An application that handles
-a request carrying their markers references it (error `XHG005` otherwise); a class library may declare and handle such
-requests without it, and the application that references Xpandables.AspNetCore.Net closes their behaviors in its own
-`AddX{Assembly}Handlers()`. An `IIdempotentRequest` also implements `IRequiresDataUnitOfWork` (error `XHG007`
-otherwise): its response is stored in the transaction of the handler's writes.
+a request carrying their markers, or references a class library declaring public ones, references it (error `XHG005`
+otherwise, once per request and marker); a class library may declare and handle such requests without it, and the
+application that references Xpandables.AspNetCore.Net closes their behaviors in its own `AddX{Assembly}Handlers()`.
+Only a public request can be closed by the application: a library's internal marked request runs without these
+behaviors unless the library references Xpandables.AspNetCore.Net itself. An `IIdempotentRequest` also implements
+`IRequiresDataUnitOfWork` (error `XHG007` otherwise): its response is stored in the transaction of the handler's
+writes.
 
 ### Explicit
 
@@ -625,8 +646,8 @@ What it collects:
 | `XHG001` | Warning | A handler or behavior cannot be referenced by the generated code (private or protected nested, file-local, nested in a generic type, `[Obsolete]` as an error, or its request or response type is not accessible) and is not registered. |
 | `XHG002` | Warning | A generic behavior matches no request of the assembly (shape or constraints) and is not registered. |
 | `XHG003` | Info | A request has behaviors but no handler in the assembly; the behaviors are registered, the handler must be registered by its own assembly. |
-| `XHG004` | Error | A request implements a marker that no built-in behavior applies to its shape (`IRequiresDataUnitOfWork` or `IIdempotentRequest` on a stream, paged or value-type request, or `IRequiresValidation` on a value type): the build fails. |
-| `XHG005` | Error | An application handles a request carrying `IRequiresValidation`, `IRequiresDataUnitOfWork` or `IIdempotentRequest` without referencing Xpandables.AspNetCore.Net, where their behaviors live: reference it. |
+| `XHG004` | Error | A request implements a marker that no built-in behavior applies to its shape (`IRequiresDataUnitOfWork` or `IIdempotentRequest` on a stream, paged or value-type request, `ICacheableRequest` on a stream or paged request, or `IRequiresValidation` on a value type): the build fails. |
+| `XHG005` | Error | An application without Xpandables.AspNetCore.Net, where their behaviors live, handles a request carrying `IRequiresValidation`, `IRequiresDataUnitOfWork` or `IIdempotentRequest`, or references a library declaring one (reported once per request and marker, naming the library): reference it. |
 | `XHG006` | Error | Two handlers of one request in the assembly; the second is not registered. |
 | `XHG007` | Error | A request implements `IIdempotentRequest` without `IRequiresDataUnitOfWork`: its response must be stored in the handler's transaction. |
 | `XGN001` | Warning | The generated class has the same name as one generated in a referenced assembly whose name maps to the same identifier (`My.App` and `MyApp`): rename one of the assemblies. |

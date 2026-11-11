@@ -141,7 +141,9 @@ runs your callback, then registers `JsonSerializerOptions` and `IJsonSerializerC
 library has a marked request); `AddX{Assembly}Validators` always in an executable.
 
 Built-in behaviors follow the markers: a request implementing `IRequiresValidation` gets the validation behavior,
-`IRequiresDataUnitOfWork` the unit-of-work behavior (in an assembly that references Xpandables.AspNetCore.Net).
+`IRequiresDataUnitOfWork` the unit-of-work behavior, `IIdempotentRequest` with `IRequiresDataUnitOfWork` the
+idempotency behavior and its `Idempotency-Key` setter (in an assembly that references Xpandables.AspNetCore.Net;
+an application without it that handles or references such a request is error `XHG005`).
 
 ---
 
@@ -222,7 +224,8 @@ await mediator.SendAsync(new DeleteAccount(id), ct).ConfigureAwait(false);   // 
 ```
 
 Behaviors (`AddX{Assembly}Handlers()` closes them per request from the request's markers;
-default order: Exception 0, Authorization 10, Validation 20, Caching 30, DataUnitOfWork 40 — outermost first):
+default order: Exception 0, Authorization 10, Idempotency 15, Validation 20, Caching 30, pre-behaviors 35,
+DataUnitOfWork 40 — outermost first):
 
 - **Validation** (`ValidationBehavior<TRequest,TResponse>`, `ValidationBehavior<TRequest>`, `PagedValidationBehavior`…
   in `System.Handlers`): runs `ICompositeValidator<TRequest>` (generated attribute validator + your validators). Failure
@@ -333,7 +336,8 @@ Both run (composite, in `Order`); errors are merged. Manual registration if need
 1. Endpoint argument: `.WithXValidationSupport()` → `ResultEndpointValidationFilter` validates every
    `IRequiresValidation` argument (runtime-type lookup, scoped validators, `HttpContext.RequestAborted`) before the
    handler; failure written as problem details, handler not run. Status: first non-400 status of any failure, else 400.
-2. Mediator: `IRequiresValidation` → `ValidationBehavior` → `MultipleValidationException` → `ResultMiddleware` → 400.
+2. Mediator: `IRequiresValidation` → `ValidationBehavior` → `MultipleValidationException` → `ResultMiddleware`
+   → 400.
 
 Use one, not both, for a body that is also the mediator request (otherwise it validates twice).
 
