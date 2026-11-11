@@ -428,8 +428,8 @@ services.AddXPipelineBehavior<GetOrderQuery, Order, LoggingBehavior<GetOrderQuer
 services.AddXPipelinePostBehavior<GetOrderQuery, Order, MaskingPostBehavior>();
 services.AddXRequestHandlerException<GetOrderQuery, Order, GetOrderExceptionHandler>();
 
-// Built-in behaviors, closed per request: Native AOT safe.
-services.AddXExceptionBehavior<GetOrderQuery, Order>();
+// Built-in behaviors, closed per request: Native AOT safe. The exception-handler registrations above also register
+// the exception behavior of their shape.
 services.AddXAuthorizationBehavior<DeleteOrderCommand, Result>();
 services.AddXCachingBehavior<GetProductQuery, Product>();
 services.AddScoped<IPipelinePrincipalAccessor, HttpContextPrincipalAccessor>();
@@ -445,7 +445,7 @@ All methods are extensions of `IServiceCollection` in `HandlerServiceCollectionE
 | Pre-behavior | `AddXPipelinePreBehavior<TRequest, TBehavior>` | same | same | same |
 | Behavior | `AddXPipelineBehavior<TRequest, TBehavior>` | `AddXPipelineBehavior<TRequest, TResponse, TBehavior>` | `AddXStreamPipelineBehavior<…>` | `AddXStreamPagedPipelineBehavior<…>` |
 | Post-behavior | `AddXPipelinePostBehavior<TRequest, TBehavior>` | `AddXPipelinePostBehavior<TRequest, TResponse, TBehavior>` | `AddXStreamPipelinePostBehavior<…>` | `AddXStreamPagedPipelinePostBehavior<…>` |
-| Exception handler | `AddXRequestHandlerException<TRequest, THandler>` | `AddXRequestHandlerException<TRequest, TResponse, THandler>` | `AddXStreamRequestHandlerException<…>` | `AddXStreamPagedRequestHandlerException<…>` |
+| Exception handler (also registers the exception behavior) | `AddXRequestHandlerException<TRequest, THandler>` | `AddXRequestHandlerException<TRequest, TResponse, THandler>` | `AddXStreamRequestHandlerException<…>` | `AddXStreamPagedRequestHandlerException<…>` |
 | Exception behavior | `AddXExceptionBehavior<TRequest>` | `AddXExceptionBehavior<TRequest, TResponse>` | `AddXStreamExceptionBehavior<TRequest, TResponse>` | `AddXStreamPagedExceptionBehavior<TRequest, TResponse>` |
 | Authorization behavior | `AddXAuthorizationBehavior<TRequest>` | `AddXAuthorizationBehavior<TRequest, TResponse>` | `AddXStreamAuthorizationBehavior<TRequest, TResponse>` | `AddXStreamPagedAuthorizationBehavior<TRequest, TResponse>` |
 | Caching behavior | `AddXCachingBehavior<TRequest>` | `AddXCachingBehavior<TRequest, TResponse>` | — | — |

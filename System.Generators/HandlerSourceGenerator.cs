@@ -29,11 +29,10 @@ namespace System.Handlers;
 /// <para>Handlers, behaviors, pre- and post-behaviors and exception handlers of every request shape are registered
 /// with their closed types. A generic behavior whose type parameters are those of its pipeline interface is registered
 /// once per request of the assembly whose shape and type arguments satisfy its constraints. The built-in behaviors
-/// are registered per request, by its markers: authorization for the
-/// requests implementing <c>IAuthorizedRequest</c>, caching for the void and response requests implementing
-/// <c>ICacheableRequest</c>, and — when the assembly references Xpandables.AspNetCore.Net — validation for the
-/// reference-type requests implementing <c>IRequiresValidation</c> and unit of work for the void and response
-/// reference-type requests implementing
+/// are registered per request, by its markers: authorization for the requests implementing
+/// <c>IAuthorizedRequest</c>, caching for the void and response requests implementing <c>ICacheableRequest</c>, and —
+/// when the assembly references Xpandables.AspNetCore.Net — validation for the reference-type requests implementing
+/// <c>IRequiresValidation</c> and unit of work for the void and response reference-type requests implementing
 /// <c>IRequiresDataUnitOfWork</c>, including those of the referenced libraries that do not reference
 /// Xpandables.AspNetCore.Net themselves (the usual application layer).</para>
 /// <para>The class and method names carry the assembly name, so two assemblies using the generator can be referenced
@@ -63,8 +62,8 @@ public sealed partial class HandlerSourceGenerator : IIncrementalGenerator
 			});
 
 		// AspNetCore.Net's closed registrations of its Validation and DataUnitOfWork behaviors, when the compilation
-		// references it (the generated registration calls them), with the marked requests of the
-		// referenced libraries that cannot call them themselves.
+		// references it (the generated registration calls them), with the marked requests of the referenced libraries
+		// that cannot call them themselves.
 		IncrementalValueProvider<BuiltInAvailability> availability = context.CompilationProvider
 			.Select(static (compilation, cancellationToken) => Parser.Availability(compilation, cancellationToken));
 

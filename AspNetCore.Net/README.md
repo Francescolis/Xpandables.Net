@@ -59,7 +59,7 @@ await app.RunAsync();
 ## ⚡ Native AOT
 
 - **Registrations are generated.** `AddXMinimalEndpointRoutesGenerated()`, `AddXServicesGenerated()`,
-  `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()` and `AddX{Assembly}Handlers(behaviors)` are emitted in
+  `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()` and `AddX{Assembly}Handlers()` are emitted in
   your application by Xpandables.Generators; nothing is discovered by scanning assemblies.
 - **JSON metadata.** `AddXJsonSerializerOptions` adds the library's own source-generated metadata
   (`ElementCollectionContext`, `ElementEntryContext`) to the HTTP JSON options, then applies your

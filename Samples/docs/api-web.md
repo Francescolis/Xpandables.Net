@@ -221,7 +221,7 @@ Result<AccountDto> r = await mediator.SendAsync<RegisterAccount, Result<AccountD
 await mediator.SendAsync(new DeleteAccount(id), ct).ConfigureAwait(false);   // void: TRequest inferred
 ```
 
-Behaviors (closed per request by `AddX{Assembly}Handlers()` from the request's markers;
+Behaviors (`AddX{Assembly}Handlers()` closes them per request from the request's markers;
 default order: Exception 0, Authorization 10, Validation 20, Caching 30, DataUnitOfWork 40 — outermost first):
 
 - **Validation** (`ValidationBehavior<TRequest,TResponse>`, `ValidationBehavior<TRequest>`, `PagedValidationBehavior`…

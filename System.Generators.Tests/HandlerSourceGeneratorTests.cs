@@ -588,6 +588,7 @@ public sealed class HandlerSourceGeneratorTests
 			public sealed class PlainHandler : IRequestHandler<Plain, string> { public ValueTask<string> HandleAsync(Plain request, CancellationToken cancellationToken = default) => new("p"); }
 			public sealed class SecuredHandler : IRequestHandler<Secured, string> { public ValueTask<string> HandleAsync(Secured request, CancellationToken cancellationToken = default) => new("s"); }
 			public sealed class CachedHandler : IRequestHandler<Cached, int> { public ValueTask<int> HandleAsync(Cached request, CancellationToken cancellationToken = default) => new(1); }
+			public sealed class PlainFailure : IRequestHandlerException<Plain, string> { public ValueTask<string> HandleAsync(Plain request, Exception exception, CancellationToken cancellationToken = default) => new("f"); }
 			public sealed class CommandHandler : IRequestHandler<Command> { public ValueTask HandleAsync(Command request, CancellationToken cancellationToken = default) => default; }
 			public sealed class NumbersHandler : IStreamRequestHandler<Numbers, int>
 			{
@@ -609,6 +610,7 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains("AddXCachingBehavior<global::Marked.Cached, int>(services)", run.Output);
 		Assert.Contains("AddXCachingBehavior<global::Marked.Command>(services)", run.Output);
 		Assert.DoesNotContain("AddXCachingBehavior<global::Marked.Plain", run.Output);
+		Assert.Contains("AddXRequestHandlerException<global::Marked.Plain, string, global::Marked.PlainFailure>(services)", run.Output);
 		Assert.DoesNotContain("ExceptionBehavior", run.Output); // registered with each exception handler
 	}
 

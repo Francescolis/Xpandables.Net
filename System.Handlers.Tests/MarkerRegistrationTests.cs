@@ -40,6 +40,17 @@ public sealed class MarkerRegistrationTests
 	}
 
 	[Fact]
+	public void GeneratedRegistration_RegistersTheExceptionBehaviorWithAnExceptionHandler()
+	{
+		var services = new ServiceCollection();
+
+		services.AddXSystemHandlersTestsHandlers();
+
+		Assert.Contains(services, d => d.ImplementationType == typeof(ExceptionBehavior<RecoveredQuery, string>));
+		Assert.Contains(services, d => d.ImplementationType == typeof(RecoveredQueryFailure));
+	}
+
+	[Fact]
 	public void ExceptionHandlerRegistration_AddsTheExceptionBehaviorOfItsShape()
 	{
 		var services = new ServiceCollection();
@@ -98,4 +109,16 @@ public sealed class GuardedStreamFailure : IRequestHandlerException<GuardedStrea
 public sealed class GuardedPagesFailure : IRequestHandlerException<GuardedPages, int>
 {
 	public ValueTask<int> HandleAsync(GuardedPages request, Exception exception, CancellationToken cancellationToken = default) => ValueTask.FromResult(-1);
+}
+
+public sealed record RecoveredQuery : IRequest<string>;
+
+public sealed class RecoveredQueryHandler : IRequestHandler<RecoveredQuery, string>
+{
+	public ValueTask<string> HandleAsync(RecoveredQuery request, CancellationToken cancellationToken = default) => ValueTask.FromResult("ok");
+}
+
+public sealed class RecoveredQueryFailure : IRequestHandlerException<RecoveredQuery, string>
+{
+	public ValueTask<string> HandleAsync(RecoveredQuery request, Exception exception, CancellationToken cancellationToken = default) => ValueTask.FromResult("fallback");
 }

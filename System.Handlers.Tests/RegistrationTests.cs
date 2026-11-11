@@ -98,8 +98,11 @@ public sealed class RegistrationTests
 
 		Assert.Contains(services, descriptor =>
 			descriptor.ServiceType == typeof(IRequestHandler<RegisteredQuery, string>) && descriptor.ImplementationType == typeof(RegisteredQueryHandler));
-		// The memory cache of the caching behavior brings its own open-generic options services: only ours must be closed.
-		Assert.DoesNotContain(services, descriptor => descriptor.ServiceType.ContainsGenericParameters && descriptor.ServiceType.Namespace?.StartsWith("System.Handlers", StringComparison.Ordinal) == true);
+		// The memory cache of the caching behavior brings its own open-generic options services: only ours must be
+		// closed.
+		Assert.DoesNotContain(services, descriptor =>
+			descriptor.ServiceType.ContainsGenericParameters
+			&& descriptor.ServiceType.Namespace?.StartsWith("System.Handlers", StringComparison.Ordinal) == true);
 	}
 
 	private static void AssertRegistered<TService, TImplementation>(IServiceCollection services) =>
