@@ -541,6 +541,40 @@ internal static class Program
 		}
 
 		Require(pagination.TotalCount == 2 && pagedCount == 2, "rest generated paged request");
+
+		// The production paths an AOT application reaches: a token provider for a secured POST, the correlation headers, an
+		// idempotency key kept across a retry, and a binary body read under the idle timeout.
+		ServiceCollection secured = new();
+		secured.AddSingleton<IJsonSerializerContext>(new ProbeSerializerContext());
+		secured.AddXRestRequestComposers().AddXRestResponseComposers();
+		secured.ConfigureXRestClientOptions(options => options.Retry = new RestRetryOptions
+		{
+			MaxRetryAttempts = 1,
+			Delay = TimeSpan.Zero,
+			JitterFactor = 0,
+			IdempotencyKeyHeader = "Idempotency-Key"
+		});
+		ProbeSecuredHandler securedHandler = new();
+		secured.AddXRestClientWithResilience((_, http) => http.BaseAddress = new Uri("http://probe/"))
+			.ConfigurePrimaryHttpMessageHandler(() => securedHandler)
+			.AddXRestTokenProvider<ProbeTokenProvider>();
+		await using ServiceProvider securedProvider = secured.BuildServiceProvider();
+		IRestClient securedClient = securedProvider.GetRequiredService<IRestClient>();
+
+		using (new AsyncLocalCorrelationContextAccessor().BeginScope(new CorrelationContext { CorrelationId = "probe-correlation" }))
+		{
+			using RestResponse created = await securedClient.SendAsync(new ProbeCreateRequest()).ConfigureAwait(false);
+			Require(created.Result.StatusCode == System.Net.HttpStatusCode.Created, "rest secured post");
+		}
+
+		Require(securedHandler.Authorization == "Bearer probe-token", "rest token provider");
+		Require(securedHandler.Correlation == "probe-correlation", "rest correlation header");
+		Require(securedHandler.IdempotencyKeys is [{ Length: > 0 } first, var second] && first == second, "rest idempotency key");
+
+		using RestResponse download = await securedClient.SendAsync(new ProbeDownloadRequest()).ConfigureAwait(false);
+		using var downloaded = new MemoryStream();
+		await ((Stream)download.Result.GetObjectValue()!).CopyToAsync(downloaded).ConfigureAwait(false);
+		Require(downloaded.Length == 3, "rest binary body under the idle timeout");
 	}
 
 	private static async Task ExerciseAspNetCoreAsync()
@@ -1091,6 +1125,49 @@ internal sealed class ProbeRestHandler : HttpMessageHandler
 				System.Text.Encoding.UTF8,
 				"application/json"),
 		});
+}
+
+[RestPost("/created", BodyFormat = RestSettings.BodyFormat.ByteArray)]
+internal sealed partial class ProbeCreateRequest : IRestByteArray
+{
+	public ByteArrayContent GetByteArrayContent() => new([1, 2, 3]);
+}
+
+[RestGet("/download")]
+internal sealed partial class ProbeDownloadRequest : IRestRequest;
+
+internal sealed class ProbeTokenProvider : IRestTokenProvider
+{
+	public ValueTask<RestToken> GetTokenAsync(RestTokenContext context, CancellationToken cancellationToken) =>
+		ValueTask.FromResult(new RestToken(context.Scheme, "probe-token", null));
+}
+
+/// <summary>Answers 503 to the first POST and 201 to the next, recording what each carried; serves a 3-byte download.</summary>
+internal sealed class ProbeSecuredHandler : HttpMessageHandler
+{
+	public string? Authorization { get; private set; }
+
+	public string? Correlation { get; private set; }
+
+	public List<string> IdempotencyKeys { get; } = [];
+
+	protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+	{
+		if (request.RequestUri!.AbsolutePath.EndsWith("/download", StringComparison.Ordinal))
+		{
+			return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+			{
+				Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("application/octet-stream") } },
+			});
+		}
+
+		Authorization = request.Headers.Authorization?.ToString();
+		Correlation = request.Headers.TryGetValues("X-Correlation-Id", out IEnumerable<string>? correlation) ? correlation.Single() : null;
+		IdempotencyKeys.Add(request.Headers.TryGetValues("Idempotency-Key", out IEnumerable<string>? keys) ? keys.Single() : string.Empty);
+		return Task.FromResult(new HttpResponseMessage(IdempotencyKeys.Count == 1
+			? System.Net.HttpStatusCode.ServiceUnavailable
+			: System.Net.HttpStatusCode.Created));
+	}
 }
 
 internal sealed class ProbeSerializerContext : IJsonSerializerContext
