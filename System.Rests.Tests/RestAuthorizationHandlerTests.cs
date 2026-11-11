@@ -313,6 +313,105 @@ public sealed partial class RestAuthorizationHandlerTests
 		Assert.Equal(2, tokens.Calls);
 	}
 
+	// N1, a rejection during an unforced fetch. Upload U holds token-1 in the stub; the clock brings token-1 within
+	// 30 s of its expiry; ping P starts an unforced fetch, held on Gate; U is answered 401 and rejects token-1 while
+	// that fetch is in flight; the fetch returns token-2 to P. The rejection stays: the next ping Q asks again, with
+	// ForceRefresh, and gets token-3.
+	[Fact]
+	public async Task Reject_DuringAnUnforcedFetch_ForcesTheNextFetch()
+	{
+		var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 10, 12, 0, 0, TimeSpan.Zero));
+		var tokens = new TokenState { Lifetime = TimeSpan.FromMinutes(5) };
+		var uploadSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var releaseUpload = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var pings = new System.Collections.Concurrent.ConcurrentQueue<string?>();
+		using ServiceProvider provider = Build(UploadHeldThenRejected(uploadSent, releaseUpload, pings, rejectFirst: false), tokens, clock);
+		IRestClient client = provider.GetRequiredService<IRestClient>();
+
+		Task<RestResponse> upload = client.SendAsync(new SecuredUploadRequest(new RestResponseCompositionTests.UnknownLengthStream([1])));
+		await uploadSent.Task.WaitAsync(Patience);              // token-1 is cached
+		clock.Advance(TimeSpan.FromSeconds(271));                // 12:04:31: token-1 is about to expire
+		var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		tokens.Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		tokens.Gate = hold.Task;
+		Task<RestResponse> ping = client.SendAsync(new SecuredPingRequest());
+		await tokens.Entered.Task.WaitAsync(Patience);          // P's unforced fetch is in flight
+		releaseUpload.SetResult();
+		using (RestResponse rejected = await upload.WaitAsync(Patience))
+		{
+			Assert.Equal(HttpStatusCode.Unauthorized, rejected.Result.StatusCode);   // token-1 rejected
+		}
+
+		hold.SetResult();
+		(await ping.WaitAsync(Patience)).Dispose();
+		using RestResponse next = await client.SendAsync(new SecuredPingRequest()).WaitAsync(Patience);
+
+		Assert.Equal(HttpStatusCode.NoContent, next.Result.StatusCode);
+		Assert.Equal(["token-2", "token-3"], pings);
+		Assert.Equal(3, tokens.Calls);
+		Assert.Equal(1, tokens.Refreshes);
+	}
+
+	// N1, a rejection during a forced fetch. Upload U holds token-1 in the stub; ping A is answered 401 with token-1
+	// and starts a forced fetch, held on RefreshGate; U is answered 401 and rejects token-1 while that fetch is in
+	// flight; the fetch returns token-2, which answers the rejection: it is kept, and the next ping Q sends it without
+	// asking the provider again.
+	[Fact]
+	public async Task Reject_DuringAForcedFetch_IsAnsweredByIt()
+	{
+		var tokens = new TokenState();
+		var uploadSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var releaseUpload = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var pings = new System.Collections.Concurrent.ConcurrentQueue<string?>();
+		using ServiceProvider provider = Build(UploadHeldThenRejected(uploadSent, releaseUpload, pings, rejectFirst: true), tokens);
+		IRestClient client = provider.GetRequiredService<IRestClient>();
+
+		Task<RestResponse> upload = client.SendAsync(new SecuredUploadRequest(new RestResponseCompositionTests.UnknownLengthStream([1])));
+		await uploadSent.Task.WaitAsync(Patience);              // token-1 is cached
+		var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		tokens.RefreshGate = hold.Task;
+		Task<RestResponse> ping = client.SendAsync(new SecuredPingRequest());
+		await tokens.RefreshEntered.Task.WaitAsync(Patience);   // A's forced fetch is in flight
+		releaseUpload.SetResult();
+		using (RestResponse rejected = await upload.WaitAsync(Patience))
+		{
+			Assert.Equal(HttpStatusCode.Unauthorized, rejected.Result.StatusCode);   // token-1 rejected
+		}
+
+		hold.SetResult();
+		using (RestResponse resent = await ping.WaitAsync(Patience))
+		{
+			Assert.Equal(HttpStatusCode.NoContent, resent.Result.StatusCode);
+		}
+
+		using RestResponse next = await client.SendAsync(new SecuredPingRequest()).WaitAsync(Patience);
+
+		Assert.Equal(HttpStatusCode.NoContent, next.Result.StatusCode);
+		Assert.Equal(["token-1", "token-2", "token-2"], pings);
+		Assert.Equal(2, tokens.Calls);
+		Assert.Equal(1, tokens.Refreshes);
+	}
+
+	// The upload (PUT) signals it was sent, waits for its release, and is answered 401; a ping is recorded and answered
+	// 204, or 401 when it carries token-1 and rejectFirst is set.
+	private static RestClientBehaviourTests.StubHandler UploadHeldThenRejected(
+		TaskCompletionSource uploadSent,
+		TaskCompletionSource releaseUpload,
+		System.Collections.Concurrent.ConcurrentQueue<string?> pings,
+		bool rejectFirst) => new(async (request, _) =>
+	{
+		if (request.Method == HttpMethod.Put)
+		{
+			uploadSent.SetResult();
+			await releaseUpload.Task;
+			return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+		}
+
+		string? token = request.Headers.Authorization?.Parameter;
+		pings.Enqueue(token);
+		return new HttpResponseMessage(rejectFirst && token == "token-1" ? HttpStatusCode.Unauthorized : HttpStatusCode.NoContent);
+	});
+
 	[Fact] // C3 + C4: a seekable stream body is sent again in full with the new token after a 401
 	public async Task Unauthorized_WithASeekableBody_ResendsTheWholeBody()
 	{
@@ -496,10 +595,10 @@ public sealed partial class RestAuthorizationHandlerTests
 	{
 		public TimeSpan? Lifetime { get; init; }
 
-		public Task Gate { get; init; } = Task.CompletedTask;
+		public Task Gate { get; set; } = Task.CompletedTask;
 
 		/// <summary>What a renewal (<see cref="RestTokenContext.ForceRefresh"/>) waits for.</summary>
-		public Task RefreshGate { get; init; } = Task.CompletedTask;
+		public Task RefreshGate { get; set; } = Task.CompletedTask;
 
 		/// <summary>The call (1-based) that throws, as a token endpoint that is down; 0 for none.</summary>
 		public int FaultOn { get; init; }
@@ -509,7 +608,10 @@ public sealed partial class RestAuthorizationHandlerTests
 		public Func<Exception>? Fault { get; init; }
 
 		/// <summary>Set when the provider is first called.</summary>
-		public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		public TaskCompletionSource Entered { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		/// <summary>Set when a renewal starts waiting for <see cref="RefreshGate"/>.</summary>
+		public TaskCompletionSource RefreshEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		public int Calls;
 
@@ -531,6 +633,7 @@ public sealed partial class RestAuthorizationHandlerTests
 			if (context.ForceRefresh)
 			{
 				_ = Interlocked.Increment(ref state.Refreshes);
+				_ = state.RefreshEntered.TrySetResult();
 				await state.RefreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
 			}
 
