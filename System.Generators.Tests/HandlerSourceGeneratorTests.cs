@@ -492,6 +492,32 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains(markers, message => message.Contains("IRequiresDataUnitOfWork", StringComparison.Ordinal));
 	}
 
+	[Fact] // a value-type request of a library is reported where the consumer handles it, not in the library
+	public void ValueTypeRequestOfALibrary_ReportsXHG004AtTheHandlerOfTheConsumer()
+	{
+		const string library = Usings + """
+			namespace StructContracts
+			{
+				public readonly record struct Ship : IRequest, System.Data.IRequiresDataUnitOfWork;
+			}
+			""";
+		const string consumer = Usings + """
+			namespace StructHandlers
+			{
+				public sealed class ShipHandler : IRequestHandler<StructContracts.Ship> { public ValueTask HandleAsync(StructContracts.Ship request, CancellationToken cancellationToken = default) => default; }
+			}
+			""";
+
+		GeneratorRun contracts = Run(library, "StructContracts", DataReference());
+		GeneratorRun run = Run(consumer, "StructHandlers", DataReference(), contracts.Reference);
+
+		Assert.DoesNotContain(contracts.Diagnostics, diagnostic => diagnostic.Id == "XHG004");
+		Diagnostic unserved = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG004");
+		Assert.True(unserved.Location.IsInSource);
+		string text = unserved.Location.SourceTree!.GetText().ToString(unserved.Location.SourceSpan);
+		Assert.Contains("ShipHandler", text, StringComparison.Ordinal);
+	}
+
 	[Fact] // A1: an application that handles a marked request needs the package of its behavior
 	public void MarkersOfAspNetCoreNet_InAnApplicationWithoutTheReference_ReportXHG005()
 	{

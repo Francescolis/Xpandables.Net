@@ -116,8 +116,8 @@ public sealed partial class HandlerSourceGenerator
 				ServiceModel? handler = services.FirstOrDefault(service =>
 					service.Kind == ServiceKind.Handler && service.Request.Key == request.Key);
 
-				// A struct is not a candidate declaration of the parser: a value-type request is reported where this
-				// assembly handles it.
+				// The parser never models a struct declaration, so the assembly declaring a value-type request cannot
+				// report it: the assembly that handles it does, at the handler, even when it is declared elsewhere.
 				LocationInfo? declared =
 					request.Declaration ?? (request.Request.IsValueType ? handler?.Location : null);
 				if (declared is not null)
