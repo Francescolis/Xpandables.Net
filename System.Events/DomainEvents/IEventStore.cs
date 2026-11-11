@@ -56,7 +56,7 @@ public interface IEventStore
 	/// committed late. A transaction left open anywhere holds back every row written after it began, not only one of the
 	/// event store: on SQL Server any open transaction that wrote a <c>rowversion</c> in the database, on PostgreSQL any
 	/// transaction that holds a transaction id in the cluster, prepared transactions included. On SQL Server the read
-	/// refuses SNAPSHOT isolation (its snapshot could predate rows below the mark): run it outside a SNAPSHOT transaction.
+	/// refuses to run inside a SNAPSHOT transaction (its snapshot could predate rows below the mark): run it outside one.
 	/// Soft-deleted events are not returned. The built-in store supports SQL Server, PostgreSQL and SQLite.</remarks>
 	/// <param name="request">The position to read after and the maximum count.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation.</param>

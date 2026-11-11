@@ -120,10 +120,27 @@ public abstract class GlobalReadTests(EventsFixture fixture)
 public sealed class SqlServerGlobalReadTests(SqlServerSnapshotEventsFixture fixture) : GlobalReadTests(fixture), IClassFixture<SqlServerSnapshotEventsFixture>
 {
 	[Fact]
+	public async Task AGlobalRead_AfterACommittedSnapshotTransaction_OnAPooledConnection_Succeeds()
+	{
+		// A pooled connection keeps the SNAPSHOT level of its last transaction: an ordinary read on it must not be refused.
+		await using (ServiceProvider snapshot = Fixture.CreateProvider())
+		await using (AsyncServiceScope scope = snapshot.CreateAsyncScope())
+		{
+			await using IDataTransaction transaction = await scope.ServiceProvider
+				.GetRequiredKeyedService<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork)
+				.BeginTransactionAsync(IsolationLevel.Snapshot);
+			_ = await scope.ServiceProvider.GetRequiredService<IEventStore>().StreamExistsAsync(Guid.CreateVersion7());
+			await transaction.CommitAsync();
+		}
+
+		await using ServiceProvider provider = Fixture.CreateProvider();
+		_ = await EventsFixture.ReadAllAsync(provider, EventPosition.Start, maxCount: 1);
+	}
+
+	[Fact]
 	public async Task AGlobalRead_InASnapshotTransaction_IsRefused()
 	{
-		// Pooling off: a pooled connection keeps the SNAPSHOT level for the next test that takes it.
-		await using ServiceProvider provider = Fixture.CreateProvider(Fixture.ConnectionString + ";Pooling=false");
+		await using ServiceProvider provider = Fixture.CreateProvider();
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 		await using IDataTransaction transaction = await scope.ServiceProvider
 			.GetRequiredKeyedService<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork)

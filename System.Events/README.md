@@ -377,7 +377,7 @@ transaction, below `pg_snapshot_xmin(pg_current_snapshot())`) then `Sequence`, a
 `Sequence`; the scripts create the column and its index. A transaction left open anywhere holds back every row written
 after it began, not only one of the event store: on SQL Server any open transaction that wrote a `rowversion` in the
 database, on PostgreSQL any transaction holding a transaction id in the cluster, prepared transactions included. On SQL
-Server a global read refuses SNAPSHOT isolation (error 50000): its snapshot could predate rows committed below the mark,
+Server a global read refuses to run inside a SNAPSHOT transaction (error 50000): its snapshot could predate rows committed below the mark,
 so run it outside a SNAPSHOT transaction. `EventPosition` serializes with System.Text.Json as its text
 (`EventPositionJsonConverter`). MySQL and Oracle have no global read (`NotSupportedException`). Rows of the domain table are never updated
 except by a delete: an update would give a SQL Server row a new `rowversion`.
