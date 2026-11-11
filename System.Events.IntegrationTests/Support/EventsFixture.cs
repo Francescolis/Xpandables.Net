@@ -34,6 +34,16 @@ public abstract class EventsFixture : IAsyncLifetime
 	/// <summary>A data source over the container's database.</summary>
 	public DbDataSource OpenDataSource() => CreateDataSource(ConnectionString);
 
+	/// <summary>Runs <paramref name="sql"/> on a connection of the container's database.</summary>
+	public async Task ExecuteAsync(string sql)
+	{
+		await using DbDataSource dataSource = OpenDataSource();
+		await using DbConnection connection = await dataSource.OpenConnectionAsync();
+		await using DbCommand command = connection.CreateCommand();
+		command.CommandText = sql;
+		await command.ExecuteNonQueryAsync();
+	}
+
 	protected abstract SqlDialect Dialect { get; }
 
 	protected abstract IEventTableScriptProvider Scripts { get; }

@@ -17,8 +17,8 @@ public abstract class SchemaTests(EventsFixture fixture)
 	public async Task CheapMigrationBlock_LeavesTheStoresWorking()
 	{
 		// Recreate the redundant index of the earlier scripts, run the cheap block, then use the stores.
-		await ExecuteAsync(Fixture, LegacyIndexes(Fixture.DatabaseDialect));
-		await ExecuteAsync(Fixture, CheapMigration(Fixture.DatabaseDialect));
+		await Fixture.ExecuteAsync(LegacyIndexes(Fixture.DatabaseDialect));
+		await Fixture.ExecuteAsync(CheapMigration(Fixture.DatabaseDialect));
 
 		await using ServiceProvider provider = Fixture.CreateProvider();
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
@@ -49,15 +49,6 @@ public abstract class SchemaTests(EventsFixture fixture)
 	private static string LegacyIndexes(SqlDialect dialect) => dialect == SqlDialect.SqlServer
 		? "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EventDomain_StreamId') CREATE INDEX [IX_EventDomain_StreamId] ON [Event].[EventDomain] ([StreamId]);"
 		: "CREATE INDEX IF NOT EXISTS \"IX_EventDomain_StreamId\" ON \"Event\".\"EventDomain\" (\"StreamId\");";
-
-	protected static async Task ExecuteAsync(EventsFixture fixture, string sql)
-	{
-		await using DbDataSource dataSource = fixture.OpenDataSource();
-		await using DbConnection connection = await dataSource.OpenConnectionAsync();
-		await using DbCommand command = connection.CreateCommand();
-		command.CommandText = sql;
-		await command.ExecuteNonQueryAsync();
-	}
 }
 
 public sealed class SqlServerSchemaTests(SqlServerEventsFixture fixture) : SchemaTests(fixture), IClassFixture<SqlServerEventsFixture>
@@ -68,8 +59,8 @@ public sealed class SqlServerSchemaTests(SqlServerEventsFixture fixture) : Schem
 		// The E2b snapshot table: a clustered GUID primary key and no Sequence index. The script must not try to add a
 		// second clustered index to it (MIGRATION's heavy block converts such tables).
 		const string schema = "E2bLegacy";
-		await ExecuteAsync(Fixture, $"IF NOT EXISTS (SELECT * FROM sys.schemas WHERE name = '{schema}') EXEC('CREATE SCHEMA [{schema}]');");
-		await ExecuteAsync(Fixture, $"""
+		await Fixture.ExecuteAsync($"IF NOT EXISTS (SELECT * FROM sys.schemas WHERE name = '{schema}') EXEC('CREATE SCHEMA [{schema}]');");
+		await Fixture.ExecuteAsync($"""
 			IF OBJECT_ID('[{schema}].[EventSnapshot]', 'U') IS NULL
 			CREATE TABLE [{schema}].[EventSnapshot] (
 			    [KeyId] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
@@ -87,7 +78,7 @@ public sealed class SqlServerSchemaTests(SqlServerEventsFixture fixture) : Schem
 			);
 			""");
 
-		await ExecuteAsync(Fixture, new SqlServerEventTableScripts().GetCreateAllTablesScript(schema));
+		await Fixture.ExecuteAsync(new SqlServerEventTableScripts().GetCreateAllTablesScript(schema));
 	}
 
 	[Fact]
