@@ -129,7 +129,7 @@ public sealed class AsyncPagedResult<TResult>(
 		catch (CursorTokenException exception)
 			when (!cancellationToken.IsCancellationRequested && PaginationProblem.CanAnswer(httpContext))
 		{
-			// A deferred sequence read the client's token only now: a 400, answered here, never a server failure.
+			// A deferred sequence reads the client's token when the result runs: a 400, answered here, never a server failure.
 			await PaginationProblem.WriteAsync(httpContext, exception).ConfigureAwait(false);
 		}
 		catch (PageSizeOutOfRangeException exception)

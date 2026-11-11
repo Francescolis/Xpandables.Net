@@ -323,7 +323,20 @@ internal static class Program
 
 		Pagination unknownTotal = await Query(rows).Take(2)
 			.ToAsyncPagedEnumerable(cursorOptions: null, new PaginationOptions { SkipTotal = true }).GetPaginationAsync().ConfigureAwait(false);
-		Require(unknownTotal.TotalCount is null, "skipped total");
+		Require(unknownTotal.TotalCount is null && unknownTotal.ContinuationToken is not null
+			&& ContinuationToken.Parse(unknownTotal.ContinuationToken).Offset == 2, "skipped total, next page proven by the look-ahead row");
+
+		// The last page of an unknown total: no row follows it, so no token; its rows are read once, with the pagination.
+		IAsyncPagedEnumerable<ProbeItem> lastPage = Query(rows).Skip(4).Take(2)
+			.ToAsyncPagedEnumerable(cursorOptions: null, new PaginationOptions { SkipTotal = true });
+		int lastRows = 0;
+		await foreach (ProbeItem _ in lastPage.ConfigureAwait(false))
+		{
+			lastRows++;
+		}
+
+		Require(lastRows == 1 && (await lastPage.GetPaginationAsync().ConfigureAwait(false)).ContinuationToken is null,
+			"skipped total, last page without a token");
 
 		Pagination signedPage = await Query(rows).Take(2)
 			.ToAsyncPagedEnumerable(cursorOptions: null, new PaginationOptions { Protector = protector }).GetPaginationAsync().ConfigureAwait(false);
@@ -356,8 +369,8 @@ internal static class Program
 
 	private static void ExerciseData()
 	{
-		// Scalar mapping is the part of DataSqlMapper that is now reflection-free. Exercising it here is
-		// what makes its fix verifiable: the trimmer removes what the probe never calls, so an
+		// Scalar mapping is the reflection-free part of DataSqlMapper. Exercising it here is
+		// what makes it verifiable: the trimmer removes what the probe never calls, so an
 		// un-exercised path produces no warnings and no confidence.
 		using (System.Data.Common.DbDataReader reader = SingleValueReader(typeof(long), 42L))
 		{
@@ -450,11 +463,10 @@ internal static class Program
 	/// Round-trips <c>Optional&lt;T&gt;</c> over value types through the converter factory.
 	/// </summary>
 	/// <remarks>
-	/// This is the exercise that gives the factory's fix meaning. Constructing a converter for
-	/// <c>Optional&lt;T&gt;</c> used to go through <c>MakeGenericType</c> behind an unconditional IL3050
-	/// suppression, which is safe for reference types — they share one canonical instantiation — but
-	/// throws under AOT for a value type that was never statically reachable. Value types are therefore
-	/// the whole point of this stage; a reference-type-only exercise would pass either way.
+	/// Constructing a converter for <c>Optional&lt;T&gt;</c> with <c>MakeGenericType</c> would be safe
+	/// for reference types — they share one canonical instantiation — but would throw under AOT for a
+	/// value type that was never statically reachable. Value types are therefore the whole point of this
+	/// stage; a reference-type-only exercise would pass either way.
 	/// </remarks>
 	private static void ExerciseOptionalJson()
 	{
@@ -536,8 +548,8 @@ internal static class Program
 		RestClientOptions options = new();
 		Require(options.MaxLoggedBodyLength > 0, "rest client options defaults");
 
-		// Both composers previously reached reflection-based serialization behind unconditional
-		// IL2026/IL3050 suppressions, so this is the exercise that makes their fix meaningful.
+		// Both composers serialize through JSON metadata, not reflection-based serialization behind unconditional
+		// IL2026/IL3050 suppressions; this is the exercise that proves it under AOT.
 		RestRequestContext stringContext = new()
 		{
 			Request = new ProbeStringRequest(),

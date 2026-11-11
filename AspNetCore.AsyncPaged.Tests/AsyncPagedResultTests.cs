@@ -39,8 +39,8 @@ public sealed class AsyncPagedResultTests
     [Fact]
     public async Task ExecuteAsync_EndpointDeclaringAProblemLast_StillSendsJson()
     {
-        // The usual declaration: the success type first, the problem responses after it. The content type
-        // used to be taken from the last declaration, whatever its status, so the page went out as
+        // The usual declaration: the success type first, the problem responses after it. The content type comes
+        // from the success declaration, not from the last one, whatever its status: the page never goes out as
         // application/problem+json.
         var results = new FakeAsyncPagedEnumerable<string>(["a"]);
         var sut = new AsyncPagedResult<string>(results, new FakeJsonSerializerContext());

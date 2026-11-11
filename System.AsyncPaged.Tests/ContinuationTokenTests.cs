@@ -29,7 +29,7 @@ public sealed class ContinuationTokenTests
 		Assert.Equal((ContinuationTokenKind.Cursor, key, tieBreaker), (token.Kind, token.Key, token.TieBreaker));
 	}
 
-	[Fact] // the defect: the library wrote "cursor:…" and "offset:…", and its own parser refused the first
+	[Fact] // Parse reads every token Format writes, offset and cursor alike
 	public void Parse_ReadsWhatFormatWrites_ForBothKinds()
 	{
 		Assert.Equal(ContinuationToken.ForOffset(7), ContinuationToken.Parse(ContinuationToken.ForOffset(7).Format()));

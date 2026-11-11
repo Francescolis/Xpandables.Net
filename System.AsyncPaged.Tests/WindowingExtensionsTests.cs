@@ -101,8 +101,8 @@ public sealed class WindowingExtensionsTests
 	[Fact]
 	public async Task WindowedMinMax_NullValues_UseTheDefaultComparer()
 	{
-		// The constrained overload used to call CompareTo on the stored value: a null threw
-		// NullReferenceException. Comparer<string>.Default orders null first.
+		// The constrained overload compares with the default comparer, never CompareTo on the stored value, so a null
+		// value does not throw NullReferenceException. Comparer<string>.Default orders null first.
 		IAsyncPagedEnumerable<string?> source = Paged<string?>("b", null, "a");
 
 		Assert.Equal<string?>([null, null], await source.WindowedMin(2, s => s!).ToListAsync());
