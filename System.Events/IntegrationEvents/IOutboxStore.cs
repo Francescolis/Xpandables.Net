@@ -57,6 +57,13 @@ public sealed record OutboxClaim(Guid ClaimId, IReadOnlyList<IntegrationEventEnv
 	/// Gets the attempt count of each claimed event, this claim included.
 	/// </summary>
 	public IReadOnlyDictionary<Guid, int> AttemptCounts { get; init; } = new Dictionary<Guid, int>();
+
+	/// <summary>
+	/// Gets whether the claim returned fewer events than asked while claimable events remain, held by another worker's claim
+	/// in progress or waiting behind an event of their key that one holds: the scheduler claims again at once instead of
+	/// waiting for its next tick.
+	/// </summary>
+	public bool Contended { get; init; }
 }
 
 /// <summary>
@@ -98,9 +105,11 @@ public interface IOutboxStore
 	Task<IReadOnlyCollection<Guid>> FailAsync(IEnumerable<FailedOutboxEvent> failures, CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Claims up to <paramref name="maxEvents"/> events for <paramref name="lease"/>: pending events whose
-	/// <see cref="IIntegrationEvent.NotBefore"/> is reached, failed events whose retry is due, and events whose previous
-	/// claim's lease expired. The claim counts as an attempt.
+	/// Claims up to <paramref name="maxEvents"/> events for <paramref name="lease"/>, in enqueue order and on the database's
+	/// clock: pending events whose <see cref="IIntegrationEvent.NotBefore"/> is reached, failed events whose retry is due, and
+	/// events whose previous claim's lease expired. An event with a <see cref="IIntegrationEvent.PartitionKey"/> is claimed
+	/// only when no earlier event of its key is unfinished (pending, failing, claimed or parked) outside this claim. Rows
+	/// another worker's claim holds are skipped, not waited for. The claim counts as an attempt.
 	/// </summary>
 	/// <param name="maxEvents">The maximum number of events to claim. Must be greater than zero.</param>
 	/// <param name="lease">How long the claimed events stay owned by the caller before another worker may reclaim them.</param>

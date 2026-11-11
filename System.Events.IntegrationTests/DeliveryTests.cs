@@ -50,6 +50,46 @@ public abstract class DeliveryTests(EventsFixture fixture)
 		Assert.Equal(200, workers[0].Count + workers[1].Count);
 	}
 
+	[Fact] // G1: a key's events come in order, as stored; the claim binds no string (an NVARCHAR one misses the VARCHAR key's index)
+	public async Task Claim_AKeysEvents_InOrder_AsStored_AndBindsNoString()
+	{
+		var recorder = new CommandRecorder();
+		await using ServiceProvider provider = Fixture.CreateProvider(
+			configure: services => services.AddSingleton(recorder),
+			configureData: data => data.AddInterceptor<RecordingInterceptor>());
+		string key = $"key-{Guid.NewGuid():N}";
+		IntegrationShipped[] events =
+		[
+			.. Enumerable.Range(0, 3).Select(i => new IntegrationShipped
+			{
+				Reference = $"{key}-{i}",
+				PartitionKey = key,
+				CausationId = "cause",
+				CorrelationId = "correlation",
+			}),
+		];
+		await using (AsyncServiceScope seed = provider.CreateAsyncScope())
+		{
+			await seed.ServiceProvider.GetRequiredService<IOutboxStore>().EnqueueAsync(events);
+		}
+
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IOutboxStore outbox = scope.ServiceProvider.GetRequiredService<IOutboxStore>();
+		OutboxClaim claim = await outbox.ClaimAsync(1000, TimeSpan.FromMinutes(5));
+		IntegrationEventEnvelope[] claimed = [.. claim.Events.Where(@event => @event.PartitionKey == key)];
+
+		Assert.Equal(events.Select(@event => @event.EventId), claimed.Select(@event => @event.EventId));
+		Assert.All(claimed, @event => Assert.Equal(("cause", "correlation", 1), (@event.CausationId, @event.CorrelationId, @event.EventVersion)));
+
+		// The first stays claimed: the key's next events wait behind it.
+		await outbox.ReleaseAsync(claim.ClaimId, [events[1].EventId, events[2].EventId]);
+		Assert.DoesNotContain((await outbox.ClaimAsync(1000, TimeSpan.FromMinutes(5))).Events, @event => @event.PartitionKey == key);
+
+		List<DataCommandContext> claims = recorder.Where(context => context.CommandText.Contains("'PROCESSING'", StringComparison.Ordinal));
+		Assert.NotEmpty(claims);
+		Assert.All(claims.SelectMany(context => context.Parameters), parameter => Assert.IsNotType<string>(parameter.Value));
+	}
+
 	[Fact] // System.Data D4 final review C1: an ambient transaction is active, but it takes no savepoint
 	public async Task Append_InsideATransactionScope_Commits()
 	{

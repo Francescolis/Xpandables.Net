@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Data;
+using System.Data.Common;
 using System.Events.IntegrationEvents;
 using System.Linq.Expressions;
 using System.Text;
@@ -43,6 +44,7 @@ public sealed class OutboxStore<
 	TDataEventOutbox> : IOutboxStore
 	where TDataEventOutbox : class, IDataEventOutbox
 {
+	private readonly IDataUnitOfWork _unitOfWork;
 	private readonly IDataRepository<TDataEventOutbox> _outboxRepository;
 	private readonly IIntegrationEventEnricher _eventEnricher;
 	private readonly IEventConverter<TDataEventOutbox, IIntegrationEvent> _converter;
@@ -50,7 +52,7 @@ public sealed class OutboxStore<
 	private readonly TimeProvider _clock;
 
 	/// <summary>
-	/// The most events one claim returns: the claim passes one query parameter per claimed event id.
+	/// The most events one claim returns, the largest scheduler batch.
 	/// </summary>
 	public const int MaxClaimBatch = SchedulerOptions.MaxBatchSize;
 
@@ -65,8 +67,8 @@ public sealed class OutboxStore<
 	/// <param name="eventEnricher">The enricher used to enrich integration events before processing.</param>
 	/// <param name="schedulerOptions">The scheduler options supplying the retry delays; the defaults when
 	/// <see langword="null"/>.</param>
-	/// <param name="timeProvider">The clock for leases, retry times and the <c>CreatedOn</c> and <c>UpdatedOn</c> stamps;
-	/// <see cref="TimeProvider.System"/> when <see langword="null"/>.</param>
+	/// <param name="timeProvider">The clock for the <c>CreatedOn</c> and <c>UpdatedOn</c> stamps (leases and retry times are
+	/// the database's); <see cref="TimeProvider.System"/> when <see langword="null"/>.</param>
 	public OutboxStore(
 		[FromKeyedServices(EventStoreServiceKeys.UnitOfWork)] IDataUnitOfWork unitOfWork,
 		IEventConverterProvider converterFactory,
@@ -78,6 +80,7 @@ public sealed class OutboxStore<
 		ArgumentNullException.ThrowIfNull(converterFactory);
 		ArgumentNullException.ThrowIfNull(eventEnricher);
 
+		_unitOfWork = unitOfWork;
 		_outboxRepository = unitOfWork.GetRepository<TDataEventOutbox>();
 		_eventEnricher = eventEnricher;
 		_converter = converterFactory.GetOutboxEventConverter<TDataEventOutbox>();
@@ -123,8 +126,14 @@ public sealed class OutboxStore<
 	}
 
 	/// <inheritdoc />
-	/// <remarks>At most <see cref="MaxClaimBatch"/> events are claimed. The attempt counts at claim time, so an event that
-	/// crashes or hangs its worker still reaches <paramref name="maxAttempts"/>.</remarks>
+	/// <remarks>One statement per database (SQL Server, PostgreSQL, SQLite) on the database's clock, in a transaction of its
+	/// own unless the caller's is open: the candidates are read in sequence order without waiting for the rows another claim
+	/// holds (<c>UPDLOCK, READPAST</c>; <c>FOR UPDATE SKIP LOCKED</c>), those behind an unfinished event of their key outside
+	/// the claim are left, and the others are marked claimed at once. At most <see cref="MaxClaimBatch"/> events are claimed.
+	/// The attempt counts at claim time, so an event that crashes or hangs its worker still reaches
+	/// <paramref name="maxAttempts"/>. A parked event holds its key back unless
+	/// <see cref="SchedulerOptions.SkipParkedInOrdering"/>. In a transaction of its own, a deadlock or a serialization failure
+	/// runs the claim again (<see cref="IDataUnitOfWork.ExecuteInTransactionAsync"/>).</remarks>
 	public async Task<OutboxClaim> ClaimAsync(
 		int maxEvents,
 		TimeSpan lease,
@@ -133,80 +142,79 @@ public sealed class OutboxStore<
 	{
 		ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxEvents);
 
-		DateTime now = UtcNow;
+		int take = Math.Min(maxEvents, MaxClaimBatch);
 		var claimId = Guid.NewGuid();
-		Expression<Func<TDataEventOutbox, bool>> claimable = Claimable(now, maxAttempts ?? int.MaxValue);
+		// Quoted as the database's repositories write (a definition of your own, an attached SQLite schema), and bound in the
+		// order of the placeholders.
+		OutboxSql sql = OutboxSql.For<TDataEventOutbox>(_unitOfWork.ConnectionScope.Definition);
+		int leaseMs = (int)Math.Min(int.MaxValue, Math.Ceiling(lease.TotalMilliseconds));
+		int ceiling = maxAttempts ?? int.MaxValue;
+		int skipParked = (_options?.CurrentValue.SkipParkedInOrdering ?? false) ? 1 : 0;
+		DateTime now = UtcNow;
+		SqlParameter[] Bind(IReadOnlyList<string> names) =>
+		[
+			.. names.Select(name => new SqlParameter
+			{
+				Name = name,
+				Value = name switch
+				{
+					"take" => take,
+					"claim" => claimId,
+					"leaseMs" => leaseMs,
+					"maxAttempts" => ceiling,
+					"skipParked" => skipParked,
+					"now" => now,
+					_ => throw new Diagnostics.UnreachableException($"The outbox claim has no parameter '{name}'."),
+				},
+			}),
+		];
+		SqlParameter[] parameters = Bind(sql.ClaimParameters);
 
-		DataQuery<TDataEventOutbox, Guid> candidatesQuery = DataQuery
-			.For<TDataEventOutbox>()
-			.Where(claimable)
-			.OrderBy(e => e.Sequence)
-			.Take(Math.Min(maxEvents, MaxClaimBatch))
-			.Select(e => e.KeyId);
+		// SQL Server keeps the candidates' locks until the update only inside a transaction: the claim runs in one of its own
+		// (or the caller's), and a deadlock or a serialization failure runs it again in a new one.
+		bool ownTransaction = _unitOfWork.CurrentTransaction is not { IsCompleted: false };
+		List<ClaimedRow> rows = await _unitOfWork.ExecuteInTransactionAsync(
+			(Repository: _outboxRepository, Sql: sql.Claim, Parameters: parameters, Take: take),
+			static async (state, cancellation) =>
+			{
+				var claimed = new List<ClaimedRow>(state.Take);
+				await foreach (ClaimedRow row in state.Repository
+					.QueryRawAsync(state.Sql, ReadClaimedRow, state.Parameters, cancellation).ConfigureAwait(false))
+				{
+					claimed.Add(row);
+				}
 
-		var candidates = new List<Guid>();
-		await foreach (Guid candidate in _outboxRepository
-			.QueryAsync(candidatesQuery, cancellationToken).ConfigureAwait(false))
+				return claimed;
+			},
+			cancellationToken: cancellationToken).ConfigureAwait(false);
+
+		rows.Sort(static (left, right) => left.Sequence.CompareTo(right.Sequence));
+		var events = new List<IntegrationEventEnvelope>(rows.Count);
+		var attempts = new Dictionary<Guid, int>(rows.Count);
+		foreach (ClaimedRow row in rows)
 		{
-			candidates.Add(candidate);
+			events.Add(row.ToEnvelope());
+			attempts[row.KeyId] = row.AttemptCount;
 		}
 
-		if (candidates.Count == 0)
-		{
-			return new OutboxClaim(claimId, []);
-		}
+		// Fewer than asked while a claimable event no other claim holds remains: another worker's claim cut this one short.
+		bool contended = ownTransaction
+			&& rows.Count < take
+			&& await AnyClaimableAsync(sql.AnyClaimable, Bind(sql.AnyClaimableParameters), cancellationToken).ConfigureAwait(false);
 
-		// The claim tests the eligibility again: a row another worker completed, failed or claimed since the read above
-		// is no longer claimable and stays with that worker.
-		DataQuery<TDataEventOutbox, TDataEventOutbox> claimQuery = DataQuery
-			.For<TDataEventOutbox>()
-			.Where(e => candidates.Contains(e.KeyId))
-			.Where(claimable)
-			.Build();
-
-		DataUpdater<TDataEventOutbox> claim = DataUpdater
-			.For<TDataEventOutbox>()
-			.SetProperty(e => e.Status, nameof(EventStatus.PROCESSING))
-			.SetProperty(e => e.ClaimId, claimId)
-			.SetProperty(e => e.ErrorMessage, (string?)null)
-			.SetProperty(e => e.NextAttemptOn, now.Add(lease))
-			.SetProperty(e => e.AttemptCount, e => e.AttemptCount + 1)
-			.SetProperty(e => e.UpdatedOn, now);
-
-		if (await _outboxRepository.UpdateAsync(claimQuery, claim, cancellationToken).ConfigureAwait(false) == 0)
-		{
-			return new OutboxClaim(claimId, []);
-		}
-
-		DataQuery<TDataEventOutbox, TDataEventOutbox> claimedQuery = DataQuery
-			.For<TDataEventOutbox>()
-			.Where(e => e.ClaimId == claimId)
-			.OrderBy(e => e.Sequence)
-			.Build();
-
-		var events = new List<IntegrationEventEnvelope>();
-		var attempts = new Dictionary<Guid, int>();
-		await foreach (TDataEventOutbox entity in _outboxRepository
-			.QueryAsync(claimedQuery, cancellationToken).ConfigureAwait(false))
-		{
-			events.Add(ToEnvelope(entity));
-			attempts[entity.KeyId] = entity.AttemptCount;
-		}
-
-		return new OutboxClaim(claimId, events) { AttemptCounts = attempts };
+		return new OutboxClaim(claimId, events) { AttemptCounts = attempts, Contended = contended };
 	}
 
 	/// <inheritdoc />
-	/// <remarks>One seek on the <c>(Status, NextAttemptOn)</c> index.</remarks>
+	/// <remarks>One seek on the <c>(Status, NextAttemptOn)</c> index, on the database's clock.</remarks>
 	public async Task<DateTimeOffset?> GetNextDueOnAsync(int? maxAttempts = null, CancellationToken cancellationToken = default)
 	{
-		DateTime now = UtcNow;
 		int attemptCeiling = maxAttempts ?? int.MaxValue;
 		DataQuery<TDataEventOutbox, DateTime?> query = DataQuery
 			.For<TDataEventOutbox>()
 			.Where(e => e.Status == nameof(EventStatus.PENDING)
 				&& e.NextAttemptOn != null
-				&& e.NextAttemptOn > now
+				&& e.NextAttemptOn > DataFunctions.UtcNow()
 				&& e.ClaimId == null
 				&& e.AttemptCount < attemptCeiling)
 			.OrderBy(e => e.NextAttemptOn)
@@ -286,16 +294,17 @@ public sealed class OutboxStore<
 				continue;
 			}
 
-			TimeSpan delay = SchedulerBackoff.GetRetryDelay(
+			double delayMs = SchedulerBackoff.GetRetryDelay(
 				Math.Max(row.AttemptCount, 1),
 				options.EventRetryBaseDelay,
-				options.EventRetryMaxDelay);
+				options.EventRetryMaxDelay).TotalMilliseconds;
 
+			// Due on the database's clock, as the claim compares it.
 			DataUpdater<TDataEventOutbox> updater = DataUpdater
 				.For<TDataEventOutbox>()
 				.SetProperty(e => e.Status, nameof(EventStatus.ONERROR))
 				.SetProperty(e => e.ErrorMessage, failure.Error)
-				.SetProperty(e => e.NextAttemptOn, now.Add(delay))
+				.SetProperty(e => e.NextAttemptOn, e => (DateTime?)DataFunctions.UtcNow().AddMilliseconds(delayMs))
 				.SetProperty(e => e.ClaimId, (Guid?)null)
 				.SetProperty(e => e.UpdatedOn, now);
 
@@ -337,46 +346,71 @@ public sealed class OutboxStore<
 	}
 
 	/// <inheritdoc />
-	public async Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default)
-	{
-		DateTime now = UtcNow;
-		DataQuery<TDataEventOutbox, TDataEventOutbox> query = DataQuery
-			.For<TDataEventOutbox>()
-			// Every row at or over the limit that is neither processed nor held under a live lease: failed rows, rows of a
-			// worker that died on their last attempt, and rows released at shutdown after the limit was lowered.
-			.Where(e => e.AttemptCount >= maxAttempts
-				&& e.Status != nameof(EventStatus.PROCESSED)
-				&& e.Status != nameof(EventStatus.DELETED)
-				&& !(e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn > now))
-			.Build();
-
-		return await _outboxRepository
-			.CountAsync(query, cancellationToken)
+	/// <remarks>Seeks the <c>(Status, AttemptCount)</c> prefix of the retry index, on the database's clock.</remarks>
+	public async Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default) =>
+		await _outboxRepository
+			.CountAsync(DataQuery.For<TDataEventOutbox>().Where(Parked(maxAttempts)).Build(), cancellationToken)
 			.ConfigureAwait(false);
-	}
 
 	private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
 
-	// The row as the relay delivers it: the payload stays the stored JSON, read by the receiver or the bus's consumers.
-	private static IntegrationEventEnvelope ToEnvelope(TDataEventOutbox row) => new()
+	private async Task<bool> AnyClaimableAsync(string sql, SqlParameter[] parameters, CancellationToken cancellationToken)
 	{
-		EventId = row.KeyId,
-		EventName = row.EventName,
-		EventVersion = row.EventVersion,
-		PartitionKey = row.PartitionKey,
-		CorrelationId = row.CorrelationId,
-		CausationId = row.CausationId,
-		Payload = Encoding.UTF8.GetBytes(row.EventData),
-		OccurredOn = StoredTime.AsUtc(row.CreatedOn),
-	};
+		await foreach (int _ in _outboxRepository
+			.QueryRawAsync(sql, static (DbDataReader _) => 1, parameters, cancellationToken).ConfigureAwait(false))
+		{
+			return true;
+		}
 
-	// Claimable: pending, unclaimed and past its NotBefore; failed and due; or claimed by a worker whose lease expired (it
-	// died or hung).
-	private static Expression<Func<TDataEventOutbox, bool>> Claimable(DateTime now, int attemptCeiling) =>
-		e => e.AttemptCount < attemptCeiling
-			&& ((e.Status == nameof(EventStatus.PENDING) && e.ClaimId == null && (e.NextAttemptOn == null || e.NextAttemptOn <= now))
-				|| (e.Status == nameof(EventStatus.ONERROR) && e.ClaimId == null && (e.NextAttemptOn == null || e.NextAttemptOn <= now))
-				|| (e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn <= now));
+		return false;
+	}
+
+	private static ClaimedRow ReadClaimedRow(DbDataReader reader) => new(
+		reader.GetGuid(0),
+		reader.GetString(1),
+		reader.GetInt32(2),
+		reader.IsDBNull(3) ? null : reader.GetString(3),
+		reader.IsDBNull(4) ? null : reader.GetString(4),
+		reader.IsDBNull(5) ? null : reader.GetString(5),
+		reader.GetString(6),
+		reader.GetDateTime(7),
+		reader.GetInt32(8),
+		reader.GetInt64(9));
+
+	// A row the claim statement returned.
+	private readonly record struct ClaimedRow(
+		Guid KeyId,
+		string EventName,
+		int EventVersion,
+		string? PartitionKey,
+		string? CorrelationId,
+		string? CausationId,
+		string EventData,
+		DateTime CreatedOn,
+		int AttemptCount,
+		long Sequence)
+	{
+		// The row as the relay delivers it: the payload stays the stored JSON, read by the receiver or the bus's consumers.
+		public IntegrationEventEnvelope ToEnvelope() => new()
+		{
+			EventId = KeyId,
+			EventName = EventName,
+			EventVersion = EventVersion,
+			PartitionKey = PartitionKey,
+			CorrelationId = CorrelationId,
+			CausationId = CausationId,
+			Payload = Encoding.UTF8.GetBytes(EventData),
+			OccurredOn = StoredTime.AsUtc(CreatedOn),
+		};
+	}
+
+	// At or over the attempt limit and neither delivered nor held under a live lease: failed rows, rows of a worker that died
+	// on their last attempt, and rows released after the limit was lowered.
+	private static Expression<Func<TDataEventOutbox, bool>> Parked(int maxAttempts) =>
+		e => (e.Status == nameof(EventStatus.PENDING)
+				|| e.Status == nameof(EventStatus.ONERROR)
+				|| (e.Status == nameof(EventStatus.PROCESSING) && (e.NextAttemptOn == null || e.NextAttemptOn <= DataFunctions.UtcNow())))
+			&& e.AttemptCount >= maxAttempts;
 
 	// The rows of the events, restricted to those still holding the claim when one is given. Guid.Empty is no claim: no
 	// row ever holds it.

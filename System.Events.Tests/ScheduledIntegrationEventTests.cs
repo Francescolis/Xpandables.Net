@@ -26,7 +26,6 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 
 	public ScheduledIntegrationEventTests() => _provider = _database.CreateProvider(
 		configure: services => services
-			.AddSingleton<TimeProvider>(_clock)
 			.Configure<SchedulerOptions>(options => options.EventRetryBaseDelay = TimeSpan.FromSeconds(20)));
 
 	public void Dispose()
@@ -35,15 +34,18 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 		_database.Dispose();
 	}
 
+	// Now, to the second: the store compares the due times with the database's clock.
+	private static DateTimeOffset Now() => new(DateTimeOffset.UtcNow.UtcTicks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, TimeSpan.Zero);
+
 	[Fact]
 	public async Task Future_IsNotClaimedBeforeItsTime_ThenIsClaimedWithItsNotBefore()
 	{
-		DateTimeOffset notBefore = Start.AddMinutes(10);
+		DateTimeOffset notBefore = Now().AddMinutes(10);
 		SqliteShipped shipped = await EnqueueAsync(notBefore);
 
 		OutboxClaim early = await ClaimAsync();
 		DateTimeOffset? nextDueOn = await NextDueOnAsync();
-		_clock.Advance(TimeSpan.FromMinutes(10));
+		await _database.ShiftOutboxAsync(TimeSpan.FromMinutes(10));
 		OutboxClaim due = await ClaimAsync();
 
 		Assert.Empty(early.Events);
@@ -58,10 +60,10 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 	[Fact]
 	public async Task PastDefaultOrMinValue_IsClaimedAtOnce()
 	{
-		await EnqueueAsync(Start.AddMinutes(-1));
+		await EnqueueAsync(Now().AddMinutes(-1));
 		await EnqueueAsync(default(DateTimeOffset));
 		await EnqueueAsync(DateTimeOffset.MinValue);
-		await EnqueueAsync(Start);
+		await EnqueueAsync(Now());
 
 		OutboxClaim claim = await ClaimAsync();
 
@@ -72,19 +74,19 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 	[Fact]
 	public async Task AnOffset_IsComparedInUtc()
 	{
-		await EnqueueAsync(new DateTimeOffset(2026, 9, 30, 14, 30, 0, TimeSpan.FromHours(2)));   // 12:30 UTC
+		await EnqueueAsync(Now().AddMinutes(30).ToOffset(TimeSpan.FromHours(2)));
 
-		_clock.Advance(TimeSpan.FromMinutes(29));
+		await _database.ShiftOutboxAsync(TimeSpan.FromMinutes(29));
 		Assert.Empty((await ClaimAsync()).Events);
-		_clock.Advance(TimeSpan.FromMinutes(1));
+		await _database.ShiftOutboxAsync(TimeSpan.FromMinutes(2));
 		Assert.Single((await ClaimAsync()).Events);
 	}
 
 	[Fact]
 	public async Task WaitingEvents_DoNotTakeTheBatch()
 	{
-		await EnqueueAsync(Start.AddMinutes(5));
-		await EnqueueAsync(Start.AddMinutes(5));
+		await EnqueueAsync(Now().AddMinutes(5));
+		await EnqueueAsync(Now().AddMinutes(5));
 		SqliteShipped now = await EnqueueAsync(null);
 
 		OutboxClaim claim = await ClaimAsync(maxEvents: 1);
@@ -95,24 +97,25 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 	[Fact]
 	public async Task NextDueOn_IsTheEarliestWaitingEvent_UnderTheAttemptLimit()
 	{
-		await EnqueueAsync(Start.AddMinutes(20));
-		await EnqueueAsync(Start.AddMinutes(5));
+		DateTimeOffset soon = Now().AddMinutes(5);
+		await EnqueueAsync(Now().AddMinutes(20));
+		await EnqueueAsync(soon);
 
-		Assert.Equal(Start.AddMinutes(5), await NextDueOnAsync());
+		Assert.Equal(soon, await NextDueOnAsync());
 		Assert.Null(await WithOutboxAsync(outbox => outbox.GetNextDueOnAsync(maxAttempts: 0)));
 	}
 
 	[Fact]
 	public async Task Fail_AfterAScheduledClaim_FollowsTheRetryDelay()
 	{
-		SqliteShipped shipped = await EnqueueAsync(Start.AddMinutes(1));
-		_clock.Advance(TimeSpan.FromMinutes(1));
+		SqliteShipped shipped = await EnqueueAsync(Now().AddMinutes(1));
+		await _database.ShiftOutboxAsync(TimeSpan.FromMinutes(1));
 		OutboxClaim claim = await ClaimAsync();
 		await WithOutboxAsync(outbox => outbox.FailAsync([new FailedOutboxEvent(shipped.EventId, "x") { ClaimId = claim.ClaimId }]));
 
-		_clock.Advance(TimeSpan.FromSeconds(19));
+		await _database.ShiftOutboxAsync(TimeSpan.FromSeconds(15));
 		Assert.Empty((await ClaimAsync()).Events);
-		_clock.Advance(TimeSpan.FromSeconds(2));
+		await _database.ShiftOutboxAsync(TimeSpan.FromSeconds(10));
 		Assert.Single((await ClaimAsync()).Events);
 	}
 

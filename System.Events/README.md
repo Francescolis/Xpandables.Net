@@ -716,11 +716,17 @@ Integration events are usually enqueued by the aggregate store, in the append's 
 `IIntegrationEventEnricher`), and delivered by the [scheduler](#-background-scheduler). `EnqueueAsync`,
 `CompleteAsync` and `FailAsync` throw `ArgumentOutOfRangeException` for an empty list.
 
-- `ClaimAsync` takes, in insertion order, pending events whose `NotBefore` is reached, failed events whose retry is
-  due, and events whose last claim's lease expired (the worker died or hung). It returns at most 1000 events as
-  `IntegrationEventEnvelope`s (the stored JSON, name and version: nothing is deserialized at claim time), with their
-  attempt counts (`OutboxClaim.AttemptCounts`).
-- `FailAsync` schedules the retry after `SchedulerOptions.EventRetryBaseDelay` (20 s), doubled per attempt up to
+- `ClaimAsync` takes, in enqueue order and on the database's clock, pending events whose `NotBefore` is reached, failed
+  events whose retry is due, and events whose last claim's lease expired (the worker died or hung). It is one statement
+  (SQL Server, PostgreSQL, SQLite) that reads its candidates without waiting for the rows another worker's claim holds
+  (`UPDLOCK, READPAST`; `FOR UPDATE SKIP LOCKED`) and marks them claimed at once: two workers never take the same row,
+  and neither waits for the other. An event with a `PartitionKey` is claimed only when no earlier event of its key is
+  unfinished (pending, failing, claimed or parked) outside the claim. It returns at most 1000 events as
+  `IntegrationEventEnvelope`s (the stored JSON, name and version), with their attempt counts (`OutboxClaim.AttemptCounts`);
+  `OutboxClaim.Contended` says it returned fewer than asked while claimable events remain.
+- A parked event holds the later events of its key back until it is requeued or purged;
+  `SchedulerOptions.SkipParkedInOrdering` lets them pass it.
+- `FailAsync` schedules the retry, on the database's clock, after `SchedulerOptions.EventRetryBaseDelay` (20 s), doubled per attempt up to
   `EventRetryMaxDelay` (10 min), and returns the ids of the rows it updated. An event that failed `maxAttempts` times
   is not claimed again: it is *parked* (`CountParkedAsync(maxAttempts)` counts them).
 - `ReleaseAsync(claimId, eventIds)` returns claimed events that were never attempted: they are pending again and the
@@ -750,7 +756,7 @@ await orders.AppendAsync(order, [new ShipmentDue(order.Id) { NotBefore = order.S
 ```
 
 - **Storage.** `EnqueueAsync` stores `NotBefore` in UTC in the row's `NextAttemptOn`, and `ClaimAsync` takes a pending
-  row only once that time is reached; the existing `(Status, NextAttemptOn, Sequence)` index serves both. A waiting
+  row only once the database's clock reached that time; the existing `(Status, NextAttemptOn, Sequence)` index serves both. A waiting
   event takes no place in a batch, and the events after it are not held up. `null`, `default` or a time already past
   is delivered on the next run. Once claimed, the event follows the usual lease, retries and parking.
 - **On time.** After a run that did not fill its batch, the scheduler reads the next due time
@@ -895,6 +901,7 @@ builder.Services.Configure<SchedulerOptions>(options =>
 | `EventProcessingTimeout` | `30000` ms | Bound of one event's publication |
 | `ClaimLease` | `null` | Claim lease; `null` computes one (below); zero or negative throws |
 | `MaxSchedulerRetries` | `5` | Attempts after which an event is parked (1–100) |
+| `SkipParkedInOrdering` | `false` | A parked event lets the later events of its partition key pass |
 | `EventRetryBaseDelay` / `EventRetryMaxDelay` | `20 s` / `10 min` | Retry delay of a failed event, doubled per attempt (outbox and inbox) |
 | `CircuitBreakerFailureThreshold` | `10` | Failed runs that open the breaker |
 | `CircuitBreakerTimeoutMs` | `60000` ms | Time the breaker stays open before a half-open probe |
@@ -951,9 +958,11 @@ once the failed events' retries are due). A run that throws also counts. Retries
   wakes it sooner). A failing read is logged and leaves the events to the next tick.
 - **Options.** Both the scheduler and the host read the options monitor: a configuration change applies from the next
   run.
-- **Clock.** A registered `TimeProvider` drives leases, retry times, timeouts, the breaker, the polling timer and the
-  backoff wait. The stores stamp `CreatedOn`, `UpdatedOn` and `DeletedOn` with it too. Times read back are UTC, whatever
-  kind the provider returns.
+- **Clock.** Leases, retry times and due times of the outbox are written and compared on the database's clock (SQL
+  Server `SYSUTCDATETIME()`, PostgreSQL `now()`, SQLite `strftime('now')`), so instances whose clocks differ agree on
+  them. A registered `TimeProvider` drives the timeouts, the breaker, the polling timer, the backoff wait, the inbox's
+  leases and the `CreatedOn`, `UpdatedOn` and `DeletedOn` stamps. Times read back are UTC, whatever kind the provider
+  returns.
 
 ### Health check
 

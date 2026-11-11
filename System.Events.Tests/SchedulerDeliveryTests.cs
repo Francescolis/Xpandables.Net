@@ -315,7 +315,7 @@ public sealed class SchedulerDeliveryTests
 		ServiceProvider? provider = null;
 		var receiver = new Receiver(onReceiveAsync: async _ =>
 		{
-			clock.Advance(TimeSpan.FromMinutes(10));   // this worker's lease expires...
+			await database.ShiftOutboxAsync(TimeSpan.FromMinutes(10));   // this worker's lease expires...
 			await using AsyncServiceScope rival = provider!.CreateAsyncScope();
 			await rival.ServiceProvider.GetRequiredService<IOutboxStore>().ClaimAsync(10, TimeSpan.FromMinutes(5));   // ...and another worker takes the event
 			throw new InvalidOperationException("broker down");

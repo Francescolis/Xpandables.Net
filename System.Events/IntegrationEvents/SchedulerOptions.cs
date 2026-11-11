@@ -40,6 +40,12 @@ public sealed record SchedulerOptions
 	public uint MaxSchedulerRetries { get; set; } = 5;
 
 	/// <summary>
+	/// Gets or sets whether a parked event lets the later events of its partition key pass. By default it holds them back
+	/// until it is requeued or purged, so that the key's order is kept.
+	/// </summary>
+	public bool SkipParkedInOrdering { get; set; }
+
+	/// <summary>
 	/// Gets the frequency of the scheduler execution in milliseconds.
 	/// </summary>
 	[Range(1000, 300000)]
