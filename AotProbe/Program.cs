@@ -567,14 +567,15 @@ internal static class Program
 			Require(created.Result.StatusCode == System.Net.HttpStatusCode.Created, "rest secured post");
 		}
 
-		Require(securedHandler.Authorization == "Bearer probe-token", "rest token provider");
-		Require(securedHandler.Correlation == "probe-correlation", "rest correlation header");
+		Require(securedHandler.Authorizations is ["Bearer probe-token", "Bearer probe-token"], "rest token provider");
+		Require(securedHandler.Correlations is ["probe-correlation", "probe-correlation"], "rest correlation header");
 		Require(securedHandler.IdempotencyKeys is [{ Length: > 0 } first, var second] && first == second, "rest idempotency key");
 
 		using RestResponse download = await securedClient.SendAsync(new ProbeDownloadRequest()).ConfigureAwait(false);
+		Stream body = (Stream)download.Result.GetObjectValue()!;
 		using var downloaded = new MemoryStream();
-		await ((Stream)download.Result.GetObjectValue()!).CopyToAsync(downloaded).ConfigureAwait(false);
-		Require(downloaded.Length == 3, "rest binary body under the idle timeout");
+		await body.CopyToAsync(downloaded).ConfigureAwait(false);
+		Require(body.GetType().Name == "RestIdleTimeoutStream" && downloaded.Length == 3, "rest binary body under the idle timeout");
 	}
 
 	private static async Task ExerciseAspNetCoreAsync()
@@ -1142,12 +1143,12 @@ internal sealed class ProbeTokenProvider : IRestTokenProvider
 		ValueTask.FromResult(new RestToken(context.Scheme, "probe-token", null));
 }
 
-/// <summary>Answers 503 to the first POST and 201 to the next, recording what each carried; serves a 3-byte download.</summary>
+/// <summary>Answers 503 to the first POST and 201 to the next, recording what every attempt carried; serves a 3-byte download.</summary>
 internal sealed class ProbeSecuredHandler : HttpMessageHandler
 {
-	public string? Authorization { get; private set; }
+	public List<string?> Authorizations { get; } = [];
 
-	public string? Correlation { get; private set; }
+	public List<string?> Correlations { get; } = [];
 
 	public List<string> IdempotencyKeys { get; } = [];
 
@@ -1161,8 +1162,8 @@ internal sealed class ProbeSecuredHandler : HttpMessageHandler
 			});
 		}
 
-		Authorization = request.Headers.Authorization?.ToString();
-		Correlation = request.Headers.TryGetValues("X-Correlation-Id", out IEnumerable<string>? correlation) ? correlation.Single() : null;
+		Authorizations.Add(request.Headers.Authorization?.ToString());
+		Correlations.Add(request.Headers.TryGetValues("X-Correlation-Id", out IEnumerable<string>? correlation) ? correlation.Single() : null);
 		IdempotencyKeys.Add(request.Headers.TryGetValues("Idempotency-Key", out IEnumerable<string>? keys) ? keys.Single() : string.Empty);
 		return Task.FromResult(new HttpResponseMessage(IdempotencyKeys.Count == 1
 			? System.Net.HttpStatusCode.ServiceUnavailable
