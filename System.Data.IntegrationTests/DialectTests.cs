@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations.Schema;
+using System.Data.Common;
 
 using Microsoft.Extensions.DependencyInjection;
 using System.Data.IntegrationTests.Support;
@@ -305,6 +306,154 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 
 		Assert.Equal(2500, await entries.CountAsync(DataQuery.For<Entry>().Where(entry => ids.Contains(entry.Id)).Build()));
 		Assert.Equal(2200, await entries.CountAsync(DataQuery.For<Entry>().Where(entry => names.Contains(entry.Name)).Build()));
+	}
+
+	private async Task<DbConnection> OpenAsync()
+	{
+		DbConnection connection = Db.ProviderFactory.CreateConnection()!;
+		connection.ConnectionString = Db.FullConnectionString;
+		await connection.OpenAsync();
+		return connection;
+	}
+
+	private static async Task RunAsync(DbConnection connection, DbTransaction? transaction, string sql)
+	{
+		await using DbCommand command = connection.CreateCommand();
+		command.Transaction = transaction;
+		command.CommandText = sql;
+		_ = await command.ExecuteNonQueryAsync();
+	}
+
+	private async Task<DataRepository<Counter>> CountersAsync()
+	{
+		Func<string, string> q = Db.Q;
+		// PostgreSQL: DataFunctions.UtcNow() is now(), a timestamptz; the columns compared with it are timestamptz.
+		string stamp = Db.Dialect == SqlDialect.PostgreSql ? "timestamptz" : Db.Ddl.DateTime;
+		await Db.RecreateAsync("Counters", $"CREATE TABLE {q("Counters")} ({q("Id")} {Db.Ddl.Int} PRIMARY KEY, {q("V")} {Db.Ddl.Int} NOT NULL, {q("Stamp")} {stamp} NULL)");
+		foreach (int id in new[] { 1, 2, 3 })
+		{
+			await Db.ExecuteAsync($"INSERT INTO {q("Counters")} ({q("Id")}, {q("V")}) VALUES ({id}, 0)");
+		}
+
+		return Db.Repository<Counter>();
+	}
+
+	[Fact] // E3: a deadlock victim on SQL Server is transient
+	public async Task Deadlock_IsTransient()
+	{
+		if (Db.Dialect != SqlDialect.SqlServer)
+		{
+			return;
+		}
+
+		_ = await CountersAsync();
+		await using DbConnection first = await OpenAsync();
+		await using DbConnection second = await OpenAsync();
+		await using DbTransaction a = await first.BeginTransactionAsync();
+		await using DbTransaction b = await second.BeginTransactionAsync();
+		await RunAsync(first, a, "UPDATE [Counters] SET [V] = 1 WHERE [Id] = 1");
+		await RunAsync(second, b, "UPDATE [Counters] SET [V] = 1 WHERE [Id] = 2");
+
+		// Each waits for the row the other holds: SQL Server picks a victim (within its 5-second deadlock check).
+		Task crossA = RunAsync(first, a, "UPDATE [Counters] SET [V] = 2 WHERE [Id] = 2");
+		Task crossB = RunAsync(second, b, "UPDATE [Counters] SET [V] = 2 WHERE [Id] = 1");
+		DbException victim = await Assert.ThrowsAnyAsync<DbException>(() => Task.WhenAll(crossA, crossB));
+
+		Assert.Equal("1205", SqlDialectDefinition.SqlServer.GetErrorCode(victim));
+		Assert.True(SqlDialectDefinition.SqlServer.IsTransient(victim));
+		Assert.True(SqlDialectDefinition.SqlServer.IsTransientWithoutEffect(victim));
+	}
+
+	[Fact] // E4: with MultipleActiveResultSets=True a nested read on one scope runs
+	public async Task NestedRead_WithMultipleActiveResultSets_Runs()
+	{
+		if (Db.Dialect != SqlDialect.SqlServer)
+		{
+			return;
+		}
+
+		_ = await CountersAsync();
+		DbConnection connection = Db.ProviderFactory.CreateConnection()!;
+		connection.ConnectionString = Db.FullConnectionString + ";MultipleActiveResultSets=True";
+		await using var scope = new DataConnectionScope(connection, Db.Dialect);
+		using var counters = new DataRepository<Counter>(scope, new DataSqlServiceAccessor(Db.Builder, Db.Mapper));
+
+		await using IAsyncEnumerator<Counter> outer = counters.QueryAsync(DataQuery.For<Counter>().OrderBy(counter => counter.Id).Build()).GetAsyncEnumerator();
+		Assert.True(await outer.MoveNextAsync());
+
+		Assert.Equal(3L, await counters.CountAsync(DataQuery.For<Counter>().Build()));
+	}
+
+	[Fact] // E3: a serialization failure on PostgreSQL is transient, and ExecuteInTransactionAsync runs the work again
+	public async Task SerializationFailure_IsRetried_ByExecuteInTransaction()
+	{
+		if (Db.Dialect != SqlDialect.PostgreSql)
+		{
+			return;
+		}
+
+		_ = await CountersAsync();
+		await using var scope = new DataConnectionScope(await OpenAsync(), Db.Dialect);
+		IDataUnitOfWork unitOfWork = new DataUnitOfWork(scope, new DataSqlServiceAccessor(Db.Builder, Db.Mapper));
+		int attempts = 0;
+
+		int updated = await unitOfWork.ExecuteInTransactionAsync<IDataUnitOfWork, int>(unitOfWork, async (work, token) =>
+		{
+			attempts++;
+			IDataRepository<Counter> counters = work.GetRepository<Counter>();
+			_ = await counters.QuerySingleAsync(DataQuery.For<Counter>().Where(counter => counter.Id == 1).Build(), token);
+			if (attempts == 1)
+			{
+				// Another session changes the row this snapshot has read: the update below cannot be serialized (40001).
+				await using DbConnection other = await OpenAsync();
+				await RunAsync(other, null, "UPDATE \"Counters\" SET \"V\" = \"V\" + 10 WHERE \"Id\" = 1");
+			}
+
+			return await counters.UpdateAsync(
+				DataQuery.For<Counter>().Where(counter => counter.Id == 1).Build(),
+				DataUpdater.For<Counter>().SetProperty(counter => counter.V, counter => counter.V + 1),
+				token);
+		}, IsolationLevel.Serializable);
+
+		Assert.Equal((2, 1), (attempts, updated));
+		Assert.Equal(11, (await Db.Repository<Counter>().QuerySingleAsync(DataQuery.For<Counter>().Where(counter => counter.Id == 1).Build())).V);
+	}
+
+	[Fact] // E9
+	public async Task ForUpdateSkipLocked_SkipsTheRowsAnotherTransactionLocked()
+	{
+		_ = await CountersAsync();
+		var accessor = new DataSqlServiceAccessor(Db.Builder, Db.Mapper);
+		await using var firstScope = new DataConnectionScope(await OpenAsync(), Db.Dialect);
+		await using var secondScope = new DataConnectionScope(await OpenAsync(), Db.Dialect);
+		using var first = new DataRepository<Counter>(firstScope, accessor);
+		using var second = new DataRepository<Counter>(secondScope, accessor);
+
+		await using IDataTransaction a = await firstScope.BeginTransactionAsync();
+		Assert.Single(await first.QueryAsync(DataQuery.For<Counter>().Where(counter => counter.Id == 1).ForUpdateSkipLocked().Build()).ToListAsync());
+
+		await using IDataTransaction b = await secondScope.BeginTransactionAsync();
+		List<Counter> free = await second.QueryAsync(DataQuery.For<Counter>().Where(counter => counter.V >= 0).ForUpdateSkipLocked().Build()).ToListAsync();
+
+		Assert.Equal([2, 3], free.Select(counter => counter.Id).Order());
+		await b.CommitAsync();
+		await a.CommitAsync();
+	}
+
+	[Fact] // E9
+	public async Task DatabaseClock_InPredicates_AndUpdates()
+	{
+		DataRepository<Counter> counters = await CountersAsync();
+		DateTime before = DateTime.UtcNow.AddMinutes(-5);
+
+		int stamped = await counters.UpdateAsync(
+			DataQuery.For<Counter>().Where(counter => counter.Id == 1).Build(),
+			DataUpdater.For<Counter>().SetProperty(counter => counter.Stamp, counter => DataFunctions.UtcNow()));
+		Counter read = await counters.QuerySingleAsync(
+			DataQuery.For<Counter>().Where(counter => counter.Stamp != null && counter.Stamp <= DataFunctions.UtcNow()).Build());
+
+		Assert.Equal((1, 1), (stamped, read.Id));
+		Assert.InRange(read.Stamp!.Value, before, DateTime.UtcNow.AddMinutes(5));
 	}
 
 	[Fact]
@@ -626,4 +775,16 @@ public sealed class Slot
 	public TimeOnly At { get; set; }
 
 	public DateOnly? Until { get; set; }
+}
+
+[Table("Counters")]
+[DataRecord]
+public sealed class Counter
+{
+	[System.ComponentModel.DataAnnotations.Key]
+	public int Id { get; set; }
+
+	public int V { get; set; }
+
+	public DateTime? Stamp { get; set; }
 }
