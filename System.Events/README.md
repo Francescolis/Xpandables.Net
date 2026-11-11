@@ -336,7 +336,7 @@ await using IAsyncDisposable subscription = store.SubscribeToStream(new Subscrib
 await store.DeleteStreamAsync(new DeleteStreamRequest { StreamId = streamId, HardDelete = false, ExpectedVersion = version }, ct);
 
 // Truncate: removes the events before a version, for good — never past the latest snapshot (clamped to its version + 1)
-// nor the last event; a stream without a snapshot is refused
+// nor the last event; a stream without a restorable snapshot (StreamVersion >= 0, BusinessVersion >= 1) is refused
 await store.TruncateStreamAsync(new TruncateStreamRequest { StreamId = streamId, TruncateBeforeVersion = 100 }, ct);
 ```
 
@@ -370,7 +370,8 @@ catch (EventStreamConcurrencyException)
 **Reads.** Soft-deleted events and snapshots are invisible to every read, version query and subscription: a
 soft-deleted stream reports version `-1` and `StreamExistsAsync` false. A soft delete's tombstone row (`$StreamDeleted`) is never returned. `ReadStreamRequest.MaxCount` and
 `ReadAllStreamsRequest.MaxCount` read everything when 0 or less. Truncating a soft-deleted or missing stream does
-nothing; truncating a stream without a snapshot throws `InvalidOperationException`. A truncated stream is read back from
+nothing; truncating a stream whose latest snapshot is missing or cannot be restored (`StreamVersion` below 0 or
+`BusinessVersion` below 1, which the aggregate store replays in full) throws `InvalidOperationException`. A truncated stream is read back from
 its snapshot: if that snapshot cannot be read, the aggregate throws `EventStreamCorruptedException`.
 
 **Global order.** `ReadAllStreamsAsync` and `SubscribeToAllStreams` return the rows of every stream in commit order, and

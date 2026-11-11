@@ -79,3 +79,11 @@ public sealed record SnapshotEvent : EventBase, ISnapshotEvent
 	/// <inheritdoc />
 	public ISnapshotEvent WithOwnerId(Guid ownerId) => this with { OwnerId = ownerId };
 }
+
+/// <summary>Whether a snapshot can be restored: the aggregate store restores it and reads the events after its stream
+/// version, and a truncation may remove the events it covers; any other snapshot means a replay in full.</summary>
+internal static class SnapshotRestore
+{
+	/// <summary>A known stream version (0 or more) and a known business version (1 or more).</summary>
+	internal static bool IsRestorable(long streamVersion, int businessVersion) => streamVersion >= 0 && businessVersion >= 1;
+}

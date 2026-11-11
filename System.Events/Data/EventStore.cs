@@ -610,7 +610,8 @@ public sealed partial class EventStore<
 
 	/// <inheritdoc/>
 	/// <remarks>One statement deletes the events, in the active transaction when there is one: the store opens none.</remarks>
-	/// <exception cref="InvalidOperationException">The stream has events and no snapshot with a known stream version.</exception>
+	/// <exception cref="InvalidOperationException">The stream has events and its latest snapshot is missing or cannot be restored
+	/// (an unknown stream version or business version).</exception>
 	public async Task TruncateStreamAsync(
 		TruncateStreamRequest request,
 		CancellationToken cancellationToken = default)
@@ -624,14 +625,15 @@ public sealed partial class EventStore<
 			return;
 		}
 
-		// Only events a snapshot covers can go: the aggregate is then rebuilt from the snapshot and the events after it.
+		// Only events a snapshot covers can go: the aggregate is then rebuilt from the snapshot and the events after it. The
+		// aggregate store restores the latest snapshot only when it is restorable; otherwise it replays the stream in full.
 		TDataEventSnapshot? snapshot = SnapshotsStoreTheirVersion
 			? await _snapshotRepository.QueryFirstOrDefaultAsync(LatestSnapshotByVersion.Bind(request.StreamId), cancellationToken).ConfigureAwait(false)
 			: null;
-		if (snapshot is not { StreamVersion: >= 0 })
+		if (snapshot is null || !SnapshotRestore.IsRestorable(snapshot.StreamVersion, snapshot.BusinessVersion))
 		{
 			throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
-				$"Stream {request.StreamId} has no snapshot with a known stream version: truncating it would leave a stream that cannot be read back."));
+				$"Stream {request.StreamId} has no restorable snapshot (a known stream version and business version): truncating it would leave a stream that cannot be read back."));
 		}
 
 		// The head row stays: it is the stream's version, the one the next append is checked against.

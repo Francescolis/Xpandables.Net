@@ -335,7 +335,7 @@ public sealed partial class AggregateStore<TAggregate>(
 		// snapshot whose business version is unknown (0) cannot be restored: the stream is replayed in full.
 		if (read.Snapshot is { Event: ISnapshotEvent { StreamVersion: >= 0 } snapshot })
 		{
-			if (snapshot.BusinessVersion < 1 || aggregate is not IOriginator originator)
+			if (!SnapshotRestore.IsRestorable(snapshot.StreamVersion, snapshot.BusinessVersion) || aggregate is not IOriginator originator)
 			{
 				return await ReadFullStreamAsync(streamId, cancellationToken)
 					.ConfigureAwait(false);

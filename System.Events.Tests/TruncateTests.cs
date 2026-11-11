@@ -40,6 +40,19 @@ public sealed class TruncateTests : IDisposable
 		Assert.Equal(new long[] { 0, 1, 2, 3 }, await VersionsAsync(provider, id));
 	}
 
+	[Fact] // the aggregate store replays a snapshot without a business version in full: it covers nothing
+	public async Task Truncate_WithASnapshotWithoutABusinessVersion_Throws_AndKeepsTheEvents()
+	{
+		await using ServiceProvider provider = Open();
+		Guid id = await SqliteEventsDatabase.AppendAsync(provider, Guid.CreateVersion7(), 4, expectedVersion: -1);
+		await UseAsync(provider, store => store.AppendSnapshotAsync(new SnapshotEvent { OwnerId = id, StreamVersion = 2, Memento = new StoreMemento(3) }));
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() =>
+			UseAsync(provider, store => store.TruncateStreamAsync(new TruncateStreamRequest { StreamId = id, TruncateBeforeVersion = 10 })));
+
+		Assert.Equal(new long[] { 0, 1, 2, 3 }, await VersionsAsync(provider, id));
+	}
+
 	[Fact]
 	public async Task Truncate_PastTheSnapshot_IsClampedToTheSnapshot()
 	{
