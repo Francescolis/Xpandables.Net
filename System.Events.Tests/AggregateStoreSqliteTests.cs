@@ -465,12 +465,7 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 	private ServiceProvider Build(FailureSwitch failures, long snapshotFrequency = 50, bool addPendingFromConsumer = false, bool pendingBeforeThrowing = false, Action<IServiceCollection>? extra = null, Action<DataBuilder>? configureData = null) =>
 		_database.CreateProvider(
 			configureData: configureData,
-			types: new Dictionary<string, Type>
-			{
-				[nameof(CounterIncremented)] = typeof(CounterIncremented),
-				[nameof(InboxProbeEvent)] = typeof(InboxProbeEvent),
-				["Tests.CounterMemento"] = typeof(CounterMemento),
-			},
+			types: new Dictionary<string, Type> { ["Tests.CounterMemento"] = typeof(CounterMemento) },
 			json: AggregateStoreJsonContext.Default,
 			configure: services =>
 			{

@@ -673,26 +673,31 @@ schema `Event` / these table names; other names need your own entities + convert
 
 ## 7. AOT / JSON requirements
 
-- **Serialization**: converters (`JsonEventConverter<TDataEvent,TEvent>`) call
-  `JsonSerializer.Serialize(value, _context.ResolveJsonTypeInfo(value.GetType()))` on the registered
-  `IJsonSerializerContext` — by **runtime type**. Every concrete domain event, integration event and memento type must
+- **Serialization**: converters (`JsonEventConverter<TDataEvent,TEvent>`) write through `EventSerializer`, which calls
+  `JsonSerializer.Serialize(value, _context.ResolveJsonTypeInfo(type))` on the registered `IJsonSerializerContext` — by
+  **runtime type**. Every concrete domain event, integration event and memento type must
   be `[JsonSerializable]` in a source-generated `JsonSerializerContext` passed as `TypeInfoResolver`.
   `DefaultJsonSerializerContext` throws `InvalidOperationException` if `TypeInfoResolver` is null, and
   `ResolveJsonTypeInfo` throws `InvalidOperationException("No JsonTypeInfo registered for type ...")` for a missing type.
   To combine contexts: `TypeInfoResolver = JsonTypeInfoResolver.Combine(EventsJsonContext.Default, Other.Default)`.
   This is separate from ASP.NET's HTTP JSON (`ConfigureHttpJsonOptions`).
-- **Reading back**: by stored name through `ICacheTypeResolver` (`System`). `AddXCacheTypesGenerated()` is generated
-  (internal class `GeneratedCacheTypeExtensions`, namespace `Microsoft.Extensions.DependencyInjection`) for executables;
-  it maps every concrete, accessible, non-generic `IEvent` type (name = `[EventName]` else type name) and every
-  `[CacheType]` type, of the app and of referenced assemblies that reference Xpandables, and registers
-  `services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(types))`. Alternative used by AotProbe/tests:
-  `services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(new Dictionary<string, Type> { [nameof(ProbeDeposited)] = typeof(ProbeDeposited) }));`
+- **Reading back**: events are written and read by `EventSerializer` (`System.Events`, registered by
+  `AddXEventConverters()`) through the `EventTypeRegistry`: written under their name and version, read back by their
+  stored name or an `[EventNameAlias]`, and upcast from the stored version by the registered `IEventUpcaster`s
+  (`AddXEventUpcaster<T>()`). `AddXCacheTypesGenerated()` is generated (internal class `GeneratedCacheTypeExtensions`,
+  namespace `Microsoft.Extensions.DependencyInjection`) for executables; it registers (`TryAddSingleton`) the
+  `EventTypeRegistry` of every concrete, accessible, non-generic `IEvent` type (name = `[EventName]` else type name,
+  `Version`, aliases) and an `ICacheTypeResolver` of the `[CacheType]` types, of the app and of referenced assemblies
+  that reference Xpandables. `ICacheTypeResolver` (`System`) resolves only snapshot mementos (`[CacheType]`). A hand
+  registration (tests) is
+  `services.AddSingleton(new EventTypeRegistry([new EventTypeInfo(typeof(OrderPlaced), "Ordering.OrderPlaced", 1, [])]));`
+  (`EventTypeInfo(Type type, string name, int version, IReadOnlyList<string> aliases)`).
 - **Consumers**: generated `AddX{Assembly}EventConsumers()`; no scanning at run time.
 - **Aggregate store**: prefer closed `AddXAggregateStore<TAggregate>()`; the open generic overloads leave MS.DI to close
   `AggregateStore<>` at run time. Aggregates construct via static abstract `Create(CreateArgs)` (no `Activator`).
 - **Entities**: `DataEventDomain/Snapshot/Outbox/Inbox` are `[DataRecord]` with generated mapping; nothing to declare.
-- AotProbe (`PublishAot=true`, `TrimmerSingleWarn=false`) passes with exactly: `AddXData`, `ICacheTypeResolver`,
-  `IJsonSerializerContext`, `AddXEventContextAccessor`, `AddXEventConverterProvider`, `AddXEventConverters`, `AddXEventStore`
+- AotProbe (`PublishAot=true`, `TrimmerSingleWarn=false`) passes with exactly: `AddXData`, `AddXCacheTypesGenerated()`,
+  `AddXEventUpcaster<ProbeRenamedFromVersionOne>()`, `IJsonSerializerContext`, `AddXEventContextAccessor`, `AddXEventConverterProvider`, `AddXEventConverters`, `AddXEventStore`
   — plus `services.AddOptions()` and an `ILogger<>` (it uses a bare `ServiceCollection`; a web host provides both).
 
 ---

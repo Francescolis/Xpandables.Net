@@ -36,11 +36,11 @@ internal sealed class SqliteEventsDatabase : IDisposable
 	}
 
 	/// <summary>
-	/// Registers Xpandables.Data over this database, the event stores and converters, a type resolver for
-	/// <paramref name="types"/> (plus the SQLite test events) and a JSON context over <paramref name="json"/> (the SQLite
-	/// test events' context when null); <paramref name="configure"/> adds or overrides registrations and
-	/// <paramref name="configureData"/> configures the database (interceptors); <paramref name="connectionStringSuffix"/> is
-	/// appended to the connection string, e.g. <c>;Default Timeout=1</c>.
+	/// Registers Xpandables.Data over this database, the event stores and converters, a memento resolver for
+	/// <paramref name="types"/> (the generated one when null), the generated event registry and a JSON context over
+	/// <paramref name="json"/> (the SQLite test events' context when null); <paramref name="configure"/> adds or overrides
+	/// registrations and <paramref name="configureData"/> configures the database (interceptors);
+	/// <paramref name="connectionStringSuffix"/> is appended to the connection string, e.g. <c>;Default Timeout=1</c>.
 	/// </summary>
 	public ServiceProvider CreateProvider(
 		IReadOnlyDictionary<string, Type>? types = null,
@@ -49,24 +49,18 @@ internal sealed class SqliteEventsDatabase : IDisposable
 		Action<DataBuilder>? configureData = null,
 		string? connectionStringSuffix = null)
 	{
-		var resolved = new Dictionary<string, Type>
-		{
-			[nameof(SqliteDeposited)] = typeof(SqliteDeposited),
-			[nameof(SqliteShipped)] = typeof(SqliteShipped),
-		};
-		foreach (KeyValuePair<string, Type> type in types ?? new Dictionary<string, Type>())
-		{
-			resolved[type.Key] = type.Value;
-		}
-
 		var services = new ServiceCollection();
 		services.AddXData(data =>
 		{
 			_ = data.UseDataSource(SqliteFactory.Instance.CreateDataSource($"Data Source={_main};Pooling=False{connectionStringSuffix}"), SqlDialect.SQLite);
 			configureData?.Invoke(data);
 		});
-		services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(resolved));
-		// The test assembly's events, by the generated registry (the resolver above is kept: TryAdd).
+		if (types is not null)
+		{
+			services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(types));
+		}
+
+		// The test assembly's events, by the generated registry (a memento resolver above is kept: TryAdd).
 		services.AddXCacheTypesGenerated();
 		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
 			new JsonSerializerOptions { TypeInfoResolver = json ?? SqliteEventsJsonContext.Default }));

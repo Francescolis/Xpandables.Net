@@ -49,6 +49,21 @@ public sealed class EventVersioningTests : IDisposable
 	}
 
 	[Fact]
+	public async Task StoredRow_AtTheTypesVersion_IsReadWithoutUpcasting()
+	{
+		// The row's version 2 is read back: were it read as the default 1, the upcaster would set USD.
+		await using ServiceProvider provider = _database.CreateProvider(
+			json: VersioningJsonContext.Default,
+			configure: services => services.AddXEventUpcaster<PricedFromVersionOne>());
+		Guid id = Guid.CreateVersion7();
+
+		await AppendAsync(provider, id);
+
+		var priced = (VersioningPriced)Assert.Single(await SqliteEventsDatabase.ReadStreamAsync(provider, id)).Event;
+		Assert.Equal("EUR", priced.Currency);
+	}
+
+	[Fact]
 	public async Task StoredRow_AtAnOlderVersion_IsUpcastWhenRead()
 	{
 		Guid id = Guid.CreateVersion7();

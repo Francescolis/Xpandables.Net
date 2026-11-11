@@ -241,7 +241,7 @@ public sealed class EventStoreBehaviorTests : IDisposable
 	}
 
 	private Store Open() => new(_database.CreateProvider(
-		types: new Dictionary<string, Type> { ["Tests.StoreMemento"] = typeof(StoreMemento), [nameof(SnapshotEvent)] = typeof(SnapshotEvent) },
+		types: new Dictionary<string, Type> { ["Tests.StoreMemento"] = typeof(StoreMemento) },
 		json: StoreJsonContext.Default));
 
 	private sealed class Store(ServiceProvider provider) : IAsyncDisposable

@@ -51,11 +51,6 @@ internal sealed class BenchDatabase : IDisposable
 			_ = data.UseDataSource(SqliteFactory.Instance.CreateDataSource(_source), SqlDialect.SQLite);
 			_ = data.AddInterceptor<CountingInterceptor>();
 		});
-		services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(new Dictionary<string, Type>
-		{
-			[nameof(Deposited)] = typeof(Deposited),
-			[nameof(OrderShipped)] = typeof(OrderShipped),
-		}));
 		services.AddXCacheTypesGenerated();
 		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
 			new JsonSerializerOptions { TypeInfoResolver = BenchEventsJsonContext.Default }));

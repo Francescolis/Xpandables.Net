@@ -26,27 +26,11 @@ namespace System.Events;
 /// </summary>
 internal static class CacheTypeNames
 {
+	private static readonly ConcurrentDictionary<Type, string> Cache = new();
+
 	/// <summary>Returns the cache name of <paramref name="type"/>.</summary>
 	/// <param name="type">The type.</param>
 	/// <returns>The name.</returns>
-	public static string Of(Type type) => Of<CacheTypeAttribute>(type, static attribute => attribute.Name);
-
-	/// <summary>Returns the name <typeparamref name="TAttribute"/> declares on <paramref name="type"/>, else its simple
-	/// name.</summary>
-	/// <typeparam name="TAttribute">The attribute declaring the name.</typeparam>
-	/// <param name="type">The type.</param>
-	/// <param name="name">Reads the name from the attribute.</param>
-	/// <returns>The name.</returns>
-	public static string Of<TAttribute>(Type type, Func<TAttribute, string?> name)
-		where TAttribute : Attribute =>
-		Names<TAttribute>.Cache.GetOrAdd(
-			type,
-			static (type, name) => (type.GetCustomAttribute<TAttribute>(inherit: false) is { } attribute ? name(attribute) : null) ?? type.Name,
-			name);
-
-	private static class Names<TAttribute>
-		where TAttribute : Attribute
-	{
-		public static readonly ConcurrentDictionary<Type, string> Cache = new();
-	}
+	public static string Of(Type type) =>
+		Cache.GetOrAdd(type, static type => type.GetCustomAttribute<CacheTypeAttribute>(inherit: false)?.Name ?? type.Name);
 }
