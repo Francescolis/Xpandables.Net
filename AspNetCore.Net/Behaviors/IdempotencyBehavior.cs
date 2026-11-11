@@ -51,9 +51,9 @@ internal sealed class IdempotencyOptionsValidator : IValidateOptions<Idempotency
 }
 
 /// <summary>
-/// Commits an <see cref="IIdempotentRequest"/> at most once per key: a key already answered returns the stored response
-/// without running the handler; otherwise the handler runs and its response is stored in the same transaction as its
-/// writes.
+/// Commits an <see cref="IIdempotentRequest"/> at most once per key and scope: a key already answered returns the
+/// stored response without running the handler; otherwise the handler runs and its response is stored in the same
+/// transaction as its writes.
 /// </summary>
 /// <remarks>
 /// <para>The behavior (order 15) opens the request's transaction — the unit-of-work behavior, inside it, joins it —
@@ -207,7 +207,7 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
 }
 
 /// <summary>
-/// Commits an <see cref="IIdempotentRequest"/> without a response at most once per key, as
+/// Commits an <see cref="IIdempotentRequest"/> without a response at most once per key and scope, as
 /// <see cref="IdempotencyBehavior{TRequest, TResponse}"/> does; the stored entry has no response.
 /// </summary>
 /// <typeparam name="TRequest">The request type.</typeparam>

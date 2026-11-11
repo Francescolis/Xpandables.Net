@@ -15,7 +15,9 @@
  *
 ********************************************************************************/
 using System.Handlers;
+using System.Security.Claims;
 using System.Text;
+using System.Text.Json.Serialization;
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -153,6 +155,38 @@ public sealed class IdempotencyKeyEndpointFilterTests
 		}
 	}
 
+	[Fact] // the documented shape: the body cannot choose the scope, the endpoint sets it from the authenticated user
+	public async Task JsonBody_CarryingIdempotencyScope_DoesNotSetIt()
+	{
+		WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+		builder.Services.AddXIdempotencyKey<ScopedOrder>(
+			static (request, key) => request with { IdempotencyKey = key });
+		using WebApplication app = builder.Build();
+		app.MapPost("/orders", static (ScopedOrder order, ClaimsPrincipal user) =>
+			{
+				ScopedOrder scoped = order with { IdempotencyScope = user.FindFirstValue(ClaimTypes.NameIdentifier) };
+				return $"{order.IdempotencyScope ?? "none"}|{scoped.IdempotencyScope}";
+			})
+			.WithXIdempotencySupport();
+		RouteEndpoint endpoint = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)
+			.OfType<RouteEndpoint>().Single(endpoint => endpoint.RoutePattern.RawText == "/orders");
+		DefaultHttpContext context = Context(app.Services, "invoice-42");
+		context.User = new ClaimsPrincipal(
+			new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "tenant-b")], "test"));
+		context.Request.Method = HttpMethods.Post;
+		context.Request.ContentType = "application/json";
+		context.Request.Body = new MemoryStream(
+			Encoding.UTF8.GetBytes("""{"item":"x","idempotencyScope":"tenant-a"}"""));
+		context.Features.Set<IHttpRequestBodyDetectionFeature>(new WithBody());
+		context.Response.Body = new MemoryStream();
+		context.SetEndpoint(endpoint);
+
+		await endpoint.RequestDelegate!(context);
+
+		Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+		Assert.Equal("none|tenant-b", Encoding.UTF8.GetString(((MemoryStream)context.Response.Body).ToArray()));
+	}
+
 	/// <summary>A server reports that the request has a body; a bare context does not.</summary>
 	private sealed class WithBody : IHttpRequestBodyDetectionFeature
 	{
@@ -189,6 +223,16 @@ public record Transfer : IIdempotentRequest
 }
 
 public sealed record UrgentTransfer : Transfer;
+
+/// <summary>The README's request: the scope is the application's, never the body's.</summary>
+public sealed record ScopedOrder(string Item)
+	: IRequest<string>, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork
+{
+	public string IdempotencyKey { get; init; } = "";
+
+	[JsonIgnore]
+	public string? IdempotencyScope { get; init; }
+}
 
 /// <summary>Computes its key from the body: no setter, no header.</summary>
 public sealed record KeyedByBody(string Reference) : IIdempotentRequest

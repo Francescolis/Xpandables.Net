@@ -41,7 +41,9 @@ public interface IIdempotentRequest
 	/// Gets the scope of <see cref="IdempotencyKey"/>: <see langword="null"/> (the default) when one key space serves
 	/// every caller; the caller's identity — a user id, a tenant id — when callers choose their keys independently, so
 	/// that a caller is never answered with the response stored for another caller's key. Entries are keyed by request
-	/// type, scope and key; a scope is 1 to 200 visible ASCII characters, as the key is.
+	/// type, scope and key; a scope is 1 to 200 visible ASCII characters, as the key is. The application sets it from
+	/// the authenticated user and never binds it from the request: a scope the body carries lets a caller name another
+	/// tenant and receive its stored response, so an implementing property is marked <c>[JsonIgnore]</c>.
 	/// </summary>
 	string? IdempotencyScope => null;
 }

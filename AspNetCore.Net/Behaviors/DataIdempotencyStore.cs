@@ -57,14 +57,15 @@ public sealed class DataIdempotencyStore : IIdempotencyStore
 	}
 
 	/// <inheritdoc/>
-	/// <exception cref="ArgumentException"><paramref name="scope"/> is empty or blank.</exception>
+	/// <exception cref="ArgumentException"><paramref name="key"/>, or <paramref name="scope"/> when it is not
+	/// <see langword="null"/>, is not 1 to 200 visible ASCII characters.</exception>
 	public async ValueTask<IdempotencyEntry?> FindAsync(
 		string key,
 		string requestName,
 		string? scope,
 		CancellationToken cancellationToken)
 	{
-		ArgumentException.ThrowIfNullOrEmpty(key);
+		RequireKey(key);
 		ArgumentException.ThrowIfNullOrEmpty(requestName);
 		string column = ScopeColumn(scope);
 
@@ -110,11 +111,13 @@ public sealed class DataIdempotencyStore : IIdempotencyStore
 	/// expired entry included: <see cref="FindAsync"/>, which the idempotency behavior calls first, deletes
 	/// it.</remarks>
 	/// <exception cref="ArgumentException"><see cref="IdempotencyEntry.CreatedOn"/> or
-	/// <see cref="IdempotencyEntry.ExpiresOn"/> is not a UTC time, or <see cref="IdempotencyEntry.Scope"/> is empty or
-	/// blank.</exception>
+	/// <see cref="IdempotencyEntry.ExpiresOn"/> is not a UTC time, or <see cref="IdempotencyEntry.Key"/>, or
+	/// <see cref="IdempotencyEntry.Scope"/> when it is not <see langword="null"/>, is not 1 to 200 visible ASCII
+	/// characters.</exception>
 	public async ValueTask SaveAsync(IdempotencyEntry entry, CancellationToken cancellationToken)
 	{
 		ArgumentNullException.ThrowIfNull(entry);
+		RequireKey(entry.Key);
 		if (entry.CreatedOn.Kind != DateTimeKind.Utc || entry.ExpiresOn.Kind != DateTimeKind.Utc)
 		{
 			throw new ArgumentException("The times of an idempotency entry must be UTC.", nameof(entry));
@@ -178,7 +181,7 @@ public sealed class DataIdempotencyStore : IIdempotencyStore
 			.Build();
 
 	/// <summary>The <c>Scope</c> column of <paramref name="scope"/>: <see cref="Unscoped"/> for
-	/// <see langword="null"/>.</summary>
+	/// <see langword="null"/>; a scope follows the key's rule, so it never is, nor contains, the space.</summary>
 	private static string ScopeColumn(string? scope)
 	{
 		if (scope is null)
@@ -186,8 +189,20 @@ public sealed class DataIdempotencyStore : IIdempotencyStore
 			return Unscoped;
 		}
 
-		ArgumentException.ThrowIfNullOrWhiteSpace(scope);
+		RequireKey(scope, nameof(scope));
 		return scope;
+	}
+
+	/// <summary>Refuses what the dialects would compare differently: SQL Server and MySQL ignore trailing spaces,
+	/// MySQL's ASCII columns refuse other characters.</summary>
+	private static void RequireKey(string? value, string name = "key")
+	{
+		if (!IdempotencyKeys.IsValid(value))
+		{
+			throw new ArgumentException(
+				$"The idempotency {name} must be 1 to {IdempotencyOptions.MaxKeyLength} visible ASCII characters.",
+				name);
+		}
 	}
 }
 

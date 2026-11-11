@@ -245,14 +245,19 @@ public sealed class DataIdempotencyStoreTests : IAsyncLifetime
 			await WithStoreAsync(store => store.SaveAsync(ada, CancellationToken.None)));
 	}
 
-	[Theory] // a blank scope would be read as the unscoped key
-	[InlineData("")]
-	[InlineData(" ")]
-	public async Task BlankScope_IsRefused(string scope)
+	[Theory] // the key rule for both: a trailing space is one entry on SQL Server/MySQL and two elsewhere
+	[InlineData("bk", "")]
+	[InlineData("bk", " ")]
+	[InlineData("bk", "tenant ")]
+	[InlineData("bk", "clé")]
+	[InlineData("b k", null)]
+	[InlineData("bk ", null)]
+	public async Task KeyOrScope_OutsideTheKeyRule_IsRefused(string key, string? scope)
 	{
-		await Assert.ThrowsAnyAsync<ArgumentException>(async () => await FindAsync("bk", scope));
+		await Assert.ThrowsAnyAsync<ArgumentException>(async () => await FindAsync(key, scope));
 		await Assert.ThrowsAnyAsync<ArgumentException>(async () => await WithStoreAsync(store =>
-			store.SaveAsync(Entry("bk", TimeSpan.FromHours(1)) with { Scope = scope }, CancellationToken.None)));
+			store.SaveAsync(Entry(key, TimeSpan.FromHours(1)) with { Scope = scope }, CancellationToken.None)));
+		Assert.Empty(await KeysAsync());
 	}
 
 	private async Task<IdempotencyEntry?> FindAsync(
