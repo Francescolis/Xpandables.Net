@@ -282,7 +282,8 @@ public sealed class DataBuilder
 	/// Sets whether the host checks this database when it starts (on by default): the connection factory is built and a
 	/// connection created — not opened — so an unregistered provider or a connection string the provider rejects stops the
 	/// application at startup instead of failing its first request. The generic host runs the check
-	/// (<see cref="Microsoft.Extensions.Options.IStartupValidator"/>).
+	/// (<see cref="Microsoft.Extensions.Options.IStartupValidator"/>); a service provider built without the host never runs
+	/// it, unless you call <c>IStartupValidator.Validate()</c>.
 	/// </summary>
 	/// <param name="enabled">Whether the check runs.</param>
 	/// <returns>The builder.</returns>
@@ -334,6 +335,7 @@ public sealed class DataBuilder
 		}
 
 		services.TryAddSingleton<IDataSqlMapper, DataSqlMapper>();
+		Add(services, key, typeof(DataDatabaseDialect), ServiceLifetime.Singleton, _ => new DataDatabaseDialect(sqlDialect));
 		Add(services, key, typeof(IDataConnectionFactory), ServiceLifetime.Singleton, connectionFactory);
 		Add(services, key, typeof(IDataConnectionScopeFactory), ServiceLifetime.Singleton, provider =>
 			new DataConnectionScopeFactory(Required<IDataConnectionFactory>(provider, key), sqlDialect, scopeOptions.Resolve(provider)));
@@ -356,9 +358,8 @@ public sealed class DataBuilder
 
 		if (_validateOnStart)
 		{
-			string databaseName = key as string ?? Options.Options.DefaultName;
-			services.AddOptions<DataStartupCheck>(databaseName)
-				.Configure<IServiceProvider>((_, provider) => DataStartupCheck.Run(databaseName, Required<IDataConnectionFactory>(provider, key)))
+			services.AddOptions<DataStartupCheck>(key as string ?? Options.Options.DefaultName)
+				.Configure<IServiceProvider>((_, provider) => DataStartupCheck.Run(key, provider))
 				.ValidateOnStart();
 		}
 
@@ -415,20 +416,32 @@ public sealed class DataBuilder
 		key is null ? provider.GetService<T>() : provider.GetKeyedService<T>(key);
 }
 
+/// <summary>The dialect definition a database writes its SQL and its health check's ping with, when it set one.</summary>
+internal sealed record DataDatabaseDialect(SqlDialectDefinition? Definition);
+
 /// <summary>The startup check of a database: the options instance the host validates when it starts.</summary>
 internal sealed class DataStartupCheck
 {
 	/// <summary>Builds the factory and creates a connection without opening it: the provider parses the connection string.</summary>
-	/// <exception cref="ArgumentException">The database is misconfigured; the message names it.</exception>
-	public static void Run(string database, IDataConnectionFactory factory)
+	/// <exception cref="Microsoft.Extensions.Options.OptionsValidationException">The database is misconfigured; the message names it.</exception>
+	[SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "Any failure of the database's configuration is reported as the startup check's answer.")]
+	public static void Run(object? key, IServiceProvider provider)
 	{
+		string name = key as string ?? "default";
 		try
 		{
+			IDataConnectionFactory factory = key is null
+				? provider.GetRequiredService<IDataConnectionFactory>()
+				: provider.GetRequiredKeyedService<IDataConnectionFactory>(key);
 			using DbConnection connection = factory.CreateConnection();
 		}
-		catch (Exception exception) when (exception is not OutOfMemoryException)
+		catch (Exception exception)
 		{
-			throw new ArgumentException($"The database '{database}' is misconfigured: {exception.Message}", exception);
+			throw new Microsoft.Extensions.Options.OptionsValidationException(
+				key as string ?? Options.Options.DefaultName,
+				typeof(DataStartupCheck),
+				[$"The database '{name}' is misconfigured: {exception.Message}"]);
 		}
 	}
 }

@@ -984,8 +984,10 @@ when the database's services are resolved.
 
 `AddXData` checks each database when the generic host starts: the connection factory is built and a connection created —
 not opened — so an unregistered provider or a malformed connection string stops the application at startup, with a
-message naming the database. `ValidateOnStart(false)` turns it off. `AddXDataHealthCheck()` opens a connection and runs
-`SELECT 1` (Oracle `SELECT 1 FROM DUAL`):
+message naming the database; every misconfigured database is reported. The generic host runs the check; a plain
+`BuildServiceProvider()` does not, unless you call `IStartupValidator.Validate()`. `ValidateOnStart(false)` turns it off. `AddXDataHealthCheck()` opens a connection and runs
+`SELECT 1` (Oracle `SELECT 1 FROM DUAL`; a `UseSqlDialect` definition can override `PingCommandText`); its `timeout`
+and `failureStatus` are optional:
 
 ```csharp
 services.AddXData(data => data.UseSqlServer(connectionString));

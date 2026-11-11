@@ -33,6 +33,7 @@ public static partial class IDataExtensions
 	/// <param name="name">The health check's name. Defaults to <c>data</c>.</param>
 	/// <param name="databaseKey">The key of the database (<c>AddXData(key, …)</c>), or <see langword="null"/> for the default one.</param>
 	/// <param name="failureStatus">The status reported on failure. Defaults to <see cref="HealthStatus.Unhealthy"/>.</param>
+	/// <param name="timeout">The time the check may take before it is reported as failed, or <see langword="null"/> for the health check service's default.</param>
 	/// <param name="tags">Tags filtering which checks an endpoint runs.</param>
 	/// <returns>The service collection.</returns>
 	public static IServiceCollection AddXDataHealthCheck(
@@ -40,6 +41,7 @@ public static partial class IDataExtensions
 		string name = "data",
 		string? databaseKey = null,
 		HealthStatus? failureStatus = null,
+		TimeSpan? timeout = null,
 		params IEnumerable<string> tags)
 	{
 		ArgumentNullException.ThrowIfNull(services);
@@ -47,11 +49,10 @@ public static partial class IDataExtensions
 
 		_ = services.AddHealthChecks().Add(new HealthCheckRegistration(
 			name,
-			provider => new DataHealthCheck(databaseKey is null
-				? provider.GetRequiredService<IDataConnectionFactory>()
-				: provider.GetRequiredKeyedService<IDataConnectionFactory>(databaseKey)),
+			provider => new DataHealthCheck(provider, databaseKey),
 			failureStatus,
-			tags));
+			tags,
+			timeout));
 		return services;
 	}
 }

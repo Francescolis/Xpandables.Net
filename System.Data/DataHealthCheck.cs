@@ -16,12 +16,13 @@
 ********************************************************************************/
 using System.Data.Common;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace System.Data;
 
 /// <summary>Opens a connection of a database and runs its dialect's ping (<see cref="SqlDialectDefinition.PingCommandText"/>).</summary>
-internal sealed class DataHealthCheck(IDataConnectionFactory factory) : IHealthCheck
+internal sealed class DataHealthCheck(IServiceProvider provider, object? key) : IHealthCheck
 {
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
 		Justification = "Any failure of the database is the check's answer.")]
@@ -32,13 +33,19 @@ internal sealed class DataHealthCheck(IDataConnectionFactory factory) : IHealthC
 		ArgumentNullException.ThrowIfNull(context);
 		try
 		{
+			IDataConnectionFactory factory = key is null
+				? provider.GetRequiredService<IDataConnectionFactory>()
+				: provider.GetRequiredKeyedService<IDataConnectionFactory>(key);
+			SqlDialectDefinition dialect = (key is null
+				? provider.GetService<DataDatabaseDialect>()
+				: provider.GetKeyedService<DataDatabaseDialect>(key))?.Definition ?? SqlDialectDefinition.Of(factory.Dialect);
 			DbConnection connection = await factory.CreateOpenConnectionAsync(cancellationToken).ConfigureAwait(false);
 			await using (connection.ConfigureAwait(false))
 			{
 				DbCommand command = connection.CreateCommand();
 				await using (command.ConfigureAwait(false))
 				{
-					command.CommandText = SqlDialectDefinition.Of(factory.Dialect).PingCommandText;
+					command.CommandText = dialect.PingCommandText;
 					_ = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
 				}
 			}

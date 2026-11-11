@@ -19,8 +19,9 @@ public sealed class DataStartupAndHealthTests
 		services.AddXData(data => data.UseSqlServer("Server=db.example;Database=Shop"));
 		using ServiceProvider provider = services.BuildServiceProvider();
 
-		Exception exception = Assert.ThrowsAny<Exception>(provider.GetRequiredService<IStartupValidator>().Validate);
+		OptionsValidationException exception = Assert.Throws<OptionsValidationException>(provider.GetRequiredService<IStartupValidator>().Validate);
 		Assert.Contains("Microsoft.Data.SqlClient", exception.Message, StringComparison.Ordinal);
+		Assert.Contains("The database 'default'", exception.Message, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -30,7 +31,7 @@ public sealed class DataStartupAndHealthTests
 		services.AddXData("reporting", data => data.UseSqlite("Data Source=x.db;Bogus Keyword=1"));
 		using ServiceProvider provider = services.BuildServiceProvider();
 
-		Exception exception = Assert.ThrowsAny<ArgumentException>(provider.GetRequiredService<IStartupValidator>().Validate);
+		OptionsValidationException exception = Assert.Throws<OptionsValidationException>(provider.GetRequiredService<IStartupValidator>().Validate);
 		Assert.Contains("'reporting'", exception.Message, StringComparison.Ordinal);
 	}
 
@@ -63,5 +64,93 @@ public sealed class DataStartupAndHealthTests
 		Assert.Equal(HealthStatus.Healthy, report.Entries["data"].Status);
 		Assert.Equal(HealthStatus.Unhealthy, report.Entries["broken-db"].Status);
 		Assert.NotNull(report.Entries["broken-db"].Exception);
+	}
+
+	[Fact]
+	public void EveryMisconfiguredDatabase_IsReported()
+	{
+		var services = new ServiceCollection();
+		services.AddXData("first", data => data.UseSqlite("Data Source=x.db;Bogus Keyword=1"));
+		services.AddXData("second", data => data.UseSqlServer("Server=db.example"));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		AggregateException aggregate = Assert.Throws<AggregateException>(provider.GetRequiredService<IStartupValidator>().Validate);
+		string messages = string.Join('|', aggregate.InnerExceptions.Select(e => e.Message));
+		Assert.Contains("'first'", messages, StringComparison.Ordinal);
+		Assert.Contains("'second'", messages, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Validation_OpensNoConnection()
+	{
+		var services = new ServiceCollection();
+		services.AddXData(data => data.UseSqlite("Data Source=/no/such/directory/x.db;Mode=ReadOnly"));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		provider.GetRequiredService<IStartupValidator>().Validate();
+	}
+
+	[Fact]
+	public void MissingConnectionStringName_IsReportedWithTheDatabase()
+	{
+		var services = new ServiceCollection();
+		services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+		services.AddXData("cfg", data => data.UseConnectionStringName("absent"));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		OptionsValidationException exception = Assert.Throws<OptionsValidationException>(provider.GetRequiredService<IStartupValidator>().Validate);
+		Assert.Contains("'cfg'", exception.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task HealthCheck_UnregisteredProvider_IsUnhealthy_NotAThrow()
+	{
+		var services = new ServiceCollection();
+		services.AddLogging();
+		services.AddXData(data => data.UseSqlServer("Server=db.example").ValidateOnStart(false));
+		services.AddXDataHealthCheck();
+		services.AddXDataHealthCheck("wrong-key", databaseKey: "nope");
+		await using ServiceProvider provider = services.BuildServiceProvider();
+
+		HealthReport report = await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync();
+
+		Assert.Equal(HealthStatus.Unhealthy, report.Entries["data"].Status);
+		Assert.Equal(HealthStatus.Unhealthy, report.Entries["wrong-key"].Status);
+	}
+
+	[Fact]
+	public async Task HealthCheck_UsesTheDatabasesDialectDefinition()
+	{
+		using var database = new SharedSqliteDatabase();
+		var services = new ServiceCollection();
+		services.AddLogging();
+		services.AddXData(data => data.UseSqlite(database.ConnectionString).UseSqlDialect(new FailingPingDialect()));
+		services.AddXDataHealthCheck(failureStatus: HealthStatus.Degraded, timeout: TimeSpan.FromSeconds(30));
+		await using ServiceProvider provider = services.BuildServiceProvider();
+
+		HealthReport report = await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync();
+
+		// The custom ping is not valid SQL: only a check that runs it reports the failure.
+		Assert.Equal(HealthStatus.Degraded, report.Entries["data"].Status);
+	}
+
+	[Fact]
+	public async Task HealthCheck_CancelledToken_Throws()
+	{
+		using var database = new SharedSqliteDatabase();
+		var services = new ServiceCollection();
+		services.AddLogging();
+		services.AddXData(data => data.UseSqlite(database.ConnectionString));
+		services.AddXDataHealthCheck();
+		await using ServiceProvider provider = services.BuildServiceProvider();
+		using var cancelled = new CancellationTokenSource();
+		await cancelled.CancelAsync();
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => provider.GetRequiredService<HealthCheckService>().CheckHealthAsync(cancelled.Token));
+	}
+
+	private sealed class FailingPingDialect : SqliteDialect
+	{
+		public override string PingCommandText => "NOT VALID SQL";
 	}
 }
