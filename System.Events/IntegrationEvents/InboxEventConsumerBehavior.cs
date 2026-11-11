@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Data;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -61,6 +62,8 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 	private readonly ILogger<InboxEventConsumerBehavior<TEvent, TEventConsumer>> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
 	/// <inheritdoc />
+	/// <remarks>Traced as the consumer span <c>consume {EventName} {Consumer}</c> (source <c>Xpandables.Events</c>) when
+	/// something listens: the child of the delivered envelope's trace context. A deferral is not an error.</remarks>
 	public async Task ConsumeAsync(TEvent @event, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(@event);
@@ -69,6 +72,34 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 			? name
 			: DefaultConsumer;
 
+		// The name and the trace context are those of the envelope the receiver delivers; a consumer run outside a delivery
+		// is named after its event type and parented by the current activity.
+		Activity? activity = null;
+		if (EventsTelemetry.Source.HasListeners())
+		{
+			IntegrationEventEnvelope? delivery = EventScopes.CurrentDelivery(@event.EventId);
+			activity = EventsTelemetry.StartConsume(
+				delivery?.EventName ?? typeof(TEvent).Name, @event.EventId, consumer, delivery?.TraceParent, delivery?.TraceState);
+		}
+
+		try
+		{
+			await ConsumeCoreAsync(@event, consumer, cancellationToken).ConfigureAwait(false);
+		}
+		catch (Exception exception) when (exception is not InboxEventDeferredException)
+		{
+			EventsTelemetry.Stop(activity, exception);
+			activity = null;
+			throw;
+		}
+		finally
+		{
+			EventsTelemetry.Stop(activity, failure: null);
+		}
+	}
+
+	private async Task ConsumeCoreAsync(TEvent @event, string consumer, CancellationToken cancellationToken)
+	{
 		if (unitOfWork is null)
 		{
 			await ConsumeOneByOneAsync(@event, consumer, cancellationToken).ConfigureAwait(false);
@@ -121,6 +152,7 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 				CancellationToken.None,
 				new CompletedInboxEvent(@event.EventId, consumer) { ClaimId = receiveResult.ClaimId }).ConfigureAwait(false);
 			await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+			EventsTelemetry.Count(EventsTelemetry.InboxCompleted, EventsTelemetry.ConsumerTag, consumer);
 		}
 	}
 
@@ -144,7 +176,10 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 		}
 		catch (Exception failException)
 		{
-			LogInboxFailError(_logger, failException, @event.EventId, consumer);
+			using (FailureScope(@event))
+			{
+				LogInboxFailError(_logger, failException, @event.EventId, consumer);
+			}
 		}
 	}
 
@@ -184,7 +219,10 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 			}
 			catch (Exception failException)
 			{
-				LogInboxFailError(_logger, failException, @event.EventId, consumer);
+				using (FailureScope(@event))
+				{
+					LogInboxFailError(_logger, failException, @event.EventId, consumer);
+				}
 			}
 
 			throw;
@@ -197,12 +235,20 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 			await _inbox.CompleteAsync(
 				CancellationToken.None,
 				new CompletedInboxEvent(@event.EventId, consumer) { ClaimId = receiveResult.ClaimId }).ConfigureAwait(false);
+			EventsTelemetry.Count(EventsTelemetry.InboxCompleted, EventsTelemetry.ConsumerTag, consumer);
 		}
 		catch (Exception exception)
 		{
-			LogInboxCompleteError(_logger, exception, @event.EventId, consumer);
+			using (FailureScope(@event))
+			{
+				LogInboxCompleteError(_logger, exception, @event.EventId, consumer);
+			}
 		}
 	}
+
+	// The log scope of a failure: the event's correlation id, id and name (the delivered envelope's, else the event type's).
+	private IDisposable? FailureScope(TEvent @event) => EventScopes.Failure(
+		_logger, @event.CorrelationId, @event.EventId, EventScopes.CurrentDelivery(@event.EventId)?.EventName ?? typeof(TEvent).Name);
 
 	// A name longer than the column keeps a readable prefix and the SHA-256 of the whole name: stable, and distinct.
 	private static string Fit(string name)
@@ -230,6 +276,7 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 	{
 		if (receiveResult.Status is EventStatus.DUPLICATE)
 		{
+			EventsTelemetry.Count(EventsTelemetry.InboxDuplicates, EventsTelemetry.ConsumerTag, consumer);
 			LogInboxSkipped(_logger, @event.EventId, consumer, receiveResult.Status);
 			return;
 		}

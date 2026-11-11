@@ -196,6 +196,16 @@ public interface IOutboxStore
 	Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default);
 
 	/// <summary>
+	/// Counts the events waiting for delivery: pending, failed and due for a retry, or held by a claim, and not parked
+	/// against <paramref name="maxAttempts"/>. The relay reads it for the <c>xpandables.events.outbox.rows</c> gauge, only
+	/// while something observes the gauge.
+	/// </summary>
+	/// <param name="maxAttempts">The attempt limit; an event at or over it is parked, not pending, unless a claim holds it.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns>The number of events waiting for delivery.</returns>
+	Task<long> CountPendingAsync(int maxAttempts, CancellationToken cancellationToken = default);
+
+	/// <summary>
 	/// Lists the parked events (<see cref="SchedulerOptions.MaxSchedulerRetries"/> attempts reached), in enqueue order.
 	/// </summary>
 	/// <param name="skip">The parked events to skip.</param>

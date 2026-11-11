@@ -243,6 +243,9 @@ validation type (MVC's `ValidationProblemDetails`) directly.
 A 4xx without errors logs an empty key list. An exception the application's `IExceptionStatusMapper` answers with a
 status that is not a failure (a redirect) is not logged.
 
+A failure is logged in a scope carrying the request's `CorrelationId` (from `ICorrelationContextAccessor`, set by
+`EventContextMiddleware`); the MVC result filter logs the same way.
+
 ---
 
 ## 🛡️ Endpoint Validation

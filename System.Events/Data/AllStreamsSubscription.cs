@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Diagnostics;
 using System.Events.DomainEvents;
 using System.Globalization;
 
@@ -165,84 +166,107 @@ internal sealed partial class AllStreamsSubscription<TDataEventDomain, TDataEven
 		long leased = store.Clock.GetTimestamp();
 		List<GlobalRow<TDataEventDomain>> batch = await store.ReadAllPageAsync(position, _options.BatchSize, token).ConfigureAwait(false);
 
-		foreach (GlobalRow<TDataEventDomain> row in batch)
+		// A poll that read events is one span (an empty poll is none).
+		Activity? poll = batch.Count == 0 ? null : EventsTelemetry.StartSubscriptionPoll(_name, batch.Count);
+		try
 		{
-			// Disposed or ended (from a callback or not): the batch stops unsaved, so the next holder delivers again what
-			// followed the last saved checkpoint (at least once).
-			if (token.IsCancellationRequested)
+			foreach (GlobalRow<TDataEventDomain> row in batch)
 			{
-				return _pollingInterval;
-			}
-
-			try
-			{
-				IDomainEvent @event = store.DomainConverter.ConvertDataToEvent(row.Entity);
-				await _onEvent(new EventEnvelope(@event, row.Position), token).ConfigureAwait(false);
-				position = row.Position;
-				failures = 0;
-			}
-			catch (Exception exception) when (exception is not OperationCanceledException || !token.IsCancellationRequested)
-			{
-				failures++;
-				string error = EventSubscriptionRows.Describe(exception);
-				LogDeliveryFailed(_logger, exception, _name, row.Entity.KeyId, failures);
-				if (failures < _options.OnError.MaxAttempts)
+				// Disposed or ended (from a callback or not): the batch stops unsaved, so the next holder delivers again what
+				// followed the last saved checkpoint (at least once).
+				if (token.IsCancellationRequested)
 				{
-					if (!await rows.SaveAsync(_name, _owner, checkpoint, position, failures, error, _options.LeaseDuration, token).ConfigureAwait(false))
+					return _pollingInterval;
+				}
+
+				try
+				{
+					IDomainEvent @event = store.DomainConverter.ConvertDataToEvent(row.Entity);
+
+					// Delivered under the event's correlation, the event as the cause.
+					using (EventScopes.Correlation(row.Entity.CorrelationId, row.Entity.KeyId))
+					{
+						await _onEvent(new EventEnvelope(@event, row.Position), token).ConfigureAwait(false);
+					}
+
+					position = row.Position;
+					failures = 0;
+				}
+				catch (Exception exception) when (exception is not OperationCanceledException || !token.IsCancellationRequested)
+				{
+					// Every log of this failure carries the event.
+					using IDisposable? failureScope = EventScopes.Failure(_logger, row.Entity.CorrelationId, row.Entity.KeyId, row.Entity.EventName);
+					failures++;
+					string error = EventSubscriptionRows.Describe(exception);
+					LogDeliveryFailed(_logger, exception, _name, row.Entity.KeyId, failures);
+					if (failures < _options.OnError.MaxAttempts)
+					{
+						if (!await rows.SaveAsync(_name, _owner, checkpoint, position, failures, error, _options.LeaseDuration, token).ConfigureAwait(false))
+						{
+							LogLeaseLost(_logger, _name);
+							return _pollingInterval;
+						}
+
+						return Backoff(failures);
+					}
+
+					if (!_options.OnError.DeadLetters)
+					{
+						// The row is faulted only while this instance holds it at the checkpoint it read.
+						if (await rows.FaultAsync(_name, _owner, checkpoint, position, failures, error, token).ConfigureAwait(false))
+						{
+							LogFaulted(_logger, _name, row.Entity.KeyId, failures);
+						}
+						else
+						{
+							LogLeaseLost(_logger, _name);
+						}
+
+						return _pollingInterval;
+					}
+
+					// Throws when the dead letter cannot be written: the poll fails and the event is delivered again.
+					await rows.DeadLetterAsync(_name, row.Entity.KeyId, row.Position, error, token).ConfigureAwait(false);
+					LogDeadLettered(_logger, _name, row.Entity.KeyId, failures);
+					position = row.Position;
+					failures = 0;
+				}
+
+				// A long batch keeps its lease: once half of it has elapsed, the checkpoint is saved with a renewed lease. A lost
+				// lease (another instance owns the row) or a moved checkpoint ends the batch: one instance delivers.
+				if (store.Clock.GetElapsedTime(leased) >= _options.LeaseDuration / 2)
+				{
+					if (!await rows.SaveAsync(_name, _owner, checkpoint, position, failures, lastError: null, _options.LeaseDuration, token).ConfigureAwait(false))
 					{
 						LogLeaseLost(_logger, _name);
 						return _pollingInterval;
 					}
 
-					return Backoff(failures);
+					checkpoint = position.ToString();
+					leased = store.Clock.GetTimestamp();
 				}
-
-				if (!_options.OnError.DeadLetters)
-				{
-					// The row is faulted only while this instance holds it at the checkpoint it read.
-					if (await rows.FaultAsync(_name, _owner, checkpoint, position, failures, error, token).ConfigureAwait(false))
-					{
-						LogFaulted(_logger, _name, row.Entity.KeyId, failures);
-					}
-					else
-					{
-						LogLeaseLost(_logger, _name);
-					}
-
-					return _pollingInterval;
-				}
-
-				// Throws when the dead letter cannot be written: the poll fails and the event is delivered again.
-				await rows.DeadLetterAsync(_name, row.Entity.KeyId, row.Position, error, token).ConfigureAwait(false);
-				LogDeadLettered(_logger, _name, row.Entity.KeyId, failures);
-				position = row.Position;
-				failures = 0;
 			}
 
-			// A long batch keeps its lease: once half of it has elapsed, the checkpoint is saved with a renewed lease. A lost
-			// lease (another instance owns the row) or a moved checkpoint ends the batch: one instance delivers.
-			if (store.Clock.GetElapsedTime(leased) >= _options.LeaseDuration / 2)
+			// In its own statement, after the batch: a crash before it delivers the batch again (at least once).
+			if (batch.Count > 0
+				&& !await rows.SaveAsync(_name, _owner, checkpoint, position, failures, lastError: null, _options.LeaseDuration, token).ConfigureAwait(false))
 			{
-				if (!await rows.SaveAsync(_name, _owner, checkpoint, position, failures, lastError: null, _options.LeaseDuration, token).ConfigureAwait(false))
-				{
-					LogLeaseLost(_logger, _name);
-					return _pollingInterval;
-				}
-
-				checkpoint = position.ToString();
-				leased = store.Clock.GetTimestamp();
+				LogLeaseLost(_logger, _name);
+				return _pollingInterval;
 			}
-		}
 
-		// In its own statement, after the batch: a crash before it delivers the batch again (at least once).
-		if (batch.Count > 0
-			&& !await rows.SaveAsync(_name, _owner, checkpoint, position, failures, lastError: null, _options.LeaseDuration, token).ConfigureAwait(false))
+			return batch.Count < _options.BatchSize ? _pollingInterval : TimeSpan.Zero;
+		}
+		catch (Exception exception)
 		{
-			LogLeaseLost(_logger, _name);
-			return _pollingInterval;
+			EventsTelemetry.Stop(poll, exception);
+			poll = null;
+			throw;
 		}
-
-		return batch.Count < _options.BatchSize ? _pollingInterval : TimeSpan.Zero;
+		finally
+		{
+			EventsTelemetry.Stop(poll, failure: null);
+		}
 
 		Task<EventPosition> StartAsync(CancellationToken cancellationToken) =>
 			_startFrom == SubscriptionStartFrom.End ? store.ReadHeadAsync(cancellationToken) : Task.FromResult(EventPosition.Start);

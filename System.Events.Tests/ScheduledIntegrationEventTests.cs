@@ -276,6 +276,7 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 			Task.FromResult<IReadOnlyCollection<Guid>>([.. failures.Select(static failure => failure.EventId)]);
 
 		public Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default) => Task.FromResult(0L);
+		public Task<long> CountPendingAsync(int maxAttempts, CancellationToken cancellationToken = default) => Task.FromResult(0L);
 	}
 
 	private sealed class RecordingReceiver(Action? onReceive = null) : IIntegrationEventReceiver

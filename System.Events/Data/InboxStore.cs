@@ -146,6 +146,7 @@ public sealed partial class InboxStore<
 			}
 
 			LogSuspended(_logger, eventId, consumer, existing.AttemptCount);
+			EventsTelemetry.Count(EventsTelemetry.InboxSuspended, EventsTelemetry.ConsumerTag, consumer);
 			return new InboxReceiveResult(eventId, EventStatus.SUSPENDED);
 		}
 
@@ -247,6 +248,7 @@ public sealed partial class InboxStore<
 			if (suspended)
 			{
 				LogSuspended(_logger, failure.EventId, failure.Consumer, attempts);
+				EventsTelemetry.Count(EventsTelemetry.InboxSuspended, EventsTelemetry.ConsumerTag, failure.Consumer);
 			}
 		}
 	}

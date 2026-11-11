@@ -16,6 +16,7 @@
 ********************************************************************************/
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Events.DomainEvents;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -175,11 +176,39 @@ public sealed partial class EventStore<
 	}
 
 	/// <inheritdoc/>
-	public async Task<AppendResult> AppendToStreamAsync(
+	/// <remarks>Traced as the span <c>append {StreamName}</c> (source <c>Xpandables.Events</c>) when something listens;
+	/// the stream name is the first event's.</remarks>
+	public Task<AppendResult> AppendToStreamAsync(
 		AppendRequest request,
-		CancellationToken cancellationToken = default)
+		CancellationToken cancellationToken = default) =>
+		EventsTelemetry.Source.HasListeners()
+			? AppendTracedAsync(request, cancellationToken)
+			: AppendCoreAsync(request, events: null, cancellationToken);
+
+	private async Task<AppendResult> AppendTracedAsync(AppendRequest request, CancellationToken cancellationToken)
 	{
+		// Materialized once: the span reads the first event, the append the whole batch.
 		IEvent[] events = [.. request.Events];
+		string streamName = events is [IDomainEvent { StreamName.Length: > 0 } first, ..] ? first.StreamName : "stream";
+		Activity? activity = EventsTelemetry.StartAppend(streamName, request.StreamId, events.Length);
+		AppendResult result;
+		try
+		{
+			result = await AppendCoreAsync(request, events, cancellationToken).ConfigureAwait(false);
+		}
+		catch (Exception exception)
+		{
+			EventsTelemetry.Stop(activity, exception);
+			throw;
+		}
+
+		EventsTelemetry.Stop(activity, failure: null);
+		return result;
+	}
+
+	private async Task<AppendResult> AppendCoreAsync(AppendRequest request, IEvent[]? events, CancellationToken cancellationToken)
+	{
+		events ??= [.. request.Events];
 		if (Array.Exists(events, static @event => @event is not IDomainEvent))
 		{
 			throw new ArgumentException("Only domain events can be appended to a stream.", nameof(request));
@@ -209,6 +238,7 @@ public sealed partial class EventStore<
 
 		var entities = new List<TDataEventDomain>(capacity: batch.Length);
 		DateTime now = UtcNow;
+		EventsTelemetry.CurrentTraceContext(out string? traceParent, out string? traceState);
 		long first = (request.ExpectedVersion ?? current) + 1;
 		long next = first - 1;
 
@@ -223,6 +253,8 @@ public sealed partial class EventStore<
 
 			TDataEventDomain entity = _domainConverter.ConvertEventToData(nextEvent);
 			entity.CreatedOn = now;
+			entity.TraceParent = traceParent;
+			entity.TraceState = traceState;
 			entities.Add(entity);
 		}
 

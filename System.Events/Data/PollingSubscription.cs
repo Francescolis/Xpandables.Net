@@ -88,6 +88,7 @@ internal sealed partial class PollingSubscription<TEntity> : IAsyncDisposable
 		while (!token.IsCancellationRequested)
 		{
 			TimeSpan wait;
+			TEntity? delivering = null;
 			try
 			{
 				List<TEntity> batch = await _fetch(last, token).ConfigureAwait(false);
@@ -99,7 +100,14 @@ internal sealed partial class PollingSubscription<TEntity> : IAsyncDisposable
 						return;
 					}
 
-					await _onEvent(_converter.ConvertDataToEvent(entity)).ConfigureAwait(false);
+					// Delivered under the event's correlation, the event as the cause.
+					delivering = entity;
+					using (EventScopes.Correlation(entity.CorrelationId, entity.KeyId))
+					{
+						await _onEvent(_converter.ConvertDataToEvent(entity)).ConfigureAwait(false);
+					}
+
+					delivering = null;
 					last = _position(entity);
 				}
 
@@ -114,7 +122,10 @@ internal sealed partial class PollingSubscription<TEntity> : IAsyncDisposable
 			{
 				failures++;
 				wait = TimeSpan.FromTicks(Math.Min(MaxBackoff.Ticks, _pollingInterval.Ticks * (1L << Math.Min(failures - 1, 16))));
-				LogPollFailed(_logger, exception, last, failures, wait);
+				using (delivering is { } failed ? EventScopes.Failure(_logger, failed.CorrelationId, failed.KeyId, failed.EventName) : null)
+				{
+					LogPollFailed(_logger, exception, last, failures, wait);
+				}
 			}
 
 			if (wait > TimeSpan.Zero)

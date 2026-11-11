@@ -195,6 +195,7 @@ public sealed class SchedulerHealthCheckTests
     private sealed class ParkedOutbox(long parked) : IOutboxStore
     {
         public Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default) => Task.FromResult(parked);
+        public Task<long> CountPendingAsync(int maxAttempts, CancellationToken cancellationToken = default) => Task.FromResult(0L);
         public DateTimeOffset? OldestPendingDueOn { get; init; }
         public Task<DateTimeOffset?> GetOldestPendingDueOnAsync(int maxAttempts, CancellationToken cancellationToken = default) => Task.FromResult(OldestPendingDueOn);
         public Task EnqueueAsync(IEnumerable<IIntegrationEvent> events, CancellationToken cancellationToken = default) => throw new NotSupportedException();

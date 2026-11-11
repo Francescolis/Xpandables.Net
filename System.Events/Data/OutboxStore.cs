@@ -100,6 +100,7 @@ public sealed class OutboxStore<
 		var list = new List<TDataEventOutbox>(countEvents.Count);
 		IIntegrationEvent[] enriched = [.. countEvents.Select(_eventEnricher.Enrich)];
 		DateTime now = UtcNow;
+		EventsTelemetry.CurrentTraceContext(out string? traceParent, out string? traceState);
 
 		foreach (IIntegrationEvent? @event in enriched)
 		{
@@ -113,6 +114,8 @@ public sealed class OutboxStore<
 			TDataEventOutbox entity = _converter.ConvertEventToData(@event);
 			entity.SetStatus(nameof(EventStatus.PENDING), now);
 			entity.CreatedOn = now;
+			entity.TraceParent = traceParent;
+			entity.TraceState = traceState;
 
 			// A pending row is claimable once NextAttemptOn is reached, on the database's clock: every NotBefore is stored (one
 			// already past is no wait), so that an instance whose clock runs ahead does not deliver early. Always UTC: SQLite
@@ -437,6 +440,17 @@ public sealed class OutboxStore<
 			.ConfigureAwait(false);
 
 	/// <inheritdoc />
+	/// <remarks>The active rows that are not parked (<see cref="CountParkedAsync"/>), on the database's clock.</remarks>
+	public async Task<long> CountPendingAsync(int maxAttempts, CancellationToken cancellationToken = default) =>
+		await _outboxRepository
+			.CountAsync(DataQuery.For<TDataEventOutbox>().Where(e =>
+				(e.Status == nameof(EventStatus.PENDING) || e.Status == nameof(EventStatus.ONERROR) || e.Status == nameof(EventStatus.PROCESSING))
+				&& (e.AttemptCount < maxAttempts
+					|| (e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn > DataFunctions.UtcNow())))
+				.Build(), cancellationToken)
+			.ConfigureAwait(false);
+
+	/// <inheritdoc />
 	/// <remarks>Parked against the scheduler's <see cref="SchedulerOptions.MaxSchedulerRetries"/>, on the database's clock: an
 	/// event held under a live lease is not listed.</remarks>
 	public async Task<IReadOnlyList<ParkedOutboxEvent>> ListParkedAsync(int skip, int take, CancellationToken cancellationToken = default)
@@ -539,7 +553,9 @@ public sealed class OutboxStore<
 		reader.GetString(6),
 		reader.GetDateTime(7),
 		reader.GetInt32(8),
-		reader.GetInt64(9));
+		reader.GetInt64(9),
+		reader.IsDBNull(10) ? null : reader.GetString(10),
+		reader.IsDBNull(11) ? null : reader.GetString(11));
 
 	// A row the claim statement returned.
 	private readonly record struct ClaimedRow(
@@ -552,7 +568,9 @@ public sealed class OutboxStore<
 		string EventData,
 		DateTime CreatedOn,
 		int AttemptCount,
-		long Sequence)
+		long Sequence,
+		string? TraceParent,
+		string? TraceState)
 	{
 		// The row as the relay delivers it: the payload stays the stored JSON, read by the receiver or the bus's consumers.
 		public IntegrationEventEnvelope ToEnvelope() => new()
@@ -563,6 +581,8 @@ public sealed class OutboxStore<
 			PartitionKey = PartitionKey,
 			CorrelationId = CorrelationId,
 			CausationId = CausationId,
+			TraceParent = TraceParent,
+			TraceState = TraceState,
 			Payload = Encoding.UTF8.GetBytes(EventData),
 			OccurredOn = StoredTime.AsUtc(CreatedOn),
 		};

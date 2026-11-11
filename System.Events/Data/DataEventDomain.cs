@@ -41,6 +41,16 @@ public sealed class DataEventDomain : DataEvent, IDataEventDomain
 	public required string StreamName { get; init; }
 
 	/// <inheritdoc />
+	[Column("TraceParent")]
+	[StringLength(55)]
+	public string? TraceParent { get; set; }
+
+	/// <inheritdoc />
+	[Column("TraceState")]
+	[StringLength(256)]
+	public string? TraceState { get; set; }
+
+	/// <inheritdoc />
 	[Column("EventData")]
 	public required string EventData { get; init; }
 }

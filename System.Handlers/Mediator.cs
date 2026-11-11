@@ -14,6 +14,7 @@
  * limitations under the License.
  *
  ********************************************************************************/
+using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 
 namespace System.Handlers;
@@ -26,7 +27,9 @@ namespace System.Handlers;
 /// <para>The scope is entered with one <see cref="AsyncLocal{T}"/> write inside an async method: the method restores
 /// the caller's execution context when it returns synchronously, which ends the scope; a pipeline that completes
 /// asynchronously restores it before completing the task. With nothing to enter, a request goes straight to its
-/// pipeline, and one with no behavior to its handler, with no state machine.</para>
+/// pipeline, and one with no behavior to its handler, with no state machine. When a listener observes the source or
+/// the meter <c>Xpandables.Handlers</c>, a send goes through an async method that traces and measures it; otherwise
+/// nothing is added.</para>
 /// <para>Every failure of a request, the container's included, is reported through the returned task.</para>
 /// </remarks>
 internal sealed class Mediator(IServiceProvider provider, IRequestProvider requestProvider, PipelineShapes shapes) : IMediator
@@ -34,8 +37,6 @@ internal sealed class Mediator(IServiceProvider provider, IRequestProvider reque
 	private bool EntersScope =>
 		shapes.Options.FlowRequestScope && !ReferenceEquals(RequestScopeAccessor.Current, provider);
 
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
-		Justification = "Not handled: reported through the returned task, as an async method does.")]
 	public ValueTask SendAsync<TRequest>(TRequest request, CancellationToken cancellationToken = default)
 		where TRequest : class, IRequest
 	{
@@ -44,6 +45,41 @@ internal sealed class Mediator(IServiceProvider provider, IRequestProvider reque
 			return ValueTask.FromException(new ArgumentNullException(nameof(request)));
 		}
 
+		return HandlersTelemetry.IsObserved
+			? SendVoidObservedAsync(request, cancellationToken)
+			: SendVoidCore(request, cancellationToken);
+	}
+
+	public ValueTask<TResponse> SendAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)
+		where TRequest : class, IRequest<TResponse>
+	{
+		if (request is null)
+		{
+			return ValueTask.FromException<TResponse>(new ArgumentNullException(nameof(request)));
+		}
+
+		return HandlersTelemetry.IsObserved
+			? SendTypedObservedAsync<TRequest, TResponse>(request, cancellationToken)
+			: SendTypedCore<TRequest, TResponse>(request, cancellationToken);
+	}
+
+	public ValueTask<TResponse> SendAsync<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+	{
+		if (request is null)
+		{
+			return ValueTask.FromException<TResponse>(new ArgumentNullException(nameof(request)));
+		}
+
+		return HandlersTelemetry.IsObserved
+			? SendByTypeObservedAsync(request, cancellationToken)
+			: SendByTypeCore(request, cancellationToken);
+	}
+
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "Not handled: reported through the returned task, as an async method does.")]
+	private ValueTask SendVoidCore<TRequest>(TRequest request, CancellationToken cancellationToken)
+		where TRequest : class, IRequest
+	{
 		if (EntersScope)
 		{
 			return SendInScopeAsync(request, cancellationToken);
@@ -61,14 +97,9 @@ internal sealed class Mediator(IServiceProvider provider, IRequestProvider reque
 
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
 		Justification = "Not handled: reported through the returned task, as an async method does.")]
-	public ValueTask<TResponse> SendAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)
+	private ValueTask<TResponse> SendTypedCore<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken)
 		where TRequest : class, IRequest<TResponse>
 	{
-		if (request is null)
-		{
-			return ValueTask.FromException<TResponse>(new ArgumentNullException(nameof(request)));
-		}
-
 		if (EntersScope)
 		{
 			return SendInScopeAsync<TRequest, TResponse>(request, cancellationToken);
@@ -86,13 +117,8 @@ internal sealed class Mediator(IServiceProvider provider, IRequestProvider reque
 
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
 		Justification = "Not handled: reported through the returned task, as an async method does.")]
-	public ValueTask<TResponse> SendAsync<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+	private ValueTask<TResponse> SendByTypeCore<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken)
 	{
-		if (request is null)
-		{
-			return ValueTask.FromException<TResponse>(new ArgumentNullException(nameof(request)));
-		}
-
 		try
 		{
 			Type requestType = request.GetType();
@@ -111,6 +137,66 @@ internal sealed class Mediator(IServiceProvider provider, IRequestProvider reque
 		{
 			return FaultedAsync<TResponse>(exception);
 		}
+	}
+
+	// The observed sends: the span and the clock around the same call, in an async method of their own, so that the
+	// unobserved path keeps no state machine.
+	private async ValueTask SendVoidObservedAsync<TRequest>(TRequest request, CancellationToken cancellationToken)
+		where TRequest : class, IRequest
+	{
+		long started = Stopwatch.GetTimestamp();
+		Activity? activity = HandlersTelemetry.Start(HandlersTelemetry.Names<TRequest>.Span, HandlersTelemetry.Names<TRequest>.Request);
+		try
+		{
+			await SendVoidCore(request, cancellationToken).ConfigureAwait(false);
+		}
+		catch (Exception exception)
+		{
+			HandlersTelemetry.Failed(activity, HandlersTelemetry.Names<TRequest>.Request, started, exception);
+			throw;
+		}
+
+		HandlersTelemetry.Succeeded(activity, HandlersTelemetry.Names<TRequest>.Request, started);
+	}
+
+	private async ValueTask<TResponse> SendTypedObservedAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken)
+		where TRequest : class, IRequest<TResponse>
+	{
+		long started = Stopwatch.GetTimestamp();
+		Activity? activity = HandlersTelemetry.Start(HandlersTelemetry.Names<TRequest>.Span, HandlersTelemetry.Names<TRequest>.Request);
+		TResponse response;
+		try
+		{
+			response = await SendTypedCore<TRequest, TResponse>(request, cancellationToken).ConfigureAwait(false);
+		}
+		catch (Exception exception)
+		{
+			HandlersTelemetry.Failed(activity, HandlersTelemetry.Names<TRequest>.Request, started, exception);
+			throw;
+		}
+
+		HandlersTelemetry.Completed(activity, HandlersTelemetry.Names<TRequest>.Request, started, response);
+		return response;
+	}
+
+	private async ValueTask<TResponse> SendByTypeObservedAsync<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken)
+	{
+		string requestName = request.GetType().Name;
+		long started = Stopwatch.GetTimestamp();
+		Activity? activity = HandlersTelemetry.Start("handle " + requestName, requestName);
+		TResponse response;
+		try
+		{
+			response = await SendByTypeCore(request, cancellationToken).ConfigureAwait(false);
+		}
+		catch (Exception exception)
+		{
+			HandlersTelemetry.Failed(activity, requestName, started, exception);
+			throw;
+		}
+
+		HandlersTelemetry.Completed(activity, requestName, started, response);
+		return response;
 	}
 
 	public IAsyncEnumerable<TResponse> CreateStreamAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)

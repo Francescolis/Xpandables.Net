@@ -554,6 +554,7 @@ public sealed class EventSourcingIntegrationTests
 
         public Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default) =>
             Task.FromResult(0L);
+        public Task<long> CountPendingAsync(int maxAttempts, CancellationToken cancellationToken = default) => Task.FromResult(0L);
 
         public Task<OutboxClaim> ClaimAsync(
             int maxEvents,

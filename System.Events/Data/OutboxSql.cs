@@ -37,13 +37,15 @@ namespace System.Events.Data;
 /// the three databases bind. No parameter is a string: the partition keys are compared column to column, so an index on
 /// a <c>VARCHAR</c> key column serves the comparison whatever type the provider gives a string.</para>
 /// <para><see cref="Claim"/> returns, per claimed row, the columns of KeyId, EventName, EventVersion, PartitionKey,
-/// CorrelationId, CausationId, EventData, CreatedOn, AttemptCount and Sequence, in that order.</para>
+/// CorrelationId, CausationId, EventData, CreatedOn, AttemptCount, Sequence, TraceParent and TraceState, in that
+/// order.</para>
 /// </remarks>
 internal sealed class OutboxSql
 {
 	// The properties whose columns the claim returns, in the order the store reads them.
 	private static readonly string[] Returned =
-		["KeyId", "EventName", "EventVersion", "PartitionKey", "CorrelationId", "CausationId", "EventData", "CreatedOn", "AttemptCount", "Sequence"];
+		["KeyId", "EventName", "EventVersion", "PartitionKey", "CorrelationId", "CausationId", "EventData", "CreatedOn", "AttemptCount", "Sequence", "TraceParent",
+		"TraceState"];
 
 	private OutboxSql(string claim, IReadOnlyList<string> claimParameters, string anyClaimable, IReadOnlyList<string> anyClaimableParameters)
 	{

@@ -157,4 +157,10 @@ public sealed partial class Scheduler
         Level = LogLevel.Information,
         Message = "{Count} events of a partition key were not started: they could outlast the claim's lease (ClaimLease below twice EventProcessingTimeout limits a key to one event per run); they wait for the next run")]
     private static partial void LogKeyTailReleasedAtLeaseMargin(ILogger logger, int count);
+
+    [LoggerMessage(
+        EventId = 1031,
+        Level = LogLevel.Debug,
+        Message = "Failed to count the outbox rows for the xpandables.events.outbox.rows gauge; the last counts stay")]
+    private static partial void LogOutboxRowsNotCounted(ILogger logger, Exception exception);
 }
