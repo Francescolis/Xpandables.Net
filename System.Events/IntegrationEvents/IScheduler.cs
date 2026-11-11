@@ -30,7 +30,8 @@ public interface IScheduler : IDisposable
 	/// Schedules the operation asynchronously.
 	/// </summary>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the scheduling operation.</param>
-	/// <returns><see langword="true"/> when the run claimed a full batch, so more events may be waiting.</returns>
+	/// <returns><see langword="true"/> when the run claimed a full batch, or when another worker's claim cut its claim short
+	/// (<see cref="OutboxClaim.Contended"/>), so more events may be waiting.</returns>
 	Task<bool> ScheduleAsync(CancellationToken cancellationToken = default);
 
 	/// <summary>

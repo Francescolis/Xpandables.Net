@@ -452,6 +452,114 @@ public sealed class SchedulerDeliveryTests
 		Assert.Equal(2, outbox.Completions.Count);
 	}
 
+	[Fact] // G1: a key's events run one after another in claim order; other keys run beside them
+	public async Task KeyedEvents_RunOneAfterAnother_InClaimOrder()
+	{
+		IntegrationEventEnvelope[] a = [.. Enumerable.Range(0, 4).Select(_ => TestEnvelopes.Of(new SchedulerTestEvent(), "A"))];
+		IntegrationEventEnvelope b = TestEnvelopes.Of(new SchedulerTestEvent(), "B");
+		var outbox = new FakeOutbox([a[0], b, a[1], a[2], a[3]]);
+		var order = new ConcurrentQueue<Guid>();
+		int inFlight = 0;
+		int overlaps = 0;
+		var receiver = new Receiver(onReceiveAsync: async envelope =>
+		{
+			if (envelope.PartitionKey != "A")
+			{
+				return;
+			}
+
+			if (Interlocked.Increment(ref inFlight) > 1)
+			{
+				Interlocked.Increment(ref overlaps);
+			}
+
+			await Task.Delay(20);
+			order.Enqueue(envelope.EventId);
+			Interlocked.Decrement(ref inFlight);
+		});
+		using Scheduler scheduler = Create(receiver, outbox, o => { o.MaxConcurrentProcessors = 4; o.BatchSize = 10; });
+
+		await scheduler.ScheduleAsync();
+
+		Assert.Equal(0, overlaps);
+		Assert.Equal(a.Select(e => e.EventId), order);
+		Assert.Equal(5, outbox.Completions.Count);
+	}
+
+	[Fact] // G1: a failure holds back its key only: the key's later events are released, the other keys delivered
+	public async Task AFailedEvent_HoldsItsKeyBack_OnlyItsKey()
+	{
+		IntegrationEventEnvelope a1 = TestEnvelopes.Of(new SchedulerTestEvent(), "A");
+		IntegrationEventEnvelope a2 = TestEnvelopes.Of(new SchedulerTestEvent(), "A");
+		IntegrationEventEnvelope b1 = TestEnvelopes.Of(new SchedulerTestEvent(), "B");
+		var outbox = new FakeOutbox([a1, a2, b1]);
+		using Scheduler scheduler = Create(new Receiver(fail: envelope => envelope.EventId == a1.EventId), outbox, o => o.MaxConcurrentProcessors = 2);
+
+		await scheduler.ScheduleAsync();
+
+		Assert.Equal(a1.EventId, Assert.Single(outbox.Failures).EventId);
+		Assert.Equal([a2.EventId], outbox.Released);
+		Assert.Equal(b1.EventId, Assert.Single(outbox.Completions).EventId);
+	}
+
+	[Fact] // G2: a claim cut short by another worker's claim runs again at once
+	public async Task ContendedClaim_RunsAgainAtOnce()
+	{
+		var outbox = new FakeOutbox(eventCount: 1) { Contended = true };
+		using Scheduler scheduler = Create(new Receiver(), outbox, o => o.BatchSize = 10);
+
+		Assert.True(await scheduler.ScheduleAsync());
+		Assert.True(await scheduler.ScheduleAsync());   // nothing left to claim, still contended
+	}
+
+	[Fact] // G2: an empty claim that stays contended runs again three times at most, then waits for the next tick
+	public async Task ContendedEmptyClaims_RunAgainThreeTimes_ThenWaitForTheTick()
+	{
+		var outbox = new FakeOutbox(eventCount: 0) { Contended = true };
+		using Scheduler scheduler = Create(new Receiver(), outbox, o => o.BatchSize = 10);
+
+		Assert.True(await scheduler.ScheduleAsync());
+		Assert.True(await scheduler.ScheduleAsync());
+		Assert.True(await scheduler.ScheduleAsync());
+		Assert.False(await scheduler.ScheduleAsync());   // the claim holding the rows is not spun on
+		Assert.True(await scheduler.ScheduleAsync());    // the next tick claims again at once
+		Assert.Equal(5, outbox.ClaimCallCount);
+	}
+
+	[Fact] // a key's later events do not start once they could outlast the claim's lease: they are released
+	public async Task KeyedEvents_PastTheLeaseMargin_AreReleased()
+	{
+		var clock = new FakeTimeProvider();
+		IntegrationEventEnvelope a1 = TestEnvelopes.Of(new SchedulerTestEvent(), "A");
+		IntegrationEventEnvelope a2 = TestEnvelopes.Of(new SchedulerTestEvent(), "A");
+		var outbox = new FakeOutbox([a1, a2]);
+		var receiver = new Receiver(onReceiveAsync: _ =>
+		{
+			clock.Advance(TimeSpan.FromSeconds(2));
+			return Task.CompletedTask;
+		});
+		using Scheduler scheduler = Create(receiver, outbox,
+			new ChangeableOptionsMonitor(new SchedulerOptions { ClaimLease = TimeSpan.FromSeconds(3), EventProcessingTimeout = 1000 }),
+			clock: clock);
+
+		await scheduler.ScheduleAsync();
+
+		Assert.Equal(a1.EventId, Assert.Single(outbox.Completions).EventId);
+		Assert.Equal([a2.EventId], outbox.Released);
+	}
+
+	[Fact] // the start margin is a span: the longest lease does not overflow it
+	public async Task KeyedEvents_UnderTheLongestLease_AreAllDelivered()
+	{
+		var outbox = new FakeOutbox([TestEnvelopes.Of(new SchedulerTestEvent(), "A"), TestEnvelopes.Of(new SchedulerTestEvent(), "A")]);
+		using Scheduler scheduler = Create(new Receiver(), outbox, o => o.ClaimLease = TimeSpan.MaxValue);
+
+		await scheduler.ScheduleAsync();
+
+		Assert.Equal(2, outbox.Completions.Count);
+		Assert.Empty(outbox.Released);
+	}
+
 	[Fact]
 	public void ClaimLease_MustBePositive() =>
 		Assert.Throws<ArgumentOutOfRangeException>(() => new SchedulerOptions { ClaimLease = TimeSpan.Zero });
@@ -576,6 +684,17 @@ public sealed class SchedulerDeliveryTests
 			}
 		}
 
+		public FakeOutbox(IEnumerable<IntegrationEventEnvelope> envelopes)
+		{
+			_pending = [.. envelopes];
+			foreach (IntegrationEventEnvelope envelope in _pending)
+			{
+				_attempts[envelope.EventId] = 1;
+			}
+		}
+
+		public bool Contended { get; init; }
+
 		public int FailCallCount { get; private set; }
 
 		public int CompleteCallCount { get; private set; }
@@ -605,6 +724,7 @@ public sealed class SchedulerDeliveryTests
 			return Task.FromResult(new OutboxClaim(LastClaimId, claimed)
 			{
 				AttemptCounts = claimed.ToDictionary(@event => @event.EventId, @event => _attempts[@event.EventId]),
+				Contended = Contended,
 			});
 		}
 

@@ -21,7 +21,8 @@
 - aggregates with event handlers, business versioning, snapshots (memento) and an optional state machine, persisted
   atomically with their integration events;
 - a transactional outbox and an idempotent inbox for integration events, with leases, fenced claims, retries and parking;
-- a background scheduler that delivers the outbox in parallel, with a circuit breaker, backoff and a health check;
+- a background scheduler that delivers the outbox in parallel, the events of one partition key in order, with a
+  circuit breaker, backoff and a health check;
 - ADO.NET stores over Xpandables.Data, and SQL DDL scripts for SQL Server, PostgreSQL and SQLite.
 
 Everything is Native AOT compatible: consumers, event names and data records are generated at compile time.
@@ -897,7 +898,7 @@ builder.Services.Configure<SchedulerOptions>(options =>
 | `IsEventSchedulerEnabled` | `true` | When false, runs do nothing |
 | `SchedulerFrequency` | `15000` ms | Polling period (1000–300000); a change restarts the timer |
 | `BatchSize` | `100` | Events claimed per run (1–1000) |
-| `MaxConcurrentProcessors` | processor count | Events published in parallel (1–50) |
+| `MaxConcurrentProcessors` | processor count | Events delivered in parallel (1–50); one partition key's events one after another |
 | `EventProcessingTimeout` | `30000` ms | Bound of one event's publication |
 | `ClaimLease` | `null` | Claim lease; `null` computes one (below); zero or negative throws |
 | `MaxSchedulerRetries` | `5` | Attempts after which an event is parked (1–100) |
@@ -919,11 +920,16 @@ The ranges are `[Range]` annotations: they are checked only when you validate th
   `max(5 min, (ceil(BatchSize / MaxConcurrentProcessors) + 1) × EventProcessingTimeout)`, long enough to publish the
   batch and complete it at the end of the run. A `ClaimLease` set by hand must leave that time too.
   The claim runs in its own scope, released before publishing.
-- **Delivery.** Events are delivered in parallel (`MaxConcurrentProcessors`), each in its own DI scope (the ambient scope
-  of its consumers), to the `IEventBus` when one is registered, else to the `IIntegrationEventReceiver`; each delivery is
-  bounded by `EventProcessingTimeout` even when its consumer or bus ignores the cancellation token. A timeout is a
-  failure, and an event the receiver cannot read (an unknown name, a missing upcaster) fails like any other: it is
-  retried and eventually parked.
+- **Delivery.** Events are delivered in parallel up to `MaxConcurrentProcessors`, one partition key's in order (below),
+  each in its own DI scope (the ambient scope of its consumers), to the `IEventBus` when one is registered, else to the
+  `IIntegrationEventReceiver`; each delivery is bounded by `EventProcessingTimeout` even when its consumer or bus
+  ignores the cancellation token. A timeout is a failure, and an event the receiver cannot read (an unknown name, a
+  missing upcaster) fails like any other: it is retried and eventually parked.
+- **Order.** The events of one partition key run one after another, in their order, in one worker; keys, and events
+  without a key, run in parallel up to `MaxConcurrentProcessors`. An event that fails holds its key back: the key's
+  later events of the run are released (pending again, attempt not counted) and wait for its retry; other keys go on. A
+  key's later events also stop starting once they could outlast the claim's lease (after lease − 2 ×
+  `EventProcessingTimeout`): they are released for the next run.
 - **Completion.** The events a run published are completed in one call after the run, in their own scope, even if
   shutdown starts meanwhile. A process that stops between publishing and completing leaves them claimed: when the lease
   expires they are published again, and a consumer registered with `AddXIntegrationEventConsumer` receives each of them as a
@@ -951,8 +957,11 @@ once the failed events' retries are due). A run that throws also counts. Retries
 - **Wake-up.** `IEventSchedulerTrigger.Signal()` (called by the aggregate store once an append's outbox rows are
   committed) wakes the loop at once, also during a backoff; signals raised before the loop observes them collapse into
   one. The periodic poll still runs, so a missed signal only delays delivery.
-- **Backlog.** `IScheduler.ScheduleAsync` returns `true` when the run claimed a full batch: more events may be waiting,
-  and the host runs again at once instead of waiting for a signal or the next tick (a backoff still applies first).
+- **Backlog.** `IScheduler.ScheduleAsync` returns `true` when the run claimed a full batch, or when another worker's
+  claim cut its claim short (`OutboxClaim.Contended`): more events may be waiting,
+  and the host runs again at once instead of waiting for a signal or the next tick (a backoff still applies first). A
+  claim that finds nothing while it stays contended runs again at once three times in a row at most, then waits for the
+  next tick.
 - **Scheduled events.** `IScheduler.NextDueOn` is the time the last run read, after publishing, for the next
   [scheduled event](#scheduled-events); when it comes before the next tick, the host runs at that time (a signal still
   wakes it sooner). A failing read is logged and leaves the events to the next tick.
