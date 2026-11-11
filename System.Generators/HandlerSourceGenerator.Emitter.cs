@@ -67,6 +67,15 @@ public sealed partial class HandlerSourceGenerator
 		DiagnosticSeverity.Error,
 		isEnabledByDefault: true);
 
+	private static readonly DiagnosticDescriptor IdempotentWithoutUnitOfWork = new(
+		"XHG007",
+		"Idempotent request without a unit of work",
+		"'{0}' implements IIdempotentRequest but not IRequiresDataUnitOfWork: its response must be stored in the "
+			+ "transaction of the handler's writes",
+		"Usage",
+		DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
+
 	private static readonly DiagnosticDescriptor NoLocalHandler = new(
 		"XHG003",
 		"Request has no handler in this assembly",
@@ -128,9 +137,10 @@ public sealed partial class HandlerSourceGenerator
 				// report it: the assembly that handles it does, at the handler, even when it is declared elsewhere.
 				LocationInfo? declared =
 					request.Declaration ?? (request.Request.IsValueType ? handler?.Location : null);
+				string[] unserved = [.. Unserved(request)];
 				if (declared is not null)
 				{
-					foreach (string marker in Unserved(request))
+					foreach (string marker in unserved)
 					{
 						context.ReportDiagnostic(Diagnostic.Create(
 							UnservedMarker,
@@ -141,6 +151,17 @@ public sealed partial class HandlerSourceGenerator
 								? "value-type"
 								: request.Shape == RequestShape.Paged ? "paged" : "stream"));
 					}
+				}
+
+				// The behavior stores the response in the transaction of the handler's writes: without a unit of work
+				// it is not applied. A request the behavior cannot serve at all is already XHG004.
+				if (request.Declaration is { } loose
+					&& request.IsIdempotent
+					&& !request.IsTransactional
+					&& !unserved.Contains("IIdempotentRequest"))
+				{
+					context.ReportDiagnostic(
+						Diagnostic.Create(IdempotentWithoutUnitOfWork, loose.ToLocation(), display));
 				}
 
 				// An application that handles a marked request without Xpandables.AspNetCore.Net would run it
@@ -375,8 +396,8 @@ public sealed partial class HandlerSourceGenerator
 			}
 
 			// The AspNetCore.Net behaviors take requests of a reference type (their constraints): validation for every
-			// shape, unit of work for the void and response requests (a transaction cannot span a lazily enumerated
-			// stream: XHG004).
+			// shape, unit of work and idempotency for the void and response requests (a transaction cannot span a
+			// lazily enumerated stream: XHG004).
 			RequestModel[] marked = [.. aspNetCoreRequests];
 
 			WriteBuiltIn(
@@ -399,7 +420,42 @@ public sealed partial class HandlerSourceGenerator
 				static request => request.IsTransactional && !request.Request.IsValueType && request.Shape is RequestShape.Void or RequestShape.Response,
 				static _ => "AddXDataUnitOfWorkBehavior",
 				AspNetCoreExtensions);
+
+			WriteBuiltIn(
+				source,
+				"Idempotency",
+				marked,
+				static request => ServesIdempotency(request) && request.IsTransactional,
+				static _ => "AddXIdempotencyBehavior",
+				AspNetCoreExtensions);
+
+			RequestModel[] keyed = [.. marked.Where(static request =>
+				ServesIdempotency(request) && request.IsTransactional && request.IdempotencyKeySetter is not null)];
+			if (keyed.Length > 0)
+			{
+				source.Line();
+				source.Line("// Idempotency-Key header: how the endpoint filter sets each settable key");
+
+				foreach (RequestModel request in keyed)
+				{
+					string setKey = request.IdempotencyKeySetter == "with"
+						? "static (request, key) => request with { IdempotencyKey = key }"
+						: "static (request, key) => { request.IdempotencyKey = key; return request; }";
+					source.Line(
+						$"{AspNetCoreExtensions}.AddXIdempotencyKey<{request.Request.Name}>(services, {setKey});");
+				}
+			}
 		}
+
+		/// <summary>
+		/// Whether the idempotency behavior applies to the shape of <paramref name="request"/>: a reference type (its
+		/// constraint) without a response or with one (a stream has no transaction to store its response in: XHG004).
+		/// It is closed only with a unit of work (XHG007).
+		/// </summary>
+		private static bool ServesIdempotency(RequestModel request) =>
+			request.IsIdempotent
+			&& !request.Request.IsValueType
+			&& request.Shape is RequestShape.Void or RequestShape.Response;
 
 		/// <summary>
 		/// The markers of <paramref name="request"/> whose behaviors are in Xpandables.AspNetCore.Net and apply to its
@@ -418,6 +474,12 @@ public sealed partial class HandlerSourceGenerator
 			{
 				yield return "IRequiresDataUnitOfWork";
 			}
+
+			// Without a unit of work the reference would not apply it either: that is XHG007.
+			if (ServesIdempotency(request) && request.IsTransactional)
+			{
+				yield return "IIdempotentRequest";
+			}
 		}
 
 		/// <summary>The markers of <paramref name="request"/> that no built-in behavior serves.</summary>
@@ -432,6 +494,11 @@ public sealed partial class HandlerSourceGenerator
 			if (request.IsValidated && request.Request.IsValueType)
 			{
 				yield return "IRequiresValidation";
+			}
+
+			if (request.IsIdempotent && !ServesIdempotency(request))
+			{
+				yield return "IIdempotentRequest";
 			}
 		}
 

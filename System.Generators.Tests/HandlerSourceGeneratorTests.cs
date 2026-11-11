@@ -420,6 +420,12 @@ public sealed class HandlerSourceGeneratorTests
 					where TRequest : class, System.Handlers.IRequest, System.Data.IRequiresDataUnitOfWork => services;
 				public static IServiceCollection AddXDataUnitOfWorkBehavior<TRequest, TResponse>(this IServiceCollection services)
 					where TRequest : class, System.Handlers.IRequest<TResponse>, System.Data.IRequiresDataUnitOfWork => services;
+				public static IServiceCollection AddXIdempotencyBehavior<TRequest>(this IServiceCollection services)
+					where TRequest : class, System.Handlers.IRequest, System.Handlers.IIdempotentRequest, System.Data.IRequiresDataUnitOfWork => services;
+				public static IServiceCollection AddXIdempotencyBehavior<TRequest, TResponse>(this IServiceCollection services)
+					where TRequest : class, System.Handlers.IRequest<TResponse>, System.Handlers.IIdempotentRequest, System.Data.IRequiresDataUnitOfWork => services;
+				public static IServiceCollection AddXIdempotencyKey<TRequest>(this IServiceCollection services, System.Func<TRequest, string, TRequest> setKey)
+					where TRequest : class, System.Handlers.IIdempotentRequest => services;
 			}
 		}
 
@@ -848,6 +854,171 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.DoesNotContain("AppLib.Hidden", host.Output);
 		Assert.DoesNotContain("AppLib.Plain", host.Output);
 		Assert.DoesNotContain("AddXExceptionBehavior<global::AppLib", host.Output);
+	}
+
+	private const string IdempotencyBehavior =
+		"AspNetCoreBehaviorServiceCollectionExtensions.AddXIdempotencyBehavior<global::";
+	private const string KeyWith = "(services, static (request, key) => request with { IdempotencyKey = key });";
+	private const string KeySet =
+		"(services, static (request, key) => { request.IdempotencyKey = key; return request; });";
+
+	[Fact] // A5: an idempotent command gets its behavior and, with a settable key, the header setter
+	public void IdempotentRequests_GetTheBehaviorAndTheKeySetter()
+	{
+		const string source = Usings + AspNetCoreBehaviorStubs + """
+			namespace Pay
+			{
+				public sealed record Charge(int Amount) : IRequest<int>, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork
+				{
+					public string IdempotencyKey { get; init; } = "";
+				}
+
+				public sealed class Refund : IRequest, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork
+				{
+					public string IdempotencyKey { get; set; } = "";
+				}
+
+				public sealed record Fixed : IRequest, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork
+				{
+					public string IdempotencyKey => "fixed";
+				}
+
+				public sealed class Guarded : IRequest, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork
+				{
+					public string IdempotencyKey { get; private set; } = "";
+				}
+
+				public sealed class ChargeHandler : IRequestHandler<Charge, int> { public ValueTask<int> HandleAsync(Charge request, CancellationToken cancellationToken = default) => new(1); }
+				public sealed class RefundHandler : IRequestHandler<Refund> { public ValueTask HandleAsync(Refund request, CancellationToken cancellationToken = default) => default; }
+				public sealed class FixedHandler : IRequestHandler<Fixed> { public ValueTask HandleAsync(Fixed request, CancellationToken cancellationToken = default) => default; }
+				public sealed class GuardedHandler : IRequestHandler<Guarded> { public ValueTask HandleAsync(Guarded request, CancellationToken cancellationToken = default) => default; }
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Pay", DataReference());
+
+		Assert.Empty(run.Errors);
+		Assert.Contains(IdempotencyBehavior + "Pay.Charge, int>(services)", run.Output);
+		Assert.Contains(IdempotencyBehavior + "Pay.Refund>(services)", run.Output);
+		Assert.Contains(IdempotencyBehavior + "Pay.Fixed>(services)", run.Output);
+		Assert.Contains("AddXIdempotencyKey<global::Pay.Charge>" + KeyWith, run.Output);
+		Assert.Contains("AddXIdempotencyKey<global::Pay.Refund>" + KeySet, run.Output);
+		Assert.DoesNotContain("AddXIdempotencyKey<global::Pay.Fixed>", run.Output);
+		// A setter generated code cannot reach is no setter.
+		Assert.Contains(IdempotencyBehavior + "Pay.Guarded>(services)", run.Output);
+		Assert.DoesNotContain("AddXIdempotencyKey<global::Pay.Guarded>", run.Output);
+	}
+
+	[Fact] // A5: the guarantee needs the transaction
+	public void IdempotentRequestWithoutUnitOfWork_ReportsXHG007()
+	{
+		const string source = Usings + AspNetCoreBehaviorStubs + """
+			namespace Loose
+			{
+				public sealed record Charge : IRequest<int>, IIdempotentRequest { public string IdempotencyKey { get; init; } = ""; }
+				public sealed class ChargeHandler : IRequestHandler<Charge, int> { public ValueTask<int> HandleAsync(Charge request, CancellationToken cancellationToken = default) => new(1); }
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Loose", DataReference());
+
+		Diagnostic loose = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG007");
+		Assert.Equal(DiagnosticSeverity.Error, loose.Severity);
+		Assert.Contains("Loose.Charge", loose.GetMessage(), StringComparison.Ordinal);
+		Assert.DoesNotContain("AddXIdempotencyBehavior", run.Output);
+	}
+
+	[Fact] // A5: a stream has no transaction to store its response in
+	public void IdempotentStream_ReportsXHG004()
+	{
+		const string source = Usings + AspNetCoreBehaviorStubs + """
+			namespace Streamed
+			{
+				public sealed record Numbers : IStreamRequest<int>, IIdempotentRequest { public string IdempotencyKey => "k"; }
+				public sealed class NumbersHandler : IStreamRequestHandler<Numbers, int>
+				{
+					public async IAsyncEnumerable<int> HandleAsync(Numbers request, [EnumeratorCancellation] CancellationToken cancellationToken = default) { await Task.Yield(); yield return 1; }
+				}
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Streamed", DataReference());
+
+		Diagnostic unserved = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG004");
+		Assert.Contains("IIdempotentRequest", unserved.GetMessage(), StringComparison.Ordinal);
+		Assert.DoesNotContain(run.Diagnostics, diagnostic => diagnostic.Id == "XHG007");
+	}
+
+	[Fact] // A5: the behavior takes a reference type; a value-type request is reported at its handler
+	public void IdempotentValueType_ReportsXHG004()
+	{
+		const string source = Usings + AspNetCoreBehaviorStubs + """
+			namespace Valued
+			{
+				public readonly record struct Tick : IRequest<int>, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork { public string IdempotencyKey => "k"; }
+				public sealed class TickHandler : IRequestHandler<Tick, int> { public ValueTask<int> HandleAsync(Tick request, CancellationToken cancellationToken = default) => new(1); }
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Valued", DataReference());
+
+		Assert.Contains(run.Diagnostics, diagnostic => diagnostic.Id == "XHG004"
+			&& diagnostic.GetMessage().Contains("IIdempotentRequest", StringComparison.Ordinal));
+		Assert.DoesNotContain("AddXIdempotency", run.Output);
+	}
+
+	[Fact] // A1: the idempotency behavior lives in Xpandables.AspNetCore.Net too
+	public void IdempotentRequest_WithoutAspNetCoreNet_ReportsXHG005()
+	{
+		const string source = Usings + """
+			namespace NoWebPay
+			{
+				public static class Program { public static void Main() { } }
+				public sealed record Charge : IRequest<int>, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork { public string IdempotencyKey { get; init; } = ""; }
+				public sealed class ChargeHandler : IRequestHandler<Charge, int> { public ValueTask<int> HandleAsync(Charge request, CancellationToken cancellationToken = default) => new(1); }
+			}
+			""";
+
+		GeneratorRun run = RunApplication(source, "NoWebPay", DataReference());
+
+		Assert.Contains(run.Diagnostics, diagnostic => diagnostic.Id == "XHG005"
+			&& diagnostic.GetMessage().Contains("IIdempotentRequest", StringComparison.Ordinal));
+	}
+
+	[Fact] // A1, A5: a host with Xpandables.AspNetCore.Net closes the idempotency of library requests
+	public void Host_ClosesTheIdempotencyBehavior_OfAReferencedLibrary()
+	{
+		const string library = Usings + """
+			namespace PayLib
+			{
+				public sealed record Charge(int Amount) : IRequest<int>, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork
+				{
+					public string IdempotencyKey { get; init; } = "";
+				}
+
+				public sealed record Locked : IRequest, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork
+				{
+					public string IdempotencyKey { get; internal init; } = "";
+				}
+
+				public sealed class ChargeHandler : IRequestHandler<Charge, int> { public ValueTask<int> HandleAsync(Charge request, CancellationToken cancellationToken = default) => new(1); }
+				public sealed class LockedHandler : IRequestHandler<Locked> { public ValueTask HandleAsync(Locked request, CancellationToken cancellationToken = default) => default; }
+			}
+			""";
+
+		GeneratorRun lib = Run(library, "PayLib", DataReference());
+		Assert.Empty(lib.Errors);
+		Assert.DoesNotContain("AddXIdempotencyBehavior", lib.Output);
+
+		GeneratorRun host = Run(
+			Usings + AspNetCoreRegistrationStubs, "PayHost", DataReference(), ValidationsReference(), lib.Reference);
+
+		Assert.Empty(host.Errors);
+		Assert.Contains(IdempotencyBehavior + "PayLib.Charge, int>(services)", host.Output);
+		Assert.Contains("AddXIdempotencyKey<global::PayLib.Charge>" + KeyWith, host.Output);
+		// The library's internal init accessor is out of the host's reach.
+		Assert.Contains(IdempotencyBehavior + "PayLib.Locked>(services)", host.Output);
+		Assert.DoesNotContain("AddXIdempotencyKey<global::PayLib.Locked>", host.Output);
 	}
 
 	[Fact] // a library bound only through an extern alias cannot be named with global:: by the generated code

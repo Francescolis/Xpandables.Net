@@ -416,10 +416,10 @@ builder.Services
     .AddXWebHostHandlers();    // the web host
 ```
 
-The validation and unit-of-work behaviors are closed by the generated registration of the assembly that references this
-package: for its own marked requests and for those of the class libraries it references that do not reference it. An
-application that handles a marked request without this package is error `XHG005`. The closed registrations
-(`TryAddEnumerable`, scoped) can also be called directly:
+The validation, unit-of-work and idempotency behaviors, and the `Idempotency-Key` setters, are closed by the generated
+registration of the assembly that references this package: for its own marked requests and for those of the class
+libraries it references that do not reference it. An application that handles a marked request without this package
+is error `XHG005`. The closed registrations (`TryAddEnumerable`, scoped) can also be called directly:
 
 | Method | Request shape |
 |--------|---------------|
@@ -483,10 +483,10 @@ application that handles a marked request without this package is error `XHG005`
   ```
 
   `WithXIdempotencySupport()` reads the header into the request through the setter the generated
-  `AddX{Assembly}Handlers()` registers for each `IIdempotentRequest` whose `IdempotencyKey` is settable (`init` on a
-  record, `set` otherwise). For such a request a missing header, two values, or a value that is not 1 to 200 visible
-  ASCII characters is 400 problem details and the endpoint does not run. A request whose key is get-only computes it
-  itself and needs no header.
+  `AddX{Assembly}Handlers()` registers for each `IIdempotentRequest` whose `IdempotencyKey` it can set (an accessible
+  `init` on a record, or `set`). For such a request a missing header, two values, or a value that is not 1 to 200
+  visible ASCII characters is 400 problem details and the endpoint does not run. A request whose key is get-only
+  computes it itself and needs no header.
 - **Authorization** (Xpandables.Handlers):
   - `AddXHttpContextPrincipalAccessor()` registers `HttpContextPrincipalAccessor` (singleton, TryAdd, with
     `AddHttpContextAccessor()`): the request's `HttpContext.User`. Outside an HTTP request — a background service
@@ -552,8 +552,9 @@ first read of `Lazy<T>.Value`, which must happen while the resolving scope is al
 |----|----------|--------------|
 | `XSR001` | Warning | an `IAddService` / `IUseService` the generated code cannot instantiate (nested in a generic type, `[Obsolete]`, no accessible parameterless constructor, required members without `[SetsRequiredMembers]`) |
 | `XSR002` | Warning | an `IMinimalEndpointRoute` that cannot be registered (private or file-local, nested in a generic type, a struct, `[Obsolete]`, no public constructor) |
-| `XHG004` | Error | a request marker no built-in behavior applies to that request shape (`IRequiresDataUnitOfWork` on a stream or paged request, or either marker on a value type) |
-| `XHG005` | Error | an application handling a request carrying `IRequiresValidation` or `IRequiresDataUnitOfWork` without this package |
+| `XHG004` | Error | a request marker no built-in behavior applies to that request shape (`IRequiresDataUnitOfWork` or `IIdempotentRequest` on a stream, paged or value-type request, or `IRequiresValidation` on a value type) |
+| `XHG005` | Error | an application handling a request carrying `IRequiresValidation`, `IRequiresDataUnitOfWork` or `IIdempotentRequest` without this package |
+| `XHG007` | Error | a request implementing `IIdempotentRequest` without `IRequiresDataUnitOfWork`: its response must be stored in the handler's transaction |
 
 ---
 

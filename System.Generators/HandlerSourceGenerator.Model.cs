@@ -62,6 +62,11 @@ public sealed partial class HandlerSourceGenerator
 	/// <param name="IsCacheable">Whether the request implements <c>ICacheableRequest</c>.</param>
 	/// <param name="IsValidated">Whether the request implements <c>System.ComponentModel.DataAnnotations.IRequiresValidation</c>.</param>
 	/// <param name="IsTransactional">Whether the request implements <c>System.Data.IRequiresDataUnitOfWork</c>.</param>
+	/// <param name="IsIdempotent">Whether the request implements <c>System.Handlers.IIdempotentRequest</c>.</param>
+	/// <param name="IdempotencyKeySetter">
+	/// How generated code sets the key read from the <c>Idempotency-Key</c> header: "set", "with" (an init-only key
+	/// of a record), or null when it cannot.
+	/// </param>
 	/// <param name="Declaration">Where the request is declared, when it is declared in this assembly.</param>
 	private sealed record RequestModel(
 		RequestShape Shape,
@@ -71,6 +76,8 @@ public sealed partial class HandlerSourceGenerator
 		bool IsCacheable,
 		bool IsValidated,
 		bool IsTransactional,
+		bool IsIdempotent,
+		string? IdempotencyKeySetter,
 		LocationInfo? Declaration)
 	{
 		public string Key => $"{Request.Name}|{Shape}|{Response?.Name}";

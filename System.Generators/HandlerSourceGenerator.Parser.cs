@@ -251,8 +251,15 @@ public sealed partial class HandlerSourceGenerator
 		}
 
 		private static RequestModel CreateRequest(
-			ITypeSymbol requestType, RequestShape shape, ITypeSymbol? responseType, LocationInfo? declaration, Compilation compilation) =>
-			new(
+			ITypeSymbol requestType,
+			RequestShape shape,
+			ITypeSymbol? responseType,
+			LocationInfo? declaration,
+			Compilation compilation)
+		{
+			bool idempotent = Implements(requestType, IdempotentRequest);
+
+			return new(
 				shape,
 				Argument(requestType, compilation),
 				shape == RequestShape.Void || responseType is null ? null : Argument(responseType, compilation),
@@ -260,10 +267,42 @@ public sealed partial class HandlerSourceGenerator
 				Implements(requestType, "System.Handlers.ICacheableRequest"),
 				Implements(requestType, RequiresValidation),
 				Implements(requestType, RequiresDataUnitOfWork),
+				idempotent,
+				idempotent ? KeySetter(requestType, compilation) : null,
 				declaration);
+		}
 
 		private const string RequiresValidation = "System.ComponentModel.DataAnnotations.IRequiresValidation";
 		private const string RequiresDataUnitOfWork = "System.Data.IRequiresDataUnitOfWork";
+		private const string IdempotentRequest = "System.Handlers.IIdempotentRequest";
+
+		/// <summary>
+		/// How generated code returns the request with a key: "set" for a settable <c>IdempotencyKey</c>, "with" for an
+		/// init-only one on a record, null otherwise (a get-only key, or an accessor generated code cannot reach).
+		/// </summary>
+		private static string? KeySetter(ITypeSymbol type, Compilation compilation)
+		{
+			for (ITypeSymbol? current = type; current is not null; current = current.BaseType)
+			{
+				foreach (ISymbol member in current.GetMembers("IdempotencyKey"))
+				{
+					if (member is not IPropertySymbol { IsStatic: false } property)
+					{
+						continue;
+					}
+
+					if (property.SetMethod is not { } setter
+						|| !compilation.IsSymbolAccessibleWithin(setter, compilation.Assembly))
+					{
+						return null;
+					}
+
+					return !setter.IsInitOnly ? "set" : type.IsRecord ? "with" : null;
+				}
+			}
+
+			return null;
+		}
 
 		/// <summary>Whether <paramref name="type"/> implements the interface <paramref name="metadataName"/>.</summary>
 		private static bool Implements(ITypeSymbol type, string metadataName) =>
