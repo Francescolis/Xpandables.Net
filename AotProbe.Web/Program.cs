@@ -146,8 +146,9 @@ using (HttpResponseMessage unkeyed = await http
 PaymentLog paymentLog = app.Services.GetRequiredService<PaymentLog>();
 Check(paymentLog.Payments == 1, $"payments {paymentLog.Payments} (the replay and the unkeyed request run no handler)");
 Check(
-	log.Commits == 4,
-	$"commits {log.Commits} (the first payment commits its idempotency transaction and its unit of work)");
+	log.Commits == 5,
+	$"commits {log.Commits} (the first payment commits its idempotency transaction and its unit of work; the replay "
+	+ "commits its read)");
 
 // A paged stream (Xpandables.AspNetCore.AsyncPaged), serialized with the source-generated metadata.
 using (HttpResponseMessage paged = await http.GetAsync(new Uri("/paged-orders", UriKind.Relative)).ConfigureAwait(false))
