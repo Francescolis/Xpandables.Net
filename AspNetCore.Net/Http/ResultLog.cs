@@ -17,6 +17,7 @@
 using System.Net;
 using System.Results;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Http;
@@ -27,10 +28,14 @@ namespace Microsoft.AspNetCore.Http;
 /// <remarks>Shared by <see cref="ResultMiddleware"/>, <see cref="ResultEndpointFilter"/> and the MVC result filter
 /// (Xpandables.AspNetCore.Mvc). All messages use the <c>"ResultMiddleware"</c> category name. A client failure (4xx) is
 /// information, logged without the values of its errors (they carry what the client sent); a server failure (5xx) is an
-/// error, logged with its exception.</remarks>
+/// error, logged with its exception. Both are logged in a scope carrying the request's <c>CorrelationId</c> when it has
+/// one.</remarks>
 internal static partial class ResultLog
 {
 	internal const string CategoryName = "ResultMiddleware";
+
+	private static readonly Func<ILogger, string, IDisposable?> CorrelationScope =
+		LoggerMessage.DefineScope<string>("CorrelationId:{CorrelationId}");
 
 	/// <summary>Logs the failure <paramref name="result"/> answered to the request: a 4xx at Information with its status and
 	/// error keys (an empty key list when the failure carries no errors), a 5xx at Error with
@@ -43,11 +48,13 @@ internal static partial class ResultLog
 		{
 			if (logger.IsEnabled(LogLevel.Error))
 			{
+				using IDisposable? scope = BeginFailureScope(logger, context);
 				LogServerFailure(logger, context.Request.Method, context.Request.Path, result.StatusCode, exception);
 			}
 		}
 		else if (status >= 400 && logger.IsEnabled(LogLevel.Information))
 		{
+			using IDisposable? scope = BeginFailureScope(logger, context);
 			LogClientFailure(
 				logger,
 				context.Request.Method,
@@ -56,6 +63,12 @@ internal static partial class ResultLog
 				result.HasErrors ? string.Join(", ", result.Errors.Select(static entry => entry.Key)) : string.Empty);
 		}
 	}
+
+	// The log scope of a failure: the request's correlation id, when it has one.
+	private static IDisposable? BeginFailureScope(ILogger logger, HttpContext context) =>
+		context.RequestServices?.GetService<ICorrelationContextAccessor>()?.Current.CorrelationId is { } correlationId
+			? CorrelationScope(logger, correlationId)
+			: null;
 
 	[LoggerMessage(
 		EventId = 1,
