@@ -381,4 +381,45 @@ public sealed class EventsTelemetryTests : IDisposable
 
 		Assert.Equal(1, meters.Sum("xpandables.events.inbox.suspended"));
 	}
+
+	[Fact]
+	public async Task Subscription_APollThatDelivers_IsOneSpanNamedAfterTheSubscription()
+	{
+		using var spans = new Spans();
+		await using ServiceProvider provider = _database.CreateProvider();
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IEventStore store = scope.ServiceProvider.GetRequiredService<IEventStore>();
+		Guid streamId = Guid.CreateVersion7();
+		await store.AppendToStreamAsync(new AppendRequest
+		{
+			StreamId = streamId,
+			Events = [new SqliteDeposited { StreamId = streamId, Amount = 1m }],
+			ExpectedVersion = -1,
+		});
+		var delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		string name = $"traced-{streamId:N}";
+
+		await using (store.SubscribeToAllStreams(new SubscribeToAllStreamsRequest
+		{
+			Name = name,
+			StartFrom = SubscriptionStartFrom.Beginning,
+			PollingInterval = TimeSpan.FromMilliseconds(20),
+			OnEvent = (envelope, _) =>
+			{
+				if (envelope.Event.StreamId == streamId)
+				{
+					delivered.TrySetResult();
+				}
+
+				return ValueTask.CompletedTask;
+			},
+		}))
+		{
+			await delivered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+		}
+
+		Activity poll = Assert.Single(spans.Named($"subscription {name} poll"));
+		Assert.Equal(name, poll.GetTagItem("xpandables.subscription.name"));
+		Assert.True((int)poll.GetTagItem("xpandables.event.count")! >= 1);
+	}
 }

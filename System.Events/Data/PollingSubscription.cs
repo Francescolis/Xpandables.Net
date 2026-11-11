@@ -99,7 +99,12 @@ internal sealed partial class PollingSubscription<TEntity> : IAsyncDisposable
 						return;
 					}
 
-					await _onEvent(_converter.ConvertDataToEvent(entity)).ConfigureAwait(false);
+					// Delivered under the event's correlation, the event as the cause.
+					using (EventScopes.Correlation(entity.CorrelationId, entity.KeyId))
+					{
+						await _onEvent(_converter.ConvertDataToEvent(entity)).ConfigureAwait(false);
+					}
+
 					last = _position(entity);
 				}
 

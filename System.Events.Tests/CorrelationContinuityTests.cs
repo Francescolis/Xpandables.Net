@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
 using System.Events.Tests.Support;
 
@@ -74,5 +75,39 @@ public sealed class CorrelationContinuityTests : IDisposable
 		CorrelationContext context = Assert.Single(provider.GetRequiredService<ShippedProbe.Seen>().Calls).Context;
 		Assert.Null(context.CorrelationId);
 		Assert.Equal(shipped.EventId.ToString(), context.CausationId);
+	}
+
+	[Fact]
+	public async Task Subscription_TheCallbackRunsUnderTheEventsCorrelation()
+	{
+		await using ServiceProvider provider = _database.CreateProvider();
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IEventStore store = scope.ServiceProvider.GetRequiredService<IEventStore>();
+		ICorrelationContextAccessor accessor = provider.GetRequiredService<ICorrelationContextAccessor>();
+		Guid streamId = Guid.CreateVersion7();
+		var deposited = new SqliteDeposited { StreamId = streamId, Amount = 1m, CorrelationId = "corr-sub" };
+		await store.AppendToStreamAsync(new AppendRequest { StreamId = streamId, Events = [deposited], ExpectedVersion = -1 });
+		var seen = new TaskCompletionSource<CorrelationContext>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		await using (store.SubscribeToAllStreams(new SubscribeToAllStreamsRequest
+		{
+			Name = $"correlation-{streamId:N}",
+			StartFrom = SubscriptionStartFrom.Beginning,
+			PollingInterval = TimeSpan.FromMilliseconds(20),
+			OnEvent = (envelope, _) =>
+			{
+				if (envelope.Event.EventId == deposited.EventId)
+				{
+					seen.TrySetResult(accessor.Current);
+				}
+
+				return ValueTask.CompletedTask;
+			},
+		}))
+		{
+			CorrelationContext context = await seen.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.Equal("corr-sub", context.CorrelationId);
+			Assert.Equal(deposited.EventId.ToString(), context.CausationId);
+		}
 	}
 }
