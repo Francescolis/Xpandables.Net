@@ -756,6 +756,12 @@ internal static class Program
 			Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
 			ActivityStopped = activity =>
 			{
+				// Commits and rollbacks have spans of their own, without a duration point.
+				if (activity.GetTagItem("db.operation.name") is "COMMIT" or "ROLLBACK")
+				{
+					return;
+				}
+
 				Interlocked.Increment(ref activities);
 				systemName = activity.GetTagItem("db.system.name") as string;
 				operationName = activity.GetTagItem("db.operation.name") as string;
@@ -981,7 +987,7 @@ internal static class Program
 
 		// One span and one duration point per command, tagged with the OpenTelemetry database attributes.
 		Require(activities > 0 && activities == measurements, $"Xpandables.Data telemetry ({activities} activities, {measurements} measurements)");
-		Require(systemName == "sqlite" && !string.IsNullOrEmpty(operationName), $"Xpandables.Data tags ({systemName}, {operationName})");
+		Require(systemName == "sqlite" && operationName is "SELECT" or "INSERT" or "UPDATE" or "DELETE" or "MERGE" or "EXECUTE", $"Xpandables.Data tags ({systemName}, {operationName})");
 	}
 
 	private static void Require(bool condition, string what)

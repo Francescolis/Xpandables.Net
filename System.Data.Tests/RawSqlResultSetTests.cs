@@ -22,6 +22,7 @@ using Microsoft.Data.Sqlite;
 namespace System.Data.Tests;
 
 /// <summary>A raw query reads one result set: a second one, or an output parameter, fails instead of being lost.</summary>
+[Collection(nameof(DataTelemetryTests))]
 public sealed class RawSqlResultSetTests
 {
 	[DataRecord]
@@ -246,7 +247,7 @@ public sealed class RawSqlResultSetTests
 
 		_ = await fixture.Repository.ExecuteAsync(DataCommand.Text("SELECT 1"));
 
-		Diagnostics.Activity span = Assert.Single(stopped, a => a.OperationName == $"NonQuery {nameof(Number)}");
+		Diagnostics.Activity span = Assert.Single(stopped, a => a.OperationName == $"SELECT {nameof(Number)}");
 		Assert.Null(span.GetTagItem("db.stored_procedure.name"));
 	}
 

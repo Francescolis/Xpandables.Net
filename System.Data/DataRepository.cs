@@ -57,6 +57,16 @@ public class DataRepository<TData>(
 {
 	private static readonly string _entityTypeName = typeof(TData).Name;
 
+	private static readonly string? _collectionName = DataTelemetry.CollectionOf(typeof(TData));
+
+	/// <summary>The context of a command of this repository: its entity, and the table observers report.</summary>
+	private static DataCommandContext Context(
+		string commandText,
+		IReadOnlyList<SqlParameter> parameters,
+		DataCommandOperationType operationType,
+		CommandType commandType = CommandType.Text) =>
+		new(commandText, parameters, operationType, _entityTypeName, commandType, _collectionName);
+
 	/// <summary>
 	/// Gets the current data connection scope used for database operations.
 	/// </summary>
@@ -268,7 +278,7 @@ public class DataRepository<TData>(
 			Sql = query is IBoundDataQuery<TQueryData, TResult> bound
 				? bound.BuildSelect(owner._sqlBuilder)
 				: owner._sqlBuilder.BuildSelect(query);
-			Context = new DataCommandContext(Sql.Sql, Sql.Parameters, DataCommandOperationType.Reader, typeof(TQueryData).Name);
+			Context = new DataCommandContext(Sql.Sql, Sql.Parameters, DataCommandOperationType.Reader, typeof(TQueryData).Name, CollectionName: DataTelemetry.CollectionOf(typeof(TQueryData)));
 		}
 
 		public override SqlQueryResult Sql { get; }
@@ -317,7 +327,7 @@ public class DataRepository<TData>(
 	{
 		ThrowIfLockedOutsideATransaction(query.IsForUpdateSkipLocked);
 		return (ConnectionScope.CreateCommand(queryResult),
-			new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Reader, _entityTypeName),
+			Context(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Reader),
 			reader => _sqlMapper.CreateRowMapper(query, reader, queryResult.ProjectionLayout));
 	}
 
@@ -501,7 +511,7 @@ public class DataRepository<TData>(
 			using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(outer, ct);
 			CancellationToken token = linked.Token;
 
-			var selectContext = new DataCommandContext(selectResult.Sql, selectResult.Parameters, DataCommandOperationType.Reader, _entityTypeName);
+			var selectContext = Context(selectResult.Sql, selectResult.Parameters, DataCommandOperationType.Reader);
 
 			// This enumeration's settlement: a later enumeration replaces the shared one, never this one's.
 			var settledHere = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -727,7 +737,7 @@ public class DataRepository<TData>(
 		ArgumentNullException.ThrowIfNull(query);
 
 		SqlQueryResult queryResult = BuildCount(query);
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Scalar, _entityTypeName);
+		var context = Context(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Scalar);
 
 		EnterOperation();
 		try
@@ -756,7 +766,7 @@ public class DataRepository<TData>(
 		SqlQueryResult queryResult = query is IBoundDataQuery<TData, TResult> bound
 			? bound.BuildExists(_sqlBuilder)
 			: _sqlBuilder.BuildExists(query);
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Scalar, _entityTypeName);
+		var context = Context(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Scalar);
 
 		EnterOperation();
 		try
@@ -1014,7 +1024,7 @@ public class DataRepository<TData>(
 			return 1;
 		}
 
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
+		var context = Context(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery);
 
 		EnterOperation();
 		try
@@ -1146,7 +1156,7 @@ public class DataRepository<TData>(
 
 	private async Task<int> ExecuteNonQueryAsync(SqlQueryResult queryResult, CancellationToken cancellationToken)
 	{
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
+		var context = Context(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery);
 
 		EnterOperation();
 		try
@@ -1194,11 +1204,10 @@ public class DataRepository<TData>(
 		// A builder that does not report generated columns: Oracle returns the key through an output parameter; the other
 		// dialects select it.
 		bool outputParameter = queryResult.Parameters.Any(parameter => parameter.Direction is not ParameterDirection.Input);
-		var context = new DataCommandContext(
+		var context = Context(
 			queryResult.Sql,
 			queryResult.Parameters,
-			outputParameter ? DataCommandOperationType.NonQuery : DataCommandOperationType.Scalar,
-			_entityTypeName);
+			outputParameter ? DataCommandOperationType.NonQuery : DataCommandOperationType.Scalar);
 
 		EnterOperation();
 		try
@@ -1270,7 +1279,7 @@ public class DataRepository<TData>(
 
 	private async Task<int> ExecuteUpdateAsync(SqlQueryResult queryResult, CancellationToken cancellationToken)
 	{
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
+		var context = Context(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery);
 
 		EnterOperation();
 		try
@@ -1317,7 +1326,7 @@ public class DataRepository<TData>(
 
 	private async Task ExecuteByKeyAsync(SqlQueryResult queryResult, TData entity, CancellationToken cancellationToken)
 	{
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
+		var context = Context(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery);
 		int affected;
 		EnterOperation();
 		try
@@ -1365,11 +1374,10 @@ public class DataRepository<TData>(
 			output = queryResult.Parameters[i].Direction is not ParameterDirection.Input;
 		}
 
-		var context = new DataCommandContext(
+		var context = Context(
 			queryResult.Sql,
 			queryResult.Parameters,
-			output ? DataCommandOperationType.NonQuery : DataCommandOperationType.Reader,
-			_entityTypeName);
+			output ? DataCommandOperationType.NonQuery : DataCommandOperationType.Reader);
 		object?[] values = new object?[generated.Count];
 
 		EnterOperation();
@@ -1463,7 +1471,7 @@ public class DataRepository<TData>(
 		SqlQueryResult queryResult = query is IBoundDataQuery<TData, TData> boundDelete
 			? boundDelete.BuildDelete(_sqlBuilder)
 			: _sqlBuilder.BuildDelete(query);
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
+		var context = Context(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery);
 
 		EnterOperation();
 		try
@@ -1615,23 +1623,43 @@ public class DataRepository<TData>(
 		return false;
 	}
 
-	/// <summary>Tells the interceptor a command starts, then starts its span and its clock.</summary>
+	/// <summary>
+	/// Tells the interceptor a command starts, starts its span and its clock, then opens the connection inside them. A
+	/// failure to open ends the observation here and is thrown: the caller holds no observation, the command was not sent.
+	/// </summary>
 	private async ValueTask<CommandObservation> StartObservingAsync(DataCommandContext context, CancellationToken cancellationToken)
 	{
-		await ConnectionScope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
-
 		// Nothing observes: the exact no-op interceptor or an empty chain (a subclass or a chain with interceptors is observed) and no telemetry listener.
 		if ((_interceptor.GetType() == typeof(DataCommandInterceptor) || _interceptor is DataCommandInterceptorChain { IsEmpty: true }) && !DataTelemetry.IsObserved)
 		{
+			await ConnectionScope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
 			return CommandObservation.None;
 		}
 
 		await NotifyExecutingAsync(context, cancellationToken).ConfigureAwait(false);
 
 		bool recordCommandText = _interceptor is DataCommandInterceptorChain { Telemetry.RecordCommandText: true };
-		return new CommandObservation(this, context, DataTelemetry.StartCommand(context, ConnectionScope.Dialect, recordCommandText), Stopwatch.GetTimestamp());
+		DataCommandTags tags = DataCommandTags.For(context, ConnectionScope.Dialect, ConnectionScope.Connection);
+		var observation = new CommandObservation(this, context, tags, DataTelemetry.StartCommand(context, tags, recordCommandText), Stopwatch.GetTimestamp());
+		try
+		{
+			// The opening of the connection is part of the operation (OpenTelemetry database conventions).
+			await ConnectionScope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
+		}
+		catch (Exception exception)
+		{
+			await observation.FailAsync(exception).ConfigureAwait(false);
+			throw;
+		}
+
+		return observation;
 	}
 
+	/// <summary>The database's code of a failure (<c>db.response.status_code</c>), by the scope's dialect.</summary>
+	private string? StatusCode(Exception exception) =>
+		exception is DbException failure
+			? ((ConnectionScope as DataConnectionScope)?.Definition ?? SqlDialectDefinition.Of(ConnectionScope.Dialect)).GetErrorCode(failure)
+			: null;
 	/// <summary>
 	/// Closes a reader and ends its command: after the last row, or when the consumer stops early. A reader failing while
 	/// it closes (an error of a trailing statement) fails the command; a success after a failure is a no-op.
@@ -1656,7 +1684,7 @@ public class DataRepository<TData>(
 	/// or a failure. The failure callback gets <see cref="CancellationToken.None"/>, so a cancelled command is still
 	/// reported; a callback that throws is traced and ignored, because observing a command must never change its outcome.
 	/// </summary>
-	private sealed class CommandObservation(DataRepository<TData> owner, DataCommandContext context, Activity? activity, long startTimestamp)
+	private sealed class CommandObservation(DataRepository<TData> owner, DataCommandContext context, DataCommandTags tags, Activity? activity, long startTimestamp)
 	{
 		private int _ended;
 
@@ -1665,7 +1693,7 @@ public class DataRepository<TData>(
 
 		private static CommandObservation Ended()
 		{
-			var observation = new CommandObservation(null!, default, null, 0);
+			var observation = new CommandObservation(null!, default, default, null, 0);
 			observation._ended = 1;
 			return observation;
 		}
@@ -1681,7 +1709,7 @@ public class DataRepository<TData>(
 			if (Interlocked.Exchange(ref _ended, 1) == 0)
 			{
 				TimeSpan duration = Stopwatch.GetElapsedTime(startTimestamp);
-				DataTelemetry.EndCommand(activity, context, owner.ConnectionScope.Dialect, duration, failure: null);
+				DataTelemetry.EndCommand(activity, tags, duration, failure: null, statusCode: null);
 				await owner.NotifyExecutedAsync(context, duration, rowsAffected, cancellationToken).ConfigureAwait(false);
 			}
 		}
@@ -1701,7 +1729,7 @@ public class DataRepository<TData>(
 			if (Interlocked.Exchange(ref _ended, 1) == 0)
 			{
 				TimeSpan duration = Stopwatch.GetElapsedTime(startTimestamp);
-				DataTelemetry.EndCommand(activity, context, owner.ConnectionScope.Dialect, duration, exception);
+				DataTelemetry.EndCommand(activity, tags, duration, exception, owner.StatusCode(exception));
 				await owner.NotifyFailedAsync(context, duration, exception).ConfigureAwait(false);
 			}
 		}
@@ -1823,7 +1851,7 @@ public class DataRepository<TData>(
 			throw;
 		}
 
-		return (dbCommand, new DataCommandContext(command.CommandText, command.Parameters, operationType, _entityTypeName, command.CommandType));
+		return (dbCommand, Context(command.CommandText, command.Parameters, operationType, command.CommandType));
 	}
 
 	/// <summary>Sends the savepoint statements waiting, on their own, before a procedure (whose text cannot carry them).</summary>

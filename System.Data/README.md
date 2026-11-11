@@ -1103,9 +1103,12 @@ The logging options are shared by every database.
 
 ### Telemetry
 
-Each command emits a client span (`ActivitySource` `Xpandables.Data`) and a `db.client.operation.duration` measurement
-(`Meter` `Xpandables.Data`), with the OpenTelemetry database attributes `db.system.name`, `db.operation.name`,
-`db.collection.name` and `error.type`. Nothing is created unless something listens:
+Each command is one client span (`ActivitySource` `Xpandables.Data`) and one `db.client.operation.duration` point (seconds,
+`Meter` `Xpandables.Data`), with the OpenTelemetry database attributes: `db.system.name`, `db.namespace` (the database),
+`db.operation.name` (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `EXECUTE`), `db.collection.name` (the table),
+`server.address`, `server.port`, and on failure `error.type` and `db.response.status_code` (the database's error code).
+The span is named `"INSERT Orders"` and covers the opening of the connection. Each commit and rollback is a `COMMIT` /
+`ROLLBACK` span. Nothing is created unless something listens:
 
 ```csharp
 builder.Services.AddOpenTelemetry()

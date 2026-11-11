@@ -75,6 +75,9 @@ public sealed partial class DataTransaction(DbTransaction transaction, Action? o
 	/// </summary>
 	public bool IsRollbackOnly { get; private set; }
 
+	/// <summary>Gets the dialect reported on the commit and rollback spans (<c>db.system.name</c>); set by the scope.</summary>
+	internal SqlDialect? Dialect { get; init; }
+
 	/// <summary>How the completed transaction ended, for the messages of the handles joined to it.</summary>
 	internal string Outcome => _state switch
 	{
@@ -218,6 +221,7 @@ public sealed partial class DataTransaction(DbTransaction transaction, Action? o
 			throw RolledBackByInner();
 		}
 
+		Diagnostics.Activity? span = DataTelemetry.StartTransaction("COMMIT", Dialect);
 		try
 		{
 			// The caller's token is not passed: a commit cancelled once sent would have an unknown outcome.
@@ -225,8 +229,11 @@ public sealed partial class DataTransaction(DbTransaction transaction, Action? o
 		}
 		catch (Exception exception)
 		{
+			DataTelemetry.EndTransaction(span, exception);
 			throw EndWithUnknownOutcome(exception);
 		}
+
+		DataTelemetry.EndTransaction(span, failure: null);
 
 		List<Func<CancellationToken, ValueTask>>? callbacks = TakeCallbacks();
 		// Released before the callbacks run, so a callback may begin the next transaction. The commit is durable: a failed
@@ -260,14 +267,18 @@ public sealed partial class DataTransaction(DbTransaction transaction, Action? o
 			throw RolledBackByInner();
 		}
 
+		Diagnostics.Activity? span = DataTelemetry.StartTransaction("COMMIT", Dialect);
 		try
 		{
 			_transaction.Commit();
 		}
 		catch (Exception exception)
 		{
+			DataTelemetry.EndTransaction(span, exception);
 			throw EndWithUnknownOutcome(exception);
 		}
+
+		DataTelemetry.EndTransaction(span, failure: null);
 
 		List<Func<CancellationToken, ValueTask>>? callbacks = TakeCallbacks();
 		CompleteAfterCommit(State.Committed);
@@ -281,7 +292,18 @@ public sealed partial class DataTransaction(DbTransaction transaction, Action? o
 	public async Task RollbackAsync(CancellationToken cancellationToken = default)
 	{
 		ThrowIfCompleted();
-		await _transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+		Diagnostics.Activity? span = DataTelemetry.StartTransaction("ROLLBACK", Dialect);
+		try
+		{
+			await _transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+		}
+		catch (Exception exception)
+		{
+			DataTelemetry.EndTransaction(span, exception);
+			throw;
+		}
+
+		DataTelemetry.EndTransaction(span, failure: null);
 		_committedCallbacks = null;
 		Complete(State.RolledBack);
 	}
@@ -290,7 +312,18 @@ public sealed partial class DataTransaction(DbTransaction transaction, Action? o
 	public void Rollback()
 	{
 		ThrowIfCompleted();
-		_transaction.Rollback();
+		Diagnostics.Activity? span = DataTelemetry.StartTransaction("ROLLBACK", Dialect);
+		try
+		{
+			_transaction.Rollback();
+		}
+		catch (Exception exception)
+		{
+			DataTelemetry.EndTransaction(span, exception);
+			throw;
+		}
+
+		DataTelemetry.EndTransaction(span, failure: null);
 		_committedCallbacks = null;
 		Complete(State.RolledBack);
 	}

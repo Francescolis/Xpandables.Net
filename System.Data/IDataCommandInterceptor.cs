@@ -45,12 +45,14 @@ public enum DataCommandOperationType
 /// <param name="OperationType">The type of ADO.NET execution being performed.</param>
 /// <param name="EntityTypeName">The name of the entity type the repository operates on, if available.</param>
 /// <param name="CommandType">Whether <paramref name="CommandText"/> is SQL or the name of a stored procedure.</param>
+/// <param name="CollectionName">The table the command works on (<c>schema.table</c> when it has a schema), reported as <c>db.collection.name</c>; for SQL text the repository's table.</param>
 public readonly record struct DataCommandContext(
 	string CommandText,
 	IReadOnlyList<SqlParameter> Parameters,
 	DataCommandOperationType OperationType,
 	string? EntityTypeName = null,
-	CommandType CommandType = CommandType.Text);
+	CommandType CommandType = CommandType.Text,
+	string? CollectionName = null);
 
 /// <summary>
 /// Defines a contract for intercepting database command execution in <see cref="DataRepository{TData}"/>.

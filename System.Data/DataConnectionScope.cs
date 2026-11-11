@@ -220,7 +220,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			.BeginTransactionAsync(isolationLevel, cancellationToken)
 			.ConfigureAwait(false);
 
-		_currentTransaction = new DataTransaction(transaction, OnTransactionCompleted, TransactionLogger);
+		_currentTransaction = new DataTransaction(transaction, OnTransactionCompleted, TransactionLogger) { Dialect = Dialect };
 		return _currentTransaction;
 	}
 
@@ -242,7 +242,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		}
 
 		DbTransaction transaction = _connection.BeginTransaction(isolationLevel);
-		_currentTransaction = new DataTransaction(transaction, OnTransactionCompleted, TransactionLogger);
+		_currentTransaction = new DataTransaction(transaction, OnTransactionCompleted, TransactionLogger) { Dialect = Dialect };
 		return _currentTransaction;
 	}
 
