@@ -5,6 +5,7 @@ using System.Events.Tests.Support;
 
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace System.Events.Tests;
 
@@ -44,11 +45,14 @@ public sealed class SavepointTests
 		});
 		using var database = new SqliteEventsDatabase();
 		await using ServiceProvider provider = database.CreateProvider();
-		var inbox = new InboxStore<DataEventInbox>(unitOfWork, provider.GetRequiredService<IEventConverterProvider>());
+		var logger = new ListLogger<InboxStore<DataEventInbox>>();
+		var inbox = new InboxStore<DataEventInbox>(unitOfWork, provider.GetRequiredService<IEventConverterProvider>(), logger: logger);
 
-		AggregateException both = await Assert.ThrowsAsync<AggregateException>(() =>
+		// Thrown as is, so that a retry (which looks for a DbException) still recognises it; the rollback failure is logged.
+		SqliteException thrown = await Assert.ThrowsAsync<SqliteException>(() =>
 			inbox.ReceiveAsync(new SqliteShipped { Reference = "sp" }, "billing"));
 
-		Assert.Equal([failure, rollback], both.InnerExceptions);
+		Assert.Same(failure, thrown);
+		Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Error);
 	}
 }

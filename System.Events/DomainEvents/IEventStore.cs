@@ -179,9 +179,7 @@ public interface IEventStore
 	/// Deletes the snapshots of <paramref name="ownerId"/> older than its <paramref name="keep"/> newest (by stream version,
 	/// then by insertion order).
 	/// </summary>
-	/// <remarks>The built-in store never deletes the newest restorable snapshot (a known stream version and business
-	/// version), even beyond <paramref name="keep"/>: a truncated stream is read back through it. A snapshot type that does
-	/// not store its stream version is not pruned.</remarks>
+	/// <remarks>A snapshot type that does not store its stream version is not pruned.</remarks>
 	/// <param name="ownerId">The owner of the snapshots.</param>
 	/// <param name="keep">How many of the newest snapshots are kept; 1 or more.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>

@@ -133,6 +133,69 @@ public sealed class AggregateStoreTransactionTests
 		Assert.Equal(1, trigger.Signals);
 	}
 
+	[Fact] // a deadlock victim, or any error under XACT_ABORT: the server ends the transaction, and the savepoint with it
+	public async Task AppendAsync_SnapshotAndItsSavepointRollbackFail_ThrowsTheSnapshotFailure_SoARetrySeesIt()
+	{
+		var snapshotFailure = new FakeDbException();
+		var unitOfWork = new FakeUnitOfWork(active: false) { Scope = new SavepointScope() };
+		var logger = new ListLogger<AggregateStore<SnapshotCounter>>();
+		var store = new AggregateStore<SnapshotCounter>(
+			new FakeEventStore { SnapshotFailure = snapshotFailure },
+			new IdentityEnricher(),
+			Options.Create(new SnapshotOptions { SnapshotFrequency = 1 }),
+			new ListOutbox(),
+			new NoPublisher(),
+			unitOfWork,
+			new PendingIntegrationEvents(),
+			new CountingTrigger(),
+			logger: logger);
+		var counter = new SnapshotCounter();
+		counter.Increment(Guid.CreateVersion7());
+
+		FakeDbException thrown = await Assert.ThrowsAsync<FakeDbException>(() => store.AppendAsync(counter));
+
+		Assert.Same(snapshotFailure, thrown);
+		Assert.True(unitOfWork.Last!.IsRolledBack);
+		Assert.Contains(logger.Entries, entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Error);
+	}
+
+	private sealed class FakeDbException() : DbException("chosen as the deadlock victim");
+
+	// Its savepoints cannot be rolled back: the server already ended the transaction.
+	private sealed class SavepointScope : IDataConnectionScope
+	{
+		public DbConnection Connection => throw new NotSupportedException();
+
+		public SqlDialect Dialect => throw new NotSupportedException();
+
+		public SqlDialectDefinition Definition => throw new NotSupportedException();
+
+		public IDataTransaction? CurrentTransaction => throw new NotSupportedException();
+
+		public bool HasActiveTransaction => throw new NotSupportedException();
+
+		public Task<IDataTransaction> BeginTransactionAsync(IsolationLevel isolationLevel = IsolationLevel.Unspecified, CancellationToken cancellationToken = default) =>
+			throw new NotSupportedException();
+
+		public IDataTransaction BeginTransaction(IsolationLevel isolationLevel = IsolationLevel.Unspecified) => throw new NotSupportedException();
+
+		public Task<IDataTransaction> BeginSavepointAsync(string? name = null, CancellationToken cancellationToken = default) =>
+			Task.FromResult<IDataTransaction>(new RecordingTransaction(joined: false)
+			{
+				RollbackFailure = new InvalidOperationException("This SqlTransaction has completed; it is no longer usable."),
+			});
+
+		public DbCommand CreateCommand() => throw new NotSupportedException();
+
+		public DbCommand CreateCommand(SqlQueryResult queryResult) => throw new NotSupportedException();
+
+		public void Dispose()
+		{
+		}
+
+		public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+	}
+
 	private static AggregateStore<ProbeCounter> Create(
 		FakeUnitOfWork unitOfWork,
 		CountingTrigger trigger,
@@ -235,7 +298,9 @@ public sealed class AggregateStoreTransactionTests
 
 		public Exception? BeginFailure { get; init; }
 
-		public IDataConnectionScope ConnectionScope => throw new NotSupportedException();
+		public IDataConnectionScope? Scope { get; init; }
+
+		public IDataConnectionScope ConnectionScope => Scope ?? throw new NotSupportedException();
 
 		public IDataTransaction? CurrentTransaction => Last;
 
@@ -292,7 +357,9 @@ public sealed class AggregateStoreTransactionTests
 
 		public Task<EnvelopeResult?> GetLatestSnapshotAsync(Guid ownerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-		public Task AppendSnapshotAsync(ISnapshotEvent @event, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+		public Exception? SnapshotFailure { get; init; }
+
+		public Task AppendSnapshotAsync(ISnapshotEvent @event, CancellationToken cancellationToken = default) => throw SnapshotFailure ?? new NotSupportedException();
 
 		public Task PruneSnapshotsAsync(Guid ownerId, int keep, CancellationToken cancellationToken = default) => Task.CompletedTask;
 	}

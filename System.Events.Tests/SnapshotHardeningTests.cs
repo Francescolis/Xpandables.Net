@@ -111,24 +111,25 @@ public sealed class SnapshotHardeningTests : IDisposable
 		Assert.NotNull(exception.InnerException);
 	}
 
-	[Fact] // pruning never takes the snapshot a truncation relies on
-	public async Task Prune_KeepsTheNewestRestorableSnapshot_BeyondKeep()
+	[Fact] // by stream version, not insertion order; another owner's snapshots stay
+	public async Task Prune_KeepsTheNewestByStreamVersion()
 	{
 		Guid id = Guid.CreateVersion7();
 		await using ServiceProvider provider = Build(withMemento: true, json: AggregateStoreJsonContext.Default, frequency: 1);
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 		IEventStore store = scope.ServiceProvider.GetRequiredService<IEventStore>();
 
-		// Restorable at 0 and 1; the two newest have no business version.
-		foreach ((long version, int business) in new[] { (0L, 1), (1L, 2), (2L, 0), (3L, 0) })
+		foreach (long version in new[] { 1L, 3L, 0L, 2L })
 		{
-			await store.AppendSnapshotAsync(new SnapshotEvent { OwnerId = id, StreamVersion = version, BusinessVersion = business, Memento = new CounterMemento(1) });
+			await store.AppendSnapshotAsync(new SnapshotEvent { OwnerId = id, StreamVersion = version, BusinessVersion = 1, Memento = new CounterMemento(1) });
 		}
+
+		await store.AppendSnapshotAsync(new SnapshotEvent { OwnerId = Guid.CreateVersion7(), StreamVersion = 0, BusinessVersion = 1, Memento = new CounterMemento(1) });
 
 		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.PruneSnapshotsAsync(id, 0));
 		await store.PruneSnapshotsAsync(id, 2);
 
-		Assert.Equal([1L, 2L, 3L], SnapshotVersions());
+		Assert.Equal([0L, 2L, 3L], SnapshotVersions());
 	}
 
 	private ServiceProvider Build(bool withMemento, IJsonTypeInfoResolver json, long frequency, Action<IServiceCollection>? extra = null)

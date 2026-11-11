@@ -431,7 +431,7 @@ under a savepoint: a snapshot that fails (a memento the JSON context does not kn
 (Warning) and undone alone — the append is stored. In an ambient `System.Transactions` transaction, which takes no
 savepoint, only a memento that cannot be written is logged; a database error fails the append. After a snapshot is
 written, the aggregate's older snapshots are deleted down to `SnapshotOptions.Keep` (default 2; 0 or less keeps them all;
-`IEventStore.PruneSnapshotsAsync`), never the newest restorable one: a truncated stream is read back through it.
+`IEventStore.PruneSnapshotsAsync`).
 
 ```csharp
 services.Configure<SnapshotOptions>(options => options.SnapshotFrequency = 100);

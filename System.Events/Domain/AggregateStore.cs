@@ -19,6 +19,7 @@ using System.Data;
 using System.Data.Common;
 using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
+using System.Runtime.ExceptionServices;
 using System.States;
 using System.Text.RegularExpressions;
 
@@ -319,11 +320,10 @@ public sealed partial class AggregateStore<TAggregate>(
 				}
 				catch (Exception rollbackFailure)
 				{
-					// The database rolled the whole transaction back with the snapshot: the append cannot commit either.
-					throw new AggregateException(
-						"The snapshot failed and its savepoint could not be rolled back; the append is not stored.",
-						exception,
-						rollbackFailure);
+					// The database ended the whole transaction with the snapshot (a deadlock victim, XACT_ABORT): the append
+					// cannot commit either. The snapshot's own failure is rethrown as is, so a retry still recognises it.
+					LogSnapshotRollbackFailed(_logger, rollbackFailure);
+					ExceptionDispatchInfo.Throw(exception);
 				}
 			}
 
@@ -340,6 +340,9 @@ public sealed partial class AggregateStore<TAggregate>(
 
 	[LoggerMessage(Level = LogLevel.Warning, Message = "The snapshot of stream {StreamId} at version {StreamVersion} failed; the append goes on without it")]
 	private static partial void LogSnapshotFailed(ILogger logger, Exception exception, Guid streamId, long streamVersion);
+
+	[LoggerMessage(Level = LogLevel.Error, Message = "Rolling back a failed snapshot's savepoint failed; the snapshot's own failure is rethrown")]
+	private static partial void LogSnapshotRollbackFailed(ILogger logger, Exception exception);
 
 	/// <summary>Whether snapshots are enabled, with a positive frequency, for an aggregate that is an originator.</summary>
 	private bool IsSnapshotting =>

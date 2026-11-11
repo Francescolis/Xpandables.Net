@@ -16,6 +16,9 @@
 ********************************************************************************/
 using System.Data;
 using System.Data.Common;
+using System.Runtime.ExceptionServices;
+
+using Microsoft.Extensions.Logging;
 
 namespace System.Events.Data;
 
@@ -28,7 +31,7 @@ internal sealed record InsertFailure(DbException Exception, bool TransactionAbor
 /// <summary>
 /// Inserts rows whose unique key another writer may have taken, so that the caller can read the winner.
 /// </summary>
-internal static class SavepointInsert
+internal static partial class SavepointInsert
 {
 	/// <summary>
 	/// Inserts the entities and returns the provider exception instead of throwing it. Inside an active transaction the
@@ -37,9 +40,10 @@ internal static class SavepointInsert
 	/// </summary>
 	/// <remarks>When the database rolled the whole transaction back (a SQL Server snapshot conflict, or a constraint
 	/// violation under <c>XACT_ABORT</c>), the savepoint cannot be rolled back: a lost race (see <see cref="LostRace"/>)
-	/// is then returned with <see cref="InsertFailure.TransactionAborted"/>, and any other failure is thrown with the
-	/// rollback's.</remarks>
+	/// is then returned with <see cref="InsertFailure.TransactionAborted"/>, and any other failure is rethrown as is (the
+	/// rollback's failure is logged), so a retry still recognises it.</remarks>
 	/// <param name="unitOfWork">The unit of work whose transaction, if any, the insert runs in.</param>
+	/// <param name="logger">Logs a savepoint that cannot be rolled back.</param>
 	/// <param name="repository">The repository to insert with.</param>
 	/// <param name="entities">The entities to insert.</param>
 	/// <param name="sqlServerUniqueError">The SQL Server error the contested key raises (see
@@ -48,24 +52,27 @@ internal static class SavepointInsert
 	/// <returns>The refused insert, or <see langword="null"/> when it succeeded.</returns>
 	public static Task<InsertFailure?> TryInsertAsync<TEntity>(
 		IDataUnitOfWork unitOfWork,
+		ILogger logger,
 		IDataRepository<TEntity> repository,
 		IReadOnlyList<TEntity> entities,
 		string sqlServerUniqueError,
 		CancellationToken cancellationToken)
 		where TEntity : class =>
-		TryInsertAsync(unitOfWork, token => repository.InsertAsync(entities, token), sqlServerUniqueError, cancellationToken);
+		TryInsertAsync(unitOfWork, logger, token => repository.InsertAsync(entities, token), sqlServerUniqueError, cancellationToken);
 
 	/// <summary>
 	/// Runs <paramref name="insert"/> as <see cref="TryInsertAsync{TEntity}"/> runs an insert: under a savepoint inside an
 	/// active transaction, returning the refused insert instead of throwing it.
 	/// </summary>
 	/// <param name="unitOfWork">The unit of work whose transaction, if any, the insert runs in.</param>
+	/// <param name="logger">Logs a savepoint that cannot be rolled back.</param>
 	/// <param name="insert">The insert.</param>
 	/// <param name="sqlServerUniqueError">The SQL Server error the contested key raises.</param>
 	/// <param name="cancellationToken">The token to observe.</param>
 	/// <returns>The refused insert, or <see langword="null"/> when it succeeded.</returns>
 	public static async Task<InsertFailure?> TryInsertAsync(
 		IDataUnitOfWork unitOfWork,
+		ILogger logger,
 		Func<CancellationToken, Task> insert,
 		string sqlServerUniqueError,
 		CancellationToken cancellationToken)
@@ -102,7 +109,7 @@ internal static class SavepointInsert
 				{
 					await savepoint.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
 				}
-#pragma warning disable CA1031 // Not swallowed: a lost race is returned, any other failure thrown with the rollback's.
+#pragma warning disable CA1031 // Not swallowed: a lost race is returned, any other failure rethrown.
 				catch (Exception rollbackFailure)
 #pragma warning restore CA1031
 				{
@@ -112,15 +119,16 @@ internal static class SavepointInsert
 						return new InsertFailure(exception, TransactionAborted: true);
 					}
 
-					// The insert failure is the cause; the rollback failure alone would hide it.
-					throw new AggregateException(
-						"The insert failed and its savepoint could not be rolled back.",
-						exception,
-						rollbackFailure);
+					// The insert failure is the cause, rethrown as is so that a retry still recognises it; the rollback's is logged.
+					LogRollbackFailed(logger, rollbackFailure);
+					ExceptionDispatchInfo.Throw(exception);
 				}
 
 				return new InsertFailure(exception, TransactionAborted: false);
 			}
 		}
 	}
+
+	[LoggerMessage(Level = LogLevel.Error, Message = "Rolling back a failed insert's savepoint failed; the insert's own failure is rethrown")]
+	private static partial void LogRollbackFailed(ILogger logger, Exception exception);
 }

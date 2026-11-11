@@ -123,13 +123,15 @@ public sealed partial class EventStore<
 				.Build();
 		});
 
-	// The live snapshots of an owner, newest first, without their payload: what a prune keeps.
-	private static readonly CompiledDataQuery<TDataEventSnapshot, Guid, SnapshotMark> SnapshotsNewestFirst =
-		DataQuery.Compile<TDataEventSnapshot, Guid, SnapshotMark>(args => DataQuery.For<TDataEventSnapshot>()
-			.Where(s => s.OwnerId == args.Value && s.Status != DeletedStatus)
+	// The oldest live snapshot a prune keeps: the one after the given number of newer ones, without its payload.
+	private static readonly CompiledDataQuery<TDataEventSnapshot, Guid, int, SnapshotMark> OldestSnapshotKept =
+		DataQuery.Compile<TDataEventSnapshot, Guid, int, SnapshotMark>(args => DataQuery.For<TDataEventSnapshot>()
+			.Where(s => s.OwnerId == args.Value1 && s.Status != DeletedStatus)
 			.OrderByDescending(s => s.StreamVersion)
 			.ThenByDescending(s => s.Sequence)
-			.Select(s => new SnapshotMark(s.StreamVersion, s.Sequence, s.BusinessVersion)));
+			.Skip(args.Value2)
+			.Take(1)
+			.Select(s => new SnapshotMark(s.StreamVersion, s.Sequence)));
 
 	private static readonly CompiledDataQuery<TDataEventSnapshot, Guid, TDataEventSnapshot> LatestSnapshot =
 		DataQuery.Compile<TDataEventSnapshot, Guid, TDataEventSnapshot>(args => DataQuery.For<TDataEventSnapshot>()
@@ -224,7 +226,7 @@ public sealed partial class EventStore<
 		}
 
 		// The unique (StreamId, StreamVersion) index raises 2601 on SQL Server.
-		if (await SavepointInsert.TryInsertAsync(_unitOfWork, _domainRepository, entities, "2601", cancellationToken).ConfigureAwait(false)
+		if (await SavepointInsert.TryInsertAsync(_unitOfWork, _logger, _domainRepository, entities, "2601", cancellationToken).ConfigureAwait(false)
 			is { } failure)
 		{
 			await ThrowLostRaceAsync(request.StreamId, request.ExpectedVersion ?? current, current, failure, cancellationToken).ConfigureAwait(false);
@@ -350,7 +352,7 @@ public sealed partial class EventStore<
 	// does: of the delete and a concurrent append, one fails.
 	private async Task ClaimNextVersionAsync(DeleteStreamRequest request, StreamHead head, DateTime now, CancellationToken cancellationToken)
 	{
-		if (await SavepointInsert.TryInsertAsync(_unitOfWork, token => InsertTombstoneAsync(request.StreamId, head.Version, now, token), "2601", cancellationToken)
+		if (await SavepointInsert.TryInsertAsync(_unitOfWork, _logger, token => InsertTombstoneAsync(request.StreamId, head.Version, now, token), "2601", cancellationToken)
 			.ConfigureAwait(false) is { } failure)
 		{
 			await ThrowLostRaceAsync(request.StreamId, request.ExpectedVersion ?? head.Version, head.Version, failure, cancellationToken).ConfigureAwait(false);
@@ -589,9 +591,8 @@ public sealed partial class EventStore<
 	private static partial void LogSnapshotUnreadable(ILogger logger, Exception exception, Guid streamId, string eventName);
 
 	/// <inheritdoc/>
-	/// <remarks>The newest restorable snapshot (see <see cref="TruncateStreamAsync"/>) is kept even beyond
-	/// <paramref name="keep"/>: a truncated stream is read back through it. A snapshot type that does not store its stream
-	/// version is not pruned. One statement deletes, in the active transaction when there is one.</remarks>
+	/// <remarks>A snapshot type that does not store its stream version is not pruned. One statement finds the oldest
+	/// snapshot kept, one deletes those before it, in the active transaction when there is one.</remarks>
 	public async Task PruneSnapshotsAsync(Guid ownerId, int keep, CancellationToken cancellationToken = default)
 	{
 		ArgumentOutOfRangeException.ThrowIfLessThan(keep, 1);
@@ -600,30 +601,9 @@ public sealed partial class EventStore<
 			return;
 		}
 
-		// Newest first: the oldest snapshot kept is the keep-th, or the newest restorable one when it comes later.
-		SnapshotMark? keepth = null;
-		SnapshotMark? oldestKept = null;
-		bool restorable = false;
-		int seen = 0;
-		await foreach (SnapshotMark mark in _snapshotRepository
-			.QueryAsync(SnapshotsNewestFirst.Bind(ownerId), cancellationToken)
-			.ConfigureAwait(false))
-		{
-			restorable |= SnapshotRestore.IsRestorable(mark.Version, mark.BusinessVersion);
-			if (++seen == keep)
-			{
-				keepth = mark;
-			}
-
-			if (keepth is not null && restorable)
-			{
-				oldestKept = mark;
-				break;
-			}
-		}
-
-		// Without any restorable snapshot there is nothing a truncation relies on: the keep newest stay.
-		oldestKept ??= keepth;
+		SnapshotMark? oldestKept = await _snapshotRepository
+			.QueryFirstOrDefaultAsync(OldestSnapshotKept.Bind(ownerId, keep - 1), cancellationToken)
+			.ConfigureAwait(false);
 		if (oldestKept is null)
 		{
 			return;
@@ -921,6 +901,6 @@ public sealed partial class EventStore<
 	/// <summary>The version and the status of a stream's last row.</summary>
 	private sealed record StreamHead(long Version, string Status);
 
-	/// <summary>A snapshot's place among its owner's snapshots, and whether it can be restored.</summary>
-	private sealed record SnapshotMark(long Version, long Sequence, int BusinessVersion);
+	/// <summary>A snapshot's place among its owner's snapshots.</summary>
+	private sealed record SnapshotMark(long Version, long Sequence);
 }
