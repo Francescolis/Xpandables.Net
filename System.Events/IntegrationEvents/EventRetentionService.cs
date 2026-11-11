@@ -133,10 +133,16 @@ public sealed partial class EventRetentionService : BackgroundService
 		catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
 		{
 		}
-		finally
-		{
-			await ReleaseLeaseAsync().ConfigureAwait(false);
-		}
+	}
+
+	/// <inheritdoc />
+	/// <remarks>Releases the lease once the purge in progress ended, so that another instance takes over at once. The release
+	/// is here rather than at the end of <see cref="ExecuteAsync"/>: a service stopped before its execution started never
+	/// runs it, yet may hold the lease from an earlier <see cref="PurgeOnceAsync"/>.</remarks>
+	public override async Task StopAsync(CancellationToken cancellationToken)
+	{
+		await base.StopAsync(cancellationToken).ConfigureAwait(false);
+		await ReleaseLeaseAsync().ConfigureAwait(false);
 	}
 
 	// $retention:{schema}.{outbox}, or $retention:{outbox} for a table without a schema.
