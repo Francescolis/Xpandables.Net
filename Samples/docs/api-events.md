@@ -14,10 +14,10 @@ projects add `<ProjectReference Include="..\System.Generators\System.Generators.
 
 | Namespace | What you use from it |
 |---|---|
-| `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameAliasAttribute`, `EventTypeRegistry`, `EventSerializer`, `IEventUpcaster`, `IEventConsumer<T>`, `IEventPublisher`, `IEventSubscriber`, `EventPublisherSubscriber`, `EventBusPublisher`, `CompositeEventPublisher`, `EventRegistryMode`, `EventStatus`, `HostedScheduler`, `EventStoreServiceKeys` |
+| `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameAliasAttribute`, `EventTypeRegistry`, `EventSerializer`, `IEventUpcaster`, `IEventConsumer<T>`, `IEventPublisher`, `IEventSubscriber`, `EventPublisherSubscriber`, `EventRegistryMode`, `EventStatus`, `HostedScheduler`, `EventStoreServiceKeys` |
 | `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `SnapshotEvent`, `IEventStore`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `ReadStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `IDomainEventEnricher` |
 | `System.Events.Domain` | `Aggregate`, `IAggregate`, `IAggregateFactory<T>`, `CreateArgs`, `IAggregateStore<T>`, `AggregateStore<T>`, `AggregateStateContext<TState>`, `SnapshotOptions` |
-| `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IntegrationEvent`, `IntegrationEvent<TDomainEvent>`, `IPendingIntegrationEvents`, `IOutboxStore`, `IInboxStore`, `IInboxConsumer`, `InboxOptions`, `InboxEventDeferredException`, `IEventBus`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `SchedulerOptions`, `SchedulerHealthCheck` |
+| `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IntegrationEvent`, `IntegrationEvent<TDomainEvent>`, `IPendingIntegrationEvents`, `IOutboxStore`, `IInboxStore`, `IInboxConsumer`, `InboxOptions`, `InboxEventDeferredException`, `IEventBus`, `IntegrationEventEnvelope`, `IIntegrationEventReceiver`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `SchedulerOptions`, `SchedulerHealthCheck` |
 | `System.Events.Integration` | `Scheduler` (the default `IScheduler`) |
 | `System.Events.Data` | `EventStore<TDomain,TSnapshot>`, `OutboxStore<T>`, `InboxStore<T>`, `DataEventDomain/Snapshot/Outbox/Inbox`, `JsonEventConverter<,>` |
 | `System.Events.Data.Scripts` | `IEventTableScriptProvider`, `EventTableScriptProviders`, `PostgreSqlEventTableScripts`, `EventTableScriptExporter` |
@@ -549,7 +549,7 @@ AddXEventConsumer<TEvent, TEventConsumer>(this IServiceCollection services, Func
 AddXInboxEventConsumer<TEvent, TEventConsumer>(this IServiceCollection services)
 AddXEventConsumerWrapper<TEvent>(this IServiceCollection services)
 AddXEventBus<TEventBus>(this IServiceCollection services) where TEventBus : class, IEventBus
-AddXCompositeEventPublisher(this IServiceCollection services)
+AddXIntegrationEventReceiver(this IServiceCollection services)
 AddXEventConverterProvider(this IServiceCollection services)              // + <TEventConverterProvider>
 AddXEventConverters(this IServiceCollection services)
 AddXEventConverter<TDataEvent, TEvent, TEventConverter>(this IServiceCollection services)
@@ -615,18 +615,21 @@ public sealed record ShipmentDue(Guid OrderId) : IntegrationEvent;
 await orders.AppendAsync(order, [new ShipmentDue(order.Id) { NotBefore = order.ShipOn }], ct);
 ```
 
-### Bus / publishers
+### Bus / receiver
 
-`IEventBus { Task PublishAsync(IIntegrationEvent @event, CancellationToken cancellationToken = default); }`. In-repo
-implementations: none shipped (only test doubles like `RecordingBus`). Publishers shipped: `EventPublisherSubscriber`
-(in-process), `EventBusPublisher(IEventBus)` (integration events only; throws `InvalidOperationException` for others),
-`CompositeEventPublisher` (both; domain events never reach the bus). For an in-process-only app, `AddXEventPublisher()`
-alone is enough: the scheduler delivers outbox events to in-process consumers.
+`IEventBus { Task PublishAsync(IntegrationEventEnvelope envelope, CancellationToken cancellationToken = default); }`.
+In-repo implementations: none shipped (only test doubles). `IEventPublisher` publishes in process only
+(`EventPublisherSubscriber`); `AddXEventBus<T>()` registers the bus for the outbox relay, never as `IEventPublisher`.
+`IntegrationEventEnvelope` (`EventId`, `EventName`, `EventVersion`, `PartitionKey`, `CorrelationId`, `CausationId`,
+`TraceParent`, `TraceState`, UTF-8 JSON `Payload`, `OccurredOn`) is the adapter's wire contract. The consuming process
+hands each received message to `IIntegrationEventReceiver.ReceiveAsync(envelope, ct)` (`AddXIntegrationEventReceiver()`,
+also registered by `AddXScheduler()`): it resolves the event by name and version and runs every consumer, each one even
+when another failed; it throws `InboxEventDeferredException` when every consumer that did not complete deferred the event.
 
 ```csharp
-services.AddXEventPublisher();          // keep first
-services.AddXEventBus<RabbitBus>();
-services.AddXCompositeEventPublisher(); // replaces IEventPublisher with the composite
+services.AddXEventPublisher();          // in-process consumers
+services.AddXEventBus<RabbitBus>();     // the relay publishes integration events to the bus
+services.AddXIntegrationEventReceiver(); // the consuming side: broker messages -> consumers
 ```
 
 ### Inbox store (manual use)
@@ -709,9 +712,8 @@ schema `Event` / these table names; other names need your own entities + convert
 3. `ReadAsync` of an unknown/soft-deleted id throws `System.ComponentModel.DataAnnotations.ValidationException`, not null.
 4. Domain consumers run inside the append transaction: a slow or throwing consumer blocks/rolls back the write.
    Side effects that must survive go through `IPendingIntegrationEvents` -> outbox -> scheduler.
-5. Publisher registration order: `AddXEventBus<T>()` before `AddXEventPublisher()` makes `EventBusPublisher` the
-   `IEventPublisher` (TryAdd), and the aggregate store's domain-event publish then throws `InvalidOperationException`.
-   Register `AddXEventPublisher()` first, or use `AddXCompositeEventPublisher()`.
+5. `AddXEventBus<T>()` does not make `IEventPublisher` publish to the bus: integration events reach other processes
+   through the outbox (`IPendingIntegrationEvents`), and the consuming process hands broker messages to `IIntegrationEventReceiver`.
 6. `AddXEventPublisher` called twice with different `EventRegistryMode`s throws `InvalidOperationException`.
 7. `AddXEventConsumer<TEvent,TConsumer>(factory)` has no default for `factory`: pass `factory: null`.
 8. `IInboxStore.CompleteAsync/FailAsync` take the `CancellationToken` first (params array after).

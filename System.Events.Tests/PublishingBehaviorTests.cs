@@ -5,46 +5,10 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Events.Tests;
 
-/// <summary>Publishing through the composite, the shared subscriber, batches, scopes and polymorphic consumers.</summary>
+/// <summary>Publishing through the shared subscriber, batches, scopes and polymorphic consumers.</summary>
 public sealed class PublishingBehaviorTests
 {
 	private static readonly ServiceProviderOptions Strict = new() { ValidateScopes = true };
-
-	[Fact]
-	public async Task Composite_WithEventBus_PublishesADomainEventToTheInProcessPublisherOnly()
-	{
-		var bus = new RecordingBus();
-		var services = new ServiceCollection();
-		services.AddXEventPublisher();
-		services.AddXEventBus<RecordingBus>();
-		services.AddSingleton<IEventBus>(bus);
-		services.AddXCompositeEventPublisher();
-		await using ServiceProvider provider = services.BuildServiceProvider(Strict);
-		bool handled = false;
-		provider.GetRequiredService<IEventSubscriber>().Subscribe<ProbeCounted>(_ => handled = true);
-
-		await provider.GetRequiredService<IEventPublisher>().PublishAsync(new ProbeCounted { StreamId = Guid.CreateVersion7() });
-		await provider.GetRequiredService<IEventPublisher>().PublishAsync(new InboxProbeEvent());
-
-		Assert.True(handled);
-		Assert.IsType<InboxProbeEvent>(Assert.Single(bus.Published));
-	}
-
-	[Fact]
-	public async Task EventSubscriber_AndCompositePublisher_ShareOneInstance()
-	{
-		var services = new ServiceCollection();
-		services.AddSingleton<IEventConsumerRegistry, StaticEventConsumerRegistry>();
-		services.AddXEventSubscriber();
-		services.AddXCompositeEventPublisher();
-		await using ServiceProvider provider = services.BuildServiceProvider(Strict);
-		bool handled = false;
-		provider.GetRequiredService<IEventSubscriber>().Subscribe<ProbeCounted>(_ => handled = true);
-
-		await provider.GetRequiredService<IEventPublisher>().PublishAsync(new ProbeCounted { StreamId = Guid.CreateVersion7() });
-
-		Assert.True(handled);
-	}
 
 	[Fact]
 	public async Task PublishMany_PublishesInOrder_OneAfterAnother()
@@ -270,17 +234,6 @@ public sealed record WrappedCounted : IntegrationEvent<ProbeCounted>
 	public WrappedCounted(ProbeCounted domainEvent)
 		: base(domainEvent)
 	{
-	}
-}
-
-public sealed class RecordingBus : IEventBus
-{
-	public ConcurrentQueue<IIntegrationEvent> Published { get; } = new();
-
-	public Task PublishAsync(IIntegrationEvent @event, CancellationToken cancellationToken = default)
-	{
-		Published.Enqueue(@event);
-		return Task.CompletedTask;
 	}
 }
 

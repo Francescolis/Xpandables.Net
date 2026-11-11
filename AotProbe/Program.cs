@@ -910,6 +910,9 @@ internal static class Program
 		services.AddXEventConverterProvider();
 		services.AddXEventConverters();
 		services.AddXEventStore();
+		services.AddSingleton<ProbeShippedLog>();
+		services.AddXEventConsumer<ProbeShipped, ProbeShippedConsumer>(factory: null);
+		services.AddXIntegrationEventReceiver();
 
 		await using ServiceProvider provider = services.BuildServiceProvider();
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
@@ -937,6 +940,19 @@ internal static class Program
 		var upcast = (ProbeRenamed)provider.GetRequiredService<System.Events.EventSerializer>()
 			.Deserialize("Probe.Renamed.Old", 1, """{"StreamId":"0199b0a4-7c3e-7d2a-9f10-1a2b3c4d5e6f","Value":5}"""u8);
 		Require(upcast.Amount == 5m, "event upcast through an alias");
+
+		// An integration event handed over as a broker adapter does: read by its name, consumed in a scope of its own.
+		var shipped = new ProbeShipped { Reference = "probe" };
+		await provider.GetRequiredService<System.Events.IntegrationEvents.IIntegrationEventReceiver>()
+			.ReceiveAsync(new System.Events.IntegrationEvents.IntegrationEventEnvelope
+			{
+				EventId = shipped.EventId,
+				EventName = nameof(ProbeShipped),
+				Payload = JsonSerializer.SerializeToUtf8Bytes(shipped, ProbeEventsJsonContext.Default.ProbeShipped),
+				OccurredOn = shipped.OccurredOn,
+			})
+			.ConfigureAwait(false);
+		Require(provider.GetRequiredService<ProbeShippedLog>().Received == "probe", "integration event received");
 
 		// The global read: every committed event after a position, in commit order.
 		List<System.Events.DomainEvents.EnvelopeResult> global = [];
@@ -1393,6 +1409,25 @@ internal sealed record ProbeDeposited : System.Events.DomainEvents.DomainEvent
 	public decimal Amount { get; init; }
 }
 
+internal sealed record ProbeShipped : System.Events.IntegrationEvents.IntegrationEvent
+{
+	public required string Reference { get; init; }
+}
+
+internal sealed class ProbeShippedLog
+{
+	public string? Received { get; set; }
+}
+
+internal sealed class ProbeShippedConsumer(ProbeShippedLog log) : System.Events.IEventConsumer<ProbeShipped>
+{
+	public Task ConsumeAsync(ProbeShipped @event, CancellationToken cancellationToken = default)
+	{
+		log.Received = @event.Reference;
+		return Task.CompletedTask;
+	}
+}
+
 [System.Events.EventName("Probe.Renamed", Version = 2)]
 [System.Events.EventNameAlias("Probe.Renamed.Old")]
 internal sealed record ProbeRenamed : System.Events.DomainEvents.DomainEvent
@@ -1423,6 +1458,7 @@ internal sealed class ProbeRenamedFromVersionOne : System.Events.IEventUpcaster
 internal sealed record ProbeMemento(int Count) : System.States.IMemento;
 
 [JsonSerializable(typeof(ProbeDeposited))]
+[JsonSerializable(typeof(ProbeShipped))]
 [JsonSerializable(typeof(ProbeRenamed))]
 [JsonSerializable(typeof(ProbeMemento))]
 [JsonSerializable(typeof(System.Events.DomainEvents.EventPosition))]

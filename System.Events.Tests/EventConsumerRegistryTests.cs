@@ -236,5 +236,8 @@ public sealed class EventConsumerRegistryTests
 
         public Task ConsumeAsync(object @event, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+
+        public Task<IReadOnlyList<Exception>> ConsumeEachAsync(object @event, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Exception>>([]);
     }
 }

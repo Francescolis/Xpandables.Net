@@ -40,6 +40,16 @@ public interface IEventConsumerWrapper
 	/// <param name="cancellationToken">A token that can be used to request cancellation of the asynchronous operation.</param>
 	/// <returns>A task that represents the asynchronous consumption operation.</returns>
 	Task ConsumeAsync(object @event, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Consumes <paramref name="event"/> with every consumer, each one even when one before it failed, and returns the
+	/// failures in the consumers' order: the receiver of integration events reports them together.
+	/// </summary>
+	/// <param name="event">The event. Cannot be null.</param>
+	/// <param name="cancellationToken">A token to cancel the consumption; once it is cancelled, its cancellation is thrown
+	/// and no further consumer runs.</param>
+	/// <returns>The failures, empty when every consumer completed.</returns>
+	Task<IReadOnlyList<Exception>> ConsumeEachAsync(object @event, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -86,6 +96,33 @@ public sealed class EventConsumerWrapper<TEvent>(IServiceProvider rootProvider) 
 		}
 	}
 
+	/// <inheritdoc />
+	public async Task<IReadOnlyList<Exception>> ConsumeEachAsync(object @event, CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(@event);
+
+		if (@event is not TEvent instance)
+		{
+			throw new ArgumentException(
+				$"Invalid event type. Expected {typeof(TEvent).Name}, but got {@event.GetType().Name}.", nameof(@event));
+		}
+
+		if (RequestScopeAccessor.Current is { } provider)
+		{
+			return await EventConsumerRunner.ConsumeEachAsync(provider.GetServices<IEventConsumer<TEvent>>(), instance, cancellationToken).ConfigureAwait(false);
+		}
+
+		IServiceScopeFactory scopeFactory = _scopeFactory ??= rootProvider.GetRequiredService<IServiceScopeFactory>();
+		AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
+		await using (scope.ConfigureAwait(false))
+		{
+			using (RequestScopeAccessor.BeginScope(scope.ServiceProvider))
+			{
+				return await EventConsumerRunner.ConsumeEachAsync(scope.ServiceProvider.GetServices<IEventConsumer<TEvent>>(), instance, cancellationToken).ConfigureAwait(false);
+			}
+		}
+	}
+
 	private static async Task ConsumeAsync(IServiceProvider provider, TEvent instance, CancellationToken cancellationToken)
 	{
 		foreach (IEventConsumer<TEvent> handler in provider.GetServices<IEventConsumer<TEvent>>())
@@ -123,7 +160,48 @@ internal sealed class DirectEventConsumerWrapper<TEvent>(IEnumerable<IEventConsu
 			await handler.ConsumeAsync(instance, cancellationToken).ConfigureAwait(false);
 		}
 	}
+
+	/// <inheritdoc />
+	public Task<IReadOnlyList<Exception>> ConsumeEachAsync(object @event, CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(@event);
+
+		return @event is TEvent instance
+			? EventConsumerRunner.ConsumeEachAsync(handlers, instance, cancellationToken)
+			: throw new ArgumentException($"Invalid event type. Expected {typeof(TEvent).Name}, but got {@event.GetType().Name}.", nameof(@event));
+	}
 }
 
 // A wrapper that holds its consumers: it resolves nothing from a service scope.
 internal interface IDirectEventConsumerWrapper : IEventConsumerWrapper;
+
+// Runs every consumer of an event, each one even when one before it failed.
+internal static class EventConsumerRunner
+{
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Each failure is returned to the caller, which reports them together.")]
+	public static async Task<IReadOnlyList<Exception>> ConsumeEachAsync<TEvent>(
+		IEnumerable<IEventConsumer<TEvent>> consumers,
+		TEvent @event,
+		CancellationToken cancellationToken)
+		where TEvent : class, IEvent
+	{
+		List<Exception>? failures = null;
+		foreach (IEventConsumer<TEvent> consumer in consumers)
+		{
+			try
+			{
+				await consumer.ConsumeAsync(@event, cancellationToken).ConfigureAwait(false);
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				throw;
+			}
+			catch (Exception exception)
+			{
+				(failures ??= []).Add(exception);
+			}
+		}
+
+		return failures ?? (IReadOnlyList<Exception>)[];
+	}
+}

@@ -247,7 +247,7 @@ interfaces, and disposed after the publish.
 
 `AddXEventPublisher(EventRegistryMode registryMode = Default)` chooses where DI consumers come from (the publisher is a
 singleton: one instance holds the subscriptions publishing reads). The registry is resolved by the mode recorded, so
-`AddXEventSubscriber()` and `AddXCompositeEventPublisher()` work alone (static registry) and in any order with it:
+`AddXEventSubscriber()` and `AddXIntegrationEventReceiver()` work alone (static registry) and in any order with it:
 
 | Mode | Registry | Consumers |
 |---|---|---|
@@ -263,26 +263,44 @@ dynamicRegistry.Register<PluginEvent>([new PluginEventHandler()]);   // replaces
 dynamicRegistry.Unregister<PluginEvent>();                             // false when none was registered
 ```
 
-### External bus and composite publisher
+### External bus
 
 ```csharp
 public sealed class RabbitBus : IEventBus
 {
-    public Task PublishAsync(IIntegrationEvent @event, CancellationToken cancellationToken = default) => ...;
+    public Task PublishAsync(IntegrationEventEnvelope envelope, CancellationToken cancellationToken = default) => ...;
 }
 
-services.AddXEventPublisher();             // in-process consumers (EventPublisherSubscriber)
-services.AddXEventBus<RabbitBus>();        // IEventBus, and EventBusPublisher
-services.AddXCompositeEventPublisher();    // IEventPublisher publishes to both
+services.AddXEventPublisher();             // in-process consumers: domain events, notifications
+services.AddXEventBus<RabbitBus>();        // the outbox relay publishes the integration events to the bus
 ```
 
-`EventBusPublisher` sends integration events to the `IEventBus` and throws `InvalidOperationException` for any other
-event. `AddXEventBus<T>()` registers the bus (replacing an earlier one) and `EventBusPublisher` under its own type, never
-as `IEventPublisher`: the aggregate store publishes domain events to `IEventPublisher`, which the bus publisher would
-refuse. `AddXCompositeEventPublisher()` replaces `IEventPublisher` with a `CompositeEventPublisher` over the in-process
-publisher, a publisher of your own registered before it, and, when an `IEventBus` is registered, the bus publisher: they
-publish concurrently, and domain events never reach the bus. It registers the in-process publisher and its consumer
-registry itself. A `CompositeEventPublisher` built by hand ignores nested composites.
+`IEventPublisher` publishes in process: domain events, notifications, and an integration event you publish yourself.
+Integration events reach other processes through the outbox: the relay delivers each claimed event to exactly one
+target, the registered `IEventBus` when there is one, else the in-process `IIntegrationEventReceiver`.
+`AddXEventBus<T>()` registers the bus (replacing an earlier one) for the relay only: it is not an `IEventPublisher`.
+
+`IntegrationEventEnvelope` is the wire contract of a bus adapter: the event's id, name and version, its partition key
+(map it to the broker's ordering key), its correlation and causation ids, the W3C trace context, the UTF-8 JSON payload
+and the time it was written to the outbox. The consuming process hands each message it receives to the receiver
+(`AddXIntegrationEventReceiver()`):
+
+```csharp
+try
+{
+    await receiver.ReceiveAsync(envelope, ct);
+    await message.AckAsync();
+}
+catch (InboxEventDeferredException deferred)
+{
+    await message.NackAsync(requeue: true);   // not processed now: redeliver after deferred.RetryAfter when known
+}
+```
+
+The receiver resolves the event by its name and version (the upcasters of an older version run first), then runs every
+consumer of its type, base types and interfaces in one scope (the ambient request scope, else one of its own), each one
+even when another failed. One failure is rethrown as it is; several are an `AggregateException`; when every consumer
+that did not complete deferred the event, the deferral with the latest `RetryAfter` is thrown.
 
 ---
 
@@ -828,19 +846,6 @@ kept or lost together. A failing consumer is rolled back to a savepoint, its fai
 committed; a failing completion or commit throws, nothing is kept, and the event is delivered again. A consumer writing
 to another database commits on its own, as without the unit of work.
 
-```csharp
-try
-{
-    await publisher.PublishAsync(message.Event, ct);
-    await message.AckAsync();
-}
-catch (InboxEventDeferredException deferred)
-{
-    // Not processed now: let the broker redeliver it (after deferred.RetryAfter when known).
-    await message.NackAsync(requeue: true);
-}
-```
-
 ---
 
 ## ⏰ Background Scheduler
@@ -1054,8 +1059,8 @@ All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtension
 | `AddXInboxEventConsumer<TEvent, TConsumer>(factory)` | One consumer wrapped in `InboxEventConsumerBehavior`; a factory replaces the consumer's registration (`AddXEventConsumer` with a factory refuses an inbox consumer) |
 | `AddXEventConsumerWrapper<TEvent>()` | The `EventConsumerWrapper<TEvent>` the static registry dispatches through |
 | `AddX{Assembly}EventConsumers()` (generated) | Every consumer of the assembly, closed |
-| `AddXEventBus<TEventBus>()` | `IEventBus` (singleton, replacing any) and `EventBusPublisher` under its own type |
-| `AddXCompositeEventPublisher()` | Replaces `IEventPublisher` with the composite of the in-process publisher, a publisher of your own and the bus |
+| `AddXEventBus<TEventBus>()` | `IEventBus` (singleton, replacing any): the relay publishes the integration events to it |
+| `AddXIntegrationEventReceiver()` | `IIntegrationEventReceiver` (singleton) and the consumer registry |
 | `AddXEventConverterProvider()` / `<T>()` | `IEventConverterProvider` (singleton) |
 | `AddXEventConverters()` | The four built-in converters, except where a pair has one, and the `EventSerializer` (singleton) |
 | `AddXEventUpcaster<TUpcaster>()` | One `IEventUpcaster` (singleton, once per type) |
@@ -1122,10 +1127,10 @@ constraints.
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameAliasAttribute`, `EventTypeInfo`, `EventTypeRegistry`, `UnknownEventTypeException`, `EventSerializer`, `SerializedEvent`, `IEventUpcaster`, `EventUpcastException`, `EventStatus`, `IEventPublisher`, `IEventPublisherExtensions`, `IEventSubscriber`, `IEventConsumer<T>`, `EventPublisherSubscriber`, `CompositeEventPublisher`, `EventBusPublisher`, `EventRegistryMode`, `IEventConsumerRegistry`, `StaticEventConsumerRegistry`, `DynamicEventConsumerRegistry`, `CompositeEventConsumerRegistry`, `IEventConsumerWrapper`, `EventConsumerWrapper<T>`, `HostedScheduler`, `EventStoreServiceKeys` |
+| `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameAliasAttribute`, `EventTypeInfo`, `EventTypeRegistry`, `UnknownEventTypeException`, `EventSerializer`, `SerializedEvent`, `IEventUpcaster`, `EventUpcastException`, `EventStatus`, `IEventPublisher`, `IEventPublisherExtensions`, `IEventSubscriber`, `IEventConsumer<T>`, `EventPublisherSubscriber`, `EventRegistryMode`, `IEventConsumerRegistry`, `StaticEventConsumerRegistry`, `DynamicEventConsumerRegistry`, `CompositeEventConsumerRegistry`, `IEventConsumerWrapper`, `EventConsumerWrapper<T>`, `HostedScheduler`, `EventStoreServiceKeys` |
 | `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `IEventSourcingExtensions`, `IDomainEventEnricher`, `DefaultDomainEventEnricher`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `EventPosition`, `EventPositionJsonConverter`, `ReadStreamRequest`, `ReadAllStreamsRequest`, `SubscribeToStreamRequest`, `SubscribeToAllStreamsRequest`, `SubscriptionStartFrom`, `SubscriptionOptions`, `SubscriptionErrorPolicy`, `EventEnvelope`, `IEventSubscriptionStore`, `EventSubscriptionInfo`, `EventSubscriptionStatus`, `DeleteStreamRequest`, `TruncateStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `EventStreamCorruptedException`, `DomainEventMetaDataJsonStringConverter` |
 | `System.Events.Domain` | `IAggregate`, `Aggregate`, `IAggregateFactory`, `IAggregateFactory<T>`, `CreateArgs`, `IAggregateStore`, `IAggregateStore<T>`, `AggregateStore<TAggregate>`, `AggregateStateContext<TState>`, `SnapshotOptions` |
-| `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IIntegrationEvent<T>`, `IntegrationEvent`, `IntegrationEvent<T>`, `IIntegrationEventEnricher`, `IntegrationEventEnricher`, `IEventBus`, `IOutboxStore`, `OutboxClaim`, `CompletedOutboxEvent`, `FailedOutboxEvent`, `IInboxStore`, `IInboxConsumer`, `InboxReceiveResult`, `CompletedInboxEvent`, `FailedInboxEvent`, `InboxOptions`, `InboxEventConsumerBehavior<TEvent, TConsumer>`, `InboxEventDeferredException`, `IPendingIntegrationEvents`, `PendingIntegrationEvents`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `EventSchedulerTrigger`, `SchedulerOptions`, `SchedulerBackoff`, `SchedulerHealthCheck` |
+| `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IIntegrationEvent<T>`, `IntegrationEvent`, `IntegrationEvent<T>`, `IIntegrationEventEnricher`, `IntegrationEventEnricher`, `IEventBus`, `IntegrationEventEnvelope`, `IIntegrationEventReceiver`, `IntegrationEventReceiver`, `IOutboxStore`, `OutboxClaim`, `CompletedOutboxEvent`, `FailedOutboxEvent`, `IInboxStore`, `IInboxConsumer`, `InboxReceiveResult`, `CompletedInboxEvent`, `FailedInboxEvent`, `InboxOptions`, `InboxEventConsumerBehavior<TEvent, TConsumer>`, `InboxEventDeferredException`, `IPendingIntegrationEvents`, `PendingIntegrationEvents`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `EventSchedulerTrigger`, `SchedulerOptions`, `SchedulerBackoff`, `SchedulerHealthCheck` |
 | `System.Events.Integration` | `Scheduler` |
 | `System.Events.Data` | `EventStore<TDomain, TSnapshot>`, `OutboxStore<T>`, `InboxStore<T>`, `IDataEvent`, `IDataEventDomain`, `IDataEventSnapshot`, `IDataEventOutbox`, `IDataEventInbox`, `DataEvent`, `DataEventDomain`, `DataEventSnapshot`, `DataEventOutbox`, `DataEventInbox`, `IEventConverter`, `IEventConverter<TDataEvent, TEvent>`, `JsonEventConverter<TDataEvent, TEvent>`, `EventConverterDomain`, `EventConverterSnapshot`, `EventConverterOutbox`, `EventConverterInbox`, `IEventConverterProvider`, `EventConverterProvider`, `EventConverterFactoryExtensions` |
 | `System.Events.Data.Scripts` | `IEventTableScriptProvider`, `EventTableScriptProviders`, `SqlServerEventTableScripts`, `PostgreSqlEventTableScripts`, `SqliteEventTableScripts`, `EventTableScriptExporter` |

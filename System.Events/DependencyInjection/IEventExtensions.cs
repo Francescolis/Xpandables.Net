@@ -204,8 +204,7 @@ public static class IEventExtensions
 
 	/// <summary>
 	/// Registers <see cref="IEventSubscriber"/> as the <see cref="EventPublisherSubscriber"/> singleton that
-	/// <see cref="AddXEventPublisher(IServiceCollection, EventRegistryMode)"/> and
-	/// <see cref="AddXCompositeEventPublisher(IServiceCollection)"/> publish through, so that subscriptions are seen by
+	/// <see cref="AddXEventPublisher(IServiceCollection, EventRegistryMode)"/> publishes through, so that subscriptions are seen by
 	/// every publish, with the consumer registry it needs (static unless <c>AddXEventPublisher</c> chooses another).
 	/// </summary>
 	/// <param name="services">The service collection.</param>
@@ -240,12 +239,13 @@ public static class IEventExtensions
 	}
 
 	/// <summary>
-	/// Adds the default Scheduler implementation to the service collection for dependency injection.
+	/// Adds the default Scheduler implementation, and the <see cref="IIntegrationEventReceiver"/> it delivers to when no <see cref="IEventBus"/> is registered.
 	/// </summary>
 	/// <returns>The updated <see cref="IServiceCollection"/> instance with Scheduler services registered.</returns>
 	public static IServiceCollection AddXScheduler(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		services.AddXIntegrationEventReceiver();
 		return services.AddXScheduler<Scheduler>();
 	}
 
@@ -325,85 +325,35 @@ public static class IEventExtensions
 	}
 
 	/// <summary>
-	/// Registers the specified event bus implementation and related services with the dependency injection
-	/// container.
+	/// Registers <typeparamref name="TEventBus"/> as the singleton <see cref="IEventBus"/>, replacing an earlier one: the
+	/// outbox relay then publishes every integration event to the bus, and to nothing else (the in-process consumers of the
+	/// publishing process do not run). The bus is not an <see cref="IEventPublisher"/>: domain events stay in process.
 	/// </summary>
-	/// <remarks>This method adds the specified event bus as a singleton service for IEventBus and registers
-	/// EventBusPublisher as the singleton IEventPublisher when no IEventPublisher is registered yet. Call this method
-	/// during application startup to enable event bus functionality.</remarks>
-	/// <typeparam name="TEventBus">The type of the event bus to register. Must implement the IEventBus interface and have a public constructor.</typeparam>
-	/// <returns>The IServiceCollection instance for chaining additional service registrations.</returns>
+	/// <typeparam name="TEventBus">The type of the event bus to register.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
 	public static IServiceCollection AddXEventBus<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventBus>(this IServiceCollection services)
-		 where TEventBus : class, IEventBus
+		where TEventBus : class, IEventBus
 	{
 		ArgumentNullException.ThrowIfNull(services);
-
-		// The bus publisher only publishes integration events: it is not the IEventPublisher, which the aggregate store
-		// publishes domain events to. AddXCompositeEventPublisher (or AddXEventPublisher<EventBusPublisher>) uses it.
 		services.RemoveAll<IEventBus>();
 		services.AddSingleton<IEventBus, TEventBus>();
-		services.TryAddSingleton<EventBusPublisher>();
-
 		return services;
 	}
 
 	/// <summary>
-	/// Replaces <see cref="IEventPublisher"/> with a singleton <see cref="CompositeEventPublisher"/> over the
-	/// <see cref="EventPublisherSubscriber"/> and, when an <see cref="IEventBus"/> is registered, the
-	/// <see cref="EventBusPublisher"/>.
-	/// <code>
-	/// In-process subscribers + external bus
-	///     services.AddXEventPublisher();     // in-process handler dispatch (EventPublisherSubscriber)
-	///     services.AddXEventBus&lt;MyBus&gt;();    // external bus publisher (EventBusPublisher)
-	///     services.AddXCompositeEventPublisher();
-	/// </code>
+	/// Registers the singleton <see cref="IIntegrationEventReceiver"/> (<see cref="IntegrationEventReceiver"/>) and the consumer
+	/// registry it reads; an earlier receiver is kept. A broker adapter resolves it to deliver the messages it receives. It
+	/// reads the payloads with the <see cref="EventSerializer"/> of <see cref="AddXEventConverters"/> (and the generated
+	/// <c>AddXCacheTypesGenerated()</c> registry).
 	/// </summary>
-	/// <remarks>
-	/// This is intended for scenarios where the same event must be published to multiple targets
-	/// (e.g. in-process subscribers + external bus).
-	/// </remarks>
-	public static IServiceCollection AddXCompositeEventPublisher(this IServiceCollection services)
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXIntegrationEventReceiver(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-
-		// The members are registered under their concrete types, and the composite resolves those
-		// types explicitly. It must never enumerate IEnumerable<IEventPublisher>: the composite is
-		// itself registered as IEventPublisher, so the enumeration would re-enter this very factory.
-		// MS.DI does not detect cycles through an implementation factory, which makes that a
-		// StackOverflowException on first resolve rather than a diagnosable error.
-		services.TryAddSingleton<EventPublisherSubscriber>();
-		services.TryAddSingleton<EventBusPublisher>();
-		services.AddConsumerRegistry();
-
-		// A publisher of your own registered before is kept, under a key, and published to with the others.
-		ServiceDescriptor? custom = services.LastOrDefault(static descriptor =>
-			descriptor.ServiceType == typeof(IEventPublisher) && !descriptor.IsKeyedService && IsCustomPublisher(descriptor));
-		if (custom is not null)
-		{
-			services.Remove(custom);
-			services.Add(WithKey(custom, CustomPublisherKey));
-		}
-
-		services.RemoveAll<IEventPublisher>();
-		services.Add(ServiceDescriptor.Singleton<IEventPublisher>(static sp =>
-		{
-			List<IEventPublisher> publishers = [sp.GetRequiredService<EventPublisherSubscriber>()];
-			if (sp.GetKeyedService<IEventPublisher>(CustomPublisherKey) is { } customPublisher)
-			{
-				publishers.Add(customPublisher);
-			}
-
-			// EventBusPublisher is only constructible once an IEventBus has been registered
-			// via AddXEventBus; including it unconditionally would fail the whole resolution.
-			if (sp.GetService<IEventBus>() is not null)
-			{
-				publishers.Add(sp.GetRequiredService<EventBusPublisher>());
-			}
-
-			return new CompositeEventPublisher(publishers);
-		}));
-
-		return services;
+		services.TryAddSingleton<IIntegrationEventReceiver, IntegrationEventReceiver>();
+		return services.AddConsumerRegistry();
 	}
 
 	/// <summary>
@@ -484,7 +434,7 @@ public static class IEventExtensions
 	}
 
 	// The consumer registry, chosen when it is resolved by the mode an AddXEventPublisher call recorded (static without
-	// one), so that the order of AddXEventSubscriber, AddXCompositeEventPublisher and AddXEventPublisher does not matter.
+	// one), so that the order of AddXEventSubscriber, AddXIntegrationEventReceiver and AddXEventPublisher does not matter.
 	// A registry of your own registered before is kept.
 	private static IServiceCollection AddConsumerRegistry(this IServiceCollection services)
 	{
@@ -500,34 +450,9 @@ public static class IEventExtensions
 		return services;
 	}
 
-	// Typed by what it returns, so that a registration can tell this forwarding from a publisher of your own.
+	// Forwards IEventPublisher and IEventSubscriber to the one EventPublisherSubscriber singleton.
 	private static EventPublisherSubscriber ForwardToPublisherSubscriber(IServiceProvider provider) =>
 		provider.GetRequiredService<EventPublisherSubscriber>();
-
-	private static readonly object CustomPublisherKey = new();
-
-	// A publisher registration that is not one of the library's: the in-process publisher, the bus publisher, a composite.
-	private static bool IsCustomPublisher(ServiceDescriptor descriptor)
-	{
-		Type? implementation = descriptor.ImplementationType
-			?? descriptor.ImplementationInstance?.GetType()
-			?? (descriptor.ImplementationFactory?.GetType().GenericTypeArguments is { Length: 2 } arguments ? arguments[1] : null);
-		return implementation is not null
-			&& implementation != typeof(IEventPublisher)
-			&& implementation != typeof(object)
-			&& implementation != typeof(EventPublisherSubscriber)
-			&& implementation != typeof(EventBusPublisher)
-			&& implementation != typeof(CompositeEventPublisher);
-	}
-
-	private static ServiceDescriptor WithKey(ServiceDescriptor descriptor, object key) =>
-		descriptor switch
-		{
-			{ ImplementationInstance: { } instance } => new ServiceDescriptor(descriptor.ServiceType, key, instance),
-			{ ImplementationType: { } type } => new ServiceDescriptor(descriptor.ServiceType, key, type, descriptor.Lifetime),
-			{ ImplementationFactory: { } factory } => new ServiceDescriptor(descriptor.ServiceType, key, (provider, _) => factory(provider), descriptor.Lifetime),
-			_ => descriptor,
-		};
 
 	/// <summary>
 	/// Registers a specific event consumer for the specified event type.

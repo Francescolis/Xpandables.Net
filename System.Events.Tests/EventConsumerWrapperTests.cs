@@ -175,5 +175,8 @@ public sealed class EventConsumerWrapperTests
                 await handler.ConsumeAsync(instance, cancellationToken).ConfigureAwait(false);
             }
         }
+
+        public Task<IReadOnlyList<Exception>> ConsumeEachAsync(object @event, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Exception>>([]);
     }
 }

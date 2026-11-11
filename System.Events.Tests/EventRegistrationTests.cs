@@ -51,31 +51,6 @@ public sealed class EventRegistrationTests
 	}
 
 	[Fact]
-	public void Composite_WithoutAPublisher_Resolves()
-	{
-		var services = new ServiceCollection();
-		services.AddXEventBus<StubBus>();
-		services.AddXCompositeEventPublisher();
-		using ServiceProvider provider = services.BuildServiceProvider(Strict);
-
-		Assert.IsType<CompositeEventPublisher>(provider.GetRequiredService<IEventPublisher>());
-	}
-
-	[Fact]
-	public async Task Composite_KeepsACustomPublisher()
-	{
-		var custom = new RecordingPublisher();
-		var services = new ServiceCollection();
-		services.AddSingleton<IEventPublisher>(custom);
-		services.AddXCompositeEventPublisher();
-		await using ServiceProvider provider = services.BuildServiceProvider(Strict);
-
-		await provider.GetRequiredService<IEventPublisher>().PublishAsync(new Counted { StreamId = Guid.CreateVersion7() });
-
-		Assert.Single(custom.Published);
-	}
-
-	[Fact]
 	public void ExplicitPublisher_WinsOverTheDefault()
 	{
 		var services = new ServiceCollection();
@@ -183,7 +158,7 @@ public sealed class EventRegistrationTests
 
 	private sealed class StubBus : IEventBus
 	{
-		public Task PublishAsync(IIntegrationEvent @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+		public Task PublishAsync(IntegrationEventEnvelope envelope, CancellationToken cancellationToken = default) => Task.CompletedTask;
 	}
 
 	private sealed class RecordingPublisher : IEventPublisher

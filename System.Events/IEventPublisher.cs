@@ -61,9 +61,7 @@ public interface IEventPublisher
 	/// <param name="event">The event to be published.</param>
 	/// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
 	/// <returns>A task that represents the asynchronous publishing operation.</returns>
-	/// <remarks>A handler's failure propagates as it is: <see cref="EventPublisherSubscriber"/> does not wrap it.
-	/// <see cref="EventBusPublisher"/> throws <see cref="InvalidOperationException"/> for an event that is not an
-	/// integration event.</remarks>
+	/// <remarks>A handler's failure propagates as it is: <see cref="EventPublisherSubscriber"/> does not wrap it.</remarks>
 	Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
 		where TEvent : class, IEvent;
 }
