@@ -426,7 +426,12 @@ await using IAsyncDisposable subscription = store.SubscribeToAllStreams(new Subs
 
 An aggregate implementing `IOriginator` (`System.States`) is snapshotted by `AggregateStore` every time an append
 crosses a multiple of `SnapshotOptions.SnapshotFrequency` events (default 50); `SnapshotOptions.IsSnapshotEnabled =
-false`, or a frequency of `0` or less, disables snapshots. The snapshot is written in the append's transaction.
+false`, or a frequency of `0` or less, disables snapshots. The snapshot is written in the append's transaction,
+under a savepoint: a snapshot that fails (a memento the JSON context does not know, a database error) is logged
+(Warning) and undone alone — the append is stored. In an ambient `System.Transactions` transaction, which takes no
+savepoint, only a memento that cannot be written is logged; a database error fails the append. After a snapshot is
+written, the aggregate's older snapshots are deleted down to `SnapshotOptions.Keep` (default 2; 0 or less keeps them all;
+`IEventStore.PruneSnapshotsAsync`), never the newest restorable one: a truncated stream is read back through it.
 
 ```csharp
 services.Configure<SnapshotOptions>(options => options.SnapshotFrequency = 100);
@@ -438,7 +443,12 @@ identity and versions (on an `Aggregate`; an `IAggregate` of your own sets them 
 after it. A snapshot whose stream version (`-1`) or business version (`0`)
 is unknown is ignored and the stream is replayed in full. The memento type must therefore be registered with the type
 resolver (mark it `[CacheType]`: the generated `AddXCacheTypesGenerated()` registers it) and be known to the JSON
-serializer context; an unregistered memento throws `InvalidOperationException` when the snapshot is read.
+serializer context. When an aggregate is read (`IAggregateStore.ReadAsync`, `IEventStore.ReadFromLatestSnapshotAsync`),
+a latest snapshot that cannot be read — an unregistered memento, a payload that no longer deserializes — is logged
+(Warning) and the stream is replayed in full: a memento's shape can change freely, the next snapshot replaces it.
+`GetLatestSnapshotAsync` still throws `InvalidOperationException` for an unregistered memento. A truncated stream relies
+on its snapshot: when that snapshot cannot be read, the read throws `InvalidOperationException` saying so (the snapshot's
+failure is its inner exception) rather than replaying a stream whose first events are gone.
 
 ```csharp
 [CacheType("Orders.OrderMemento")]
@@ -935,8 +945,9 @@ The scripts create only missing objects.
 
 The scripts create the unique `(StreamId, StreamVersion)` index the concurrency check relies on, the inbox's
 `(KeyId, Consumer)` key, the claim and retry indexes of the outbox and inbox, and index the snapshot table on
-`(OwnerId, Sequence DESC)` (loading an aggregate seeks its newest snapshot). On SQL Server the GUID primary keys are
-non-clustered and every table is clustered on its `Sequence` identity, so inserts append instead of splitting pages.
+`(OwnerId, StreamVersion DESC, Sequence DESC)` (loading an aggregate seeks its newest snapshot, a prune walks them in
+that order). On SQL Server the GUID primary keys are non-clustered and every table is clustered on its `Sequence`
+identity, so inserts append instead of splitting pages.
 On SQLite every table's `Sequence` is its `INTEGER PRIMARY KEY AUTOINCREMENT` rowid — never given twice, even after the
 last rows are deleted — and the GUID key is a `UNIQUE` column.
 

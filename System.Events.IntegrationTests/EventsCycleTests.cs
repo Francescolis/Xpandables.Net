@@ -87,6 +87,42 @@ public abstract class EventsCycleTests(EventsFixture fixture)
 		Assert.Equal(["start", "start", "end", "end"], order.Entries);
 	}
 
+	[Fact] // PostgreSQL aborts the transaction on the failed insert: only the savepoint's rollback lets the append commit
+	public async Task SnapshotRefusedByTheDatabase_IsUndoneAlone_AndTheAppendCommits()
+	{
+		await Fixture.ExecuteAsync(Fixture.DatabaseDialect == SqlDialect.SqlServer
+			? """
+			  IF OBJECT_ID('[Event].[CK_EventSnapshot_NoPoison]', 'C') IS NULL
+			      ALTER TABLE [Event].[EventSnapshot] ADD CONSTRAINT [CK_EventSnapshot_NoPoison] CHECK ([EventName] <> N'IntegrationTests.PoisonMemento');
+			  """
+			: """
+			  ALTER TABLE "Event"."EventSnapshot" DROP CONSTRAINT IF EXISTS "CK_EventSnapshot_NoPoison";
+			  ALTER TABLE "Event"."EventSnapshot" ADD CONSTRAINT "CK_EventSnapshot_NoPoison" CHECK ("EventName" <> 'IntegrationTests.PoisonMemento');
+			  """);
+		await using ServiceProvider provider = Fixture.CreateProvider(configure: services =>
+		{
+			services.Configure<Domain.SnapshotOptions>(options => options.SnapshotFrequency = 1);
+			services.AddXDomainEventEnricher();
+			services.AddXPendingIntegrationEvents();
+			services.AddXEventPublisher();
+			services.AddXAggregateStore<PoisonedAccount>();
+		});
+		Guid id = Guid.CreateVersion7();
+		var account = new PoisonedAccount();
+		account.Deposit(id);
+		account.Deposit(id);
+
+		await using (AsyncServiceScope scope = provider.CreateAsyncScope())
+		{
+			await scope.ServiceProvider.GetRequiredService<Domain.IAggregateStore<PoisonedAccount>>().AppendAsync(account);
+		}
+
+		await using AsyncServiceScope reader = provider.CreateAsyncScope();
+		IEventStore store = reader.ServiceProvider.GetRequiredService<IEventStore>();
+		Assert.Equal(1, await store.GetStreamVersionAsync(id));
+		Assert.Null(await store.GetLatestSnapshotAsync(id));
+	}
+
 	protected static IntegrationDeposited Deposit(Guid id, decimal amount) => new() { StreamId = id, Amount = amount };
 
 	// When each command starts and ends: a batch starts every command before the first ends.

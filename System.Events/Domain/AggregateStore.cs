@@ -16,6 +16,7 @@
  ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
 using System.Data;
+using System.Data.Common;
 using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
 using System.States;
@@ -261,8 +262,14 @@ public sealed partial class AggregateStore<TAggregate>(
 
 	/// <summary>
 	/// Appends a snapshot when the append crosses a multiple of <see cref="SnapshotOptions.SnapshotFrequency"/> events
-	/// (the aggregate's event count, not the last version alone, so batches of any size are caught).
+	/// (the aggregate's event count, not the last version alone, so batches of any size are caught), then prunes the older
+	/// snapshots down to <see cref="SnapshotOptions.Keep"/>. A snapshot is an optimisation: in a local transaction it runs
+	/// under a savepoint, and a failure is undone alone and logged — the append goes on, and the aggregate is read from an
+	/// older snapshot or replayed. In an ambient transaction (no savepoint) only a failure before the database (the memento
+	/// cannot be written) is logged; a database failure fails the append, whose transaction it may have aborted.
 	/// </summary>
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "A snapshot is an optimisation: its failure must not abort the append.")]
 	private async Task AppendSnapshotIfDueAsync(TAggregate aggregate, long expectedVersion, CancellationToken cancellationToken)
 	{
 		if (!IsSnapshotting || aggregate is not IOriginator originator)
@@ -276,19 +283,63 @@ public sealed partial class AggregateStore<TAggregate>(
 			return;
 		}
 
-		var snapshotEvent = new SnapshotEvent
+		IDataTransaction? savepoint = _unitOfWork.CurrentTransaction is { IsCompleted: false }
+			? await _unitOfWork.ConnectionScope.BeginSavepointAsync(cancellationToken: cancellationToken).ConfigureAwait(false)
+			: null;
+		try
 		{
-			EventId = Guid.CreateVersion7(),
-			Memento = originator.Save(),
-			OwnerId = aggregate.StreamId,
-			StreamVersion = aggregate.StreamVersion,
-			BusinessVersion = aggregate.BusinessVersion
-		};
+			var snapshotEvent = new SnapshotEvent
+			{
+				EventId = Guid.CreateVersion7(),
+				Memento = originator.Save(),
+				OwnerId = aggregate.StreamId,
+				StreamVersion = aggregate.StreamVersion,
+				BusinessVersion = aggregate.BusinessVersion
+			};
 
-		await _eventStore
-			.AppendSnapshotAsync(snapshotEvent, cancellationToken)
-			.ConfigureAwait(false);
+			await _eventStore.AppendSnapshotAsync(snapshotEvent, cancellationToken).ConfigureAwait(false);
+			if (_options.Keep > 0)
+			{
+				await _eventStore.PruneSnapshotsAsync(aggregate.StreamId, _options.Keep, cancellationToken).ConfigureAwait(false);
+			}
+
+			if (savepoint is not null)
+			{
+				await savepoint.CommitAsync(cancellationToken).ConfigureAwait(false);
+			}
+		}
+		catch (Exception exception) when (exception is not OperationCanceledException
+			&& (savepoint is not null || exception is not DbException))
+		{
+			if (savepoint is not null)
+			{
+				try
+				{
+					await savepoint.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+				}
+				catch (Exception rollbackFailure)
+				{
+					// The database rolled the whole transaction back with the snapshot: the append cannot commit either.
+					throw new AggregateException(
+						"The snapshot failed and its savepoint could not be rolled back; the append is not stored.",
+						exception,
+						rollbackFailure);
+				}
+			}
+
+			LogSnapshotFailed(_logger, exception, aggregate.StreamId, aggregate.StreamVersion);
+		}
+		finally
+		{
+			if (savepoint is not null)
+			{
+				await savepoint.DisposeAsync().ConfigureAwait(false);
+			}
+		}
 	}
+
+	[LoggerMessage(Level = LogLevel.Warning, Message = "The snapshot of stream {StreamId} at version {StreamVersion} failed; the append goes on without it")]
+	private static partial void LogSnapshotFailed(ILogger logger, Exception exception, Guid streamId, long streamVersion);
 
 	/// <summary>Whether snapshots are enabled, with a positive frequency, for an aggregate that is an originator.</summary>
 	private bool IsSnapshotting =>

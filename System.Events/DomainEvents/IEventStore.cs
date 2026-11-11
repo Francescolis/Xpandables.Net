@@ -150,7 +150,9 @@ public interface IEventStore
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the read.</param>
 	/// <returns>The snapshot and the events after it; without a snapshot (or one whose stream version is unknown), the whole
 	/// stream.</returns>
-	/// <remarks>This implementation reads the snapshot, then the events; a store may read both at once.</remarks>
+	/// <remarks>This implementation reads the snapshot, then the events; a store may read both at once. The built-in store
+	/// logs a latest snapshot it cannot read (Warning) and returns the whole stream without it; when the stream was
+	/// truncated, it cannot be rebuilt without that snapshot, and the read throws <see cref="InvalidOperationException"/>.</remarks>
 	async Task<StreamFromSnapshot> ReadFromLatestSnapshotAsync(Guid streamId, CancellationToken cancellationToken = default)
 	{
 		EnvelopeResult? snapshot = await GetLatestSnapshotAsync(streamId, cancellationToken).ConfigureAwait(false);
@@ -172,4 +174,18 @@ public interface IEventStore
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous save operation.</param>
 	/// <returns>A task that represents the asynchronous save operation.</returns>
 	Task AppendSnapshotAsync(ISnapshotEvent @event, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Deletes the snapshots of <paramref name="ownerId"/> older than its <paramref name="keep"/> newest (by stream version,
+	/// then by insertion order).
+	/// </summary>
+	/// <remarks>The built-in store never deletes the newest restorable snapshot (a known stream version and business
+	/// version), even beyond <paramref name="keep"/>: a truncated stream is read back through it. A snapshot type that does
+	/// not store its stream version is not pruned.</remarks>
+	/// <param name="ownerId">The owner of the snapshots.</param>
+	/// <param name="keep">How many of the newest snapshots are kept; 1 or more.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns>A task that represents the asynchronous operation.</returns>
+	/// <exception cref="ArgumentOutOfRangeException"><paramref name="keep"/> is less than 1.</exception>
+	Task PruneSnapshotsAsync(Guid ownerId, int keep, CancellationToken cancellationToken = default);
 }

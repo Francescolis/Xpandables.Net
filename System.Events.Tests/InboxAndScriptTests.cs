@@ -131,7 +131,7 @@ public sealed class InboxAndScriptTests : IDisposable
 		};
 		string normalized = script.Replace("\"", "]", StringComparison.Ordinal);
 
-		Assert.Contains("IX_EventSnapshot_OwnerId_Sequence", script, StringComparison.Ordinal);
+		Assert.Contains("IX_EventSnapshot_OwnerId_StreamVersion", script, StringComparison.Ordinal);
 		Assert.DoesNotContain("IX_EventDomain_StreamId]", normalized, StringComparison.Ordinal);
 		Assert.DoesNotContain("_Status_NextAttemptOn", script, StringComparison.Ordinal);
 	}

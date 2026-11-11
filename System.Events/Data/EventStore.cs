@@ -123,6 +123,14 @@ public sealed partial class EventStore<
 				.Build();
 		});
 
+	// The live snapshots of an owner, newest first, without their payload: what a prune keeps.
+	private static readonly CompiledDataQuery<TDataEventSnapshot, Guid, SnapshotMark> SnapshotsNewestFirst =
+		DataQuery.Compile<TDataEventSnapshot, Guid, SnapshotMark>(args => DataQuery.For<TDataEventSnapshot>()
+			.Where(s => s.OwnerId == args.Value && s.Status != DeletedStatus)
+			.OrderByDescending(s => s.StreamVersion)
+			.ThenByDescending(s => s.Sequence)
+			.Select(s => new SnapshotMark(s.StreamVersion, s.Sequence, s.BusinessVersion)));
+
 	private static readonly CompiledDataQuery<TDataEventSnapshot, Guid, TDataEventSnapshot> LatestSnapshot =
 		DataQuery.Compile<TDataEventSnapshot, Guid, TDataEventSnapshot>(args => DataQuery.For<TDataEventSnapshot>()
 			.Where(e => e.OwnerId == args.Value && e.Status != DeletedStatus)
@@ -468,12 +476,30 @@ public sealed partial class EventStore<
 	/// <inheritdoc/>
 	/// <remarks>The latest snapshot and the events after its stream version are two queries read at once (one round trip
 	/// where the provider batches commands). A snapshot type that does not store its stream version reads them one after
-	/// the other.</remarks>
+	/// the other. A latest snapshot that cannot be read (an unknown memento name, a payload that no longer deserializes) is
+	/// logged (Warning) and the whole stream is returned without it.</remarks>
+	/// <exception cref="InvalidOperationException">The latest snapshot cannot be read and the stream was truncated: it
+	/// cannot be rebuilt without that snapshot. The inner exception is the snapshot's read failure.</exception>
 	public async Task<StreamFromSnapshot> ReadFromLatestSnapshotAsync(Guid streamId, CancellationToken cancellationToken = default)
 	{
 		if (!SnapshotsStoreTheirVersion)
 		{
-			return await ((IEventStore)this).ReadFromLatestSnapshotAsync(streamId, cancellationToken).ConfigureAwait(false);
+			TDataEventSnapshot? latest = await _snapshotRepository
+				.QueryFirstOrDefaultAsync(LatestSnapshot.Bind(streamId), cancellationToken)
+				.ConfigureAwait(false);
+			EnvelopeResult? readable = null;
+			if (latest is not null)
+			{
+				if (!TryToEnvelope(latest, out EnvelopeResult envelope, out Exception? failure))
+				{
+					return await ReadWithoutSnapshotAsync(latest, failure, cancellationToken).ConfigureAwait(false);
+				}
+
+				readable = envelope;
+			}
+
+			long from = readable is { Event: ISnapshotEvent { StreamVersion: >= 0 } taken } ? taken.StreamVersion + 1 : 0;
+			return new StreamFromSnapshot(readable, await ReadEventsAsync(streamId, from, cancellationToken).ConfigureAwait(false));
 		}
 
 		IDataQuery<TDataEventSnapshot, TDataEventSnapshot> snapshotQuery = LatestSnapshotByVersion.Bind(streamId);
@@ -484,6 +510,17 @@ public sealed partial class EventStore<
 			.ConfigureAwait(false);
 
 		IReadOnlyList<TDataEventSnapshot> snapshots = results.Of(snapshotQuery);
+		EnvelopeResult? snapshot = null;
+		if (snapshots.Count > 0)
+		{
+			if (!TryToEnvelope(snapshots[0], out EnvelopeResult envelope, out Exception? failure))
+			{
+				return await ReadWithoutSnapshotAsync(snapshots[0], failure, cancellationToken).ConfigureAwait(false);
+			}
+
+			snapshot = envelope;
+		}
+
 		IReadOnlyList<TDataEventDomain> tail = results.Of(tailQuery);
 		var events = new List<EnvelopeResult>(tail.Count);
 		foreach (TDataEventDomain entity in tail)
@@ -491,7 +528,118 @@ public sealed partial class EventStore<
 			events.Add(ToEnvelope(entity));
 		}
 
-		return new StreamFromSnapshot(snapshots.Count == 0 ? null : ToEnvelope(snapshots[0]), events);
+		return new StreamFromSnapshot(snapshot, events);
+	}
+
+	/// <summary>
+	/// The whole stream, read without its unreadable latest snapshot. A truncated stream (its first event after version 0)
+	/// cannot be rebuilt without it: that is reported as the snapshot's failure, not as a hole in the stream.
+	/// </summary>
+	private async Task<StreamFromSnapshot> ReadWithoutSnapshotAsync(
+		TDataEventSnapshot unreadable,
+		Exception failure,
+		CancellationToken cancellationToken)
+	{
+		List<EnvelopeResult> events = await ReadEventsAsync(unreadable.OwnerId, 0, cancellationToken).ConfigureAwait(false);
+		if (events is [{ StreamVersion: > 0 and long first }, ..])
+		{
+			throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
+				$"The latest snapshot of stream {unreadable.OwnerId} ({unreadable.EventName}) cannot be read, and the stream was truncated before version {first}: it cannot be rebuilt without that snapshot. Make the snapshot readable again (register its memento type, keep its JSON shape)."),
+				failure);
+		}
+
+		LogSnapshotUnreadable(_logger, failure, unreadable.OwnerId, unreadable.EventName);
+		return new StreamFromSnapshot(null, events);
+	}
+
+	private async Task<List<EnvelopeResult>> ReadEventsAsync(Guid streamId, long fromVersion, CancellationToken cancellationToken)
+	{
+		List<EnvelopeResult> events = [];
+		await foreach (EnvelopeResult envelope in ReadStreamAsync(
+			new ReadStreamRequest { StreamId = streamId, FromVersion = fromVersion, MaxCount = 0 }, cancellationToken).ConfigureAwait(false))
+		{
+			events.Add(envelope);
+		}
+
+		return events;
+	}
+
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "Any failure to read a snapshot falls back to a full replay, where it is logged or reported.")]
+	private bool TryToEnvelope(
+		TDataEventSnapshot snapshot,
+		out EnvelopeResult envelope,
+		[Diagnostics.CodeAnalysis.NotNullWhen(false)] out Exception? failure)
+	{
+		try
+		{
+			envelope = ToEnvelope(snapshot);
+			failure = null;
+			return true;
+		}
+		catch (Exception exception) when (exception is not OperationCanceledException)
+		{
+			envelope = default;
+			failure = exception;
+			return false;
+		}
+	}
+
+	[LoggerMessage(Level = LogLevel.Warning, Message = "The latest snapshot of stream {StreamId} ({EventName}) cannot be read; the stream is replayed in full")]
+	private static partial void LogSnapshotUnreadable(ILogger logger, Exception exception, Guid streamId, string eventName);
+
+	/// <inheritdoc/>
+	/// <remarks>The newest restorable snapshot (see <see cref="TruncateStreamAsync"/>) is kept even beyond
+	/// <paramref name="keep"/>: a truncated stream is read back through it. A snapshot type that does not store its stream
+	/// version is not pruned. One statement deletes, in the active transaction when there is one.</remarks>
+	public async Task PruneSnapshotsAsync(Guid ownerId, int keep, CancellationToken cancellationToken = default)
+	{
+		ArgumentOutOfRangeException.ThrowIfLessThan(keep, 1);
+		if (!SnapshotsStoreTheirVersion)
+		{
+			return;
+		}
+
+		// Newest first: the oldest snapshot kept is the keep-th, or the newest restorable one when it comes later.
+		SnapshotMark? keepth = null;
+		SnapshotMark? oldestKept = null;
+		bool restorable = false;
+		int seen = 0;
+		await foreach (SnapshotMark mark in _snapshotRepository
+			.QueryAsync(SnapshotsNewestFirst.Bind(ownerId), cancellationToken)
+			.ConfigureAwait(false))
+		{
+			restorable |= SnapshotRestore.IsRestorable(mark.Version, mark.BusinessVersion);
+			if (++seen == keep)
+			{
+				keepth = mark;
+			}
+
+			if (keepth is not null && restorable)
+			{
+				oldestKept = mark;
+				break;
+			}
+		}
+
+		// Without any restorable snapshot there is nothing a truncation relies on: the keep newest stay.
+		oldestKept ??= keepth;
+		if (oldestKept is null)
+		{
+			return;
+		}
+
+		long version = oldestKept.Version;
+		long sequence = oldestKept.Sequence;
+		await _snapshotRepository
+			.DeleteAsync(
+				DataQuery.For<TDataEventSnapshot>()
+					.Where(s => s.OwnerId == ownerId
+						&& s.Status != DeletedStatus
+						&& (s.StreamVersion < version || (s.StreamVersion == version && s.Sequence < sequence)))
+					.Build(),
+				cancellationToken)
+			.ConfigureAwait(false);
 	}
 
 	// Whether the snapshot rows have a StreamVersion column (IDataEventSnapshot.StreamVersion is -1 by default): the tail
@@ -772,4 +920,7 @@ public sealed partial class EventStore<
 
 	/// <summary>The version and the status of a stream's last row.</summary>
 	private sealed record StreamHead(long Version, string Status);
+
+	/// <summary>A snapshot's place among its owner's snapshots, and whether it can be restored.</summary>
+	private sealed record SnapshotMark(long Version, long Sequence, int BusinessVersion);
 }

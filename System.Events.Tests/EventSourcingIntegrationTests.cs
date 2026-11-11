@@ -520,6 +520,9 @@ public sealed class EventSourcingIntegrationTests
             ISnapshotEvent @event,
             CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+
+        public Task PruneSnapshotsAsync(Guid ownerId, int keep, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 
     // ──────────────────────────────────────────────

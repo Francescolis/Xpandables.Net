@@ -31,4 +31,11 @@ public sealed record SnapshotOptions
     /// Gets the frequency of snapshots.
     /// </summary>
     public long SnapshotFrequency { get; set; } = 50;
+
+    /// <summary>
+    /// Gets how many snapshots of an aggregate are kept: after a snapshot is written, older ones are deleted, except the
+    /// newest restorable one (a truncated stream is read back through it). The default is 2; 0 or less keeps every
+    /// snapshot.
+    /// </summary>
+    public int Keep { get; set; } = 2;
 }

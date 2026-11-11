@@ -832,6 +832,16 @@ internal static class Program
 
 		Require(truncationRefused && await events.GetStreamVersionAsync(id).ConfigureAwait(false) == 1, "a truncation without a snapshot is refused");
 
+		// Snapshots pruned to the newest, which the stream is then read from.
+		await events.AppendSnapshotAsync(new System.Events.DomainEvents.SnapshotEvent { OwnerId = id, StreamVersion = 0, BusinessVersion = 1, Memento = new ProbeMemento(1) })
+			.ConfigureAwait(false);
+		await events.AppendSnapshotAsync(new System.Events.DomainEvents.SnapshotEvent { OwnerId = id, StreamVersion = 1, BusinessVersion = 2, Memento = new ProbeMemento(3) })
+			.ConfigureAwait(false);
+		await events.PruneSnapshotsAsync(id, keep: 1).ConfigureAwait(false);
+		System.Events.DomainEvents.StreamFromSnapshot fromSnapshot = await events.ReadFromLatestSnapshotAsync(id).ConfigureAwait(false);
+		Require(fromSnapshot.Snapshot?.Event is System.Events.DomainEvents.ISnapshotEvent { Memento: ProbeMemento(3) } && fromSnapshot.Events.Count == 0,
+			"snapshots pruned, the stream read from the newest");
+
 		// A soft delete at the expected version leaves a tombstone: the stream refuses appends.
 		await events.DeleteStreamAsync(new System.Events.DomainEvents.DeleteStreamRequest { StreamId = id, HardDelete = false, ExpectedVersion = 1 })
 			.ConfigureAwait(false);
@@ -1238,8 +1248,12 @@ internal sealed class ProbeRenamedFromVersionOne : System.Events.IEventUpcaster
 	}
 }
 
+[System.CacheType("Probe.Memento")]
+internal sealed record ProbeMemento(int Count) : System.States.IMemento;
+
 [JsonSerializable(typeof(ProbeDeposited))]
 [JsonSerializable(typeof(ProbeRenamed))]
+[JsonSerializable(typeof(ProbeMemento))]
 [JsonSerializable(typeof(System.Events.DomainEvents.EventPosition))]
 internal sealed partial class ProbeEventsJsonContext : JsonSerializerContext;
 

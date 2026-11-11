@@ -195,9 +195,30 @@ public sealed record IntegrationShipped : IntegrationEvent
 [CacheType("IntegrationTests.CountMemento")]
 public sealed record CountMemento(int Count) : IMemento;
 
+/// <summary>A memento the database refuses (a CHECK constraint on its name), to fail a snapshot insert in the database.</summary>
+[CacheType("IntegrationTests.PoisonMemento")]
+public sealed record PoisonMemento : IMemento;
+
+/// <summary>An aggregate whose snapshots the database refuses.</summary>
+public sealed class PoisonedAccount : Domain.Aggregate, Domain.IAggregateFactory<PoisonedAccount>, IOriginator
+{
+	public PoisonedAccount() => On<IntegrationDeposited>(_ => { });
+
+	public static PoisonedAccount Create(Domain.CreateArgs args) => new();
+
+	public void Deposit(Guid id) => AppendEvent(new IntegrationDeposited { StreamId = id, Amount = 1m });
+
+	public IMemento Save() => new PoisonMemento();
+
+	public void Restore(IMemento memento)
+	{
+	}
+}
+
 [JsonSerializable(typeof(IntegrationDeposited))]
 [JsonSerializable(typeof(IntegrationShipped))]
 [JsonSerializable(typeof(CountMemento))]
+[JsonSerializable(typeof(PoisonMemento))]
 internal sealed partial class IntegrationJsonContext : JsonSerializerContext;
 
 /// <summary>SQL Server with <c>READ_COMMITTED_SNAPSHOT</c> and <c>ALLOW_SNAPSHOT_ISOLATION</c> on, in a database of its own:

@@ -293,6 +293,8 @@ public sealed class AggregateStoreTransactionTests
 		public Task<EnvelopeResult?> GetLatestSnapshotAsync(Guid ownerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
 		public Task AppendSnapshotAsync(ISnapshotEvent @event, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+		public Task PruneSnapshotsAsync(Guid ownerId, int keep, CancellationToken cancellationToken = default) => Task.CompletedTask;
 	}
 
 	private sealed class ListOutbox : IOutboxStore

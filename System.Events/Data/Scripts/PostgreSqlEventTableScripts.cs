@@ -120,7 +120,7 @@ CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Processing" ON "{{schema}}"."{{ev
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Retry" ON "{{schema}}"."{{eventOutbox}}" ("Status", "AttemptCount", "NextAttemptOn");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Sequence" ON "{{schema}}"."{{eventOutbox}}" ("Sequence");
 
-CREATE INDEX IF NOT EXISTS "IX_{{eventSnapshot}}_OwnerId_Sequence" ON "{{schema}}"."{{eventSnapshot}}" ("OwnerId", "Sequence" DESC);
+CREATE INDEX IF NOT EXISTS "IX_{{eventSnapshot}}_OwnerId_StreamVersion" ON "{{schema}}"."{{eventSnapshot}}" ("OwnerId", "StreamVersion" DESC, "Sequence" DESC);
 
 CREATE SCHEMA IF NOT EXISTS "Event";
 

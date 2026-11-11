@@ -144,8 +144,8 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_Sequen
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventSnapshot}}_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventSnapshot}}]'))
     AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE type = 1 AND object_id = OBJECT_ID('[{{schema}}].[{{eventSnapshot}}]'))
     CREATE UNIQUE CLUSTERED INDEX [IX_{{eventSnapshot}}_Sequence] ON [{{schema}}].[{{eventSnapshot}}] ([Sequence]);
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventSnapshot}}_OwnerId_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventSnapshot}}]'))
-    CREATE INDEX [IX_{{eventSnapshot}}_OwnerId_Sequence] ON [{{schema}}].[{{eventSnapshot}}] ([OwnerId], [Sequence] DESC);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventSnapshot}}_OwnerId_StreamVersion' AND object_id = OBJECT_ID('[{{schema}}].[{{eventSnapshot}}]'))
+    CREATE INDEX [IX_{{eventSnapshot}}_OwnerId_StreamVersion] ON [{{schema}}].[{{eventSnapshot}}] ([OwnerId], [StreamVersion] DESC, [Sequence] DESC);
 
 IF NOT EXISTS (SELECT * FROM sys.schemas WHERE name = 'Event')
     EXEC('CREATE SCHEMA [Event]');

@@ -113,7 +113,7 @@ CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_ClaimId" ON "{{eventOutbox}}" ("C
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Processing" ON "{{eventOutbox}}" ("Status", "NextAttemptOn", "Sequence");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Retry" ON "{{eventOutbox}}" ("Status", "AttemptCount", "NextAttemptOn");
 
-CREATE INDEX IF NOT EXISTS "IX_{{eventSnapshot}}_OwnerId_Sequence" ON "{{eventSnapshot}}" ("OwnerId", "Sequence" DESC);
+CREATE INDEX IF NOT EXISTS "IX_{{eventSnapshot}}_OwnerId_StreamVersion" ON "{{eventSnapshot}}" ("OwnerId", "StreamVersion" DESC, "Sequence" DESC);
 
 CREATE TABLE IF NOT EXISTS "EventSubscriptions" (
     "Name" TEXT NOT NULL PRIMARY KEY,
