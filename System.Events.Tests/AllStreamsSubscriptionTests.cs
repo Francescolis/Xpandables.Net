@@ -15,11 +15,13 @@
  *
 ********************************************************************************/
 using System.Collections.Concurrent;
+using System.Events.Data;
 using System.Events.DomainEvents;
 using System.Events.Tests.Support;
 
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 
 using static System.Events.Tests.Support.SqliteEventsDatabase;
@@ -103,7 +105,8 @@ public sealed class AllStreamsSubscriptionTests : IDisposable
 	{
 		var first = new ConcurrentQueue<EventEnvelope>();
 		var second = new ConcurrentQueue<EventEnvelope>();
-		IAsyncDisposable holder = Subscribe("shared", first.Enqueue);
+		// Disposed below to hand over; the declaration still disposes it when an assertion fails first.
+		await using IAsyncDisposable holder = Subscribe("shared", first.Enqueue);
 		await AppendAsync(Guid.CreateVersion7(), 1m);
 		await WaitUntilAsync(() => first.Count == 1);
 		await using IAsyncDisposable waiter = Subscribe("shared", second.Enqueue);
@@ -270,6 +273,120 @@ public sealed class AllStreamsSubscriptionTests : IDisposable
 		Assert.True(leaseUntil >= before.AddSeconds(10), $"The lease runs until {leaseUntil:O}, before {before.AddSeconds(10):O}.");
 	}
 
+	[Fact] // a fault whose save misses the row (the checkpoint was moved meanwhile) leaves it active: no fault is logged
+	public async Task Fault_ThatMissesTheRow_IsLoggedAsALostLease()
+	{
+		var logger = new ListLogger<EventStore<DataEventDomain, DataEventSnapshot>>();
+		await using ServiceProvider logged = Logged(logger);
+		await AppendAsync(Guid.CreateVersion7(), 1m);
+		await using IAsyncDisposable subscription = Subscribe(logged, "moved", async (envelope, _) =>
+		{
+			// An administrator moves the checkpoint while the event fails.
+			await ResetAsync("moved", envelope.Position);
+			throw new InvalidOperationException("poison");
+		}, onError: SubscriptionErrorPolicy.Retry(1));
+
+		await WaitUntilAsync(() => logger.Entries.Any(entry => entry.Message.Contains("lost its lease", StringComparison.Ordinal)));
+
+		Assert.DoesNotContain(logger.Entries, entry => entry.Message.Contains("is faulted", StringComparison.Ordinal));
+		Assert.Equal(EventSubscriptionStatus.Active, (await InfoAsync("moved"))!.Status);
+	}
+
+	[Fact]
+	public async Task LostLease_AtTheEndOfABatch_IsLogged()
+	{
+		var logger = new ListLogger<EventStore<DataEventDomain, DataEventSnapshot>>();
+		await using ServiceProvider logged = Logged(logger);
+		await AppendAsync(Guid.CreateVersion7(), 1m);
+		await using IAsyncDisposable subscription = Subscribe(logged, "handed", (_, _) =>
+		{
+			TakeLease("handed", "other");
+			return ValueTask.CompletedTask;
+		});
+
+		await WaitUntilAsync(() => logger.Entries.Any(entry => entry.Message.Contains("lost its lease", StringComparison.Ordinal)));
+	}
+
+	[Fact] // Task.Delay takes at most about 49.7 days; DATEADD takes an int of seconds
+	public void PollingInterval_OrLeaseDuration_BeyondItsBound_IsRefused()
+	{
+		using AsyncServiceScope scope = _provider.CreateAsyncScope();
+		IEventStore store = scope.ServiceProvider.GetRequiredService<IEventStore>();
+
+		Assert.Throws<ArgumentOutOfRangeException>(() => store.SubscribeToAllStreams(new SubscribeToAllStreamsRequest
+		{
+			Name = "slow",
+			PollingInterval = TimeSpan.FromDays(50),
+			OnEvent = (_, _) => ValueTask.CompletedTask,
+		}));
+		Assert.Throws<ArgumentOutOfRangeException>(() => store.SubscribeToAllStreams(new SubscribeToAllStreamsRequest
+		{
+			Name = "long",
+			Options = new SubscriptionOptions { LeaseDuration = TimeSpan.FromSeconds(int.MaxValue + 1d) },
+			OnEvent = (_, _) => ValueTask.CompletedTask,
+		}));
+	}
+
+	[Fact]
+	public async Task Dispose_FromTheCallback_Returns_AndReleasesTheLease()
+	{
+		await AppendAsync(Guid.CreateVersion7(), 1m);
+		var subscribed = new TaskCompletionSource<IAsyncDisposable>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		IAsyncDisposable subscription = Subscribe(_provider, "self", async (_, _) =>
+		{
+			await (await subscribed.Task).DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+			disposed.TrySetResult();
+		});
+		subscribed.SetResult(subscription);
+
+		await disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+		await WaitUntilAsync(async () => (await InfoAsync("self"))?.Owner is null);
+		await subscription.DisposeAsync();
+	}
+
+	[Fact]
+	public async Task EndedByItsToken_ReleasesTheLease()
+	{
+		using var end = new CancellationTokenSource();
+		await using IAsyncDisposable subscription = Subscribe(_provider, "ended", (_, _) => ValueTask.CompletedTask, cancellationToken: end.Token);
+		await WaitUntilAsync(async () => (await InfoAsync("ended"))?.Owner is not null);
+
+		await end.CancelAsync();
+
+		await WaitUntilAsync(async () => (await InfoAsync("ended"))?.Owner is null);
+	}
+
+	[Fact] // the batch started from the very position of the reset: comparing the checkpoint alone would let it save past it
+	public async Task ResetToTheCheckpointABatchStartedFrom_ReplaysTheBatch()
+	{
+		await AppendAsync(Guid.CreateVersion7(), 1m, 2m);
+		var received = new ConcurrentQueue<EventEnvelope>();
+		int reset = 0;
+		await using IAsyncDisposable subscription = Subscribe(_provider, "replay", async (envelope, _) =>
+		{
+			received.Enqueue(envelope);
+			if (Interlocked.Exchange(ref reset, 1) == 0)
+			{
+				await ResetAsync("replay", EventPosition.Start);
+			}
+		});
+
+		await WaitUntilAsync(() => received.Count == 4);
+
+		EventPosition[] positions = [.. received.Select(envelope => envelope.Position)];
+		Assert.Equal(positions[..2], positions[2..]);
+	}
+
+	private ServiceProvider Logged(ListLogger<EventStore<DataEventDomain, DataEventSnapshot>> logger) =>
+		_database.CreateProvider(configure: services => services.AddSingleton<ILogger<EventStore<DataEventDomain, DataEventSnapshot>>>(logger));
+
+	private async Task ResetAsync(string name, EventPosition position)
+	{
+		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
+		Assert.True(await scope.ServiceProvider.GetRequiredService<IEventSubscriptionStore>().ResetPositionAsync(name, position));
+	}
+
 	// The lease end as SQLite stores it.
 	private string StoredLeaseUntil(string name)
 	{
@@ -293,16 +410,21 @@ public sealed class AllStreamsSubscriptionTests : IDisposable
 
 	// A subscription of `provider` with a 10-second lease, delivering through `onEvent`.
 	private static IAsyncDisposable Subscribe(
-		ServiceProvider provider, string name, Func<EventEnvelope, CancellationToken, ValueTask> onEvent, TimeSpan? pollingInterval = null)
+		ServiceProvider provider,
+		string name,
+		Func<EventEnvelope, CancellationToken, ValueTask> onEvent,
+		TimeSpan? pollingInterval = null,
+		SubscriptionErrorPolicy? onError = null,
+		CancellationToken cancellationToken = default)
 	{
 		using AsyncServiceScope scope = provider.CreateAsyncScope();
 		return scope.ServiceProvider.GetRequiredService<IEventStore>().SubscribeToAllStreams(new SubscribeToAllStreamsRequest
 		{
 			Name = name,
 			PollingInterval = pollingInterval ?? Poll,
-			Options = new SubscriptionOptions { LeaseDuration = TimeSpan.FromSeconds(10) },
+			Options = new SubscriptionOptions { LeaseDuration = TimeSpan.FromSeconds(10), OnError = onError ?? SubscriptionErrorPolicy.Retry(10) },
 			OnEvent = onEvent,
-		});
+		}, cancellationToken);
 	}
 
 	private IAsyncDisposable Subscribe(

@@ -53,7 +53,7 @@ internal sealed class DataEventSubscription
 	[StringLength(50)]
 	public string Status { get; set; } = EventSubscriptionStore.Active;
 
-	/// <summary>The failed deliveries of the event at the checkpoint, in a row.</summary>
+	/// <summary>The failed deliveries of the event after the checkpoint, in a row.</summary>
 	[Column("Failures")]
 	public int Failures { get; set; }
 

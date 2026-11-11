@@ -168,6 +168,19 @@ public sealed class SubscriptionTests : IDisposable
 		await dispose;
 	}
 
+	[Fact] // Task.Delay takes at most about 49.7 days
+	public void Subscription_PollingIntervalBeyondItsBound_IsRefused()
+	{
+		using AsyncServiceScope scope = _provider.CreateAsyncScope();
+		Assert.Throws<ArgumentOutOfRangeException>(() => scope.ServiceProvider.GetRequiredService<IEventStore>().SubscribeToStream(new SubscribeToStreamRequest
+		{
+			StreamId = Guid.CreateVersion7(),
+			FromVersion = 0,
+			PollingInterval = TimeSpan.FromDays(50),
+			OnEvent = _ => ValueTask.CompletedTask,
+		}));
+	}
+
 	[Fact]
 	public async Task Subscription_DisposedTwice_DoesNotThrow()
 	{
@@ -195,13 +208,5 @@ public sealed class SubscriptionTests : IDisposable
 		});
 	}
 
-	private static async Task WaitUntilAsync(Func<bool> condition)
-	{
-		DateTime deadline = DateTime.UtcNow.AddSeconds(5);
-		while (!condition())
-		{
-			Assert.True(DateTime.UtcNow < deadline, "The condition was not met within 5 seconds.");
-			await Task.Delay(20);
-		}
-	}
+	private static Task WaitUntilAsync(Func<bool> condition) => SqliteEventsDatabase.WaitUntilAsync(condition, seconds: 5);
 }

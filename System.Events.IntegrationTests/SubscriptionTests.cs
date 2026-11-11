@@ -58,9 +58,11 @@ public abstract class SubscriptionTests(EventsFixture fixture)
 		await WaitUntilAsync(async () => (await InfoAsync(one, name))?.Position == last);
 		await holder.DisposeAsync();
 
+		// A sentinel appended last arrives after any re-delivery (commit order): once it is there, nothing else is coming.
 		await AppendAsync(one, stream, expectedVersion: 3, count: 2);
-		await WaitUntilAsync(() => Ours(second, stream) == 2);
-		await Task.Delay(300);
+		Guid sentinel = Guid.CreateVersion7();
+		await AppendAsync(one, sentinel, expectedVersion: -1);
+		await WaitUntilAsync(() => Ours(second, sentinel) == 1);
 		Assert.Equal(
 			[4L, 5L],
 			second.Where(envelope => envelope.Event.StreamId == stream).Select(envelope => envelope.Event.StreamVersion));
@@ -70,9 +72,12 @@ public abstract class SubscriptionTests(EventsFixture fixture)
 	public async Task Lease_LeftByACrashedInstance_ExpiresOnDatabaseTime()
 	{
 		string name = $"ghost-{Guid.CreateVersion7():N}";
-		await using ServiceProvider provider = Fixture.CreateProvider();
+
+		// The store's clock runs an hour behind: a lease compared with it would never expire within the test.
+		await using ServiceProvider provider = Fixture.CreateProvider(
+			configure: services => services.AddSingleton<TimeProvider>(new ShiftedClock(TimeSpan.FromHours(-1))));
 		EventPosition end = await EndAsync(provider);
-		await Fixture.ExecuteAsync(GhostLease(Fixture.DatabaseDialect, name, end, seconds: 3));
+		await Fixture.ExecuteAsync(GhostLease(Fixture.DatabaseDialect, name, end, seconds: 5));
 		var received = new ConcurrentQueue<EventEnvelope>();
 		Guid stream = Guid.CreateVersion7();
 
@@ -83,6 +88,11 @@ public abstract class SubscriptionTests(EventsFixture fixture)
 
 		await WaitUntilAsync(() => Ours(received, stream) == 1, seconds: 20);
 		Assert.NotEqual("ghost", (await InfoAsync(provider, name))!.Owner);
+	}
+
+	private sealed class ShiftedClock(TimeSpan shift) : TimeProvider
+	{
+		public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + shift;
 	}
 
 	private static IAsyncDisposable Subscribe(ServiceProvider provider, string name, ConcurrentQueue<EventEnvelope> received)

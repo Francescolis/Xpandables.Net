@@ -774,12 +774,16 @@ public sealed partial class EventStore<
 	}
 
 	/// <inheritdoc/>
-	/// <remarks>The subscription polls; each poll runs in its own scope and unit of work when a scope factory is
-	/// available, so the subscription outlives the scope that created it. Failures are logged and retried.</remarks>
+	/// <remarks><inheritdoc path="/remarks"/> The subscription polls; each poll runs in its own scope and unit of work when
+	/// a scope factory is available, so the subscription outlives the scope that created it. Failures are logged and
+	/// retried.</remarks>
+	/// <exception cref="ArgumentOutOfRangeException">The polling interval is above <c>uint.MaxValue - 1</c> milliseconds
+	/// (about 49.7 days, the longest <see cref="Task.Delay(TimeSpan)"/>).</exception>
 	public IAsyncDisposable SubscribeToStream(
 		SubscribeToStreamRequest request,
 		CancellationToken cancellationToken = default)
 	{
+		ThrowIfBeyondTaskDelay(request.PollingInterval);
 		Guid streamId = request.StreamId;
 		return new PollingSubscription<TDataEventDomain>(
 			request.FromVersion - 1,
@@ -793,11 +797,17 @@ public sealed partial class EventStore<
 	}
 
 	/// <inheritdoc/>
-	/// <remarks>Each poll runs in its own scope and unit of work when a scope factory is available, so the subscription
-	/// outlives the scope that created it. Without one the polls use this store's unit of work, whose scope must then run
-	/// nothing else while subscribed: a scope runs one operation at a time. Failures are logged.</remarks>
+	/// <remarks><inheritdoc path="/remarks"/> Each poll runs in its own scope and unit of work when a scope factory is
+	/// available, so the subscription outlives the scope that created it. Without one the polls use this store's unit of
+	/// work, whose scope must then run nothing else while subscribed: a scope runs one operation at a time. Failures are
+	/// logged.</remarks>
 	/// <exception cref="ArgumentException">The name is empty, longer than 200 characters or starts with <c>$</c>, or the
 	/// callback is missing.</exception>
+	/// <exception cref="ArgumentNullException"><see cref="SubscriptionOptions.OnError"/> is <see langword="null"/>.</exception>
+	/// <exception cref="ArgumentOutOfRangeException">The polling interval is above <c>uint.MaxValue - 1</c> milliseconds
+	/// (about 49.7 days, the longest <see cref="Task.Delay(TimeSpan)"/>), <see cref="SubscriptionOptions.BatchSize"/> is
+	/// below 1, or <see cref="SubscriptionOptions.LeaseDuration"/> is below 1 second or above <see cref="int.MaxValue"/>
+	/// seconds.</exception>
 	/// <exception cref="NotSupportedException">The database is not SQL Server, PostgreSQL or SQLite.</exception>
 	public IAsyncDisposable SubscribeToAllStreams(
 		SubscribeToAllStreamsRequest request,
@@ -814,9 +824,15 @@ public sealed partial class EventStore<
 			throw new ArgumentException("The subscription needs its OnEvent callback.", nameof(request));
 		}
 
+		ThrowIfBeyondTaskDelay(request.PollingInterval);
 		_ = IEventStoreDialect.For(_unitOfWork.ConnectionScope.Dialect);
 		return new AllStreamsSubscription<TDataEventDomain, TDataEventSnapshot>(this, request, _logger, cancellationToken);
 	}
+
+	// A subscription waits its polling interval with Task.Delay, which takes at most uint.MaxValue - 1 milliseconds: a
+	// longer wait would fault its loop.
+	private static void ThrowIfBeyondTaskDelay(TimeSpan pollingInterval) =>
+		ArgumentOutOfRangeException.ThrowIfGreaterThan(pollingInterval, TimeSpan.FromMilliseconds(uint.MaxValue - 1d), "request");
 
 	// Each poll runs in its own scope and unit of work when a scope factory is available: the subscription outlives the
 	// scope that created it, and does not share its connection with that scope's other commands.

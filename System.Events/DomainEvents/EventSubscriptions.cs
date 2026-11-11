@@ -49,26 +49,32 @@ public sealed record EventSubscriptionInfo(
 /// Lists the named all-streams subscriptions, moves their checkpoint and resumes a faulted one.
 /// </summary>
 /// <remarks>Registered (scoped) by <c>AddXEventStore()</c>, over the events unit of work. A running subscription reads its
-/// checkpoint and status at every poll, and saves its checkpoint only if it has not changed since: a reset takes effect at
-/// its next poll, and a batch in flight does not overwrite it.</remarks>
+/// checkpoint and status at every poll, and saves its checkpoint only while it holds the lease and the checkpoint has not
+/// changed since: a reset takes effect at its next poll, and a batch in flight does not overwrite it. Names starting with
+/// <c>$</c> are the library's own leases: they are not listed, and are refused.</remarks>
 public interface IEventSubscriptionStore
 {
 	/// <summary>Lists the subscriptions, by name.</summary>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The subscriptions.</returns>
+	/// <exception cref="InvalidOperationException">A row holds a status or a position the library does not write (the
+	/// message names it).</exception>
 	Task<IReadOnlyList<EventSubscriptionInfo>> ListAsync(CancellationToken cancellationToken = default);
 
-	/// <summary>Moves a subscription's checkpoint, and clears its failures.</summary>
+	/// <summary>Moves a subscription's checkpoint, clears its failures and releases its lease (a batch in flight stops
+	/// without saving, even one that started from <paramref name="position"/>).</summary>
 	/// <param name="name">The subscription.</param>
 	/// <param name="position">The new checkpoint: delivery continues after it.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns><see langword="false"/> when there is no such subscription.</returns>
+	/// <exception cref="ArgumentException"><paramref name="name"/> starts with <c>$</c> (reserved).</exception>
 	Task<bool> ResetPositionAsync(string name, EventPosition position, CancellationToken cancellationToken = default);
 
 	/// <summary>Resumes a faulted subscription at its checkpoint, with its failures cleared.</summary>
 	/// <param name="name">The subscription.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns><see langword="false"/> when there is no such subscription.</returns>
+	/// <exception cref="ArgumentException"><paramref name="name"/> starts with <c>$</c> (reserved).</exception>
 	Task<bool> ResumeAsync(string name, CancellationToken cancellationToken = default);
 }
 
@@ -130,9 +136,10 @@ public sealed record SubscriptionOptions
 	/// <summary>Gets what happens to an event whose delivery keeps failing; <c>Retry(10)</c> by default.</summary>
 	public SubscriptionErrorPolicy OnError { get; init; } = SubscriptionErrorPolicy.Retry();
 
-	/// <summary>Gets how long a lease holds without renewal (whole seconds, on database time); 30 seconds by default. An
-	/// instance renews it at every poll, and inside a batch once half of it has elapsed (a batch stops when it is lost);
-	/// another instance takes over once it expires.</summary>
+	/// <summary>Gets how long a lease holds without renewal (whole seconds, on database time); 30 seconds by default, from
+	/// 1 second to <see cref="int.MaxValue"/> seconds. An instance renews it at every poll, and inside a batch, between
+	/// two deliveries, once half of it has elapsed (a batch stops when it is lost); another instance takes over once it
+	/// expires. Keep each delivery well under half of it: a longer one lets the lease expire while it runs.</summary>
 	public TimeSpan LeaseDuration { get; init; } = TimeSpan.FromSeconds(30);
 
 	/// <summary>Gets the events read and delivered per poll (the checkpoint is saved after each batch); 100 by default.</summary>

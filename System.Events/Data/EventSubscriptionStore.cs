@@ -44,8 +44,13 @@ internal sealed class EventSubscriptionStore([FromKeyedServices(EventStoreServic
 			{
 				list.Add(new EventSubscriptionInfo(
 					row.Name,
-					EventPosition.Parse(row.Position),
-					row.Status == Faulted ? EventSubscriptionStatus.Faulted : EventSubscriptionStatus.Active,
+					EventPosition.TryParse(row.Position, out EventPosition position) ? position : throw Malformed(row.Name, "position", row.Position),
+					row.Status switch
+					{
+						Active => EventSubscriptionStatus.Active,
+						Faulted => EventSubscriptionStatus.Faulted,
+						_ => throw Malformed(row.Name, "status", row.Status),
+					},
 					row.Owner,
 					StoredTime.AsUtc(row.LeaseUntil),
 					row.Failures,
@@ -60,19 +65,41 @@ internal sealed class EventSubscriptionStore([FromKeyedServices(EventStoreServic
 	/// <inheritdoc/>
 	public async Task<bool> ResetPositionAsync(string name, EventPosition position, CancellationToken cancellationToken = default)
 	{
-		ArgumentNullException.ThrowIfNull(name);
+		ThrowIfReserved(name);
 		string checkpoint = position.ToString();
-		return await _subscriptions.UpdateAsync(ByName(name), FailuresCleared().SetProperty(s => s.Position, checkpoint), cancellationToken)
+
+		// The lease goes too: a batch in flight saves only while its instance owns the row, so it stops instead of saving
+		// over the reset, even when it started from the very position of the reset.
+		return await _subscriptions.UpdateAsync(
+				ByName(name),
+				FailuresCleared()
+					.SetProperty(s => s.Position, checkpoint)
+					.SetProperty(s => s.Owner, (string?)null)
+					.SetProperty(s => s.LeaseUntil, (DateTime?)null),
+				cancellationToken)
 			.ConfigureAwait(false) == 1;
 	}
 
 	/// <inheritdoc/>
 	public async Task<bool> ResumeAsync(string name, CancellationToken cancellationToken = default)
 	{
-		ArgumentNullException.ThrowIfNull(name);
+		ThrowIfReserved(name);
 		return await _subscriptions.UpdateAsync(ByName(name), FailuresCleared().SetProperty(s => s.Status, Active), cancellationToken)
 			.ConfigureAwait(false) == 1;
 	}
+
+	// '$' names are the library's own leases: no one lists or changes them through this store.
+	private static void ThrowIfReserved(string name)
+	{
+		ArgumentNullException.ThrowIfNull(name);
+		if (name.StartsWith('$'))
+		{
+			throw new ArgumentException("Subscription names starting with '$' are reserved for the library's own leases.", nameof(name));
+		}
+	}
+
+	private static InvalidOperationException Malformed(string name, string column, string value) =>
+		new($"Subscription '{name}' has an unknown {column} '{value}': its row was not written by the library.");
 
 	private static DataQuery<DataEventSubscription, DataEventSubscription> ByName(string name) =>
 		DataQuery.For<DataEventSubscription>().Where(s => s.Name == name).Build();

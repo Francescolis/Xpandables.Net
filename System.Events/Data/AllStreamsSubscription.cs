@@ -27,13 +27,17 @@ namespace System.Events.Data;
 /// was taken or renewed, it saves the checkpoint with a renewed lease; when that save reports the lease lost (another
 /// instance owns the row) or the checkpoint moved, the batch stops. A failing delivery follows the poison policy; a
 /// failing poll is logged and retried after a backoff (the polling interval doubled per failure, at most 30 seconds).
-/// Disposal releases the lease.
+/// However it ends — disposal or its cancellation token — the subscription releases the lease. The lease is renewed
+/// between deliveries only: a delivery that outlasts half the lease lets it expire meanwhile.
 /// </summary>
 internal sealed partial class AllStreamsSubscription<TDataEventDomain, TDataEventSnapshot> : IAsyncDisposable
 	where TDataEventDomain : class, IDataEventDomain
 	where TDataEventSnapshot : class, IDataEventSnapshot
 {
 	private static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(30);
+
+	// The subscription whose callback runs on this flow: its own disposal must not wait for that callback.
+	private static readonly AsyncLocal<object?> Delivering = new();
 
 	private readonly EventStore<TDataEventDomain, TDataEventSnapshot> _store;
 	private readonly string _name;
@@ -61,6 +65,9 @@ internal sealed partial class AllStreamsSubscription<TDataEventDomain, TDataEven
 		ArgumentNullException.ThrowIfNull(_options.OnError, nameof(request));
 		ArgumentOutOfRangeException.ThrowIfLessThan(_options.BatchSize, 1, nameof(request));
 		ArgumentOutOfRangeException.ThrowIfLessThan(_options.LeaseDuration, TimeSpan.FromSeconds(1), nameof(request));
+
+		// The lease is written as a whole number of seconds added to database time (DATEADD takes an int).
+		ArgumentOutOfRangeException.ThrowIfGreaterThan(_options.LeaseDuration, TimeSpan.FromSeconds(int.MaxValue), nameof(request));
 		_pollingInterval = request.PollingInterval > TimeSpan.Zero ? request.PollingInterval : TimeSpan.FromMilliseconds(1);
 		_onEvent = request.OnEvent;
 		_logger = logger;
@@ -76,36 +83,63 @@ internal sealed partial class AllStreamsSubscription<TDataEventDomain, TDataEven
 
 		CancellationToken token = _cts.Token;
 		int errors = 0;
-		while (!token.IsCancellationRequested)
+		try
 		{
-			TimeSpan wait;
-			try
+			while (!token.IsCancellationRequested)
 			{
-				wait = await _store.InScopeAsync(PollOnceAsync, token).ConfigureAwait(false);
-				errors = 0;
-			}
-			catch (OperationCanceledException) when (token.IsCancellationRequested)
-			{
-				return;
-			}
-			catch (Exception exception)
-			{
-				errors++;
-				wait = Backoff(errors);
-				LogPollFailed(_logger, exception, _name, errors, wait);
-			}
-
-			if (wait > TimeSpan.Zero)
-			{
+				TimeSpan wait;
 				try
 				{
-					await Task.Delay(wait, token).ConfigureAwait(false);
+					wait = await _store.InScopeAsync(PollOnceAsync, token).ConfigureAwait(false);
+					errors = 0;
 				}
-				catch (OperationCanceledException)
+				catch (OperationCanceledException) when (token.IsCancellationRequested)
 				{
 					return;
 				}
+				catch (Exception exception)
+				{
+					errors++;
+					wait = Backoff(errors);
+					LogPollFailed(_logger, exception, _name, errors, wait);
+				}
+
+				if (wait > TimeSpan.Zero)
+				{
+					try
+					{
+						await Task.Delay(wait, token).ConfigureAwait(false);
+					}
+					catch (OperationCanceledException)
+					{
+						return;
+					}
+				}
 			}
+		}
+		finally
+		{
+			// Disposed or ended by its token: another instance takes over at once.
+			await ReleaseAsync().ConfigureAwait(false);
+		}
+	}
+
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "The lease expires anyway: a failed release only delays the next holder.")]
+	private async Task ReleaseAsync()
+	{
+		try
+		{
+			_ = await _store.InScopeAsync(
+				async (store, token) =>
+				{
+					await new EventSubscriptionRows(store.UnitOfWork, store.Clock).ReleaseAsync(_name, _owner, token).ConfigureAwait(false);
+					return true;
+				},
+				CancellationToken.None).ConfigureAwait(false);
+		}
+		catch (Exception exception)
+		{
+			LogReleaseFailed(_logger, exception, _name);
 		}
 	}
 
@@ -113,6 +147,8 @@ internal sealed partial class AllStreamsSubscription<TDataEventDomain, TDataEven
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Any delivery failure goes to the poison policy.")]
 	private async Task<TimeSpan> PollOnceAsync(EventStore<TDataEventDomain, TDataEventSnapshot> store, CancellationToken token)
 	{
+		// Flows into the callbacks below (and ends with this call).
+		Delivering.Value = this;
 		var rows = new EventSubscriptionRows(store.UnitOfWork, store.Clock);
 		DataEventSubscription? subscription = await rows
 			.TryAcquireAsync(_name, _owner, _options.LeaseDuration, StartAsync, token)
@@ -145,14 +181,27 @@ internal sealed partial class AllStreamsSubscription<TDataEventDomain, TDataEven
 				LogDeliveryFailed(_logger, exception, _name, row.Entity.KeyId, failures);
 				if (failures < _options.OnError.MaxAttempts)
 				{
-					await rows.SaveAsync(_name, _owner, checkpoint, position, failures, error, _options.LeaseDuration, token).ConfigureAwait(false);
+					if (!await rows.SaveAsync(_name, _owner, checkpoint, position, failures, error, _options.LeaseDuration, token).ConfigureAwait(false))
+					{
+						LogLeaseLost(_logger, _name);
+						return _pollingInterval;
+					}
+
 					return Backoff(failures);
 				}
 
 				if (!_options.OnError.DeadLetters)
 				{
-					await rows.FaultAsync(_name, _owner, checkpoint, position, failures, error, token).ConfigureAwait(false);
-					LogFaulted(_logger, _name, row.Entity.KeyId, failures);
+					// The row is faulted only while this instance holds it at the checkpoint it read.
+					if (await rows.FaultAsync(_name, _owner, checkpoint, position, failures, error, token).ConfigureAwait(false))
+					{
+						LogFaulted(_logger, _name, row.Entity.KeyId, failures);
+					}
+					else
+					{
+						LogLeaseLost(_logger, _name);
+					}
+
 					return _pollingInterval;
 				}
 
@@ -178,10 +227,12 @@ internal sealed partial class AllStreamsSubscription<TDataEventDomain, TDataEven
 			}
 		}
 
-		if (batch.Count > 0)
+		// In its own statement, after the batch: a crash before it delivers the batch again (at least once).
+		if (batch.Count > 0
+			&& !await rows.SaveAsync(_name, _owner, checkpoint, position, failures, lastError: null, _options.LeaseDuration, token).ConfigureAwait(false))
 		{
-			// In its own statement, after the batch: a crash before it delivers the batch again (at least once).
-			await rows.SaveAsync(_name, _owner, checkpoint, position, failures, lastError: null, _options.LeaseDuration, token).ConfigureAwait(false);
+			LogLeaseLost(_logger, _name);
+			return _pollingInterval;
 		}
 
 		return batch.Count < _options.BatchSize ? _pollingInterval : TimeSpan.Zero;
@@ -194,7 +245,8 @@ internal sealed partial class AllStreamsSubscription<TDataEventDomain, TDataEven
 		TimeSpan.FromTicks(Math.Min(MaxBackoff.Ticks, _pollingInterval.Ticks * (1L << Math.Min(failures - 1, 16))));
 
 	/// <inheritdoc />
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "The lease expires anyway: a failed release only delays the next holder.")]
+	/// <remarks>Called from the subscription's own callback, it returns at once: the loop waits for that callback, and
+	/// ends (releasing the lease) after it.</remarks>
 	public async ValueTask DisposeAsync()
 	{
 		if (Interlocked.Exchange(ref _disposed, 1) != 0)
@@ -203,25 +255,20 @@ internal sealed partial class AllStreamsSubscription<TDataEventDomain, TDataEven
 		}
 
 		await _cts.CancelAsync().ConfigureAwait(false);
+		if (ReferenceEquals(Delivering.Value, this))
+		{
+			_ = _loop.ContinueWith(
+				static (_, cts) => ((CancellationTokenSource)cts!).Dispose(),
+				_cts,
+				CancellationToken.None,
+				TaskContinuationOptions.ExecuteSynchronously,
+				TaskScheduler.Default);
+			return;
+		}
 
-		// The loop never faults: it returns on cancellation and catches everything else.
+		// The loop never faults: it returns on cancellation, catches everything else, and releases the lease as it ends.
 		await _loop.ConfigureAwait(false);
 		_cts.Dispose();
-
-		try
-		{
-			_ = await _store.InScopeAsync(
-				async (store, token) =>
-				{
-					await new EventSubscriptionRows(store.UnitOfWork, store.Clock).ReleaseAsync(_name, _owner, token).ConfigureAwait(false);
-					return true;
-				},
-				CancellationToken.None).ConfigureAwait(false);
-		}
-		catch (Exception exception)
-		{
-			LogReleaseFailed(_logger, exception, _name);
-		}
 	}
 
 	[LoggerMessage(Level = LogLevel.Warning, Message = "Subscription {Subscription} failed to poll ({Failures} in a row); retrying in {Delay}")]
@@ -236,7 +283,7 @@ internal sealed partial class AllStreamsSubscription<TDataEventDomain, TDataEven
 	[LoggerMessage(Level = LogLevel.Error, Message = "Subscription {Subscription} is faulted at event {EventId} after {Attempts} attempts; resume it with IEventSubscriptionStore.ResumeAsync")]
 	private static partial void LogFaulted(ILogger logger, string subscription, Guid eventId, int attempts);
 
-	[LoggerMessage(Level = LogLevel.Warning, Message = "Subscription {Subscription} lost its lease during a batch (another instance owns it, or its checkpoint was moved); the batch stops")]
+	[LoggerMessage(Level = LogLevel.Warning, Message = "Subscription {Subscription} lost its lease (another instance owns it, or its checkpoint was moved); its batch stops unsaved")]
 	private static partial void LogLeaseLost(ILogger logger, string subscription);
 
 	[LoggerMessage(Level = LogLevel.Warning, Message = "Subscription {Subscription} could not release its lease; it expires on its own")]

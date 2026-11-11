@@ -84,8 +84,9 @@ internal sealed class EventSubscriptionRows(IDataUnitOfWork unitOfWork, TimeProv
 	}
 
 	/// <summary>Saves the checkpoint and renews the lease until database now + <paramref name="lease"/>, when
-	/// <paramref name="owner"/> still holds the lease and nobody moved the checkpoint
-	/// (<see cref="IEventSubscriptionStore.ResetPositionAsync"/>) since it was read as <paramref name="checkpoint"/>.</summary>
+	/// <paramref name="owner"/> still holds the lease and nobody moved the checkpoint since it was read as
+	/// <paramref name="checkpoint"/> (<see cref="IEventSubscriptionStore.ResetPositionAsync"/> also releases the lease, so
+	/// a reset to that very checkpoint is not saved over).</summary>
 	/// <returns>Whether the row was saved: <see langword="false"/> when the lease is lost or the checkpoint moved.</returns>
 	public async Task<bool> SaveAsync(
 		string name, string owner, string checkpoint, EventPosition position, int failures, string? lastError, TimeSpan lease,

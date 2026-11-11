@@ -22,7 +22,9 @@ namespace System.Events.DomainEvents;
 /// <remarks>The subscription's checkpoint, lease and status live in the <c>EventSubscriptions</c> table under
 /// <see cref="Name"/>: a restart continues after the checkpoint, which is saved after each batch (delivery is at least
 /// once: a batch interrupted by a crash is delivered again). One instance per name delivers — the holder of the lease,
-/// taken and renewed on database time; another instance waits and takes over when the lease is released (disposal) or
+/// taken and renewed on database time, between two deliveries (keep each delivery well under half of
+/// <see cref="SubscriptionOptions.LeaseDuration"/>, or another instance may deliver at the same time); another instance
+/// waits and takes over when the lease is released (disposal, or the end of the subscription's cancellation token) or
 /// expires. <see cref="IEventSubscriptionStore"/> lists, resets and resumes the subscriptions.</remarks>
 public readonly record struct SubscribeToAllStreamsRequest
 {
@@ -45,7 +47,8 @@ public readonly record struct SubscribeToAllStreamsRequest
     public readonly SubscriptionStartFrom StartFrom { get; init; } = SubscriptionStartFrom.Beginning;
 
     /// <summary>
-    /// Gets the wait between polls when there is nothing new; 1 second by default, 1 millisecond when zero or less.
+    /// Gets the wait between polls when there is nothing new; 1 second by default, 1 millisecond when zero or less, and at
+    /// most <c>uint.MaxValue - 1</c> milliseconds (about 49.7 days, the longest <see cref="Task.Delay(TimeSpan)"/>).
     /// </summary>
     public readonly TimeSpan PollingInterval { get; init; } = TimeSpan.FromSeconds(1);
 

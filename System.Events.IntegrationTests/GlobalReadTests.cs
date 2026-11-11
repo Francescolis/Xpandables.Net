@@ -44,25 +44,39 @@ public abstract class GlobalReadTests(EventsFixture fixture)
 
 		// The slow stream's row is inserted first, and committed last.
 		await using AsyncServiceScope slowScope = provider.CreateAsyncScope();
-		IDataTransaction transaction = await slowScope.ServiceProvider
+		await using IDataTransaction transaction = await slowScope.ServiceProvider
 			.GetRequiredKeyedService<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork)
 			.BeginTransactionAsync();
 		await slowScope.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(
 			new AppendRequest { StreamId = slow, Events = [Deposit(slow)], ExpectedVersion = -1 });
 		await EventsFixture.AppendAsync(provider, fast, expectedVersion: -1);
 
-		// PostgreSQL returns at once, without the fast row; SQL Server's locking read may wait for the commit.
+		// Neither database blocks this read (PostgreSQL, and SQL Server under READ_COMMITTED_SNAPSHOT): it completes while
+		// the slow row is still uncommitted, and the low-water mark holds the fast row back.
 		Task<List<EnvelopeResult>> early = EventsFixture.ReadAllAsync(provider, start, maxCount: 0);
-		await Task.WhenAny(early, Task.Delay(500));
+		List<EnvelopeResult> first;
+		try
+		{
+			first = await early.WaitAsync(TimeSpan.FromSeconds(30));
+		}
+		catch
+		{
+			// The rollback releases a read that waits on the slow row, so that it ends before the provider.
+			await transaction.DisposeAsync();
+			await Task.WhenAny(early);
+			throw;
+		}
+
+		Assert.DoesNotContain(first, envelope => envelope.StreamId == slow || envelope.StreamId == fast);
 		await transaction.CommitAsync();
-		await transaction.DisposeAsync();
-		List<EnvelopeResult> first = await early;
 		List<EnvelopeResult> rest = await EventsFixture.ReadAllAsync(provider, first.Count == 0 ? start : first[^1].Position!.Value, maxCount: 0);
 
-		Guid[] seen = [.. first.Concat(rest).Select(envelope => envelope.StreamId!.Value).Where(id => id == slow || id == fast)];
+		Guid[] seen = [.. rest.Select(envelope => envelope.StreamId!.Value).Where(id => id == slow || id == fast)];
 		Assert.Equal([slow, fast], seen);
 	}
 
+	// A stress complement to ARowCommittedLate: random delays commit the appends out of insert order, so a skip shows up
+	// often, but not on every run.
 	[Fact]
 	public async Task ConcurrentAppenders_AreReadWithoutAGap()
 	{
@@ -71,43 +85,58 @@ public abstract class GlobalReadTests(EventsFixture fixture)
 		await using ServiceProvider provider = Fixture.CreateProvider();
 		EventPosition position = await EventsFixture.EndAsync(provider);
 		Guid[] ids = [.. Enumerable.Range(0, Streams).Select(_ => Guid.CreateVersion7())];
+		using var stop = new CancellationTokenSource();
 
 		// Each append commits after a random delay: commits happen in another order than the inserts.
 		Task writers = Task.WhenAll(ids.Select(id => Task.Run(async () =>
 		{
 			for (int version = 0; version < PerStream; version++)
 			{
+				stop.Token.ThrowIfCancellationRequested();
 				await using AsyncServiceScope scope = provider.CreateAsyncScope();
-				IDataTransaction transaction = await scope.ServiceProvider
+				await using IDataTransaction transaction = await scope.ServiceProvider
 					.GetRequiredKeyedService<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork)
 					.BeginTransactionAsync();
-				await using (transaction)
-				{
-					await scope.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(
-						new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = version - 1 });
-					await Task.Delay(Random.Shared.Next(0, 15));
-					await transaction.CommitAsync();
-				}
+				await scope.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(
+					new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = version - 1 });
+				await Task.Delay(Random.Shared.Next(0, 15));
+				await transaction.CommitAsync();
 			}
 		})));
 
 		var seen = new List<EnvelopeResult>();
-		var elapsed = Stopwatch.StartNew();
-		while (seen.Count(envelope => ids.Contains(envelope.StreamId!.Value)) < Streams * PerStream)
+		try
 		{
-			Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(90), "The reader did not see every appended event: a row was skipped.");
-			List<EnvelopeResult> page = await EventsFixture.ReadAllAsync(provider, position, maxCount: 50);
-			if (page.Count == 0)
+			var elapsed = Stopwatch.StartNew();
+			while (seen.Count(envelope => ids.Contains(envelope.StreamId!.Value)) < Streams * PerStream)
 			{
-				await Task.Delay(10);
-				continue;
+				// A writer's own failure (a deadlock, a concurrency exception) is the cause: report it, not a skip.
+				if (writers.IsFaulted)
+				{
+					await writers;
+				}
+
+				Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(90), "The reader did not see every appended event: a row was skipped.");
+				List<EnvelopeResult> page = await EventsFixture.ReadAllAsync(provider, position, maxCount: 50);
+				if (page.Count == 0)
+				{
+					await Task.Delay(10);
+					continue;
+				}
+
+				seen.AddRange(page);
+				position = page[^1].Position!.Value;
 			}
 
-			seen.AddRange(page);
-			position = page[^1].Position!.Value;
+			await writers;
+		}
+		finally
+		{
+			// On a failure, the writers stop before the provider is disposed.
+			await stop.CancelAsync();
+			await Task.WhenAny(writers);
 		}
 
-		await writers;
 		foreach (Guid id in ids)
 		{
 			Assert.Equal(
@@ -124,8 +153,11 @@ public abstract class GlobalReadTests(EventsFixture fixture)
 		Guid poison = Guid.CreateVersion7();
 		var first = new ConcurrentQueue<EventEnvelope>();
 		var second = new ConcurrentQueue<EventEnvelope>();
-		IAsyncDisposable holder = Subscribe(provider, name, poison, first);
-		await EventsFixture.WaitUntilAsync(async () => await InfoAsync(provider, name) is not null);
+		// Disposed below to hand over; the declaration still disposes it when an assertion fails first.
+		await using IAsyncDisposable holder = Subscribe(provider, name, poison, first);
+
+		// The row is created unowned, then leased: the waiter starts once the holder owns it.
+		await EventsFixture.WaitUntilAsync(async () => (await InfoAsync(provider, name))?.Owner is not null);
 		await using IAsyncDisposable waiter = Subscribe(provider, name, poison, second);
 
 		// The poison event is dead-lettered at its first failure; the next one is delivered and checkpointed.
@@ -214,8 +246,23 @@ public sealed class SqlServerGlobalReadTests(SqlServerSnapshotEventsFixture fixt
 			await transaction.CommitAsync();
 		}
 
+		// The read runs on the pooled connection that kept SNAPSHOT: without it the test would prove nothing.
 		await using ServiceProvider provider = Fixture.CreateProvider();
-		_ = await EventsFixture.ReadAllAsync(provider, EventPosition.Start, maxCount: 1);
+		await using AsyncServiceScope reader = provider.CreateAsyncScope();
+		IDataConnectionScope connection = reader.ServiceProvider
+			.GetRequiredKeyedService<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork)
+			.ConnectionScope;
+		await connection.EnsureOpenAsync();
+		await using (DbCommand level = connection.CreateCommand())
+		{
+			level.CommandText = "SELECT transaction_isolation_level FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
+			Assert.Equal(5, Convert.ToInt32(await level.ExecuteScalarAsync(), Globalization.CultureInfo.InvariantCulture));
+		}
+
+		await foreach (EnvelopeResult _ in reader.ServiceProvider.GetRequiredService<IEventStore>()
+			.ReadAllStreamsAsync(new ReadAllStreamsRequest { After = EventPosition.Start, MaxCount = 1 }))
+		{
+		}
 	}
 
 	[Fact]
