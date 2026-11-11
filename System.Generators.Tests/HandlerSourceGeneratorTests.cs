@@ -737,11 +737,11 @@ public sealed class HandlerSourceGeneratorTests
 		const string source = Usings + """
 			namespace Shapes2;
 
-			public sealed record Ping : IRequest, IStreamRequest<int>;
+			public sealed record Ping : IRequest<int>, IStreamRequest<int>;
 
-			public sealed class PingHandler : IRequestHandler<Ping>
+			public sealed class PingHandler : IRequestHandler<Ping, int>
 			{
-				public ValueTask HandleAsync(Ping request, CancellationToken cancellationToken = default) => default;
+				public ValueTask<int> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new(1);
 			}
 
 			public sealed class PingStreamHandler : IStreamRequestHandler<Ping, int>
@@ -752,6 +752,8 @@ public sealed class HandlerSourceGeneratorTests
 
 		GeneratorRun run = Run(source, "Shapes2");
 
+		Assert.Contains("global::Shapes2.PingHandler>(services)", run.Output);
+		Assert.Contains("global::Shapes2.PingStreamHandler>(services)", run.Output);
 		Assert.DoesNotContain(run.Diagnostics, diagnostic => diagnostic.Id == "XHG006");
 	}
 
