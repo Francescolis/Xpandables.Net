@@ -45,6 +45,12 @@ public interface IDataEventOutbox : IDataEvent
     Guid? ClaimId { get; set; }
 
     /// <summary>
+    /// Gets the key that orders the delivery of the event (<c>IIntegrationEvent.PartitionKey</c>); <see langword="null"/>
+    /// for an event delivered without order.
+    /// </summary>
+    string? PartitionKey { get; }
+
+    /// <summary>
     /// Gets the JSON data associated with this instance.
     /// </summary>
     string EventData { get; }

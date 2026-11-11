@@ -1,4 +1,5 @@
-﻿using System.Events.Data;
+﻿using System.Data;
+using System.Events.Data;
 using System.Events.IntegrationEvents;
 using System.Events.Tests.Support;
 
@@ -28,6 +29,23 @@ public sealed class OutboxClaimTests : IDisposable
 	{
 		_provider.Dispose();
 		_database.Dispose();
+	}
+
+	[Fact] // G1: the key is stored in a 100-character column
+	public async Task Enqueue_APartitionKeyOver100Characters_Throws() =>
+		await Assert.ThrowsAsync<ArgumentException>(() => WithOutboxAsync(outbox =>
+			outbox.EnqueueAsync([new SqliteShipped { Reference = "long", PartitionKey = new string('k', 101) }])));
+
+	[Fact] // G1: the outbox stores the event's key
+	public async Task Enqueue_StoresThePartitionKey()
+	{
+		var shipped = new SqliteShipped { Reference = "keyed", PartitionKey = "order-1" };
+		await WithOutboxAsync(outbox => outbox.EnqueueAsync([shipped]));
+
+		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
+		DataEventOutbox row = await scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>().GetRepository<DataEventOutbox>()
+			.QueryFirstAsync(DataQuery.For<DataEventOutbox>().Where(e => e.KeyId == shipped.EventId).Build());
+		Assert.Equal("order-1", row.PartitionKey);
 	}
 
 	[Fact]

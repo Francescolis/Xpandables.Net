@@ -54,6 +54,9 @@ public sealed class OutboxStore<
 	/// </summary>
 	public const int MaxClaimBatch = SchedulerOptions.MaxBatchSize;
 
+	// The width of the PartitionKey column.
+	private const int MaxPartitionKeyLength = 100;
+
 	/// <summary>
 	/// Initializes a new instance of the OutboxStore class.
 	/// </summary>
@@ -97,6 +100,13 @@ public sealed class OutboxStore<
 
 		foreach (IIntegrationEvent? @event in enriched)
 		{
+			if (@event.PartitionKey is { Length: > MaxPartitionKeyLength } key)
+			{
+				throw new ArgumentException(
+					$"The partition key of event {@event.EventId} has {key.Length} characters; at most {MaxPartitionKeyLength} are stored.",
+					nameof(events));
+			}
+
 			TDataEventOutbox entity = _converter.ConvertEventToData(@event);
 			entity.SetStatus(nameof(EventStatus.PENDING), now);
 			entity.CreatedOn = now;

@@ -15,6 +15,18 @@ public sealed class InboxAndScriptTests : IDisposable
 
 	public void Dispose() => _database.Dispose();
 
+	[Fact] // G1: the outbox's partition key and the index its ordering reads
+	public void Scripts_DeclareThePartitionKeyAndItsIndex()
+	{
+		IEventTableScriptProvider[] providers = [new SqlServerEventTableScripts(), new PostgreSqlEventTableScripts(), new SqliteEventTableScripts()];
+		foreach (IEventTableScriptProvider provider in providers)
+		{
+			string script = provider.GetCreateAllTablesScript();
+			Assert.Contains("PartitionKey", script, StringComparison.Ordinal);
+			Assert.Contains("IX_EventOutbox_PartitionKey", script, StringComparison.Ordinal);
+		}
+	}
+
 	[Fact]
 	public async Task TwoInboxConsumers_OfOneEvent_BothReceive()
 	{

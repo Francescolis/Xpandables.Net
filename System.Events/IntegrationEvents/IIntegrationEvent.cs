@@ -35,6 +35,22 @@ public interface IIntegrationEvent : IEvent
 	DateTimeOffset? NotBefore => null;
 
 	/// <summary>
+	/// Gets the key that orders the event's delivery: the outbox delivers the events of one key one after another, in the
+	/// order they were enqueued, and an event waits while an earlier event of its key is not delivered (pending, failing,
+	/// claimed or parked). <see langword="null"/> delivers it without order. At most 100 characters.
+	/// </summary>
+	/// <remarks>The aggregate store gives an event without a key and without <see cref="NotBefore"/> the stream id of the
+	/// aggregate it appends.</remarks>
+	string? PartitionKey => null;
+
+	/// <summary>
+	/// Sets the partition key of the event.
+	/// </summary>
+	/// <param name="partitionKey">The key; at most 100 characters.</param>
+	/// <returns>The integration event with the specified partition key.</returns>
+	IIntegrationEvent WithPartitionKey(string partitionKey);
+
+	/// <summary>
 	/// Sets the causation identifier of the event.
 	/// </summary>
 	/// <param name="causationId">The causation identifier to set.</param>
@@ -90,6 +106,13 @@ public abstract record IntegrationEvent : EventBase, IIntegrationEvent
 {
 	/// <inheritdoc />
 	public DateTimeOffset? NotBefore { get; init; }
+
+	/// <inheritdoc />
+	public string? PartitionKey { get; init; }
+
+	/// <inheritdoc />
+	public virtual IIntegrationEvent WithPartitionKey(string partitionKey) =>
+		this with { PartitionKey = partitionKey };
 
 	/// <inheritdoc />
 	public virtual IIntegrationEvent WithCausation(string causationId) =>

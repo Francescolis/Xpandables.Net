@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS "{{schema}}"."{{eventOutbox}}" (
     "AttemptCount" INTEGER NOT NULL DEFAULT 0,
     "NextAttemptOn" TIMESTAMPTZ NULL,
     "ClaimId" UUID NULL,
+    "PartitionKey" VARCHAR(100) NULL,
     "Status" VARCHAR(255) NOT NULL,
     "CausationId" VARCHAR(100) NULL,
     "CorrelationId" VARCHAR(100) NULL,
@@ -118,6 +119,7 @@ CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Sequence" ON "{{schema}}"."{{event
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_ClaimId" ON "{{schema}}"."{{eventOutbox}}" ("ClaimId");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Processing" ON "{{schema}}"."{{eventOutbox}}" ("Status", "NextAttemptOn", "Sequence");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Retry" ON "{{schema}}"."{{eventOutbox}}" ("Status", "AttemptCount", "NextAttemptOn");
+CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_PartitionKey" ON "{{schema}}"."{{eventOutbox}}" ("PartitionKey", "Sequence");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Sequence" ON "{{schema}}"."{{eventOutbox}}" ("Sequence");
 
 CREATE INDEX IF NOT EXISTS "IX_{{eventSnapshot}}_OwnerId_StreamVersion" ON "{{schema}}"."{{eventSnapshot}}" ("OwnerId", "StreamVersion" DESC, "Sequence" DESC);

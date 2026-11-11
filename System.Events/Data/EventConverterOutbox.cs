@@ -36,6 +36,7 @@ public sealed class EventConverterOutbox(EventSerializer serializer)
 			EventVersion = payload.Version,
 			CorrelationId = source.CorrelationId,
 			CausationId = source.CausationId,
+			PartitionKey = source.PartitionKey,
 			EventData = payload.Data
 		};
 	}

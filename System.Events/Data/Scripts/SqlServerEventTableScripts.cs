@@ -82,6 +82,7 @@ CREATE TABLE [{{schema}}].[{{eventOutbox}}] (
     [AttemptCount] INT NOT NULL CONSTRAINT DF_{{eventOutbox}}_AttemptCount DEFAULT 0,
     [NextAttemptOn] DATETIME2 NULL,
     [ClaimId] UNIQUEIDENTIFIER NULL,
+    [PartitionKey] VARCHAR(100) NULL,
     [Status] NVARCHAR(255) NOT NULL,
     [CausationId] NVARCHAR(100) NULL,
     [CorrelationId] NVARCHAR(100) NULL,
@@ -138,6 +139,8 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_Proces
     CREATE INDEX [IX_{{eventOutbox}}_Processing] ON [{{schema}}].[{{eventOutbox}}] ([Status], [NextAttemptOn], [Sequence]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_Retry' AND object_id = OBJECT_ID('[{{schema}}].[{{eventOutbox}}]'))
     CREATE INDEX [IX_{{eventOutbox}}_Retry] ON [{{schema}}].[{{eventOutbox}}] ([Status], [AttemptCount], [NextAttemptOn]);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_PartitionKey' AND object_id = OBJECT_ID('[{{schema}}].[{{eventOutbox}}]'))
+    CREATE INDEX [IX_{{eventOutbox}}_PartitionKey] ON [{{schema}}].[{{eventOutbox}}] ([PartitionKey], [Sequence]) INCLUDE ([Status], [AttemptCount], [NextAttemptOn], [ClaimId]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventOutbox}}]'))
     AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE type = 1 AND object_id = OBJECT_ID('[{{schema}}].[{{eventOutbox}}]'))
     CREATE UNIQUE CLUSTERED INDEX [IX_{{eventOutbox}}_Sequence] ON [{{schema}}].[{{eventOutbox}}] ([Sequence]);

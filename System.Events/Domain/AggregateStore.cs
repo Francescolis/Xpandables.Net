@@ -167,8 +167,14 @@ public sealed partial class AggregateStore<TAggregate>(
 				}
 			}
 
-			// Drained after publishing: integration events added by domain consumers belong to this transaction.
-			outgoing = [.. integrationEvents, .. carried, .. _pendingIntegrationEvents.Drain()];
+			// Drained after publishing: integration events added by domain consumers belong to this transaction. Without a key
+			// of their own they are delivered in the order of the aggregate's stream; a scheduled event keeps no key, so that it
+			// does not hold back the stream's later events until its time.
+			IIntegrationEvent[] drained = [.. integrationEvents, .. carried, .. _pendingIntegrationEvents.Drain()];
+			string? streamKey = aggregate.StreamId == Guid.Empty ? null : aggregate.StreamId.ToString();
+			outgoing = streamKey is null
+				? drained
+				: Array.ConvertAll(drained, @event => @event.PartitionKey is null && @event.NotBefore is null ? @event.WithPartitionKey(streamKey) : @event);
 			if (outgoing.Length > 0)
 			{
 				await _outboxStore

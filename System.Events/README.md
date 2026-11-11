@@ -704,6 +704,15 @@ Integration events are usually enqueued by the aggregate store, in the append's 
 - `ReleaseAsync(claimId, eventIds)` returns claimed events that were never attempted: they are pending again and the
   attempt is not counted.
 
+### Ordering
+
+An integration event carries a `PartitionKey` (at most 100 characters; `WithPartitionKey(key)`, or `PartitionKey = …`
+on an `IntegrationEvent`): the events of one key are delivered one after another, in the order they were enqueued, and
+an event waits while an earlier event of its key is not delivered. The aggregate store gives an event without a key the
+stream id of the aggregate it appends, so the events of one aggregate arrive in order; a scheduled event (`NotBefore`)
+keeps no key, so that it does not hold back the stream's later events until its time. An event without a key is
+delivered without order. `EnqueueAsync` throws `ArgumentException` for a longer key.
+
 ### Scheduled events
 
 An integration event with a `NotBefore` waits in the outbox and is delivered once that time is reached. It is written
