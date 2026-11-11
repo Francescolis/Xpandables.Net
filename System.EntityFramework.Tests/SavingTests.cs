@@ -111,4 +111,28 @@ public sealed class SavingTests
 
 		Assert.Throws<DbUpdateConcurrencyException>(() => unitOfWork.SaveChanges());
 	}
+
+	[Fact] // Update() of a disconnected entity marks CreatedOn modified; the stored creation time is kept
+	public async Task Update_OfADisconnectedEntity_KeepsTheStoredCreatedOn()
+	{
+		using SqliteConnection connection = Shop.OpenConnection();
+		Shop.Seed(connection, new Order { KeyId = 1, Name = "a" });
+		DateTime created;
+		using (ShopContext read = Shop.Create(connection))
+		{
+			created = (await read.Orders.SingleAsync()).CreatedOn;
+		}
+
+		using (ShopContext context = Shop.Create(connection))
+		{
+			context.Update(new Order { KeyId = 1, Name = "b" });
+			await context.SaveChangesAsync();
+		}
+
+		using ShopContext check = Shop.Create(connection);
+		Order order = await check.Orders.SingleAsync();
+		Assert.NotEqual(default, created);
+		Assert.Equal(("b", created), (order.Name, order.CreatedOn));
+		Assert.NotNull(order.UpdatedOn);
+	}
 }

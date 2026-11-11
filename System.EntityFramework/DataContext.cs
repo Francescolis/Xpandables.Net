@@ -118,13 +118,23 @@ public class DataContext : DbContext
 				case EntityState.Added:
 					entry.Entity.CreatedOn = now;
 					break;
-				case EntityState.Modified when !IsSoftDeleting(entry):
+				case EntityState.Modified:
+					// A disconnected Update() marks every property modified: the creation stamp the entity holds (often the
+					// default) must not overwrite the stored one.
+					if (entry.Metadata.FindProperty(nameof(IEntity.CreatedOn)) is not null)
+					{
+						entry.Property(nameof(IEntity.CreatedOn)).IsModified = false;
+					}
+
 					// Only the stamp is added: with change detection off, the entity's other undetected changes stay the
 					// caller's to mark.
-					entry.Entity.UpdatedOn = now;
-					if (entry.Metadata.FindProperty(nameof(IEntity.UpdatedOn)) is not null)
+					if (!IsSoftDeleting(entry))
 					{
-						entry.Property(nameof(IEntity.UpdatedOn)).IsModified = true;
+						entry.Entity.UpdatedOn = now;
+						if (entry.Metadata.FindProperty(nameof(IEntity.UpdatedOn)) is not null)
+						{
+							entry.Property(nameof(IEntity.UpdatedOn)).IsModified = true;
+						}
 					}
 
 					break;

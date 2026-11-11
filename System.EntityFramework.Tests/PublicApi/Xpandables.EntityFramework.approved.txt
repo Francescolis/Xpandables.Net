@@ -97,6 +97,16 @@
         public const string Name = "Xpandables.SoftDelete";
     }
 }
+namespace Microsoft.EntityFrameworkCore
+{
+    public static class AsyncPagedQueryableExtensions
+    {
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this System.Linq.IQueryable<TSource> source) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this System.Linq.IQueryable<TSource> source, System.Collections.Generic.CursorOptions<TSource>? cursorOptions) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this System.Linq.IQueryable<TSource> source, System.Collections.Generic.PaginationStrategy strategy) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this System.Linq.IQueryable<TSource> source, System.Collections.Generic.CursorOptions<TSource>? cursorOptions, System.Collections.Generic.PaginationStrategy strategy) { }
+    }
+}
 namespace Microsoft.Extensions.DependencyInjection
 {
     public static class EntityServiceCollectionExtensions

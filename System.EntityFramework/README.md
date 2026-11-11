@@ -121,6 +121,10 @@ await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
 EF Core's exceptions are not wrapped: catch `DbUpdateConcurrencyException` for a concurrency conflict and
 `DbUpdateException` for a rejected save.
 
+An entity saved as `Modified` — a disconnected entity passed to `Update()` included — keeps its stored `CreatedOn`: only
+`UpdatedOn` is stamped. `ExecuteUpdate`/`ExecuteDelete` bypass the context: they stamp nothing and delete rows physically,
+soft-delete filter or not.
+
 ### Transactions
 
 | Method | Description |
@@ -173,6 +177,16 @@ public sealed class OrderRepository : EntityRepository<OrdersContext>, IOrderRep
 }
 
 IOrderRepository orders = unitOfWork.GetRepository<IOrderRepository>();
+```
+
+## Paging
+
+`ToAsyncPagedEnumerable()` over an EF Core query counts the total with `LongCountAsync` on the provider, cancelled with the
+pagination request:
+
+```csharp
+IAsyncPagedEnumerable<Order> page = context.Orders.OrderBy(order => order.Id).Skip(40).Take(20).ToAsyncPagedEnumerable();
+Pagination pagination = await page.GetPaginationAsync(cancellationToken);
 ```
 
 ## Dependency Injection
