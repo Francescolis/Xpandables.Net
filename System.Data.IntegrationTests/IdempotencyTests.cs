@@ -79,6 +79,18 @@ public abstract class IdempotencyTests<TFixture>(TFixture db) : IClassFixture<TF
 		ResultException loser = Assert.Single(outcomes.OfType<ResultException>());
 		Assert.Equal(HttpStatusCode.Created, winner.StatusCode);
 		Assert.Equal(HttpStatusCode.Conflict, loser.Result.StatusCode);
+
+		// The loser lost on the key: a deadlock victim or a lock timeout re-reading the winner would also be a 409.
+		DbException failure = Assert.IsAssignableFrom<DbException>(loser.InnerException);
+		string expectedCode = db.Dialect switch
+		{
+			SqlDialect.SqlServer => "2627",
+			SqlDialect.PostgreSql => "23505",
+			SqlDialect.MySql => "1062",
+			SqlDialect.Oracle => "ORA-00001",
+			_ => throw new InvalidOperationException($"No unique-key code for {db.Dialect}."),
+		};
+		Assert.Equal(expectedCode, ((DataSqlBuilder)db.Builder).Definition.GetErrorCode(failure));
 		Assert.Equal(2, gate.Runs);
 		Assert.Equal(1L, await CountOrdersAsync());
 
