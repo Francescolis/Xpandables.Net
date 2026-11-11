@@ -17,7 +17,7 @@ projects add `<ProjectReference Include="..\System.Generators\System.Generators.
 | `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameAliasAttribute`, `EventTypeRegistry`, `EventSerializer`, `IEventUpcaster`, `IEventConsumer<T>`, `IEventPublisher`, `IEventSubscriber`, `EventPublisherSubscriber`, `EventRegistryMode`, `EventStatus`, `HostedScheduler`, `EventStoreServiceKeys` |
 | `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `SnapshotEvent`, `IEventStore`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `ReadStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `IDomainEventEnricher` |
 | `System.Events.Domain` | `Aggregate`, `IAggregate`, `IAggregateFactory<T>`, `CreateArgs`, `IAggregateStore<T>`, `AggregateStore<T>`, `AggregateStateContext<TState>`, `SnapshotOptions` |
-| `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IntegrationEvent`, `IntegrationEvent<TDomainEvent>`, `IPendingIntegrationEvents`, `IOutboxStore`, `IInboxStore`, `IInboxConsumer`, `InboxOptions`, `InboxEventDeferredException`, `IEventBus`, `IntegrationEventEnvelope`, `IIntegrationEventReceiver`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `SchedulerOptions`, `SchedulerHealthCheck` |
+| `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IntegrationEvent`, `IntegrationEvent<TDomainEvent>`, `IPendingIntegrationEvents`, `IOutboxStore`, `IInboxStore`, `IInboxConsumer`, `InboxOptions`, `InboxEventDeferredException`, `IEventBus`, `IntegrationEventEnvelope`, `IIntegrationEventReceiver`, `ParkedOutboxEvent`, `SuspendedInboxEvent`, `DeferredOutboxEvent`, `ReleasedInboxEvent`, `EventRetentionOptions`, `EventRetentionService`, `IRetentionPurge`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `SchedulerOptions`, `SchedulerHealthCheck`, `SchedulerHealthOptions` |
 | `System.Events.Integration` | `Scheduler` (the default `IScheduler`) |
 | `System.Events.Data` | `EventStore<TDomain,TSnapshot>`, `OutboxStore<T>`, `InboxStore<T>`, `DataEventDomain/Snapshot/Outbox/Inbox`, `JsonEventConverter<,>` |
 | `System.Events.Data.Scripts` | `IEventTableScriptProvider`, `EventTableScriptProviders`, `PostgreSqlEventTableScripts`, `EventTableScriptExporter` |
@@ -460,15 +460,18 @@ services.AddXMyAppEventConsumers();   // generated: every IEventConsumer<T> of a
 // by hand (signatures copied):
 public static IServiceCollection AddXEventConsumer<TEvent, TEventConsumer>(this IServiceCollection services, Func<IServiceProvider, TEventConsumer>? factory)
     where TEvent : class, IEvent where TEventConsumer : class, IEventConsumer<TEvent>;
-public static IServiceCollection AddXInboxEventConsumer<TEvent, TEventConsumer>(this IServiceCollection services)
-    where TEvent : class, IIntegrationEvent where TEventConsumer : class, IEventConsumer<TEvent>, IInboxConsumer;
+public static IServiceCollection AddXIntegrationEventConsumer<TEvent, TEventConsumer>(this IServiceCollection services, Func<IServiceProvider, TEventConsumer>? factory = null)
+    where TEvent : class, IIntegrationEvent where TEventConsumer : class, IEventConsumer<TEvent>;
 services.AddXEventConsumer<OrderCreatedEvent, OrderCreatedConsumer>(factory: null);   // factory is NOT optional: pass null
 ```
 
-The generated method uses `AddXInboxEventConsumer` for an `IInboxConsumer` of an integration event (wrapped in
-`InboxEventConsumerBehavior<TEvent, TConsumer>`), else `AddXEventConsumer`. The behavior: `ACCEPTED` -> run + complete;
-`DUPLICATE` -> return silently; `PROCESSING`/`ONERROR`/`SUSPENDED` -> throws `InboxEventDeferredException`
-(`EventId`, `Consumer`, `Status`, `RetryAfter`); a consumer failure is recorded then rethrown.
+Every consumer of an integration event runs through the inbox: the generated method uses `AddXIntegrationEventConsumer`
+(wrapped in `InboxEventConsumerBehavior<TEvent, TConsumer>`; inbox name = `IInboxConsumer.Consumer`, else
+`"{consumer type} -> {event type}"` by `Type.ToString()`), and `AddXEventConsumer` routes a consumer of an integration
+event there too (a concrete consumer type only); a consumer of a domain event is registered directly. The behavior:
+`ACCEPTED` -> run + complete; `DUPLICATE` -> return silently; `PROCESSING`/`ONERROR`/`SUSPENDED` -> throws
+`InboxEventDeferredException` (`EventId`, `Consumer`, `Status`, `RetryAfter`); a consumer failure is recorded then
+rethrown; a consumer cancelled through its token releases its receipt (no attempt counted). Register an `IInboxStore`.
 
 ---
 
@@ -546,10 +549,11 @@ AddXEventPublisher(this IServiceCollection services, EventRegistryMode registryM
 AddXEventPublisher<TEventPublisher>(this IServiceCollection services, ServiceLifetime lifetime = ServiceLifetime.Singleton)
 AddXEventSubscriber(this IServiceCollection services)                     // + <TEventSubscriber>(lifetime)
 AddXEventConsumer<TEvent, TEventConsumer>(this IServiceCollection services, Func<IServiceProvider, TEventConsumer>? factory)
-AddXInboxEventConsumer<TEvent, TEventConsumer>(this IServiceCollection services)
+AddXIntegrationEventConsumer<TEvent, TEventConsumer>(this IServiceCollection services, Func<IServiceProvider, TEventConsumer>? factory = null)
 AddXEventConsumerWrapper<TEvent>(this IServiceCollection services)
 AddXEventBus<TEventBus>(this IServiceCollection services) where TEventBus : class, IEventBus
 AddXIntegrationEventReceiver(this IServiceCollection services)
+AddXEventRetention(this IServiceCollection services, Action<EventRetentionOptions>? configure = null)   // hosted EventRetentionService + built-in IRetentionPurge
 AddXEventConverterProvider(this IServiceCollection services)              // + <TEventConverterProvider>
 AddXEventConverters(this IServiceCollection services)
 AddXEventConverter<TDataEvent, TEvent, TEventConverter>(this IServiceCollection services)
@@ -607,7 +611,7 @@ so a next occurrence written by the run is seen; default interface member return
 `HostedScheduler` runs at that time when it comes before the next tick. A failing read logs event 1027 and leaves the
 events to the next tick. Null, `default` or a past time = deliver on the next run. Cancel = the
 consumer re-reads state and does nothing. Repeat = the consumer enqueues the next occurrence; register it with
-`AddXInboxEventConsumer` + the events unit of work so a redelivered occurrence is a `DUPLICATE` and writes no second
+`AddXIntegrationEventConsumer` + the events unit of work so a redelivered occurrence is a `DUPLICATE` and writes no second
 next occurrence (tests: `ScheduledIntegrationEventTests`, `Append_ScheduledIntegrationEvent_IsNotClaimedBeforeItsTime`).
 
 ```csharp
