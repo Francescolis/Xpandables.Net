@@ -31,6 +31,7 @@ public sealed class DataIdempotencyStoreTests : IAsyncLifetime
 {
 	private readonly string _connectionString = $"Data Source=idempotency-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
 	private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 10, 12, 0, 0, TimeSpan.Zero));
+	private readonly BeforeDelete _beforeDelete = new();
 	private SqliteConnection _keepAlive = null!;
 	private ServiceProvider _provider = null!;
 
@@ -48,7 +49,8 @@ public sealed class DataIdempotencyStoreTests : IAsyncLifetime
 		var services = new ServiceCollection();
 		services.AddSingleton<TimeProvider>(_clock);
 		services.AddSingleton<InvoiceRuns>();
-		services.AddXData(data => data.UseSqlite(_connectionString));
+		services.AddSingleton(_beforeDelete);
+		services.AddXData(data => data.UseSqlite(_connectionString).AddInterceptor<BeforeDeleteInterceptor>());
 		services.AddXJsonSerializerOptions(options =>
 			options.SerializerOptions.TypeInfoResolverChain.Insert(0, IdempotencyTestJsonContext.Default));
 		services.AddXDataIdempotencyStore();
@@ -95,6 +97,26 @@ public sealed class DataIdempotencyStoreTests : IAsyncLifetime
 
 		Assert.Null(await WithStoreAsync(store => store.FindAsync("k3", "Shop.PayInvoice", CancellationToken.None)));
 		await WithStoreAsync(store => store.SaveAsync(Entry("k3", TimeSpan.FromMinutes(5)), CancellationToken.None));
+	}
+
+	[Fact]
+	public async Task Find_OfAnExpiredEntry_LeavesALiveEntryWrittenMeanwhile()
+	{
+		// Another request saved a fresh entry for the key between this read of the expired row and its delete.
+		await WithStoreAsync(store => store.SaveAsync(Entry("k4", TimeSpan.FromMinutes(5)), CancellationToken.None));
+		_clock.Advance(TimeSpan.FromMinutes(6));
+		_beforeDelete.Action = async () =>
+		{
+			_beforeDelete.Action = null;
+			await using SqliteCommand renew = _keepAlive.CreateCommand();
+			renew.CommandText = $"UPDATE \"{IdempotencyTableScripts.TableName}\" SET \"ExpiresOn\" = $expiresOn";
+			_ = renew.Parameters.AddWithValue("$expiresOn", _clock.GetUtcNow().UtcDateTime.AddHours(1));
+			_ = await renew.ExecuteNonQueryAsync();
+		};
+
+		Assert.Null(await WithStoreAsync(store => store.FindAsync("k4", "Shop.PayInvoice", CancellationToken.None)));
+		Assert.Null(_beforeDelete.Action);
+		Assert.Equal(1L, await CountAsync());
 	}
 
 	[Fact]
@@ -178,6 +200,25 @@ public sealed class DataIdempotencyStoreTests : IAsyncLifetime
 		await using SqliteCommand count = _keepAlive.CreateCommand();
 		count.CommandText = $"SELECT COUNT(*) FROM \"{IdempotencyTableScripts.TableName}\"";
 		return Convert.ToInt64(await count.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
+	}
+}
+
+public sealed class BeforeDelete
+{
+	public Func<Task>? Action { get; set; }
+}
+
+public sealed class BeforeDeleteInterceptor(BeforeDelete beforeDelete) : DataCommandInterceptor
+{
+	public override async ValueTask CommandExecutingAsync(
+		DataCommandContext context,
+		CancellationToken cancellationToken = default)
+	{
+		if (beforeDelete.Action is { } action
+			&& context.CommandText.StartsWith("DELETE", StringComparison.OrdinalIgnoreCase))
+		{
+			await action();
+		}
 	}
 }
 

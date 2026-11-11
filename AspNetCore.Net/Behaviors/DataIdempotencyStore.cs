@@ -65,9 +65,16 @@ public sealed class DataIdempotencyStore : IIdempotencyStore
 			return null;
 		}
 
-		if (record.ExpiresOn <= _clock.GetUtcNow().UtcDateTime)
+		DateTime now = _clock.GetUtcNow().UtcDateTime;
+		if (record.ExpiresOn <= now)
 		{
-			_ = await _entries.DeleteAsync(ByKey(key, requestName), cancellationToken).ConfigureAwait(false);
+			// Only while still expired: an entry another request saved for the key since this read stays.
+			DataQuery<IdempotencyRecord, IdempotencyRecord> expired = DataQuery
+				.For<IdempotencyRecord>()
+				.Where(e => e.IdempotencyKey == key && e.RequestName == requestName && e.ExpiresOn <= now)
+				.Build();
+
+			_ = await _entries.DeleteAsync(expired, cancellationToken).ConfigureAwait(false);
 			return null;
 		}
 
