@@ -252,4 +252,21 @@ public sealed class DataTelemetryConventionsTests
 		Assert.Equal("COMMIT", commit.GetTagItem("db.operation.name"));
 		Assert.Single(recorder.Stopped, span => span.DisplayName == "ROLLBACK");
 	}
+
+	[Fact]
+	public async Task RollbackByDisposal_HasASpan()
+	{
+		await using SqliteDb db = await SqliteDb.CreateAsync("CREATE TABLE Beacons (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL)");
+		using var recorder = new Recorder();
+
+		await using (IDataTransaction disposedAsync = await db.Scope.BeginTransactionAsync())
+		{
+		}
+
+		using (IDataTransaction disposed = db.Scope.BeginTransaction())
+		{
+		}
+
+		Assert.Equal(2, recorder.Stopped.Count(span => span.DisplayName == "ROLLBACK" && "sqlite".Equals(span.GetTagItem("db.system.name"))));
+	}
 }

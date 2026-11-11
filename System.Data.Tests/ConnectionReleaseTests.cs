@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 using System.Data.Tests.Support;
@@ -246,6 +247,13 @@ public sealed class ConnectionReleaseTests
 	[InlineData("Filename=:memory:", true)]
 	[InlineData("Data Source=notes;Mode=Memory", true)]
 	[InlineData("Data Source=notes;Mode=Memory;Cache=Shared", false)]
+	[InlineData("Data Source=notes;MODE=MEMORY", true)]
+	[InlineData("Data Source=notes;Mode=Memory;CACHE=SHARED", false)]
+	[InlineData("Data Source=memory.db", false)]
+	[InlineData("Data Source=file:memory.db", false)]
+	[InlineData("Data Source=", true)]
+	[InlineData("Mode=ReadWriteCreate", true)]
+	[InlineData("", true)]
 	[InlineData("Data Source=file::memory:", true)]
 	[InlineData("Data Source=file::memory:?cache=private", true)]
 	[InlineData("Data Source=file::memory:?cache=shared", false)]
@@ -255,7 +263,7 @@ public sealed class ConnectionReleaseTests
 	[InlineData("Data Source=notes.db", false)]
 	[InlineData("Data Source=notes.db;Mode=ReadWriteCreate", false)]
 	[InlineData("not a connection string", false)]
-	[InlineData(null, false)]
+	[InlineData(null, true)]
 	public void SqliteDialect_KeepsInMemoryConnectionsOpen(string? connectionString, bool keeps)
 	{
 		Assert.Equal(keeps, SqlDialectDefinition.Sqlite.KeepsConnectionOpen(connectionString));
@@ -389,5 +397,52 @@ public sealed class ConnectionReleaseTests
 
 		Assert.Equal("ConnectionRelease", options.ParamName);
 		Assert.Equal("ConnectionRelease", builder.ParamName);
+	}
+
+	[Fact] // The provider's scopes of a named connection run the database's own dialect definition (UseSqlDialect).
+	public async Task ProviderBuiltScope_TakesTheDatabasesDialectDefinition()
+	{
+		using var database = new SharedSqliteDatabase();
+		IConfiguration configuration = new ConfigurationBuilder()
+			.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Db"] = $"{database.ConnectionString};Provider=Microsoft.Data.Sqlite" })
+			.Build();
+		var services = new ServiceCollection();
+		services.AddSingleton(configuration);
+		services.AddXDataConnectionScopeFactoryProvider();
+		services.AddXData(data => data.UseConnectionStringName("Db").UseSqlDialect(new KeepingDialect()));
+		await using ServiceProvider provider = services.BuildServiceProvider();
+
+		await using IDataConnectionScope scope = provider.GetRequiredService<IDataConnectionScopeFactoryProvider>().CreateScope("Db");
+		using var notes = new DataRepository<Note>(scope, Accessor);
+		await notes.InsertAsync(new Note { Id = 1, Text = "a" });
+
+		Assert.Equal(ConnectionState.Open, scope.Connection.State);
+	}
+
+	/// <summary>SQLite whose every connection lives with its scope.</summary>
+	private sealed class KeepingDialect : SqliteDialect
+	{
+		public override bool KeepsConnectionOpen(string? connectionString) => true;
+	}
+
+	[Fact] // A command cancelled before it is sent leaves the deferred savepoint statement waiting for the next one.
+	public async Task CancelledCommand_KeepsTheDeferredSavepoint()
+	{
+		using var database = new SharedSqliteDatabase();
+		// The PostgreSQL definition defers savepoints; SQLite runs the SAVEPOINT statements it sends.
+		await using var scope = new DataConnectionScope(new SqliteConnection(database.ConnectionString), SqlDialect.PostgreSql);
+		using var notes = new DataRepository<Note>(scope, Accessor);
+		using var cancelled = new CancellationTokenSource();
+		await cancelled.CancelAsync();
+
+		await using IDataTransaction transaction = await scope.BeginTransactionAsync();
+		await notes.InsertAsync(new Note { Id = 1, Text = "a" });
+		IDataTransaction savepoint = await scope.BeginSavepointAsync();
+		_ = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => notes.InsertAsync(new Note { Id = 2, Text = "b" }, cancelled.Token));
+		await notes.InsertAsync(new Note { Id = 3, Text = "c" });
+		await savepoint.RollbackAsync();
+		await transaction.CommitAsync();
+
+		Assert.Equal(1, database.Count());
 	}
 }

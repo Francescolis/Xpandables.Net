@@ -340,11 +340,18 @@ public sealed partial class DataTransaction(DbTransaction transaction, Action? o
 		_isDisposed = true;
 		if (!IsCompleted)
 		{
+			Diagnostics.Activity? span = DataTelemetry.StartTransaction("ROLLBACK", Dialect);
 			try
 			{
 				try
 				{
 					_transaction.Rollback();
+					DataTelemetry.EndTransaction(span, failure: null);
+				}
+				catch (Exception exception)
+				{
+					DataTelemetry.EndTransaction(span, exception);
+					throw;
 				}
 				finally
 				{
@@ -373,11 +380,18 @@ public sealed partial class DataTransaction(DbTransaction transaction, Action? o
 		_isDisposed = true;
 		if (!IsCompleted)
 		{
+			Diagnostics.Activity? span = DataTelemetry.StartTransaction("ROLLBACK", Dialect);
 			try
 			{
 				try
 				{
 					await _transaction.RollbackAsync().ConfigureAwait(false);
+					DataTelemetry.EndTransaction(span, failure: null);
+				}
+				catch (Exception exception)
+				{
+					DataTelemetry.EndTransaction(span, exception);
+					throw;
 				}
 				finally
 				{

@@ -218,6 +218,152 @@ public sealed class RetryTests
 		Assert.Equal(1, recovering.Failures);
 	}
 
+	[Fact] // a streamed table-valued parameter (records enumerated once) cannot be sent again either
+	public async Task Command_WithStreamedRecords_IsNotRetried()
+	{
+		using var database = new SharedSqliteDatabase();
+		var recovering = new Recovering(database.ConnectionString, recover: true);
+		await using DataConnectionScope scope = Scope(database);
+		using var flakes = new DataRepository<Flake>(scope, Accessor, recovering);
+		IEnumerable<IDataRecord> records = new List<DataTableReader>();
+
+		await Assert.ThrowsAsync<SqliteException>(() =>
+			flakes.ExecuteAsync("INSERT INTO Flakes (Id, Name) VALUES (1, @p0)", [new SqlParameter { Name = "p0", Value = records }]));
+
+		Assert.Equal(1, recovering.Failures);
+	}
+
+	[Fact] // queries sent in one DbBatch are retried as a read when the batch fails before it returns its reader
+	public async Task SeveralQueries_InABatch_AreRetriedAsARead()
+	{
+		var connection = new FlakyBatchConnection();
+		await using var scope = new DataConnectionScope(connection, new LostConnectionDialect(),
+			new DataConnectionScopeOptions { Retry = { MaxRetries = 3, BaseDelay = TimeSpan.Zero } });
+		using var flakes = new DataRepository<Flake>(scope, Accessor);
+
+		InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+			flakes.QueryAsync(CancellationToken.None, DataQuery.For<Flake>().Build(), DataQuery.For<Flake>().Select(flake => flake.Id)));
+
+		Assert.Equal("second attempt", exception.Message);
+		Assert.Equal(2, connection.Executions);
+	}
+
+	/// <summary>A connection whose batches fail transiently on the first execution, then with <c>second attempt</c>.</summary>
+	private sealed class FlakyBatchConnection : DbConnection
+	{
+		private ConnectionState _state;
+
+		public int Executions { get; set; }
+
+		[Diagnostics.CodeAnalysis.AllowNull]
+		public override string ConnectionString { get; set; } = "";
+
+		public override string Database => "flaky";
+
+		public override string DataSource => "flaky";
+
+		public override string ServerVersion => "1.0";
+
+		public override ConnectionState State => _state;
+
+		public override bool CanCreateBatch => true;
+
+		public override void Open() => _state = ConnectionState.Open;
+
+		public override void Close() => _state = ConnectionState.Closed;
+
+		public override void ChangeDatabase(string databaseName)
+		{
+		}
+
+		protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => throw new NotSupportedException();
+
+		protected override DbCommand CreateDbCommand() => throw new NotSupportedException();
+
+		protected override DbBatch CreateDbBatch() => new FlakyBatch(this);
+	}
+
+	private sealed class FlakyBatch(FlakyBatchConnection connection) : DbBatch
+	{
+		private readonly List<DbBatchCommand> _items = [];
+
+		public override int Timeout { get; set; }
+
+		protected override DbBatchCommandCollection DbBatchCommands => new Commands(_items);
+
+		protected override DbConnection? DbConnection { get; set; }
+
+		protected override DbTransaction? DbTransaction { get; set; }
+
+		protected override DbBatchCommand CreateDbBatchCommand() => new Command();
+
+		protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => throw new NotSupportedException();
+
+		protected override Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken) =>
+			++connection.Executions == 1
+				? Task.FromException<DbDataReader>(new TransientFailure())
+				: Task.FromException<DbDataReader>(new InvalidOperationException("second attempt"));
+
+		public override int ExecuteNonQuery() => throw new NotSupportedException();
+
+		public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+		public override object? ExecuteScalar() => throw new NotSupportedException();
+
+		public override Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+		public override void Prepare()
+		{
+		}
+
+		public override Task PrepareAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+		public override void Cancel()
+		{
+		}
+
+		private sealed class Command : DbBatchCommand
+		{
+			[Diagnostics.CodeAnalysis.AllowNull]
+			public override string CommandText { get; set; } = "";
+
+			public override CommandType CommandType { get; set; }
+
+			public override int RecordsAffected => 0;
+
+			protected override DbParameterCollection DbParameterCollection => throw new NotSupportedException();
+		}
+
+		private sealed class Commands(List<DbBatchCommand> items) : DbBatchCommandCollection
+		{
+			public override int Count => items.Count;
+
+			public override bool IsReadOnly => false;
+
+			public override void Add(DbBatchCommand item) => items.Add(item);
+
+			public override void Clear() => items.Clear();
+
+			public override bool Contains(DbBatchCommand item) => items.Contains(item);
+
+			public override void CopyTo(DbBatchCommand[] array, int arrayIndex) => items.CopyTo(array, arrayIndex);
+
+			public override IEnumerator<DbBatchCommand> GetEnumerator() => items.GetEnumerator();
+
+			public override int IndexOf(DbBatchCommand item) => items.IndexOf(item);
+
+			public override void Insert(int index, DbBatchCommand item) => items.Insert(index, item);
+
+			public override bool Remove(DbBatchCommand item) => items.Remove(item);
+
+			public override void RemoveAt(int index) => items.RemoveAt(index);
+
+			protected override DbBatchCommand GetBatchCommand(int index) => items[index];
+
+			protected override void SetBatchCommand(int index, DbBatchCommand batchCommand) => items[index] = batchCommand;
+		}
+	}
+
 	[Theory]
 	[InlineData("ExecuteAsync")]
 	[InlineData("QueryRawAsync")]

@@ -2,6 +2,8 @@ using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Tests.Support;
 
+using Microsoft.Data.Sqlite;
+
 namespace System.Data.Tests;
 
 /// <summary>E9: a row-locking read skipping locked rows, and the database's clock in predicates and updates.</summary>
@@ -118,7 +120,23 @@ public sealed class RowLockAndDatabaseTimeTests
 			.ForUpdateSkipLocked()
 			.Build();
 
-		Assert.Throws<NotSupportedException>(() => new DataSqlBuilder(new TableLockDialect()).BuildSelect(query));
+		NotSupportedException exception = Assert.Throws<NotSupportedException>(() => new DataSqlBuilder(new TableLockDialect()).BuildSelect(query));
+
+		Assert.StartsWith("ForUpdateSkipLocked on SQLite hints a table", exception.Message, StringComparison.Ordinal);
+	}
+
+	[Fact] // The first command inside a TransactionScope opens the connection, which enlists then: the lock is held.
+	public async Task ForUpdateSkipLocked_InsideAnAmbientTransaction_PassesTheGuard()
+	{
+		using var database = new SharedSqliteDatabase();
+		await using var scope = new DataConnectionScope(new SqliteConnection(database.ConnectionString), SqlDialect.SQLite);
+		using var leases = new DataRepository<LockedLease>(scope, new DataSqlServiceAccessor(new LiteDataSqlBuilder(), new DataSqlMapper()));
+		using var ambient = new Transactions.TransactionScope(Transactions.TransactionScopeAsyncFlowOption.Enabled);
+
+		// Whatever SQLite answers inside a TransactionScope, the guard does not refuse the query.
+		Exception? failure = await Record.ExceptionAsync(async () => await leases.QueryAsync(Claimable()).ToListAsync());
+
+		Assert.False(failure is InvalidOperationException { Message: { } message } && message.StartsWith("ForUpdateSkipLocked", StringComparison.Ordinal), failure?.ToString());
 	}
 
 	private sealed class TableLockDialect : SqliteDialect

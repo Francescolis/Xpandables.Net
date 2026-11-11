@@ -212,13 +212,7 @@ public class DataRepository<TData>(
 			var observations = new CommandObservation?[reads.Length];
 			try
 			{
-				for (int index = 0; index < reads.Length; index++)
-				{
-					observations[index] = await StartObservingAsync(reads[index].Context, cancellationToken).ConfigureAwait(false);
-				}
-
-				await scope.SendPendingAsync(cancellationToken).ConfigureAwait(false);
-				DbDataReader reader = await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+				DbDataReader reader = await ExecuteBatchObservedAsync(scope, batch, reads, observations, cancellationToken).ConfigureAwait(false);
 				await using (reader.ConfigureAwait(false))
 				{
 					for (int index = 0; index < reads.Length; index++)
@@ -244,6 +238,50 @@ public class DataRepository<TData>(
 				}
 
 				throw;
+			}
+		}
+	}
+
+	/// <summary>
+	/// Starts the observation of every query, then sends the batch and returns its reader. No row is read yet: outside a
+	/// transaction a transient failure sends the batch again, as a read, each attempt observed on its own. On a failure that
+	/// is not retried, the observations started stay in <paramref name="observations"/> for the caller to end.
+	/// </summary>
+	private async Task<DbDataReader> ExecuteBatchObservedAsync(
+		DataConnectionScope scope,
+		DbBatch batch,
+		QueryRead[] reads,
+		CommandObservation?[] observations,
+		CancellationToken cancellationToken)
+	{
+		DataConnectionScope? retrying = scope.RetriesCommands && !HasOneShotValue(reads) ? scope : null;
+		for (int attempt = 1; ; attempt++)
+		{
+			try
+			{
+				for (int index = 0; index < reads.Length; index++)
+				{
+					observations[index] = await StartObservingAsync(reads[index].Context, cancellationToken).ConfigureAwait(false);
+				}
+
+				await scope.SendPendingAsync(cancellationToken).ConfigureAwait(false);
+				return await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+			}
+			catch (Exception exception) when (retrying is not null)
+			{
+				for (int index = 0; index < observations.Length; index++)
+				{
+					if (observations[index] is { } observation)
+					{
+						await observation.FailAsync(exception).ConfigureAwait(false);
+						observations[index] = null;
+					}
+				}
+
+				if (!await retrying.WaitBeforeRetryAsync(exception, attempt, isRead: true, cancellationToken).ConfigureAwait(false))
+				{
+					throw;
+				}
 			}
 		}
 	}
@@ -335,7 +373,8 @@ public class DataRepository<TData>(
 	/// <summary>A row-locking read holds its locks until the transaction ends: outside one they would be released at once.</summary>
 	private void ThrowIfLockedOutsideATransaction(bool forUpdateSkipLocked)
 	{
-		if (forUpdateSkipLocked && !ConnectionScope.HasActiveTransaction)
+		// An ambient transaction counts before the connection enlists: the query's command opens it, which enlists it.
+		if (forUpdateSkipLocked && !ConnectionScope.HasActiveTransaction && Transactions.Transaction.Current is null)
 		{
 			throw new InvalidOperationException(
 				"ForUpdateSkipLocked locks the rows it reads until the transaction ends: run the query inside a transaction (BeginTransactionAsync).");
@@ -1121,7 +1160,8 @@ public class DataRepository<TData>(
 		}
 		catch
 		{
-			if (owned is not null)
+			// A commit with an unknown outcome (DataCommitOutcomeUnknownException) completed the transaction: nothing to roll back.
+			if (owned is { IsCompleted: false })
 			{
 				await RollbackKeepingTheFailureAsync(owned).ConfigureAwait(false);
 			}
@@ -1529,10 +1569,12 @@ public class DataRepository<TData>(
 		for (int attempt = 1; ; attempt++)
 		{
 			CommandObservation? observation = null;
+			bool cancelledBeforeSend = false;
 			T result;
 			try
 			{
 				observation = await StartObservingAsync(context, cancellationToken).ConfigureAwait(false);
+				cancelledBeforeSend = cancellationToken.IsCancellationRequested;
 				result = await execute(command, cancellationToken).ConfigureAwait(false);
 			}
 			catch (Exception exception)
@@ -1547,6 +1589,7 @@ public class DataRepository<TData>(
 					continue;
 				}
 
+				RequeueIfUnsent(command, unsent: observation is null || (cancelledBeforeSend && exception is OperationCanceledException));
 				throw;
 			}
 
@@ -1558,9 +1601,8 @@ public class DataRepository<TData>(
 	/// <summary>
 	/// Opens a reader between the interceptor callbacks: a failure to open ends the command at once; otherwise the
 	/// caller ends it when the reader closes (<see cref="CommandObservation"/>). No row is read yet: outside a transaction a
-	/// transient failure runs the command again, as <see cref="ExecuteInterceptedAsync"/> does. Queries sent in one
-	/// <see cref="DbBatch"/> (<see cref="QueryAsync(CancellationToken, IDataQuery[])"/>) are not retried; where the provider has
-	/// no batch, each query runs alone and is retried as a read.
+	/// transient failure runs the command again, as <see cref="ExecuteInterceptedAsync"/> does; queries sent in one
+	/// <see cref="DbBatch"/> are retried the same way (<see cref="ExecuteBatchObservedAsync"/>).
 	/// </summary>
 	private async ValueTask<(DbDataReader Reader, CommandObservation Observation)> ExecuteReaderObservedAsync(
 		DbCommand command,
@@ -1573,9 +1615,11 @@ public class DataRepository<TData>(
 		for (int attempt = 1; ; attempt++)
 		{
 			CommandObservation? observation = null;
+			bool cancelledBeforeSend = false;
 			try
 			{
 				observation = await StartObservingAsync(context, cancellationToken).ConfigureAwait(false);
+				cancelledBeforeSend = cancellationToken.IsCancellationRequested;
 				return (await command.ExecuteReaderAsync(behavior, cancellationToken).ConfigureAwait(false), observation);
 			}
 			catch (Exception exception)
@@ -1590,8 +1634,21 @@ public class DataRepository<TData>(
 					continue;
 				}
 
+				RequeueIfUnsent(command, unsent: observation is null || (cancelledBeforeSend && exception is OperationCanceledException));
 				throw;
 			}
+		}
+	}
+
+	/// <summary>
+	/// Puts back the savepoint statements <paramref name="command"/> carried when it failed before it was sent: the
+	/// connection did not open, or the token was cancelled before the provider was called (a provider checks it first).
+	/// </summary>
+	private void RequeueIfUnsent(DbCommand command, bool unsent)
+	{
+		if (unsent)
+		{
+			(ConnectionScope as DataConnectionScope)?.RequeueUnsent(command);
 		}
 	}
 
@@ -1615,7 +1672,7 @@ public class DataRepository<TData>(
 	{
 		foreach (DbParameter parameter in command.Parameters)
 		{
-			if (parameter.Value is IO.Stream or IO.TextReader or Xml.XmlReader or DbDataReader)
+			if (IsOneShot(parameter.Value))
 			{
 				return true;
 			}
@@ -1623,6 +1680,27 @@ public class DataRepository<TData>(
 
 		return false;
 	}
+
+	/// <summary>Whether a parameter of a query read in a <see cref="DbBatch"/> holds a value consumed when the batch is sent.</summary>
+	private static bool HasOneShotValue(QueryRead[] reads)
+	{
+		foreach (QueryRead read in reads)
+		{
+			foreach (SqlParameter parameter in read.Sql.Parameters)
+			{
+				if (IsOneShot(parameter.Value))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>A value the provider reads once: a stream, a reader, or streamed records (a table-valued parameter).</summary>
+	private static bool IsOneShot(object? value) =>
+		value is IO.Stream or IO.TextReader or Xml.XmlReader or DbDataReader or IEnumerable<IDataRecord>;
 
 	/// <summary>
 	/// Tells the interceptor a command starts, starts its span and its clock, then opens the connection inside them. A
@@ -1843,7 +1921,7 @@ public class DataRepository<TData>(
 			ApplyParameters(dbCommand, command.ParameterArray);
 			if (scope is not null && command.CommandType is CommandType.Text)
 			{
-				dbCommand.CommandText = scope.WithPending(command.CommandText);
+				dbCommand.CommandText = scope.WithPending(command.CommandText, dbCommand);
 			}
 		}
 		catch

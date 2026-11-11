@@ -63,6 +63,10 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	// with the command that follows them instead of a round trip each.
 	private readonly List<(string Savepoint, bool Release)> _pending = [];
 
+	// The last command that took the waiting statements (WithPending), and those statements: put back if it fails unsent.
+	private DbCommand? _carrier;
+	private (string Savepoint, bool Release)[] _carried = [];
+
 	/// <summary>The logger of the scope's transactions, created once from the options' logger factory.</summary>
 	private ILogger? TransactionLogger => _transactionLogger ??= _options.LoggerFactory?.CreateLogger<DataTransaction>();
 
@@ -428,9 +432,11 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		}
 	}
 
-	/// <summary>The text of a command with the savepoint statements waiting before it, which it then carries.</summary>
-	internal string WithPending(string sql)
+	/// <summary>The text of a command with the savepoint statements waiting before it, which it then carries. Given the
+	/// <paramref name="carrier"/>, they wait again when it fails before it was sent (<see cref="RequeueUnsent"/>).</summary>
+	internal string WithPending(string sql, DbCommand? carrier = null)
 	{
+		_carrier = null;
 		if (_pending.Count == 0)
 		{
 			return sql;
@@ -442,8 +448,26 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			_ = text.Append(release ? "RELEASE SAVEPOINT " : "SAVEPOINT ").Append(savepoint).Append("; ");
 		}
 
+		if (carrier is not null)
+		{
+			_carried = [.. _pending];
+			_carrier = carrier;
+		}
+
 		_pending.Clear();
 		return text.Append(sql).ToString();
+	}
+
+	/// <summary>Puts back the savepoint statements <paramref name="command"/> carried: it failed before it was sent, so
+	/// they never ran and the next command sends them.</summary>
+	internal void RequeueUnsent(DbCommand command)
+	{
+		if (ReferenceEquals(_carrier, command))
+		{
+			_pending.InsertRange(0, _carried);
+			_carrier = null;
+			_carried = [];
+		}
 	}
 
 	/// <summary>Releases a deferred savepoint: one not set yet ends with nothing sent (with what was opened after it);
@@ -484,7 +508,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		{
 			command.CommandText = queryResult.Sql;
 			queryResult.ApplyParameters(command, Dialect);
-			command.CommandText = WithPending(queryResult.Sql);
+			command.CommandText = WithPending(queryResult.Sql, command);
 		}
 		catch
 		{
@@ -590,6 +614,8 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		DataTransaction? completed = _currentTransaction;
 		_currentTransaction = null;
 		_pending.Clear();
+		_carrier = null;
+		_carried = [];
 
 		completed?.Dispose();
 

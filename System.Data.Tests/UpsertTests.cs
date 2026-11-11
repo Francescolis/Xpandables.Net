@@ -189,7 +189,50 @@ public sealed class UpsertTests
 		Assert.False(db.Scope.HasActiveTransaction);
 	}
 
-	private const string StockTable = "CREATE TABLE StockItems (Sku TEXT PRIMARY KEY, Qty INTEGER NOT NULL, Version INTEGER NOT NULL)";
+	[Fact] // A commit with an unknown outcome is not rolled back: no rollback is attempted, so none fails and is traced.
+	public async Task Batches_WhoseCommitOutcomeIsUnknown_AreNotRolledBack()
+	{
+		await using SqliteDb db = await SqliteDb.CreateAsync(
+			TinyBuilder(),
+			"PRAGMA foreign_keys = ON",
+			"CREATE TABLE Owners (Id INTEGER PRIMARY KEY)",
+			"CREATE TABLE StockItems (Sku TEXT PRIMARY KEY, Qty INTEGER NOT NULL REFERENCES Owners (Id) DEFERRABLE INITIALLY DEFERRED, Version INTEGER NOT NULL)");
+		var listener = new RollbackTraceListener();
+		Diagnostics.Trace.Listeners.Add(listener);
+		try
+		{
+			// Three rows are two statements; the deferred foreign key fails the commit.
+			_ = await Assert.ThrowsAsync<DataCommitOutcomeUnknownException>(() =>
+				db.Repository<StockItem>().InsertAsync([Item("a", 1), Item("b", 1), Item("c", 1)]));
+		}
+		finally
+		{
+			Diagnostics.Trace.Listeners.Remove(listener);
+		}
+
+		Assert.Equal(0, listener.Count);
+	}
+
+	private sealed class RollbackTraceListener : Diagnostics.TraceListener
+	{
+		private int _count;
+
+		public int Count => Volatile.Read(ref _count);
+
+		public override void Write(string? message) => Capture(message);
+
+		public override void WriteLine(string? message) => Capture(message);
+
+		private void Capture(string? message)
+		{
+			if (message?.Contains("Rolling back the write into 'StockItem", StringComparison.Ordinal) == true)
+			{
+				_ = Interlocked.Increment(ref _count);
+			}
+		}
+	}
+
+	private const string StockTable ="CREATE TABLE StockItems (Sku TEXT PRIMARY KEY, Qty INTEGER NOT NULL, Version INTEGER NOT NULL)";
 
 	private static DataSqlBuilder TinyBuilder() => new(new TinySqliteDialect());
 
