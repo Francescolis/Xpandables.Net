@@ -1,7 +1,9 @@
-using System.Data.IntegrationTests.Support;
+﻿using System.Data.IntegrationTests.Support;
 using System.Globalization;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging;
 
 namespace System.Data.IntegrationTests;
 
@@ -39,10 +41,11 @@ public abstract class KeysetPagingTests<TFixture>(TFixture db) : IClassFixture<T
 		await SeedAsync();
 		CursorOptions<KeysetRow> cursor = CursorOptions.For<KeysetRow>().WithKey(r => r.Group, r => r.Group).ThenBy(r => r.Id, r => r.Id).Backward().Build();
 
-		(List<int> ids, int pages, _) = await ReadAllAsync(cursor);
+		(List<int> ids, int pages, List<int?> totals) = await ReadAllAsync(cursor);
 
 		Assert.Equal(Enumerable.Range(1, RowCount).OrderByDescending(id => id % 17).ThenByDescending(id => id), ids);
 		Assert.Equal(RowCount / PageSize, pages);
+		Assert.All(totals, total => Assert.Equal(RowCount, total));
 	}
 
 	private async Task<(List<int> Ids, int Pages, List<int?> Totals)> ReadAllAsync(CursorOptions<KeysetRow> cursor)
@@ -53,15 +56,21 @@ public abstract class KeysetPagingTests<TFixture>(TFixture db) : IClassFixture<T
 		string? token = null;
 		do
 		{
-			await using KeysetContext context = CreateContext();
+			List<string> commands = [];
+			await using KeysetContext context = CreateContext(commands);
 			IAsyncPagedEnumerable<KeysetRow> page = context.Rows.Take(PageSize)
 				.ToAsyncPagedEnumerable(cursor.WithAppliedToken(cursor.ParseToken(token)));
+			int rows = 0;
 			await foreach (KeysetRow row in page)
 			{
 				ids.Add(row.Id);
+				rows++;
 			}
 
+			Assert.Equal(PageSize, rows);
+
 			Pagination pagination = await page.GetPaginationAsync();
+			AssertRunsOnServer(commands, firstPage: token is null);
 			totals.Add(pagination.TotalCount);
 			token = pagination.ContinuationToken;
 			pages++;
@@ -70,6 +79,17 @@ public abstract class KeysetPagingTests<TFixture>(TFixture db) : IClassFixture<T
 		while (token is not null);
 
 		return (ids, pages, totals);
+	}
+
+	// The page command (the one that does not count) carries the provider's row limit, and after the first page the keyset WHERE.
+	private static void AssertRunsOnServer(List<string> commands, bool firstPage)
+	{
+		string page = Assert.Single(commands, command => !command.Contains("COUNT", StringComparison.OrdinalIgnoreCase));
+		Assert.Matches(@"TOP\(|FETCH NEXT|LIMIT", page);
+		if (!firstPage)
+		{
+			Assert.Contains("WHERE", page, StringComparison.Ordinal);
+		}
 	}
 
 	private async Task SeedAsync()
@@ -83,9 +103,10 @@ public abstract class KeysetPagingTests<TFixture>(TFixture db) : IClassFixture<T
 		}
 	}
 
-	private KeysetContext CreateContext()
+	private KeysetContext CreateContext(List<string> commands)
 	{
 		DbContextOptionsBuilder<KeysetContext> options = new();
+		options.LogTo(commands.Add, [RelationalEventId.CommandExecuted], LogLevel.Information);
 		UseProvider(options, Db.FullConnectionString);
 		return new KeysetContext(options.Options);
 	}
