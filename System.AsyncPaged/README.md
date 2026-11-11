@@ -607,7 +607,7 @@ pagination. With cursor options it is a keyset page ([Cursor](#-cursor-paginatio
 | Pagination | Value |
 | --- | --- |
 | `PageSize` | The `Take` count, or 0. |
-| `CurrentPage` | `skip / take + 1` (at most `int.MaxValue`) with a `Take`; 0 without one, or when a `Skip` or `Take` count is not a constant (unknown). |
+| `CurrentPage` | `skip / take + 1` (at most `int.MaxValue`) with a `Take`; 0 without one, or when a `Skip` or `Take` count is not a constant (unknown: `HasNextPage` and `IsLastPage` then say nothing about the page). |
 | `TotalCount` | The count of the query without its `Skip`/`Take` (clamped to `int.MaxValue`; a negative count is unknown), or `null` with `PaginationOptions.SkipTotal`. |
 | `ContinuationToken` | `ContinuationToken.ForOffset(skip + take)` (a missing or negative `Skip` counts as 0), formatted with `PaginationOptions.Protector`, when `Take` is positive and a next page may exist; otherwise `null`. A counted total offers it when the offset is smaller than the total (so an empty page has none); a negative count, an unknown total, cannot rule the next page out and offers it; with `SkipTotal` the extra row read with the page proves it. A page whose `Skip` or `Take` count is not a constant has no token: the query is enumerated as written. |
 
