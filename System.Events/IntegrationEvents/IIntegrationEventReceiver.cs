@@ -24,9 +24,9 @@ public interface IIntegrationEventReceiver
 {
 	/// <summary>
 	/// Resolves the event of <paramref name="envelope"/> by its name and version (the upcasters of an older version run
-	/// first) and runs every consumer of its type, its base types and its interfaces; a consumer registered through
-	/// <c>AddXIntegrationEventConsumer</c> (the generated registration does) runs through the inbox, so a redelivery runs
-	/// only the consumers that have not completed the event.
+	/// first) and runs every consumer of its type, its base types and its interfaces; a consumer of an integration event
+	/// (registered with <c>AddXIntegrationEventConsumer</c>, <c>AddXEventConsumer</c> or the generated registration) runs
+	/// through the inbox, so a redelivery runs only the consumers that have not completed the event.
 	/// </summary>
 	/// <param name="envelope">The delivered event.</param>
 	/// <param name="cancellationToken">A token to cancel the delivery.</param>

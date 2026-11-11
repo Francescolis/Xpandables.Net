@@ -237,7 +237,9 @@ services.AddXEventConsumer<OrderSubmittedEvent, OrderSubmittedHandler>(
 
 Consumers are transient. A consumer type is registered once per event, so that it runs once: a registration without a
 factory adds nothing when the consumer is already registered, and one with a factory replaces the consumer's other
-registration (generated or not, in any order). A factory typed as an abstract class or an interface is always added.
+registration (generated or not, in any order). A factory typed as an abstract class or an interface is always added. A
+consumer of an integration event is registered through the inbox (see
+[Integration event consumers](#integration-event-consumers)), and must then be a concrete type.
 
 Consumers are resolved from the ambient request scope when there is one. Without it (a background service, a broker
 callback), the consumers of one publish get a new scope, shared by the consumers of the event's type, base types and
@@ -299,10 +301,10 @@ catch (InboxEventDeferredException deferred)
 
 The receiver resolves the event by its name and version (the upcasters of an older version run first), then runs every
 consumer of its type, base types and interfaces in one scope (the ambient request scope, else one of its own), each one
-even when another failed. A consumer registered with `AddXIntegrationEventConsumer` (the generated registration does)
-runs through the inbox, so a redelivered event runs only the consumers that have not completed it. One failure is
-rethrown as it is; several are an `AggregateException`; when every consumer that did not complete deferred the event,
-the deferral with the latest `RetryAfter` is thrown.
+even when another failed. Every consumer of an integration event (registered with `AddXIntegrationEventConsumer`,
+`AddXEventConsumer` or the generated registration) runs through the inbox, so a redelivered event runs only the
+consumers that have not completed it. One failure is rethrown as it is; several are an `AggregateException`; when every
+consumer that did not complete deferred the event, the deferral with the latest `RetryAfter` is thrown.
 
 ---
 
@@ -845,9 +847,11 @@ namespace or the event changes the default name and so its inbox rows: give a co
 may be redelivered across such a deployment. An explicit `Consumer` is the same for every event type the class consumes,
 so one event delivered to two of its contracts runs the first only: give such a class no `IInboxConsumer`.
 
-`AddXEventConsumer` for a consumer registered with `AddXIntegrationEventConsumer` too, before or after it, joins that
-registration: the consumer runs once, through the inbox, and the factory builds the consumer the behavior wraps. A
-consumer of an integration event registered with `AddXEventConsumer` alone runs without the inbox.
+`AddXEventConsumer` registers a consumer of an integration event (`TEvent` is an `IIntegrationEvent`) the same way as
+`AddXIntegrationEventConsumer`: through the inbox, the factory building the consumer the behavior wraps. The consumer is
+registered once whichever of the two registers it, in whatever order. Its type must be concrete (the inbox names it by
+its type): an abstract or interface consumer type throws `InvalidOperationException`. A consumer of a domain event is
+registered directly.
 
 The behavior receives the event with the inbox's lease, runs the consumer on `ACCEPTED` and completes it, or records the
 failure (with `CancellationToken.None`, so a cancellation is recorded too) and rethrows. It returns for a `DUPLICATE`
@@ -1070,8 +1074,8 @@ All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtension
 | `AddXEventPublisher(registryMode)` | The `EventPublisherSubscriber` singleton as itself, `IEventSubscriber` and (when none is registered) `IEventPublisher`, and the consumer registry |
 | `AddXEventPublisher<T>(lifetime)` | Your `IEventPublisher`, replacing any |
 | `AddXEventSubscriber()` / `<T>(lifetime)` | `IEventSubscriber`: the `EventPublisherSubscriber` singleton with its consumer registry, or yours (replacing any) |
-| `AddXEventConsumer<TEvent, TConsumer>(factory)` | One consumer (transient) and its wrapper |
-| `AddXIntegrationEventConsumer<TEvent, TConsumer>(factory)` | One consumer of an integration event wrapped in `InboxEventConsumerBehavior`, and the receiver; a factory replaces the consumer's registration; `AddXEventConsumer` of the same consumer, before or after, joins it |
+| `AddXEventConsumer<TEvent, TConsumer>(factory)` | One consumer (transient) and its wrapper; for an integration event, as `AddXIntegrationEventConsumer` |
+| `AddXIntegrationEventConsumer<TEvent, TConsumer>(factory)` | One consumer of an integration event wrapped in `InboxEventConsumerBehavior`, and the receiver; a factory replaces the consumer's registration |
 | `AddXEventConsumerWrapper<TEvent>()` | The `EventConsumerWrapper<TEvent>` the static registry dispatches through |
 | `AddX{Assembly}EventConsumers()` (generated) | Every consumer of the assembly, closed |
 | `AddXEventBus<TEventBus>()` | `IEventBus` (singleton, replacing any): the relay publishes the integration events to it |

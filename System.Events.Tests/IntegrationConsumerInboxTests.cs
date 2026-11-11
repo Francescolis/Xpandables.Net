@@ -137,6 +137,42 @@ public sealed class IntegrationConsumerInboxTests : IDisposable
 		Assert.Equal(500, name.Length);
 	}
 
+	[Theory] // G6: AddXEventConsumer alone, for an integration event, registers through the inbox too
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task AddXEventConsumerAlone_ForAnIntegrationEvent_RunsOncePerEvent(bool factory)
+	{
+		var runs = new ConsumerRuns();
+		await using ServiceProvider provider = _database.CreateProvider(configure: services =>
+		{
+			services.AddSingleton(runs).AddXEventPublisher();
+			RegisterByHand(services, factory);
+		});
+		IIntegrationEventReceiver receiver = provider.GetRequiredService<IIntegrationEventReceiver>();
+		IntegrationEventEnvelope envelope = TestEnvelopes.Serialized(new SqliteShipped { Reference = "alone" });
+
+		await receiver.ReceiveAsync(envelope);
+		await receiver.ReceiveAsync(envelope);   // redelivered
+
+		Assert.Equal(1, runs.Of(factory ? "factory" : "container"));
+		Assert.Single(await InboxConsumersAsync());
+	}
+
+	[Fact] // a domain event's consumer is registered directly, as before
+	public void AddXEventConsumer_ForADomainEvent_RegistersTheConsumerDirectly()
+	{
+		var services = new ServiceCollection();
+		services.AddXEventConsumer<SqliteDeposited, DepositedConsumer>(factory: null);
+
+		ServiceDescriptor consumer = Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IEventConsumer<SqliteDeposited>));
+		Assert.Equal(typeof(DepositedConsumer), consumer.ImplementationType);
+	}
+
+	[Fact] // the inbox names a consumer by its type: a factory typed as the interface names none
+	public void AConsumerTypedAsTheInterface_ForAnIntegrationEvent_IsRefused() =>
+		Assert.Throws<InvalidOperationException>(() => new ServiceCollection()
+			.AddXEventConsumer<SqliteShipped, IEventConsumer<SqliteShipped>>(_ => new SourcedShippedConsumer(new ConsumerRuns())));
+
 	private static void RegisterByHand(IServiceCollection services, bool factory) =>
 		services.AddXEventConsumer<SqliteShipped, SourcedShippedConsumer>(factory
 			? provider => new SourcedShippedConsumer(provider.GetRequiredService<ConsumerRuns>()) { Source = "factory" }
@@ -241,4 +277,9 @@ public sealed class FlakyShippedConsumer(ConsumerRuns runs) : IEventConsumer<Sql
 	// Fails its first run only.
 	public Task ConsumeAsync(SqliteShipped @event, CancellationToken cancellationToken = default) =>
 		runs.Add("flaky") == 1 ? throw new InvalidOperationException("flaky failed") : Task.CompletedTask;
+}
+
+public sealed class DepositedConsumer : IEventConsumer<SqliteDeposited>
+{
+	public Task ConsumeAsync(SqliteDeposited @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

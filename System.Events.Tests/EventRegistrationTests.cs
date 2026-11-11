@@ -75,10 +75,17 @@ public sealed class EventRegistrationTests
 		Assert.Equal("factory", provider.GetRequiredService<ShippedConsumer>().Source);
 	}
 
-	[Fact]
-	public void InboxConsumer_AFactoryThroughTheDirectRegistration_Throws() =>
-		Assert.Throws<InvalidOperationException>(() =>
-			new ServiceCollection().AddXEventConsumer<Shipped, ShippedConsumer>(_ => new ShippedConsumer("factory")));
+	[Fact] // AddXEventConsumer of an integration event registers through the inbox; its factory builds the wrapped consumer
+	public void IntegrationConsumer_AFactoryThroughAddXEventConsumer_GoesThroughTheInbox()
+	{
+		var services = new ServiceCollection();
+		services.AddXEventConsumer<Shipped, ShippedConsumer>(_ => new ShippedConsumer("factory"));
+		using ServiceProvider provider = services.BuildServiceProvider(Strict);
+
+		ServiceDescriptor consumer = Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IEventConsumer<Shipped>));
+		Assert.Equal(typeof(InboxEventConsumerBehavior<Shipped, ShippedConsumer>), consumer.ImplementationType);
+		Assert.Equal("factory", provider.GetRequiredService<ShippedConsumer>().Source);
+	}
 
 	[Fact]
 	public void ConsumerFactory_ForABaseConsumer_KeepsADerivedOne()

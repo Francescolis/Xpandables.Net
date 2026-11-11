@@ -24,9 +24,11 @@ using Microsoft.Extensions.Logging;
 namespace System.Events.IntegrationEvents;
 
 /// <summary>
-/// Decorates integration event handlers with inbox idempotency checks.
+/// Decorates the consumers of integration events with inbox idempotency checks.
 /// </summary>
-/// <typeparam name="TEvent">Integration event type.</typeparam>
+/// <typeparam name="TEvent">The event type the consumer consumes: an integration event, or a type every event it receives
+/// implements, such as <see cref="IIntegrationEvent"/>; an event that is not an <see cref="IIntegrationEvent"/> throws
+/// <see cref="InvalidOperationException"/>.</typeparam>
 /// <typeparam name="TEventConsumer">The consumer type. Its inbox name is <see cref="IInboxConsumer.Consumer"/> when it
 /// implements <see cref="IInboxConsumer"/> (a blank one falls back), else <c>"{TEventConsumer} -&gt; {TEvent}"</c>, both
 /// written by <see cref="Type.ToString"/> (no assembly qualification); a default name longer than 500 characters keeps its
@@ -43,7 +45,7 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 	IInboxStore inbox,
 	ILogger<InboxEventConsumerBehavior<TEvent, TEventConsumer>> logger,
 	[FromKeyedServices(EventStoreServiceKeys.UnitOfWork)] IDataUnitOfWork? unitOfWork = null) : IEventConsumer<TEvent>
-	where TEvent : class, IIntegrationEvent
+	where TEvent : class, IEvent
 	where TEventConsumer : class, IEventConsumer<TEvent>
 {
 	// The inbox's Consumer column (DataEventInbox.Consumer, VARCHAR(500) in the scripts).
@@ -207,7 +209,12 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 	}
 
 	private Task<InboxReceiveResult> ReceiveAsync(TEvent @event, string consumer, CancellationToken cancellationToken) =>
-		_inbox.ReceiveAsync(@event, consumer, visibilityTimeout: null, cancellationToken);
+		_inbox.ReceiveAsync(
+			@event as IIntegrationEvent ?? throw new InvalidOperationException(
+				$"The inbox receives integration events only: '{@event.GetType()}' (consumer '{consumer}') is not an {nameof(IIntegrationEvent)}."),
+			consumer,
+			visibilityTimeout: null,
+			cancellationToken);
 
 	// A duplicate returns; any other status is not processed now: returning would acknowledge the message and lose it.
 	// The exception lets the broker (or the caller) deliver it again later.

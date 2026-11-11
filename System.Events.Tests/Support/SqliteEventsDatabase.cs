@@ -77,6 +77,7 @@ internal sealed class SqliteEventsDatabase : IDisposable
 		services.AddXEventStore();
 		services.AddXOutboxStore();
 		services.AddXInboxStore();
+		services.AddLogging();   // the inbox behavior every consumer of an integration event runs through logs
 		configure?.Invoke(services);
 		return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 	}

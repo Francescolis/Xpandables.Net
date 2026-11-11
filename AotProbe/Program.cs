@@ -910,6 +910,7 @@ internal static class Program
 		services.AddXEventConverterProvider();
 		services.AddXEventConverters();
 		services.AddXEventStore();
+		services.AddXInboxStore();   // the consumer of an integration event runs through the inbox
 		services.AddSingleton<ProbeShippedLog>();
 		services.AddXEventConsumer<ProbeShipped, ProbeShippedConsumer>(factory: null);
 		services.AddXIntegrationEventReceiver();

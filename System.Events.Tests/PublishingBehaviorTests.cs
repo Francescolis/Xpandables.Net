@@ -105,7 +105,7 @@ public sealed class PublishingBehaviorTests
 		services.AddSingleton(log);
 		services.AddXEventConsumer<OrderPlacedProbe, PlacedConsumer>(factory: null);
 		services.AddXEventConsumer<OrderEventBase, BaseConsumer>(factory: null);
-		services.AddXEventConsumer<IIntegrationEvent, InterfaceConsumer>(factory: null);
+		services.AddXEventConsumer<IEvent, InterfaceConsumer>(factory: null);
 		return services.BuildServiceProvider(Strict);
 	}
 }
@@ -171,7 +171,7 @@ public sealed class DispatchLog
 	public ConcurrentQueue<string> Entries { get; } = new();
 }
 
-public abstract record OrderEventBase : IntegrationEvent;
+public abstract record OrderEventBase : EventBase;
 
 public sealed record OrderPlacedProbe : OrderEventBase;
 
@@ -193,9 +193,9 @@ public sealed class BaseConsumer(DispatchLog log) : IEventConsumer<OrderEventBas
 	}
 }
 
-public sealed class InterfaceConsumer(DispatchLog log) : IEventConsumer<IIntegrationEvent>
+public sealed class InterfaceConsumer(DispatchLog log) : IEventConsumer<IEvent>
 {
-	public Task ConsumeAsync(IIntegrationEvent @event, CancellationToken cancellationToken = default)
+	public Task ConsumeAsync(IEvent @event, CancellationToken cancellationToken = default)
 	{
 		log.Entries.Enqueue("interface");
 		return Task.CompletedTask;
