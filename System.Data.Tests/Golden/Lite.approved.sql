@@ -767,43 +767,43 @@ WHERE (CAST(strftime('%Y', t0."Shipped") AS INTEGER) = @p0)
 === date.adddays
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (datetime(t0."Created", CAST(@p0 AS TEXT) || ' days') > @p1)
+WHERE (strftime('%Y-%m-%d %H:%M:%f', t0."Created", CAST(@p0 AS TEXT) || ' days') > @p1)
   p0 = 7
   p1 = 2024-01-01T00:00:00.0000000
 === date.addmonths
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (datetime(t0."Created", CAST(@p0 AS TEXT) || ' months') > @p1)
+WHERE (strftime('%Y-%m-%d %H:%M:%f', t0."Created", CAST(@p0 AS TEXT) || ' months') > @p1)
   p0 = -1
   p1 = 2024-01-01T00:00:00.0000000
 === date.addyears
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (datetime(t0."Created", CAST(@p0 AS TEXT) || ' years') > @p1)
+WHERE (strftime('%Y-%m-%d %H:%M:%f', t0."Created", CAST(@p0 AS TEXT) || ' years') > @p1)
   p0 = 1
   p1 = 2024-01-01T00:00:00.0000000
 === date.addhours
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (datetime(t0."Created", CAST(@p0 AS TEXT) || ' hours') > @p1)
+WHERE (strftime('%Y-%m-%d %H:%M:%f', t0."Created", CAST(@p0 AS TEXT) || ' hours') > @p1)
   p0 = 2
   p1 = 2024-01-01T00:00:00.0000000
 === date.addminutes
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (datetime(t0."Created", CAST(@p0 AS TEXT) || ' minutes') > @p1)
+WHERE (strftime('%Y-%m-%d %H:%M:%f', t0."Created", CAST(@p0 AS TEXT) || ' minutes') > @p1)
   p0 = 3
   p1 = 2024-01-01T00:00:00.0000000
 === date.addseconds
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (datetime(t0."Created", CAST(@p0 AS TEXT) || ' seconds') > @p1)
+WHERE (strftime('%Y-%m-%d %H:%M:%f', t0."Created", CAST(@p0 AS TEXT) || ' seconds') > @p1)
   p0 = 4
   p1 = 2024-01-01T00:00:00.0000000
 === date.addmilliseconds
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (datetime(t0."Created", CAST((@p0) / 1000.0 AS TEXT) || ' seconds') > @p1)
+WHERE (strftime('%Y-%m-%d %H:%M:%f', t0."Created", CAST((@p0) / 1000.0 AS TEXT) || ' seconds') > @p1)
   p0 = 5
   p1 = 2024-01-01T00:00:00.0000000
 === math.abs

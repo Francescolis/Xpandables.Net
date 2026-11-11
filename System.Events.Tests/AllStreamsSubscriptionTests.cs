@@ -250,14 +250,56 @@ public sealed class AllStreamsSubscriptionTests : IDisposable
 		Assert.Equal("other", (await InfoAsync("taken"))!.Owner);
 	}
 
+	[Fact]
+	public async Task Lease_RunsAtLeastLeaseDuration_FromTheDatabaseTimeItWasTaken()
+	{
+		// A first subscription warms the path, so that the lease below is taken right after `before`.
+		await using (Subscribe(_provider, "warm", (_, _) => ValueTask.CompletedTask))
+		{
+			await WaitUntilAsync(async () => (await InfoAsync("warm"))?.LeaseUntil is not null);
+		}
+
+		DateTime before = DatabaseNow();
+		await using IAsyncDisposable subscription = Subscribe(_provider, "leased", (_, _) => ValueTask.CompletedTask, TimeSpan.FromHours(1));
+		await WaitUntilAsync(async () => (await InfoAsync("leased"))?.LeaseUntil is not null);
+
+		// Taken once (the next poll is an hour away), to the millisecond: a lease cut to the whole second would end before
+		// the database time it was taken + 10 s.
+		DateTime leaseUntil = (await InfoAsync("leased"))!.LeaseUntil!.Value;
+		Assert.Matches(@"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}$", StoredLeaseUntil("leased"));
+		Assert.True(leaseUntil >= before.AddSeconds(10), $"The lease runs until {leaseUntil:O}, before {before.AddSeconds(10):O}.");
+	}
+
+	// The lease end as SQLite stores it.
+	private string StoredLeaseUntil(string name)
+	{
+		using SqliteConnection connection = _database.OpenEventDatabase();
+		using SqliteCommand read = connection.CreateCommand();
+		read.CommandText = "SELECT \"LeaseUntil\" FROM \"EventSubscriptions\" WHERE \"Name\" = $name";
+		read.Parameters.AddWithValue("$name", name);
+		return (string)read.ExecuteScalar()!;
+	}
+
+	// SQLite's clock, as DataFunctions.UtcNow() reads it.
+	private DateTime DatabaseNow()
+	{
+		using SqliteConnection connection = _database.OpenEventDatabase();
+		using SqliteCommand now = connection.CreateCommand();
+		now.CommandText = "SELECT strftime('%Y-%m-%d %H:%M:%f', 'now')";
+		return DateTime.SpecifyKind(
+			DateTime.ParseExact((string)now.ExecuteScalar()!, "yyyy-MM-dd HH:mm:ss.fff", Globalization.CultureInfo.InvariantCulture),
+			DateTimeKind.Utc);
+	}
+
 	// A subscription of `provider` with a 10-second lease, delivering through `onEvent`.
-	private static IAsyncDisposable Subscribe(ServiceProvider provider, string name, Func<EventEnvelope, CancellationToken, ValueTask> onEvent)
+	private static IAsyncDisposable Subscribe(
+		ServiceProvider provider, string name, Func<EventEnvelope, CancellationToken, ValueTask> onEvent, TimeSpan? pollingInterval = null)
 	{
 		using AsyncServiceScope scope = provider.CreateAsyncScope();
 		return scope.ServiceProvider.GetRequiredService<IEventStore>().SubscribeToAllStreams(new SubscribeToAllStreamsRequest
 		{
 			Name = name,
-			PollingInterval = Poll,
+			PollingInterval = pollingInterval ?? Poll,
 			Options = new SubscriptionOptions { LeaseDuration = TimeSpan.FromSeconds(10) },
 			OnEvent = onEvent,
 		});

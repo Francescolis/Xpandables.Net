@@ -64,7 +64,7 @@ public sealed class SqlBuilderDateFunctionTests
 	[InlineData(SqlDialect.PostgreSql, "make_interval(days")]
 	[InlineData(SqlDialect.MySql, "DATE_ADD(")]
 	[InlineData(SqlDialect.Oracle, "NUMTODSINTERVAL")]
-	[InlineData(SqlDialect.SQLite, "datetime(")]
+	[InlineData(SqlDialect.SQLite, "strftime('%Y-%m-%d %H:%M:%f', ")]
 	public void AddDays_Should_Use_Dialect_Function(SqlDialect dialect, string expected)
 	{
 		IDataSqlBuilder builder = new DataSqlBuilderFactory().Create(dialect);

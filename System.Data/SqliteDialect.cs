@@ -243,6 +243,8 @@ public class SqliteDialect : SqlDialectDefinition
 	}
 
 	/// <inheritdoc/>
+	/// <remarks>The result keeps the milliseconds (<c>strftime('%Y-%m-%d %H:%M:%f', …)</c>, the text of
+	/// <see cref="WriteUtcNow"/>): <c>datetime()</c> would cut it to the whole second.</remarks>
 	public override void WriteDateAdd(SqlWriter writer, SqlDateInterval interval, SqlFragment operand, SqlFragment amount)
 	{
 		ArgumentNullException.ThrowIfNull(writer);
@@ -258,7 +260,7 @@ public class SqliteDialect : SqlDialectDefinition
 			_ => throw new NotSupportedException($"Date interval '{interval}' is not supported."),
 		};
 
-		writer.Write("datetime(").Write(operand).Write(", CAST(");
+		writer.Write("strftime('%Y-%m-%d %H:%M:%f', ").Write(operand).Write(", CAST(");
 		if (interval == SqlDateInterval.Millisecond)
 		{
 			writer.Write('(').Write(amount).Write(") / 1000.0");
