@@ -100,4 +100,25 @@ public interface IDataUnitOfWork : IDisposable, IAsyncDisposable
 	/// <exception cref="InvalidOperationException">Thrown when a transaction is already active at another isolation level
 	/// than the one asked for.</exception>
 	IDataTransaction BeginTransaction(IsolationLevel isolationLevel = IsolationLevel.Unspecified);
+
+	/// <summary>
+	/// Runs <paramref name="operation"/> in a transaction and commits it. On a transient failure
+	/// (<see cref="SqlDialectDefinition.IsTransient"/>: a deadlock, a serialization failure, a lost connection) the
+	/// transaction is rolled back and the whole operation runs again in a new one, as <see cref="DataRetryOptions"/> allows.
+	/// Inside a transaction already active, the operation runs once in it and nothing is retried.
+	/// </summary>
+	/// <typeparam name="TState">The state passed to the operation, so that it needs no closure.</typeparam>
+	/// <typeparam name="TResult">The operation's result.</typeparam>
+	/// <param name="state">The state passed to the operation.</param>
+	/// <param name="operation">The work; it may run more than once, so it must not have effects outside the database.</param>
+	/// <param name="isolationLevel">The isolation level of each transaction.</param>
+	/// <param name="cancellationToken">A token to cancel the operation and the delays between attempts.</param>
+	/// <returns>The operation's result, once committed.</returns>
+	/// <exception cref="DataCommitOutcomeUnknownException">The database did not confirm the commit: the work is not run again.</exception>
+	Task<TResult> ExecuteInTransactionAsync<TState, TResult>(
+		TState state,
+		Func<TState, CancellationToken, ValueTask<TResult>> operation,
+		IsolationLevel isolationLevel = IsolationLevel.Unspecified,
+		CancellationToken cancellationToken = default) =>
+		DataTransactionRunner.RunAsync(this, state, operation, isolationLevel, cancellationToken);
 }

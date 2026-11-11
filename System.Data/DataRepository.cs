@@ -126,7 +126,7 @@ public class DataRepository<TData>(
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(query);
 
-		return ReadRowsAsync(() => PrepareRead(query, BuildSelect(query)), CommandBehavior.Default, null, cancellationToken);
+		return ReadRowsAsync(() => PrepareRead(query, BuildSelect(query)), CommandBehavior.Default, null, isRead: true, cancellationToken);
 	}
 
 	/// <inheritdoc/>
@@ -281,6 +281,7 @@ public class DataRepository<TData>(
 				() => (_owner.ConnectionScope.CreateCommand(Sql), Context, Map),
 				CommandBehavior.Default,
 				null,
+				isRead: true,
 				cancellationToken).ConfigureAwait(false))
 			{
 				_rows.Add(row);
@@ -339,6 +340,7 @@ public class DataRepository<TData>(
 		Func<(DbCommand Command, DataCommandContext Context, Func<DbDataReader, Func<DbDataReader, T>> Mapper)> prepare,
 		CommandBehavior behavior,
 		DataCommand? raw,
+		bool isRead,
 		[EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		ThrowIfDisposed();
@@ -353,7 +355,7 @@ public class DataRepository<TData>(
 					await SendPendingBeforeProcedureAsync(raw, cancellationToken).ConfigureAwait(false);
 				}
 
-				(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(command, context, behavior, cancellationToken)
+				(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(command, context, behavior, isRead, cancellationToken)
 					.ConfigureAwait(false);
 				try
 				{
@@ -440,6 +442,7 @@ public class DataRepository<TData>(
 			() => PrepareRead(query, query is IBoundDataQuery<TData, TResult> bound ? bound.BuildSelect(_sqlBuilder) : _sqlBuilder.BuildSelect(query, limit)),
 			limit == 1 ? CommandBehavior.SingleRow : CommandBehavior.Default,
 			null,
+			isRead: true,
 			cancellationToken);
 
 	/// <inheritdoc/>
@@ -538,6 +541,7 @@ public class DataRepository<TData>(
 					}),
 					CommandBehavior.Default,
 					null,
+					isRead: true,
 					token).ConfigureAwait(false))
 				{
 					yield return result;
@@ -731,7 +735,7 @@ public class DataRepository<TData>(
 			DbCommand command = ConnectionScope.CreateCommand(queryResult);
 			await using (command.ConfigureAwait(false))
 			{
-				object? result = await ExecuteScalarInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+				object? result = await ExecuteScalarInterceptedAsync(command, context, isRead: true, cancellationToken).ConfigureAwait(false);
 				return Convert.ToInt64(result, CultureInfo.InvariantCulture);
 			}
 		}
@@ -760,7 +764,7 @@ public class DataRepository<TData>(
 			DbCommand command = ConnectionScope.CreateCommand(queryResult);
 			await using (command.ConfigureAwait(false))
 			{
-				object? result = await ExecuteScalarInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+				object? result = await ExecuteScalarInterceptedAsync(command, context, isRead: true, cancellationToken).ConfigureAwait(false);
 				return Convert.ToInt32(result, CultureInfo.InvariantCulture) == 1;
 			}
 		}
@@ -843,6 +847,7 @@ public class DataRepository<TData>(
 			},
 			CommandBehavior.Default,
 			command,
+			isRead: false,
 			cancellationToken);
 
 	private void ThrowIfNotASingleResultCommand(DataCommand command)
@@ -909,12 +914,12 @@ public class DataRepository<TData>(
 	private ValueTask<int> RunNonQueryAsync(DbCommand dbCommand, DataCommandContext context, DataCommand command, CancellationToken cancellationToken) =>
 		command.CommandType is CommandType.StoredProcedure
 			? SendThenExecuteAsync(dbCommand, context, command, cancellationToken)
-			: ExecuteNonQueryInterceptedAsync(dbCommand, context, cancellationToken);
+			: ExecuteNonQueryInterceptedAsync(dbCommand, context, isRead: false, cancellationToken);
 
 	private async ValueTask<int> SendThenExecuteAsync(DbCommand dbCommand, DataCommandContext context, DataCommand command, CancellationToken cancellationToken)
 	{
 		await SendPendingBeforeProcedureAsync(command, cancellationToken).ConfigureAwait(false);
-		return await ExecuteNonQueryInterceptedAsync(dbCommand, context, cancellationToken).ConfigureAwait(false);
+		return await ExecuteNonQueryInterceptedAsync(dbCommand, context, isRead: false, cancellationToken).ConfigureAwait(false);
 	}
 
 	/// <inheritdoc />
@@ -930,7 +935,7 @@ public class DataRepository<TData>(
 		{
 			(dbCommand, DataCommandContext context) = PrepareRawCommand(command, DataCommandOperationType.Reader);
 			await SendPendingBeforeProcedureAsync(command, cancellationToken).ConfigureAwait(false);
-			(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(dbCommand, context, CommandBehavior.Default, cancellationToken)
+			(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(dbCommand, context, CommandBehavior.Default, isRead: false, cancellationToken)
 				.ConfigureAwait(false);
 
 			// The operation lasts as long as the result sets: it ends when they are disposed.
@@ -1017,7 +1022,7 @@ public class DataRepository<TData>(
 			DbCommand command = ConnectionScope.CreateCommand(queryResult);
 			await using (command.ConfigureAwait(false))
 			{
-				return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+				return await ExecuteNonQueryInterceptedAsync(command, context, isRead: false, cancellationToken).ConfigureAwait(false);
 			}
 		}
 		finally
@@ -1116,7 +1121,7 @@ public class DataRepository<TData>(
 			DbCommand command = ConnectionScope.CreateCommand(queryResult);
 			await using (command.ConfigureAwait(false))
 			{
-				return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+				return await ExecuteNonQueryInterceptedAsync(command, context, isRead: false, cancellationToken).ConfigureAwait(false);
 			}
 		}
 		finally
@@ -1171,12 +1176,12 @@ public class DataRepository<TData>(
 				object? result;
 				if (outputParameter)
 				{
-					_ = await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+					_ = await ExecuteNonQueryInterceptedAsync(command, context, isRead: false, cancellationToken).ConfigureAwait(false);
 					result = command.Parameters.Cast<DbParameter>().First(parameter => parameter.Direction is not ParameterDirection.Input).Value;
 				}
 				else
 				{
-					result = await ExecuteScalarInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+					result = await ExecuteScalarInterceptedAsync(command, context, isRead: false, cancellationToken).ConfigureAwait(false);
 				}
 
 				// Providers return the key as their own integer type (SQLite Int64, MySQL UInt64, Oracle decimal).
@@ -1240,7 +1245,7 @@ public class DataRepository<TData>(
 			DbCommand command = ConnectionScope.CreateCommand(queryResult);
 			await using (command.ConfigureAwait(false))
 			{
-				return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+				return await ExecuteNonQueryInterceptedAsync(command, context, isRead: false, cancellationToken).ConfigureAwait(false);
 			}
 		}
 		finally
@@ -1287,7 +1292,7 @@ public class DataRepository<TData>(
 			DbCommand command = ConnectionScope.CreateCommand(queryResult);
 			await using (command.ConfigureAwait(false))
 			{
-				affected = await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+				affected = await ExecuteNonQueryInterceptedAsync(command, context, isRead: false, cancellationToken).ConfigureAwait(false);
 			}
 		}
 		finally
@@ -1342,7 +1347,7 @@ public class DataRepository<TData>(
 			{
 				if (output)
 				{
-					int affected = await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+					int affected = await ExecuteNonQueryInterceptedAsync(command, context, isRead: false, cancellationToken).ConfigureAwait(false);
 					if (affected == 0)
 					{
 						throw update ? ConcurrencyFailure(entity) : NoRowReturned();
@@ -1363,6 +1368,7 @@ public class DataRepository<TData>(
 						command,
 						context,
 						CommandBehavior.Default,
+						isRead: false,
 						cancellationToken).ConfigureAwait(false);
 					bool found;
 					try
@@ -1432,7 +1438,7 @@ public class DataRepository<TData>(
 			DbCommand command = ConnectionScope.CreateCommand(queryResult);
 			await using (command.ConfigureAwait(false))
 			{
-				return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+				return await ExecuteNonQueryInterceptedAsync(command, context, isRead: false, cancellationToken).ConfigureAwait(false);
 			}
 		}
 		finally
@@ -1454,61 +1460,100 @@ public class DataRepository<TData>(
 			? bound.BuildCount(_sqlBuilder)
 			: _sqlBuilder.BuildCount(query);
 
-	private ValueTask<object?> ExecuteScalarInterceptedAsync(DbCommand command, DataCommandContext context, CancellationToken cancellationToken) =>
-		ExecuteInterceptedAsync(command, context, static (dbCommand, token) => dbCommand.ExecuteScalarAsync(token), static _ => null, cancellationToken);
+	private ValueTask<object?> ExecuteScalarInterceptedAsync(DbCommand command, DataCommandContext context, bool isRead, CancellationToken cancellationToken) =>
+		ExecuteInterceptedAsync(command, context, static (dbCommand, token) => dbCommand.ExecuteScalarAsync(token), static _ => null, isRead, cancellationToken);
 
-	private ValueTask<int> ExecuteNonQueryInterceptedAsync(DbCommand command, DataCommandContext context, CancellationToken cancellationToken) =>
-		ExecuteInterceptedAsync(command, context, static (dbCommand, token) => dbCommand.ExecuteNonQueryAsync(token), static rows => rows, cancellationToken);
+	private ValueTask<int> ExecuteNonQueryInterceptedAsync(DbCommand command, DataCommandContext context, bool isRead, CancellationToken cancellationToken) =>
+		ExecuteInterceptedAsync(command, context, static (dbCommand, token) => dbCommand.ExecuteNonQueryAsync(token), static rows => rows, isRead, cancellationToken);
 
 	/// <summary>
 	/// Runs a command between the interceptor callbacks. The failure callback gets <see cref="CancellationToken.None"/>,
 	/// so a cancelled command is still reported; a callback that throws is traced and ignored, because observing a
-	/// command must never change its outcome.
+	/// command must never change its outcome. Outside a transaction a transient failure runs the command again, each
+	/// attempt observed on its own: a read (<paramref name="isRead"/>) on any transient failure, a write only on one that
+	/// guarantees it had no effect (<see cref="SqlDialectDefinition.IsTransientWithoutEffect"/>).
 	/// </summary>
 	private async ValueTask<T> ExecuteInterceptedAsync<T>(
 		DbCommand command,
 		DataCommandContext context,
 		Func<DbCommand, CancellationToken, Task<T>> execute,
 		Func<T, int?> rowsAffected,
+		bool isRead,
 		CancellationToken cancellationToken)
 	{
-		CommandObservation observation = await StartObservingAsync(context, cancellationToken).ConfigureAwait(false);
-		T result;
-		try
+		// Inside a transaction the transaction is doomed and nothing is retried.
+		DataConnectionScope? retrying = ConnectionScope is DataConnectionScope { RetriesCommands: true } scope ? scope : null;
+		for (int attempt = 1; ; attempt++)
 		{
-			result = await execute(command, cancellationToken).ConfigureAwait(false);
-		}
-		catch (Exception exception)
-		{
-			await observation.FailAsync(exception).ConfigureAwait(false);
-			throw;
-		}
+			CommandObservation? observation = null;
+			T result;
+			try
+			{
+				observation = await StartObservingAsync(context, cancellationToken).ConfigureAwait(false);
+				result = await execute(command, cancellationToken).ConfigureAwait(false);
+			}
+			catch (Exception exception)
+			{
+				if (observation is not null)
+				{
+					await observation.FailAsync(exception).ConfigureAwait(false);
+				}
 
-		await observation.SucceedAsync(rowsAffected(result), cancellationToken).ConfigureAwait(false);
-		return result;
+				if (await WaitBeforeRetryAsync(retrying, exception, attempt, isRead, cancellationToken).ConfigureAwait(false))
+				{
+					continue;
+				}
+
+				throw;
+			}
+
+			await observation.SucceedAsync(rowsAffected(result), cancellationToken).ConfigureAwait(false);
+			return result;
+		}
 	}
 
 	/// <summary>
 	/// Opens a reader between the interceptor callbacks: a failure to open ends the command at once; otherwise the
-	/// caller ends it when the reader closes (<see cref="CommandObservation"/>).
+	/// caller ends it when the reader closes (<see cref="CommandObservation"/>). No row is read yet: outside a transaction a
+	/// transient failure runs the command again, as <see cref="ExecuteInterceptedAsync"/> does. A batch of queries
+	/// (<see cref="QueryAsync(CancellationToken, IDataQuery[])"/>) is not retried: some of its rows may already be read.
 	/// </summary>
 	private async ValueTask<(DbDataReader Reader, CommandObservation Observation)> ExecuteReaderObservedAsync(
 		DbCommand command,
 		DataCommandContext context,
 		CommandBehavior behavior,
+		bool isRead,
 		CancellationToken cancellationToken)
 	{
-		CommandObservation observation = await StartObservingAsync(context, cancellationToken).ConfigureAwait(false);
-		try
+		DataConnectionScope? retrying = ConnectionScope is DataConnectionScope { RetriesCommands: true } scope ? scope : null;
+		for (int attempt = 1; ; attempt++)
 		{
-			return (await command.ExecuteReaderAsync(behavior, cancellationToken).ConfigureAwait(false), observation);
-		}
-		catch (Exception exception)
-		{
-			await observation.FailAsync(exception).ConfigureAwait(false);
-			throw;
+			CommandObservation? observation = null;
+			try
+			{
+				observation = await StartObservingAsync(context, cancellationToken).ConfigureAwait(false);
+				return (await command.ExecuteReaderAsync(behavior, cancellationToken).ConfigureAwait(false), observation);
+			}
+			catch (Exception exception)
+			{
+				if (observation is not null)
+				{
+					await observation.FailAsync(exception).ConfigureAwait(false);
+				}
+
+				if (await WaitBeforeRetryAsync(retrying, exception, attempt, isRead, cancellationToken).ConfigureAwait(false))
+				{
+					continue;
+				}
+
+				throw;
+			}
 		}
 	}
+
+	/// <summary>Whether a failed command runs again: only on a scope that retries it (<see cref="DataConnectionScope.RetriesCommands"/>), after the back-off.</summary>
+	private static ValueTask<bool> WaitBeforeRetryAsync(DataConnectionScope? retrying, Exception exception, int attempt, bool isRead, CancellationToken cancellationToken) =>
+		retrying is null ? ValueTask.FromResult(false) : retrying.WaitBeforeRetryAsync(exception, attempt, isRead, cancellationToken);
 
 	/// <summary>Tells the interceptor a command starts, then starts its span and its clock.</summary>
 	private async ValueTask<CommandObservation> StartObservingAsync(DataCommandContext context, CancellationToken cancellationToken)

@@ -315,4 +315,36 @@ public class OracleDialect : SqlDialectDefinition
 			writer.Write('(').Write(operand).Write(" LIKE ").Write(pattern).Write(" ESCAPE '\\')");
 		}
 	}
+
+	/// <inheritdoc/>
+	/// <remarks>The <c>ORA-nnnnn</c> code ODP.NET writes in its message.</remarks>
+	public override string? GetErrorCode(Common.DbException exception)
+	{
+		ArgumentNullException.ThrowIfNull(exception);
+		string message = exception.Message;
+		int start = message.IndexOf("ORA-", StringComparison.Ordinal);
+		if (start < 0)
+		{
+			return null;
+		}
+
+		int end = start + 4;
+		while (end < message.Length && char.IsAsciiDigit(message[end]))
+		{
+			end++;
+		}
+
+		return end > start + 4 ? message[start..end] : null;
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>A deadlock (ORA-00060), a serialization failure (ORA-08177), a lost connection (ORA-03113, ORA-03114) and no
+	/// listener (ORA-12541).</remarks>
+	public override bool IsTransient(Common.DbException exception) =>
+		GetErrorCode(exception) is "ORA-00060" or "ORA-08177" or "ORA-03113" or "ORA-03114" or "ORA-12541";
+
+	/// <inheritdoc/>
+	/// <remarks>A deadlock (ORA-00060) and a serialization failure (ORA-08177) roll the statement back.</remarks>
+	public override bool IsTransientWithoutEffect(Common.DbException exception) =>
+		GetErrorCode(exception) is "ORA-00060" or "ORA-08177";
 }

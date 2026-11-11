@@ -963,6 +963,11 @@ internal static class Program
 			await locking.CommitAsync().ConfigureAwait(false);
 		}
 
+		// The whole work in one transaction, run again on a transient failure.
+		int counted = await unitOfWork.ExecuteInTransactionAsync<IDataRepository<ProbeProduct>, int>(products, static async (repository, token) =>
+			(int)await repository.CountAsync(DataQuery.For<ProbeProduct>().Build(), token).ConfigureAwait(false)).ConfigureAwait(false);
+		Require(counted > 0, "ExecuteInTransactionAsync");
+
 		List<int> ids = await products
 			.QueryAsync(DataQuery.For<ProbeProduct>().OrderBy(product => product.Id).Select(product => product.Id))
 			.ToListAsync()

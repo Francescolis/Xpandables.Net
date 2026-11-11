@@ -515,6 +515,49 @@ public abstract class SqlDialectDefinition
 		return value.Replace("'", "''", StringComparison.Ordinal);
 	}
 
+	/// <summary>
+	/// Returns the database's code of <paramref name="exception"/> as text — an error number, a SQLSTATE, <c>ORA-00060</c> —
+	/// or <see langword="null"/> when the provider reports none. It is the span's <c>db.response.status_code</c> and the input
+	/// of <see cref="IsTransient"/>. Default: <see cref="Common.DbException.SqlState"/>.
+	/// </summary>
+	/// <param name="exception">The provider's exception.</param>
+	/// <returns>The code, or <see langword="null"/>.</returns>
+	public virtual string? GetErrorCode(Common.DbException exception)
+	{
+		ArgumentNullException.ThrowIfNull(exception);
+		return exception.SqlState;
+	}
+
+	/// <summary>
+	/// Returns whether <paramref name="exception"/> is a failure that running the work again can cure — a deadlock, a
+	/// serialization failure, a lost connection — rather than a fault of the statement. A read failing so outside a
+	/// transaction runs again (<see cref="DataRetryOptions"/>), and <see cref="IDataUnitOfWork.ExecuteInTransactionAsync"/>
+	/// runs its transaction again. A write runs again only on <see cref="IsTransientWithoutEffect"/>. Default:
+	/// <see langword="false"/>.
+	/// </summary>
+	/// <param name="exception">The provider's exception.</param>
+	/// <returns>Whether the failure is transient.</returns>
+	public virtual bool IsTransient(Common.DbException exception)
+	{
+		ArgumentNullException.ThrowIfNull(exception);
+		return false;
+	}
+
+	/// <summary>
+	/// Returns whether <paramref name="exception"/> is a transient failure (<see cref="IsTransient"/>) that guarantees the
+	/// statement had no effect — the server chose it as a deadlock victim, refused it as a serialization failure, or was too
+	/// busy to start it. A write failing so outside a transaction runs again; after any other transient failure — a lost
+	/// connection above all, after which the statement may have run — the write surfaces the provider's exception. Default:
+	/// <see langword="false"/>.
+	/// </summary>
+	/// <param name="exception">The provider's exception.</param>
+	/// <returns>Whether the failure is transient and the statement had no effect.</returns>
+	public virtual bool IsTransientWithoutEffect(Common.DbException exception)
+	{
+		ArgumentNullException.ThrowIfNull(exception);
+		return false;
+	}
+
 	/// <summary>Gets the size of one <c>IN</c> list: <see cref="MaxInClauseValues"/>, lowered by <see cref="DataSqlBuilderOptions.InClauseBatchSize"/>.</summary>
 	protected int InClauseBatchSize(DataSqlBuilderOptions options)
 	{

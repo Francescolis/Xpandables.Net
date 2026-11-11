@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Globalization;
+
 namespace System.Data;
 
 /// <summary>
@@ -248,4 +250,20 @@ public class MySqlDialect : SqlDialectDefinition
 
 		base.WriteLike(writer, kind, comparison, operand, pattern, value);
 	}
+
+	/// <inheritdoc/>
+	/// <remarks>MySqlConnector writes the error number in the exception's <c>Server Error Code</c> data entry.</remarks>
+	public override string? GetErrorCode(Common.DbException exception)
+	{
+		ArgumentNullException.ThrowIfNull(exception);
+		return exception.Data["Server Error Code"] is { } number ? Convert.ToString(number, CultureInfo.InvariantCulture) : null;
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>A deadlock (1213), a lock wait timeout (1205), a server gone away (2006) and a connection lost during a query (2013).</remarks>
+	public override bool IsTransient(Common.DbException exception) => GetErrorCode(exception) is "1213" or "1205" or "2006" or "2013";
+
+	/// <inheritdoc/>
+	/// <remarks>A deadlock (1213) and a lock wait timeout (1205) roll the statement back.</remarks>
+	public override bool IsTransientWithoutEffect(Common.DbException exception) => GetErrorCode(exception) is "1213" or "1205";
 }

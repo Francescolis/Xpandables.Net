@@ -623,6 +623,45 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			&& (text.Equals("true", StringComparison.OrdinalIgnoreCase) || text.Equals("yes", StringComparison.OrdinalIgnoreCase));
 	}
 
+	/// <summary>Gets the dialect definition the scope runs.</summary>
+	internal SqlDialectDefinition Definition => _definition;
+
+	/// <summary>
+	/// Whether a command run now is retried on a transient failure: retries are on and no transaction is active, neither the
+	/// scope's nor an ambient one the connection takes part in or will enlist in when it opens.
+	/// </summary>
+	internal bool RetriesCommands =>
+		_options.Retry is { Enabled: true, MaxRetries: > 0 } && !HasActiveTransaction && Transactions.Transaction.Current is null;
+
+	/// <summary>
+	/// Whether <paramref name="exception"/> is a failure of the scope's database that running the work again can cure: for a
+	/// read (or a whole transaction) any transient failure, for a write only one that guarantees the statement had no effect.
+	/// </summary>
+	internal bool IsTransient(Exception exception, bool isRead) =>
+		exception is DbException failure && (isRead ? _definition.IsTransient(failure) : _definition.IsTransientWithoutEffect(failure));
+
+	/// <summary>
+	/// Decides retry <paramref name="retry"/> (1 for the first) of work that failed with <paramref name="exception"/>: when
+	/// the failure is transient for that work (<see cref="IsTransient(Exception, bool)"/>) and retries remain, waits the
+	/// back-off on the options' clock and returns <see langword="true"/>.
+	/// </summary>
+	internal async ValueTask<bool> WaitBeforeRetryAsync(Exception exception, int retry, bool isRead, CancellationToken cancellationToken)
+	{
+		DataRetryOptions retries = _options.Retry;
+		if (!retries.Enabled || retry > retries.MaxRetries || !IsTransient(exception, isRead))
+		{
+			return false;
+		}
+
+		TimeSpan delay = retries.Delay(retry);
+		if (delay > TimeSpan.Zero)
+		{
+			await Task.Delay(delay, _options.TimeProvider, cancellationToken).ConfigureAwait(false);
+		}
+
+		return true;
+	}
+
 	/// <summary>
 	/// Starts one operation (a repository command, from its execution to its reader's closing): a second one started before
 	/// the first ends throws, since a connection runs one command at a time — unless the connection string enables

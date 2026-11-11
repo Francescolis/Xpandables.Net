@@ -208,6 +208,20 @@ public sealed class DataBuilder
 		return this;
 	}
 
+	/// <summary>
+	/// Configures how this database retries a transient failure (<see cref="SqlDialectDefinition.IsTransient"/>): a command
+	/// run outside a transaction, and the work of <see cref="IDataUnitOfWork.ExecuteInTransactionAsync"/>. On by default:
+	/// 3 retries, from 100 ms, doubling, with jitter.
+	/// </summary>
+	/// <param name="configure">Sets the options.</param>
+	/// <returns>The builder.</returns>
+	public DataBuilder ConfigureRetry(Action<DataRetryOptions> configure)
+	{
+		ArgumentNullException.ThrowIfNull(configure);
+		configure(_scopeOptions.Retry);
+		return this;
+	}
+
 	/// <summary>Registers a scoped <see cref="IDataRepository{TData}"/> over this database's scope.</summary>
 	/// <typeparam name="TData">The entity type.</typeparam>
 	/// <returns>The builder.</returns>

@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Buffers;
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -286,4 +287,30 @@ public class SqlServerDialect : SqlDialectDefinition
 		Type type = Nullable.GetUnderlyingType(elementType) ?? elementType;
 		return type.IsEnum ? Enum.GetUnderlyingType(type) : type;
 	}
+
+	private static readonly FrozenSet<string> _transientErrors = FrozenSet.ToFrozenSet(
+		["233", "64", "1205", "3960", "4060", "10053", "10054", "10060", "10928", "10929", "40197", "40501", "40613", "49918", "49919", "49920"],
+		StringComparer.Ordinal);
+
+	/// <inheritdoc/>
+	/// <remarks>SqlClient writes the number of the first error in the exception's <c>HelpLink.EvtID</c> data entry.</remarks>
+	public override string? GetErrorCode(Common.DbException exception)
+	{
+		ArgumentNullException.ThrowIfNull(exception);
+		return exception.Data["HelpLink.EvtID"] as string;
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>A deadlock victim (1205), a snapshot update conflict (3960), a database not yet available (4060), the Azure
+	/// SQL service errors (10928, 10929, 40197, 40501, 40613, 49918-49920) and the transport errors of a lost connection
+	/// (233, 64, 10053, 10054, 10060), which only a read runs again. A timeout (-2) is not transient: the command may still
+	/// be running on the server.</remarks>
+	public override bool IsTransient(Common.DbException exception) =>
+		GetErrorCode(exception) is { } code && _transientErrors.Contains(code);
+
+	/// <inheritdoc/>
+	/// <remarks>A deadlock victim (1205) and a snapshot update conflict (3960) are rolled back; a service busy (40501) or a
+	/// database unavailable (40613) refuses the request before it runs.</remarks>
+	public override bool IsTransientWithoutEffect(Common.DbException exception) =>
+		GetErrorCode(exception) is "1205" or "3960" or "40501" or "40613";
 }

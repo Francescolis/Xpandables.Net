@@ -322,4 +322,33 @@ public class SqliteDialect : SqlDialectDefinition
 			_ => writer.Write("(instr(").Write(operand).Write(", ").Write(value).Write(") > 0)"),
 		};
 	}
+
+	/// <inheritdoc/>
+	/// <remarks>The primary result code Microsoft.Data.Sqlite writes in its message: <c>SQLite Error 5: 'database is locked'.</c></remarks>
+	public override string? GetErrorCode(Common.DbException exception)
+	{
+		ArgumentNullException.ThrowIfNull(exception);
+		const string Prefix = "SQLite Error ";
+		string message = exception.Message;
+		if (!message.StartsWith(Prefix, StringComparison.Ordinal))
+		{
+			return null;
+		}
+
+		int end = Prefix.Length;
+		while (end < message.Length && char.IsAsciiDigit(message[end]))
+		{
+			end++;
+		}
+
+		return end > Prefix.Length ? message[Prefix.Length..end] : null;
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>SQLITE_BUSY (5) and SQLITE_LOCKED (6): another connection holds the database.</remarks>
+	public override bool IsTransient(Common.DbException exception) => GetErrorCode(exception) is "5" or "6";
+
+	/// <inheritdoc/>
+	/// <remarks>A busy or locked database refuses the statement before it changes anything.</remarks>
+	public override bool IsTransientWithoutEffect(Common.DbException exception) => GetErrorCode(exception) is "5" or "6";
 }

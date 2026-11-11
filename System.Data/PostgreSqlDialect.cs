@@ -281,4 +281,17 @@ public class PostgreSqlDialect : SqlDialectDefinition
 			})
 			.Write("))");
 	}
+
+	/// <inheritdoc/>
+	/// <remarks>By the SQLSTATE Npgsql reports: a serialization failure (40001), a deadlock (40P01), a connection exception
+	/// (class 08), and an administrator or crash shutdown (57P01-57P03).</remarks>
+	public override bool IsTransient(Common.DbException exception) =>
+		GetErrorCode(exception) is { } code
+		&& (code is "40001" or "40P01" or "57P01" or "57P02" or "57P03" || code.StartsWith("08", StringComparison.Ordinal));
+
+	/// <inheritdoc/>
+	/// <remarks>A serialization failure (40001) and a deadlock (40P01) are rolled back; a server that cannot accept connections
+	/// yet (57P03) never ran the statement.</remarks>
+	public override bool IsTransientWithoutEffect(Common.DbException exception) =>
+		GetErrorCode(exception) is "40001" or "40P01" or "57P03";
 }

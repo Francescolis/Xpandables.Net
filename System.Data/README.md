@@ -890,6 +890,38 @@ them throws (a single failure is rethrown, several are thrown as an `AggregateEx
 the pipeline behaviour of Xpandables.AspNetCore.Net commits it on success, and a failed result or an exception rolls it
 back.
 
+### Transient failures
+
+A command run outside a transaction that fails transiently runs again: 3 retries from 100 ms, doubling, with jitter
+(`ConfigureRetry`). A read — the typed query APIs: queries, paged and compiled queries, counts, existence and scalar
+queries — runs again on every transient failure the dialect's `IsTransient` recognises: a deadlock, a serialization
+failure, a lost connection. A write — inserts, updates, deletes, upserts, procedures and raw SQL — runs again only on a
+failure that guarantees it had no effect (`IsTransientWithoutEffect`): a deadlock victim, a serialization failure, a busy
+database (SQL Server 1205, 3960, 40501, 40613; PostgreSQL 40001, 40P01, 57P03; MySQL 1213, 1205; Oracle ORA-00060,
+ORA-08177; SQLite busy or locked). After a lost connection (SQL Server 233, 64, 10053, 10054, 10060; PostgreSQL class 08;
+MySQL 2006, 2013; ORA-03113, ORA-03114) a write may already have run: it is not retried, and the provider's exception
+reaches the caller. A reader runs again only before its first row, and several queries read at once
+(`QueryAsync(queries)`) are not retried. Inside a transaction — the scope's or an ambient `TransactionScope` — nothing is
+retried: the transaction is doomed. Run the whole unit again with `ExecuteInTransactionAsync`, which begins a
+transaction, runs the work, commits, and on a transient failure rolls back and runs it again in a new transaction:
+
+```csharp
+Order order = await unitOfWork.ExecuteInTransactionAsync(request, async (request, token) =>
+{
+    Order created = Order.From(request);
+    await orders.InsertAsync(created, token);
+    await stock.UpdateAsync(…, token);
+    return created;
+}, IsolationLevel.Serializable, cancellationToken);
+```
+
+Inside a transaction already active, `ExecuteInTransactionAsync` runs the work once in it. A commit the database does
+not confirm is never run again (`DataCommitOutcomeUnknownException`). The delays wait on the container's
+`TimeProvider` when one is registered, and the token cancels them. The error codes are read from what the providers
+expose without a reference to them: SQL Server's `HelpLink.EvtID`, the SQLSTATE, MySqlConnector's `Server Error Code`,
+the `ORA-` and `SQLite Error` messages; derive from the dialect and override `IsTransient`, `IsTransientWithoutEffect` or
+`GetErrorCode` to change them.
+
 ## Dependency Injection
 
 `AddXData` registers a database in one call: its connections, a scoped connection scope shared by its unit of work and

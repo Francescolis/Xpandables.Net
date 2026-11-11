@@ -75,6 +75,13 @@ public sealed class DataConnectionScopeOptions
 	/// </summary>
 	public ILoggerFactory? LoggerFactory { get; set; }
 
+	/// <summary>Gets how the scope retries a transient failure (<c>DataBuilder.ConfigureRetry</c>).</summary>
+	public DataRetryOptions Retry { get; } = new();
+
+	/// <summary>Gets or sets the clock of the retry delays. Defaults to <see cref="TimeProvider.System"/>; <c>DataBuilder</c>
+	/// sets the container's <see cref="System.TimeProvider"/> when one is registered.</summary>
+	public TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
 	/// <summary>A copy of these options with the services of <paramref name="services"/>.</summary>
 	internal DataConnectionScopeOptions Resolve(IServiceProvider services)
 	{
@@ -88,6 +95,7 @@ public sealed class DataConnectionScopeOptions
 	{
 		CopyTo(target);
 		target.LoggerFactory = LoggerFactory ?? services.GetService<ILoggerFactory>();
+		target.TimeProvider = services.GetService<TimeProvider>() ?? TimeProvider;
 	}
 
 	/// <summary>Copies these options into <paramref name="target"/> (the named options of the provider's scopes).</summary>
@@ -96,6 +104,8 @@ public sealed class DataConnectionScopeOptions
 		target.ConfigureCommand = ConfigureCommand;
 		target.CommandTimeout = CommandTimeout;
 		target.ConnectionRelease = ConnectionRelease;
+		Retry.CopyTo(target.Retry);
+		target.TimeProvider = TimeProvider;
 	}
 
 	/// <summary>The seconds of <see cref="DbCommand.CommandTimeout"/> for <paramref name="timeout"/>: rounded up; 0 waits without limit.</summary>
