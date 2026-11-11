@@ -15,8 +15,6 @@
  *
 ********************************************************************************/
 
-using System.Reflection;
-
 namespace System.Events;
 
 /// <summary>
@@ -67,44 +65,5 @@ public sealed class EventNameAttribute(string name) : Attribute
 			ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
 			_version = value;
 		}
-	}
-}
-
-/// <summary>
-/// Resolves the persisted name of an event type.
-/// </summary>
-public static class EventNameResolver
-{
-	/// <summary>
-	/// Gets the persisted name for <paramref name="eventType"/>: the value of its <see cref="EventNameAttribute"/>
-	/// when present, otherwise the simple type name.
-	/// </summary>
-	/// <remarks>
-	/// The attribute lookup is cached per type, so the reflection cost is paid once per event type for the life of
-	/// the process rather than on every persisted event.
-	/// </remarks>
-	/// <param name="eventType">The event type.</param>
-	/// <returns>The name under which events of this type are persisted.</returns>
-	public static string GetName(Type eventType)
-	{
-		ArgumentNullException.ThrowIfNull(eventType);
-
-		return CacheTypeNames.Of<EventNameAttribute>(eventType, static attribute => attribute.Name);
-	}
-
-	/// <summary>
-	/// Gets a value indicating whether <paramref name="eventType"/> declares a stable name.
-	/// </summary>
-	/// <remarks>
-	/// Useful for a startup check: a store that already holds events is safer if every event type states its name
-	/// explicitly, because then no rename can orphan a row.
-	/// </remarks>
-	/// <param name="eventType">The event type.</param>
-	/// <returns><see langword="true"/> when the type carries an <see cref="EventNameAttribute"/>.</returns>
-	public static bool HasDeclaredName(Type eventType)
-	{
-		ArgumentNullException.ThrowIfNull(eventType);
-
-		return eventType.GetCustomAttribute<EventNameAttribute>(inherit: false) is not null;
 	}
 }

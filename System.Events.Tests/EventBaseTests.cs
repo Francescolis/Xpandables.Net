@@ -24,13 +24,6 @@ public sealed class EventBaseTests
     }
 
     [Fact]
-    public void GetEventName_ShouldReturnTypeName()
-    {
-        IEvent sut = new TestEvent();
-        Assert.Equal(nameof(TestEvent), sut.GetEventName());
-    }
-
-    [Fact]
     public void CausationId_ShouldBeNullByDefault()
     {
         IEvent sut = new TestEvent();
@@ -162,13 +155,6 @@ public sealed class EventBaseTests
 		DateTime after = DateTime.UtcNow.AddTicks(1);
 
         Assert.InRange(sut.OccurredOn, before, after);
-    }
-
-    [Fact]
-    public void GetEventName_ShouldReturnDerivedTypeName()
-    {
-        IEvent sut = new TestEvent();
-        Assert.Equal(nameof(TestEvent), sut.GetEventName());
     }
 
     private sealed record TestEvent : EventBase;

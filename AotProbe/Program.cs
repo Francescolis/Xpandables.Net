@@ -750,8 +750,8 @@ internal static class Program
 		services.AddOptions();
 		services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
 		services.AddXData(data => data.UseDataSource(SqliteFactory.Instance.CreateDataSource(ConnectionString), SqlDialect.SQLite));
-		services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(
-			new Dictionary<string, Type> { [nameof(ProbeDeposited)] = typeof(ProbeDeposited) }));
+		services.AddXCacheTypesGenerated();
+		services.AddXEventUpcaster<ProbeRenamedFromVersionOne>();
 		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
 			new JsonSerializerOptions { TypeInfoResolver = ProbeEventsJsonContext.Default }));
 		services.AddXEventContextAccessor();
@@ -780,6 +780,11 @@ internal static class Program
 		}
 
 		Require(total == 3m, "event stream read");
+
+		// A payload stored at version 1 under the former name, read through the alias and the upcaster.
+		var upcast = (ProbeRenamed)provider.GetRequiredService<System.Events.EventSerializer>()
+			.Deserialize("Probe.Renamed.Old", 1, """{"StreamId":"0199b0a4-7c3e-7d2a-9f10-1a2b3c4d5e6f","Value":5}"""u8);
+		Require(upcast.Amount == 5m, "event upcast through an alias");
 	}
 
 	private static async Task ExerciseDataSqliteAsync()
@@ -1142,7 +1147,34 @@ internal sealed record ProbeDeposited : System.Events.DomainEvents.DomainEvent
 	public decimal Amount { get; init; }
 }
 
+[System.Events.EventName("Probe.Renamed", Version = 2)]
+[System.Events.EventNameAlias("Probe.Renamed.Old")]
+internal sealed record ProbeRenamed : System.Events.DomainEvents.DomainEvent
+{
+	public decimal Amount { get; init; }
+}
+
+/// <summary>Version 1 called the amount "Value".</summary>
+internal sealed class ProbeRenamedFromVersionOne : System.Events.IEventUpcaster
+{
+	public string EventName => "Probe.Renamed";
+
+	public int FromVersion => 1;
+
+	public void Upcast(ref Utf8JsonReader source, Utf8JsonWriter target)
+	{
+		System.Text.Json.Nodes.JsonObject payload = System.Text.Json.Nodes.JsonNode.Parse(ref source)!.AsObject();
+		if (payload.Remove("Value", out System.Text.Json.Nodes.JsonNode? value))
+		{
+			payload["Amount"] = value;
+		}
+
+		payload.WriteTo(target);
+	}
+}
+
 [JsonSerializable(typeof(ProbeDeposited))]
+[JsonSerializable(typeof(ProbeRenamed))]
 internal sealed partial class ProbeEventsJsonContext : JsonSerializerContext;
 
 internal sealed class ProbeStringRequest : IRestString

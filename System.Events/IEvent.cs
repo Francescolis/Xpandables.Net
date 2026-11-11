@@ -48,20 +48,6 @@ public interface IEvent
 	string? CorrelationId { get; init; }
 
 	/// <summary>
-	/// Gets the name of the event type represented by this instance.
-	/// </summary>
-	/// <remarks>
-	/// <para>Returns the value of the type's <see cref="EventNameAttribute"/> when it declares one, and the simple
-	/// CLR type name otherwise.</para>
-	/// <para>The simple type name is a poor discriminator for stored events: renaming the class orphans every row
-	/// already written under the old name, and two events with the same class name in different namespaces collide
-	/// in the type registry. Declare <see cref="EventNameAttribute"/> on every persisted event type — the fallback
-	/// keeps an undecorated event usable, but is not the recommended choice.</para>
-	/// </remarks>
-	/// <returns>The name under which events of this type are persisted.</returns>
-	string GetEventName() => EventNameResolver.GetName(GetType());
-
-	/// <summary>
 	/// Tries to parse <see cref="CausationId"/> as a <see cref="Guid"/>.
 	/// </summary>
 	/// <param name="causationId">The parsed guid when successful; otherwise <see cref="Guid.Empty"/>.</param>

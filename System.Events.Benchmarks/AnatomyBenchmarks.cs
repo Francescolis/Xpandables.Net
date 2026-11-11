@@ -18,9 +18,10 @@ namespace System.Events.Benchmarks;
 public class AnatomyBenchmarks
 {
 	private readonly Guid _id = Guid.CreateVersion7();
-	private readonly EventConverterDomain _converter = new(
-		new CacheTypeResolver(new Dictionary<string, Type> { [nameof(Deposited)] = typeof(Deposited) }),
-		new DefaultJsonSerializerContext(new JsonSerializerOptions { TypeInfoResolver = BenchEventsJsonContext.Default }));
+	private readonly EventConverterDomain _converter = new(new EventSerializer(
+		new EventTypeRegistry([new EventTypeInfo(typeof(Deposited), nameof(Deposited), 1, [])]),
+		new DefaultJsonSerializerContext(new JsonSerializerOptions { TypeInfoResolver = BenchEventsJsonContext.Default }),
+		[]));
 	private BenchDatabase _database = null!;
 	private ServiceProvider _provider = null!;
 	private DataCommandContext _statement;

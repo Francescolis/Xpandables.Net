@@ -20,9 +20,9 @@ using System.Reflection;
 namespace System.Events;
 
 /// <summary>
-/// The name a type is registered under in the <see cref="ICacheTypeResolver"/>: the name its attribute declares
-/// (<see cref="CacheTypeAttribute"/>, or <see cref="EventNameAttribute"/> for an event), else its simple name — the rule
-/// the generated registrations apply. The attribute is read once per type.
+/// The name a non-event type is registered under in the <see cref="ICacheTypeResolver"/> (a snapshot's memento): the name
+/// its <see cref="CacheTypeAttribute"/> declares, else its simple name — the rule the generated registration applies. The
+/// attribute is read once per type. Event names come from the <see cref="EventTypeRegistry"/>.
 /// </summary>
 internal static class CacheTypeNames
 {

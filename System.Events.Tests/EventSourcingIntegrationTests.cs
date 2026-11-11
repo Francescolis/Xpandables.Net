@@ -463,7 +463,7 @@ public sealed class EventSourcingIntegrationTests
                     yield return new EnvelopeResult
                     {
                         EventId = stored.Event.EventId,
-                        EventName = stored.Event.GetEventName(),
+                        EventName = stored.Event.GetType().Name,
                         OccurredOn = stored.OccurredOn,
                         Event = stored.Event,
                         GlobalPosition = stored.GlobalPosition,

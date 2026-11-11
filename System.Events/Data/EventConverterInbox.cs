@@ -22,8 +22,11 @@ namespace System.Events.Data;
 /// <summary>
 /// Converts between <see cref="IIntegrationEvent"/> and <see cref="DataEventInbox"/>.
 /// </summary>
-public sealed class EventConverterInbox : IEventConverter<DataEventInbox, IIntegrationEvent>
+/// <param name="types">The persisted names and versions of the events. Cannot be null.</param>
+public sealed class EventConverterInbox(EventTypeRegistry types) : IEventConverter<DataEventInbox, IIntegrationEvent>
 {
+	private readonly EventTypeRegistry _types = types ?? throw new ArgumentNullException(nameof(types));
+
 	/// <inheritdoc/>
 	public DataEventInbox ConvertEventToData(IIntegrationEvent @event)
 	{
@@ -31,10 +34,12 @@ public sealed class EventConverterInbox : IEventConverter<DataEventInbox, IInteg
 
 		try
 		{
+			EventTypeInfo info = _types.GetInfo(@event.GetType());
 			return new DataEventInbox
 			{
 				KeyId = @event.EventId,
-				EventName = @event.GetEventName(),
+				EventName = info.Name,
+				EventVersion = info.Version,
 				CorrelationId = @event.CorrelationId,
 				CausationId = @event.CausationId,
 				Consumer = string.Empty

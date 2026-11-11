@@ -23,12 +23,15 @@ namespace System.Events.Data;
 /// Converts between <see cref="ISnapshotEvent"/> and <see cref="DataEventSnapshot"/>.
 /// </summary>
 /// <remarks>The memento is written by its own type, under its cache name: the snapshot event only declares
-/// <see cref="IMemento"/>, which System.Text.Json can neither write (it sees no members) nor read back.</remarks>
-/// <param name="typeResolver">The type resolver to use for resolving event types. Cannot be null.</param>
-/// <param name="converterContext">The context for event conversion. Cannot be null.</param>
-public sealed class EventConverterSnapshot(ICacheTypeResolver typeResolver, IJsonSerializerContext converterContext)
-	: JsonEventConverter<DataEventSnapshot, ISnapshotEvent>(typeResolver, converterContext)
+/// <see cref="IMemento"/>, which System.Text.Json can neither write (it sees no members) nor read back. A memento is not a
+/// versioned event: its row stores version 1, and a memento that no longer reads is replaced by a full replay.</remarks>
+/// <param name="typeResolver">Resolves the stored memento names to types. Cannot be null.</param>
+/// <param name="serializer">The serializer of the payloads. Cannot be null.</param>
+public sealed class EventConverterSnapshot(ICacheTypeResolver typeResolver, EventSerializer serializer)
+	: JsonEventConverter<DataEventSnapshot, ISnapshotEvent>(serializer)
 {
+	private readonly ICacheTypeResolver _typeResolver = typeResolver ?? throw new ArgumentNullException(nameof(typeResolver));
+
 	/// <inheritdoc/>
 	protected override DataEventSnapshot ToData(ISnapshotEvent source)
 	{
@@ -40,7 +43,7 @@ public sealed class EventConverterSnapshot(ICacheTypeResolver typeResolver, IJso
 			StreamVersion = source.StreamVersion,
 			BusinessVersion = source.BusinessVersion,
 			EventName = CacheTypeNames.Of(source.Memento.GetType()),
-			EventData = Write(source.Memento),
+			EventData = Serializer.Write(source.Memento),
 			CausationId = source.CausationId,
 			CorrelationId = source.CorrelationId
 		};
@@ -49,12 +52,12 @@ public sealed class EventConverterSnapshot(ICacheTypeResolver typeResolver, IJso
 	/// <inheritdoc/>
 	protected override ISnapshotEvent ToEvent(DataEventSnapshot entity)
 	{
-		Type mementoType = TryResolve(entity.EventName)
+		Type mementoType = _typeResolver.TryResolve(entity.EventName)
 			?? throw new InvalidOperationException(
 				$"The snapshot memento type '{entity.EventName}' is not registered: mark it [CacheType] (or register it " +
 				"with the ICacheTypeResolver) and add it to the JSON serializer context.");
 
-		IMemento memento = Read(mementoType, entity.EventData) as IMemento
+		IMemento memento = Serializer.Read(mementoType, entity.EventData) as IMemento
 			?? throw new InvalidOperationException($"Failed to deserialize the snapshot memento to {mementoType.Name}.");
 
 		return new SnapshotEvent

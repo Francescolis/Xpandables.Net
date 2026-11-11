@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS "{{schema}}"."{{eventDomain}}" (
     "UpdatedOn" TIMESTAMPTZ NULL,
     "DeletedOn" TIMESTAMPTZ NULL,
     "EventName" VARCHAR(500) NOT NULL,
+    "EventVersion" INTEGER NOT NULL DEFAULT 1,
     "EventData" TEXT NOT NULL,
     "Sequence" BIGSERIAL NOT NULL
 );
@@ -63,6 +64,7 @@ CREATE TABLE IF NOT EXISTS "{{schema}}"."{{eventInbox}}" (
     "UpdatedOn" TIMESTAMPTZ NULL,
     "DeletedOn" TIMESTAMPTZ NULL,
 	"EventName" VARCHAR(500) NOT NULL,
+	"EventVersion" INTEGER NOT NULL DEFAULT 1,
     "Sequence" BIGSERIAL NOT NULL,
     PRIMARY KEY ("KeyId", "Consumer")
 );
@@ -80,6 +82,7 @@ CREATE TABLE IF NOT EXISTS "{{schema}}"."{{eventOutbox}}" (
     "UpdatedOn" TIMESTAMPTZ NULL,
     "DeletedOn" TIMESTAMPTZ NULL,
     "EventName" VARCHAR(500) NOT NULL,
+    "EventVersion" INTEGER NOT NULL DEFAULT 1,
     "EventData" TEXT NOT NULL,
     "Sequence" BIGSERIAL NOT NULL
 );
@@ -96,6 +99,7 @@ CREATE TABLE IF NOT EXISTS "{{schema}}"."{{eventSnapshot}}" (
     "UpdatedOn" TIMESTAMPTZ NULL,
     "DeletedOn" TIMESTAMPTZ NULL,
     "EventName" VARCHAR(500) NOT NULL,
+    "EventVersion" INTEGER NOT NULL DEFAULT 1,
     "EventData" TEXT NOT NULL,
     "Sequence" BIGSERIAL NOT NULL
 );

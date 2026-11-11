@@ -84,6 +84,10 @@ public abstract class DataEvent : IDataEvent
 	public required string EventName { get; init; }
 
 	/// <inheritdoc />
+	[Column("EventVersion")]
+	public int EventVersion { get; init; } = 1;
+
+	/// <inheritdoc />
 	[Column("Sequence"), DatabaseGenerated(DatabaseGeneratedOption.Identity)]
 	public long Sequence { get; init; }
 }

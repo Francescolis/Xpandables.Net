@@ -91,7 +91,7 @@ Create the tables with the [built-in scripts](#supported-databases-built-in-sql-
 Every event implements `IEvent`: `EventId` (a version 7 GUID by default), `OccurredOn` (UTC now by default),
 `CausationId` and `CorrelationId` (strings; for HTTP flows the correlation header value (`X-Correlation-Id` by
 default), else the trace id of the request's W3C activity, else a new identifier - never the `traceparent` trace
-context), `GetEventName()`, and `TryGetCausationGuidId`/`TryGetCorrelationGuidId` to parse those ids as GUIDs.
+context), and `TryGetCausationGuidId`/`TryGetCorrelationGuidId` to parse those ids as GUIDs.
 
 | Base type | Namespace | Use |
 |---|---|---|
@@ -107,13 +107,15 @@ context), `GetEventName()`, and `TryGetCausationGuidId`/`TryGetCorrelationGuidId
 primitives only (`string`, `int`, `long`, `float`, `double`, `decimal`, `bool`, `null`); any other value throws
 `JsonException` when it is written, and numbers are read back as `long` (integers) or `double`.
 
-### Event names
+### Event names and versions
 
-An event is persisted under `GetEventName()`: its `[EventName]` value, else its simple type name. The name is a wire
-contract: renaming or moving the class must not change it, so declare it on every persisted event.
+An event is persisted under its `[EventName]` value, else its simple type name, and at its `Version` (1 by default).
+The name is a wire contract: renaming or moving the class must not change it, so declare it on every persisted event.
+A renamed event keeps its former names in `[EventNameAlias]` (repeatable): rows stored under them are read back as it.
 
 ```csharp
-[EventName("Ordering.OrderCreated.v1")]
+[EventName("Ordering.OrderCreated", Version = 2)]
+[EventNameAlias("Ordering.OrderCreated.v1")]
 public sealed record OrderCreatedEvent : DomainEvent
 {
     public required string OrderNumber { get; init; }
@@ -121,9 +123,44 @@ public sealed record OrderCreatedEvent : DomainEvent
 }
 ```
 
-An empty or whitespace name throws `ArgumentException`. `EventNameResolver.GetName(Type)` returns the name (cached per
-type), and `EventNameResolver.HasDeclaredName(Type)` tells whether a type declares one, for a startup check. Two event
-types of an assembly sharing a name fail the build (`XCT001`).
+Names, versions and aliases are read at compile time into the `EventTypeRegistry` that the generated
+`AddXCacheTypesGenerated()` registers; nothing reads them at run time, and an event type the registry does not list
+cannot be stored (`InvalidOperationException`). A row whose name is neither a name nor an alias throws
+`UnknownEventTypeException` (`EventName`). Two event types sharing a name fail the build (`XCT001`), as do an alias that
+repeats the name or an alias of another event (`XCT003`), an empty name or alias (`XCT002`) and a version below 1
+(`XCT004`).
+
+### Event versions and upcasting
+
+Every row stores the version its payload was written at (`EventVersion`). A row stored at an older version is upcast
+before it is deserialized: the `IEventUpcaster`s of the event (registered under its current name, never an alias) run
+from the stored version to the type's, each turning version `FromVersion` into `FromVersion + 1`. A missing step throws
+`EventUpcastException` (`EventName`, `FromVersion`, `ToVersion`), as does a row stored at a version above the type's.
+
+```csharp
+public sealed class OrderCreatedFromVersionOne : IEventUpcaster
+{
+    public string EventName => "Ordering.OrderCreated";
+    public int FromVersion => 1;
+
+    // Version 1 called the amount "Total".
+    public void Upcast(ref Utf8JsonReader source, Utf8JsonWriter target)
+    {
+        JsonObject payload = JsonNode.Parse(ref source)!.AsObject();
+        if (payload.Remove("Total", out JsonNode? total))
+        {
+            payload["Amount"] = total;
+        }
+
+        payload.WriteTo(target);
+    }
+}
+
+services.AddXEventUpcaster<OrderCreatedFromVersionOne>();
+```
+
+`EventSerializer` (registered by `AddXEventConverters()`) is the component that writes and reads the payloads: the
+stores use it, and an adapter reading events from a broker does too (`Deserialize(name, version, utf8Payload)`).
 
 ### Event status
 
@@ -807,8 +844,10 @@ custom `IDataUnitOfWork` must tolerate repeated disposal.
 
 The built-in entities are `DataEventDomain`, `DataEventSnapshot`, `DataEventOutbox` and `DataEventInbox`, mapped to the
 `Event` schema's `EventDomain`, `EventSnapshot`, `EventOutbox` and `EventInbox` tables. Domain, snapshot and outbox
-events are stored as JSON, written by their runtime type through the registered `IJsonSerializerContext` and read back
-by their stored name through the `ICacheTypeResolver`; the inbox stores only the event's id, name and correlation.
+events are stored as JSON through the `EventSerializer` — written by their runtime type under their registered name and
+version, read back by their stored name or alias and upcast to the type's version — and a snapshot's memento by its
+`[CacheType]` name, read back through the `ICacheTypeResolver`; the inbox stores only the event's id, name, version and
+correlation.
 `AddXEventConverters()` registers the four built-in converters (`EventConverterDomain`, `EventConverterSnapshot`,
 `EventConverterOutbox`, `EventConverterInbox`), except for a pair that already has one (yours, registered before with
 `AddXEventConverter`, which replaces the converter of its pair), so calling it twice adds nothing; and
@@ -916,7 +955,7 @@ time, and no member requires unreferenced or dynamic code.
 - Consumers are registered by the generated `AddX{Assembly}EventConsumers()` or by hand with the closed methods.
 - `AddXAggregateStore<TAggregate>()` registers a closed store. The open generic `AddXAggregateStore()` and
   `AddXAggregateStore(Type)` leave the container to close `AggregateStore<>` for each aggregate when it is resolved.
-- Events are read back through the generated `AddXCacheTypesGenerated()` (name = `[EventName]`, else the type name).
+- Event names, versions and aliases come from the generated `EventTypeRegistry` (`AddXCacheTypesGenerated()`); upcasters work on the JSON (`Utf8JsonReader`, `Utf8JsonWriter`, `JsonNode`).
 - The built-in entities (`DataEventDomain`, `DataEventSnapshot`, `DataEventInbox`, `DataEventOutbox`) are
   `[DataRecord]`s, mapped by generated code.
 - Events and mementos are serialized through the registered `JsonSerializerContext`.
@@ -950,7 +989,7 @@ constraints.
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameResolver`, `EventStatus`, `IEventPublisher`, `IEventPublisherExtensions`, `IEventSubscriber`, `IEventConsumer<T>`, `EventPublisherSubscriber`, `CompositeEventPublisher`, `EventBusPublisher`, `EventRegistryMode`, `IEventConsumerRegistry`, `StaticEventConsumerRegistry`, `DynamicEventConsumerRegistry`, `CompositeEventConsumerRegistry`, `IEventConsumerWrapper`, `EventConsumerWrapper<T>`, `HostedScheduler`, `EventStoreServiceKeys` |
+| `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameAliasAttribute`, `EventTypeInfo`, `EventTypeRegistry`, `UnknownEventTypeException`, `EventSerializer`, `SerializedEvent`, `IEventUpcaster`, `EventUpcastException`, `EventStatus`, `IEventPublisher`, `IEventPublisherExtensions`, `IEventSubscriber`, `IEventConsumer<T>`, `EventPublisherSubscriber`, `CompositeEventPublisher`, `EventBusPublisher`, `EventRegistryMode`, `IEventConsumerRegistry`, `StaticEventConsumerRegistry`, `DynamicEventConsumerRegistry`, `CompositeEventConsumerRegistry`, `IEventConsumerWrapper`, `EventConsumerWrapper<T>`, `HostedScheduler`, `EventStoreServiceKeys` |
 | `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `IEventSourcingExtensions`, `IDomainEventEnricher`, `DefaultDomainEventEnricher`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `ReadStreamRequest`, `ReadAllStreamsRequest`, `SubscribeToStreamRequest`, `SubscribeToAllStreamsRequest`, `DeleteStreamRequest`, `TruncateStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `DomainEventMetaDataJsonStringConverter` |
 | `System.Events.Domain` | `IAggregate`, `Aggregate`, `IAggregateFactory`, `IAggregateFactory<T>`, `CreateArgs`, `IAggregateStore`, `IAggregateStore<T>`, `AggregateStore<TAggregate>`, `AggregateStateContext<TState>`, `SnapshotOptions` |
 | `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IIntegrationEvent<T>`, `IntegrationEvent`, `IntegrationEvent<T>`, `IIntegrationEventEnricher`, `IntegrationEventEnricher`, `IEventBus`, `IOutboxStore`, `OutboxClaim`, `CompletedOutboxEvent`, `FailedOutboxEvent`, `IInboxStore`, `IInboxConsumer`, `InboxReceiveResult`, `CompletedInboxEvent`, `FailedInboxEvent`, `InboxOptions`, `InboxEventConsumerBehavior<TEvent, TConsumer>`, `InboxEventDeferredException`, `IPendingIntegrationEvents`, `PendingIntegrationEvents`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `EventSchedulerTrigger`, `SchedulerOptions`, `SchedulerBackoff`, `SchedulerHealthCheck` |

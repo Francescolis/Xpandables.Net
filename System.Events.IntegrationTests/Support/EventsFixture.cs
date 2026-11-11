@@ -76,12 +76,8 @@ public abstract class EventsFixture : IAsyncLifetime
 			_ = data.UseDataSource(CreateDataSource(connectionString ?? ConnectionString), Dialect);
 			configureData?.Invoke(data);
 		});
-		services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(new Dictionary<string, Type>
-		{
-			[nameof(IntegrationDeposited)] = typeof(IntegrationDeposited),
-			[nameof(IntegrationShipped)] = typeof(IntegrationShipped),
-			["IntegrationTests.CountMemento"] = typeof(CountMemento),
-		}));
+		// The events and the memento of this assembly, by the generated registrations.
+		services.AddXCacheTypesGenerated();
 		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
 			new JsonSerializerOptions { TypeInfoResolver = IntegrationJsonContext.Default }));
 		services.AddXEventContextAccessor();

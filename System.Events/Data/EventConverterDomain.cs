@@ -21,25 +21,29 @@ namespace System.Events.Data;
 /// <summary>
 /// Converts between <see cref="IDomainEvent"/> and <see cref="DataEventDomain"/>.
 /// </summary>
-/// <param name="typeResolver">The type resolver to use for resolving event types. Cannot be null.</param>
-/// <param name="converterContext">The context for event conversion. Cannot be null.</param>
-public sealed class EventConverterDomain(ICacheTypeResolver typeResolver, IJsonSerializerContext converterContext)
-	: JsonEventConverter<DataEventDomain, IDomainEvent>(typeResolver, converterContext)
+/// <param name="serializer">The serializer of the payloads. Cannot be null.</param>
+public sealed class EventConverterDomain(EventSerializer serializer)
+	: JsonEventConverter<DataEventDomain, IDomainEvent>(serializer)
 {
 	/// <inheritdoc/>
-	protected override DataEventDomain ToData(IDomainEvent source) => new()
+	protected override DataEventDomain ToData(IDomainEvent source)
 	{
-		KeyId = source.EventId,
-		StreamId = source.StreamId,
-		StreamName = source.StreamName,
-		StreamVersion = source.StreamVersion,
-		CorrelationId = source.CorrelationId,
-		CausationId = source.CausationId,
-		EventName = source.GetEventName(),
-		EventData = Write(source)
-	};
+		SerializedEvent payload = Serializer.Serialize(source);
+		return new()
+		{
+			KeyId = source.EventId,
+			StreamId = source.StreamId,
+			StreamName = source.StreamName,
+			StreamVersion = source.StreamVersion,
+			CorrelationId = source.CorrelationId,
+			CausationId = source.CausationId,
+			EventName = payload.Name,
+			EventVersion = payload.Version,
+			EventData = payload.Data
+		};
+	}
 
 	/// <inheritdoc/>
 	protected override IDomainEvent ToEvent(DataEventDomain entity) =>
-		(IDomainEvent)Read(entity.EventName, entity.EventData);
+		(IDomainEvent)Serializer.Deserialize(entity.EventName, entity.EventVersion, entity.EventData);
 }

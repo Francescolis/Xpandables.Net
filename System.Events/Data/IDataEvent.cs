@@ -82,6 +82,12 @@ public interface IDataEvent
 	string EventName { get; }
 
 	/// <summary>
+	/// Gets the version the event's payload was written at (<see cref="EventNameAttribute.Version"/>); a row older than its
+	/// event type's version is upcast when it is read.
+	/// </summary>
+	int EventVersion { get; }
+
+	/// <summary>
 	/// Gets the current sequence number associated with the instance, which is used to track the order of events.
 	/// </summary>
 	long Sequence { get; }

@@ -14,7 +14,7 @@ projects add `<ProjectReference Include="..\System.Generators\System.Generators.
 
 | Namespace | What you use from it |
 |---|---|
-| `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameResolver`, `IEventConsumer<T>`, `IEventPublisher`, `IEventSubscriber`, `EventPublisherSubscriber`, `EventBusPublisher`, `CompositeEventPublisher`, `EventRegistryMode`, `EventStatus`, `HostedScheduler`, `EventStoreServiceKeys` |
+| `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameAliasAttribute`, `EventTypeRegistry`, `EventSerializer`, `IEventUpcaster`, `IEventConsumer<T>`, `IEventPublisher`, `IEventSubscriber`, `EventPublisherSubscriber`, `EventBusPublisher`, `CompositeEventPublisher`, `EventRegistryMode`, `EventStatus`, `HostedScheduler`, `EventStoreServiceKeys` |
 | `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `SnapshotEvent`, `IEventStore`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `ReadStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `IDomainEventEnricher` |
 | `System.Events.Domain` | `Aggregate`, `IAggregate`, `IAggregateFactory<T>`, `CreateArgs`, `IAggregateStore<T>`, `AggregateStore<T>`, `AggregateStateContext<TState>`, `SnapshotOptions` |
 | `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IntegrationEvent`, `IntegrationEvent<TDomainEvent>`, `IPendingIntegrationEvents`, `IOutboxStore`, `IInboxStore`, `IInboxConsumer`, `InboxOptions`, `InboxEventDeferredException`, `IEventBus`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `SchedulerOptions`, `SchedulerHealthCheck` |
@@ -41,7 +41,6 @@ public interface IEvent
     Guid EventId { get; init; }
     string? CausationId { get; init; }
     string? CorrelationId { get; init; }
-    string GetEventName() => EventNameResolver.GetName(GetType());
     bool TryGetCausationGuidId(out Guid causationId) => Guid.TryParse(CausationId, out causationId);
     bool TryGetCorrelationGuidId(out Guid correlationId) => Guid.TryParse(CorrelationId, out correlationId);
 }
@@ -54,8 +53,9 @@ public abstract record EventBase : IEvent
 }
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false, AllowMultiple = false)]
-public sealed class EventNameAttribute(string name) : Attribute { public string Name { get; } }   // blank -> ArgumentException
-public static class EventNameResolver { public static string GetName(Type eventType); public static bool HasDeclaredName(Type eventType); }
+public sealed class EventNameAttribute(string name) : Attribute { public string Name { get; } public int Version { get; set; } }   // blank -> ArgumentException; Version >= 1 (default 1)
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false, AllowMultiple = true)]
+public sealed class EventNameAliasAttribute(string name) : Attribute { public string Name { get; } }   // a former name, read back as this type
 
 // System.Events.DomainEvents
 public abstract record DomainEvent : EventBase, IDomainEvent
@@ -88,8 +88,11 @@ public abstract record IntegrationEvent<TDomainEvent> : IntegrationEvent, IInteg
 }
 ```
 
-The persisted name is `GetEventName()`: `[EventName]` value, else the simple type name. It is the wire contract
-(stores read events back by it) — declare it on every persisted event. Two event types with the same name: build error `XCT001`.
+The persisted name is the `[EventName]` value, else the simple type name, stored with the `Version` (1 by default). It is
+the wire contract (stores read events back by it, or by a former name kept in `[EventNameAlias]`) — declare it on every
+persisted event. The names come from the generated `EventTypeRegistry` (`AddXCacheTypesGenerated()`); a row stored at an
+older version is upcast by the `IEventUpcaster`s registered with `AddXEventUpcaster<T>()`. Two event types with the same
+name: build error `XCT001`.
 
 ### Examples (README / tests)
 

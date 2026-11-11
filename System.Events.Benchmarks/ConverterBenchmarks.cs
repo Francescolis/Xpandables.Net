@@ -11,9 +11,10 @@ namespace System.Events.Benchmarks;
 [MemoryDiagnoser]
 public class ConverterBenchmarks
 {
-	private readonly EventConverterDomain _converter = new(
-		new CacheTypeResolver(new Dictionary<string, Type> { [nameof(BenchDeposited)] = typeof(BenchDeposited) }),
-		new DefaultJsonSerializerContext(new JsonSerializerOptions { TypeInfoResolver = BenchJsonContext.Default }));
+	private readonly EventConverterDomain _converter = new(new EventSerializer(
+		new EventTypeRegistry([new EventTypeInfo(typeof(BenchDeposited), nameof(BenchDeposited), 1, [])]),
+		new DefaultJsonSerializerContext(new JsonSerializerOptions { TypeInfoResolver = BenchJsonContext.Default }),
+		[]));
 	private readonly BenchDeposited _event = new() { StreamId = Guid.CreateVersion7(), Amount = 12.5m };
 
 	[Benchmark]

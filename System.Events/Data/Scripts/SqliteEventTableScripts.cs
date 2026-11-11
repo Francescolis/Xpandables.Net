@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS "{{eventDomain}}" (
     "UpdatedOn" TEXT NULL,
     "DeletedOn" TEXT NULL,
     "EventName" TEXT NOT NULL,
+    "EventVersion" INTEGER NOT NULL DEFAULT 1,
     "EventData" TEXT NOT NULL
 );
 
@@ -62,6 +63,7 @@ CREATE TABLE IF NOT EXISTS "{{eventInbox}}" (
     "UpdatedOn" TEXT NULL,
     "DeletedOn" TEXT NULL,
     "EventName" TEXT NOT NULL,
+    "EventVersion" INTEGER NOT NULL DEFAULT 1,
     UNIQUE ("KeyId", "Consumer")
 );
 
@@ -79,6 +81,7 @@ CREATE TABLE IF NOT EXISTS "{{eventOutbox}}" (
     "UpdatedOn" TEXT NULL,
     "DeletedOn" TEXT NULL,
     "EventName" TEXT NOT NULL,
+    "EventVersion" INTEGER NOT NULL DEFAULT 1,
     "EventData" TEXT NOT NULL
 );
 
@@ -95,6 +98,7 @@ CREATE TABLE IF NOT EXISTS "{{eventSnapshot}}" (
     "UpdatedOn" TEXT NULL,
     "DeletedOn" TEXT NULL,
     "EventName" TEXT NOT NULL,
+    "EventVersion" INTEGER NOT NULL DEFAULT 1,
     "EventData" TEXT NOT NULL
 );
 

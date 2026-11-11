@@ -48,6 +48,7 @@ CREATE TABLE [{{schema}}].[{{eventDomain}}] (
     [UpdatedOn] DATETIME2 NULL,
     [DeletedOn] DATETIME2 NULL,
     [EventName] NVARCHAR(500) NOT NULL,
+    [EventVersion] INT NOT NULL CONSTRAINT DF_{{eventDomain}}_EventVersion DEFAULT 1,
     [EventData] NVARCHAR(MAX) NOT NULL,
     [Sequence] BIGINT IDENTITY(1,1) NOT NULL
 );
@@ -67,6 +68,7 @@ CREATE TABLE [{{schema}}].[{{eventInbox}}] (
     [UpdatedOn] DATETIME2 NULL,
     [DeletedOn] DATETIME2 NULL,
 	[EventName] NVARCHAR(500) NOT NULL,
+	[EventVersion] INT NOT NULL CONSTRAINT DF_{{eventInbox}}_EventVersion DEFAULT 1,
     [Sequence] BIGINT IDENTITY(1,1) NOT NULL,
     CONSTRAINT [PK_{{eventInbox}}] PRIMARY KEY NONCLUSTERED ([KeyId], [Consumer])
 );
@@ -85,6 +87,7 @@ CREATE TABLE [{{schema}}].[{{eventOutbox}}] (
     [UpdatedOn] DATETIME2 NULL,
     [DeletedOn] DATETIME2 NULL,
     [EventName] NVARCHAR(500) NOT NULL,
+    [EventVersion] INT NOT NULL CONSTRAINT DF_{{eventOutbox}}_EventVersion DEFAULT 1,
     [EventData] NVARCHAR(MAX) NOT NULL,
     [Sequence] BIGINT IDENTITY(1,1) NOT NULL
 );
@@ -102,6 +105,7 @@ CREATE TABLE [{{schema}}].[{{eventSnapshot}}] (
     [UpdatedOn] DATETIME2 NULL,
     [DeletedOn] DATETIME2 NULL,
     [EventName] NVARCHAR(500) NOT NULL,
+    [EventVersion] INT NOT NULL CONSTRAINT DF_{{eventSnapshot}}_EventVersion DEFAULT 1,
     [EventData] NVARCHAR(MAX) NOT NULL,
     [Sequence] BIGINT IDENTITY(1,1) NOT NULL
 );

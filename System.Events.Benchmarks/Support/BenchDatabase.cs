@@ -56,6 +56,7 @@ internal sealed class BenchDatabase : IDisposable
 			[nameof(Deposited)] = typeof(Deposited),
 			[nameof(OrderShipped)] = typeof(OrderShipped),
 		}));
+		services.AddXCacheTypesGenerated();
 		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
 			new JsonSerializerOptions { TypeInfoResolver = BenchEventsJsonContext.Default }));
 		services.AddXEventContextAccessor();

@@ -21,22 +21,26 @@ namespace System.Events.Data;
 /// <summary>
 /// Converts between <see cref="IIntegrationEvent"/> and <see cref="DataEventOutbox"/>.
 /// </summary>
-/// <param name="typeResolver">The type resolver to use for resolving event types. Cannot be null.</param>
-/// <param name="converterContext">The context for event conversion. Cannot be null.</param>
-public sealed class EventConverterOutbox(ICacheTypeResolver typeResolver, IJsonSerializerContext converterContext)
-	: JsonEventConverter<DataEventOutbox, IIntegrationEvent>(typeResolver, converterContext)
+/// <param name="serializer">The serializer of the payloads. Cannot be null.</param>
+public sealed class EventConverterOutbox(EventSerializer serializer)
+	: JsonEventConverter<DataEventOutbox, IIntegrationEvent>(serializer)
 {
 	/// <inheritdoc/>
-	protected override DataEventOutbox ToData(IIntegrationEvent source) => new()
+	protected override DataEventOutbox ToData(IIntegrationEvent source)
 	{
-		KeyId = source.EventId,
-		EventName = source.GetEventName(),
-		CorrelationId = source.CorrelationId,
-		CausationId = source.CausationId,
-		EventData = Write(source)
-	};
+		SerializedEvent payload = Serializer.Serialize(source);
+		return new()
+		{
+			KeyId = source.EventId,
+			EventName = payload.Name,
+			EventVersion = payload.Version,
+			CorrelationId = source.CorrelationId,
+			CausationId = source.CausationId,
+			EventData = payload.Data
+		};
+	}
 
 	/// <inheritdoc/>
 	protected override IIntegrationEvent ToEvent(DataEventOutbox entity) =>
-		(IIntegrationEvent)Read(entity.EventName, entity.EventData);
+		(IIntegrationEvent)Serializer.Deserialize(entity.EventName, entity.EventVersion, entity.EventData);
 }
