@@ -26,13 +26,13 @@ public sealed class RetryTests
 	}
 
 	/// <summary>SQLite where a missing table, or <see cref="TransientFailure"/>, is transient but may have run, as a lost connection: only reads retry it.</summary>
-	private sealed class LostConnectionDialect : SqliteDialect
+	internal sealed class LostConnectionDialect : SqliteDialect
 	{
 		public override bool IsTransient(DbException exception) =>
 			exception is TransientFailure || exception.Message.Contains("no such table", StringComparison.Ordinal);
 	}
 
-	private sealed class TransientFailure() : DbException("transient");
+	internal sealed class TransientFailure() : DbException("transient");
 
 	/// <summary>Counts the failures; when told to, creates the missing table, as a database recovering would.</summary>
 	private sealed class Recovering(string connectionString, bool recover) : DataCommandInterceptor
@@ -630,7 +630,7 @@ public sealed class RetryTests
 	}
 
 	/// <summary>A SQLite connection whose first opens fail with a transient failure: nothing was sent.</summary>
-	private sealed class FailingOpenConnection(string connectionString, int failures) : DbConnection
+	internal sealed class FailingOpenConnection(string connectionString, int failures) : DbConnection
 	{
 		private readonly SqliteConnection _inner = new(connectionString);
 		private int _failures = failures;

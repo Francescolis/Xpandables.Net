@@ -1105,9 +1105,13 @@ The logging options are shared by every database.
 
 Each command is one client span (`ActivitySource` `Xpandables.Data`) and one `db.client.operation.duration` point (seconds,
 `Meter` `Xpandables.Data`), with the OpenTelemetry database attributes: `db.system.name`, `db.namespace` (the database),
-`db.operation.name` (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `EXECUTE`), `db.collection.name` (the table),
-`server.address`, `server.port`, and on failure `error.type` and `db.response.status_code` (the database's error code).
-The span is named `"INSERT Orders"` and covers the opening of the connection. Each commit and rollback is a `COMMIT` /
+`db.operation.name`, `db.collection.name` (the table), `server.address`, `server.port`, and on failure `error.type` and
+`db.response.status_code` (the database's error code). SQL Server's `db.namespace` is `instance|database` for a named
+instance. Only what the command states is reported: `db.operation.name` is the statement's first keyword (`SELECT`,
+`INSERT`, `UPDATE`, `DELETE`, `MERGE`, after whitespace and comments; none for another statement) or `EXECUTE` for a
+procedure (`db.stored_procedure.name`), and `db.collection.name` is set on the commands the repository builds from its
+records, never on SQL text or a procedure. The span is named `"INSERT Orders"`, `"DELETE"` for SQL text,
+`"EXECUTE dbo.Purge"` for a procedure, and covers the opening of the connection. Each commit and rollback is a `COMMIT` /
 `ROLLBACK` span. Nothing is created unless something listens:
 
 ```csharp

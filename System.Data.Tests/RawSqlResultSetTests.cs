@@ -233,7 +233,7 @@ public sealed class RawSqlResultSetTests
 	}
 
 	[Fact]
-	public async Task Execute_Command_OfText_EmitsTheEntitySpan_WithoutAProcedureTag()
+	public async Task Execute_Command_OfText_EmitsAnOperationSpan_WithoutATableOrAProcedureTag()
 	{
 		await using SqliteRepositoryFixture fixture = await SqliteRepositoryFixture.CreateAsync();
 		System.Collections.Concurrent.ConcurrentBag<Diagnostics.Activity> stopped = [];
@@ -247,8 +247,9 @@ public sealed class RawSqlResultSetTests
 
 		_ = await fixture.Repository.ExecuteAsync(DataCommand.Text("SELECT 1"));
 
-		Diagnostics.Activity span = Assert.Single(stopped, a => a.OperationName == $"SELECT {nameof(Number)}");
+		Diagnostics.Activity span = Assert.Single(stopped, a => a.OperationName == "SELECT");
 		Assert.Null(span.GetTagItem("db.stored_procedure.name"));
+		Assert.Null(span.GetTagItem("db.collection.name"));
 	}
 
 	[Fact]

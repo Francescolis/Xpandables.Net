@@ -45,7 +45,7 @@ public enum DataCommandOperationType
 /// <param name="OperationType">The type of ADO.NET execution being performed.</param>
 /// <param name="EntityTypeName">The name of the entity type the repository operates on, if available.</param>
 /// <param name="CommandType">Whether <paramref name="CommandText"/> is SQL or the name of a stored procedure.</param>
-/// <param name="CollectionName">The table the command works on (<c>schema.table</c> when it has a schema), reported as <c>db.collection.name</c>; for SQL text the repository's table.</param>
+/// <param name="CollectionName">The table the command works on (<c>schema.table</c> when it has a schema), reported as <c>db.collection.name</c>; set on the commands the repository builds from its records, <see langword="null"/> for SQL text and procedures (<see cref="DataCommand"/>), whose table the repository does not know.</param>
 public readonly record struct DataCommandContext(
 	string CommandText,
 	IReadOnlyList<SqlParameter> Parameters,
@@ -62,10 +62,13 @@ public readonly record struct DataCommandContext(
 /// Implementations can observe command execution for logging, telemetry, diagnostics, or auditing.
 /// All methods are invoked around ADO.NET command execution:
 /// <list type="bullet">
-/// <item><see cref="CommandExecutingAsync"/> — called before the command is executed.</item>
+/// <item><see cref="CommandExecutingAsync"/> — called before the command is executed, and before the connection opens when the command opens it.</item>
 /// <item><see cref="CommandExecutedAsync"/> — called after successful execution with timing and row count.</item>
-/// <item><see cref="CommandFailedAsync"/> — called when execution throws, with timing and exception.</item>
+/// <item><see cref="CommandFailedAsync"/> — called when execution throws, with timing and exception; a connection that
+/// fails to open is such a failure.</item>
 /// </list>
+/// The duration covers the opening of the connection. A command run again after a transient failure is observed once
+/// per attempt.
 /// </para>
 /// <para>
 /// A logging implementation (<see cref="DataLoggingCommandInterceptor"/>) is added with
@@ -77,7 +80,7 @@ public readonly record struct DataCommandContext(
 public interface IDataCommandInterceptor
 {
 	/// <summary>
-	/// Called before a database command is executed.
+	/// Called before a database command is executed, and before the connection opens when the command opens it.
 	/// </summary>
 	/// <param name="context">The command context containing SQL text, parameters, and operation type.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
@@ -90,7 +93,7 @@ public interface IDataCommandInterceptor
 	/// Called after a database command has been executed successfully.
 	/// </summary>
 	/// <param name="context">The command context containing SQL text, parameters, and operation type.</param>
-	/// <param name="duration">The elapsed time of the command execution.</param>
+	/// <param name="duration">The elapsed time of the command execution, the opening of its connection included.</param>
 	/// <param name="rowsAffected">The number of rows affected, or <see langword="null"/> for reader operations.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>A task representing the asynchronous operation.</returns>
@@ -103,8 +106,9 @@ public interface IDataCommandInterceptor
 	/// <summary>
 	/// Called when a database command execution fails with an exception.
 	/// </summary>
+	/// <remarks>A connection that fails to open fails the command: it is reported here, after <see cref="CommandExecutingAsync"/>.</remarks>
 	/// <param name="context">The command context containing SQL text, parameters, and operation type.</param>
-	/// <param name="duration">The elapsed time before the failure occurred.</param>
+	/// <param name="duration">The elapsed time before the failure occurred, the opening of the connection included.</param>
 	/// <param name="exception">The exception that was thrown during execution.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>A task representing the asynchronous operation.</returns>

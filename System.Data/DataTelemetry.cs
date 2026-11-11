@@ -26,7 +26,7 @@ namespace System.Data;
 /// <summary>The OpenTelemetry database attributes of one command, computed once when it is observed.</summary>
 internal readonly record struct DataCommandTags(
 	string SystemName,
-	string Operation,
+	string? Operation,
 	string? Collection,
 	string? Namespace,
 	string? ServerAddress,
@@ -34,13 +34,16 @@ internal readonly record struct DataCommandTags(
 {
 	public static DataCommandTags For(in DataCommandContext context, SqlDialect dialect, DbConnection connection)
 	{
-		(string? address, int? port) = DataTelemetry.Endpoint(dialect, connection.ConnectionString);
+		(string? address, int? port, string? instance) = DataTelemetry.Endpoint(dialect, connection.ConnectionString);
 		string? database = connection.Database;
+		string? databaseNamespace = string.IsNullOrEmpty(database) ? null
+			: instance is null ? database
+			: $"{instance}|{database}";
 		return new(
 			DataTelemetry.SystemName(dialect),
 			DataTelemetry.OperationName(context),
 			context.CollectionName,
-			string.IsNullOrEmpty(database) ? null : database,
+			databaseNamespace,
 			address,
 			port);
 	}
@@ -66,7 +69,7 @@ internal static partial class DataTelemetry
 
 	private static readonly string[] _operations = ["SELECT", "INSERT", "UPDATE", "DELETE", "MERGE"];
 
-	private static readonly ConcurrentDictionary<string, (string? Address, int? Port)> _endpoints = new(StringComparer.Ordinal);
+	private static readonly ConcurrentDictionary<string, (string? Address, int? Port, string? Instance)> _endpoints = new(StringComparer.Ordinal);
 
 	/// <summary>Whether a span or the duration histogram has a listener: a command is observed only then.
 	/// A listener attached while a command is starting may miss that one command.</summary>
@@ -83,15 +86,38 @@ internal static partial class DataTelemetry
 		_ => "other_sql"
 	};
 
-	/// <summary>The <c>db.operation.name</c> of a command: the statement's first keyword, or <c>EXECUTE</c> (a procedure, any other statement).</summary>
-	internal static string OperationName(in DataCommandContext context)
+	/// <summary>
+	/// The <c>db.operation.name</c> of a command: <c>EXECUTE</c> for a procedure; for SQL text its first keyword after
+	/// whitespace, parentheses and comments when it is <c>SELECT</c>, <c>INSERT</c>, <c>UPDATE</c>, <c>DELETE</c> or
+	/// <c>MERGE</c>; otherwise none.
+	/// </summary>
+	internal static string? OperationName(in DataCommandContext context)
 	{
 		if (context.CommandType is CommandType.StoredProcedure)
 		{
 			return "EXECUTE";
 		}
 
-		ReadOnlySpan<char> text = context.CommandText.AsSpan().TrimStart(" \t\r\n(");
+		ReadOnlySpan<char> text = context.CommandText.AsSpan();
+		while (true)
+		{
+			text = text.TrimStart(" \t\r\n(");
+			if (text.StartsWith("--", StringComparison.Ordinal))
+			{
+				int end = text.IndexOf('\n');
+				text = end < 0 ? [] : text[(end + 1)..];
+			}
+			else if (text.StartsWith("/*", StringComparison.Ordinal))
+			{
+				int end = text[2..].IndexOf("*/", StringComparison.Ordinal);
+				text = end < 0 ? [] : text[(end + 4)..];
+			}
+			else
+			{
+				break;
+			}
+		}
+
 		int length = 0;
 		while (length < text.Length && char.IsAsciiLetter(text[length]))
 		{
@@ -106,7 +132,7 @@ internal static partial class DataTelemetry
 			}
 		}
 
-		return "EXECUTE";
+		return null;
 	}
 
 	/// <summary>The <c>db.collection.name</c> of a record type: its table, after its schema when it has one.</summary>
@@ -116,19 +142,19 @@ internal static partial class DataTelemetry
 			: null;
 
 	/// <summary>The <c>server.address</c> and <c>server.port</c> a connection string names, read once per connection string.</summary>
-	internal static (string? Address, int? Port) Endpoint(SqlDialect dialect, string? connectionString)
+	internal static (string? Address, int? Port, string? Instance) Endpoint(SqlDialect dialect, string? connectionString)
 	{
 		if (dialect is SqlDialect.SQLite || string.IsNullOrEmpty(connectionString))
 		{
 			return default;
 		}
 
-		if (_endpoints.TryGetValue(connectionString, out (string? Address, int? Port) known))
+		if (_endpoints.TryGetValue(connectionString, out (string? Address, int? Port, string? Instance) known))
 		{
 			return known;
 		}
 
-		(string? Address, int? Port) endpoint;
+		(string? Address, int? Port, string? Instance) endpoint;
 		try
 		{
 			endpoint = ParseEndpoint(dialect, new DbConnectionStringBuilder { ConnectionString = connectionString });
@@ -147,7 +173,7 @@ internal static partial class DataTelemetry
 		return endpoint;
 	}
 
-	private static (string? Address, int? Port) ParseEndpoint(SqlDialect dialect, DbConnectionStringBuilder settings)
+	private static (string? Address, int? Port, string? Instance) ParseEndpoint(SqlDialect dialect, DbConnectionStringBuilder settings)
 	{
 		switch (dialect)
 		{
@@ -171,14 +197,16 @@ internal static partial class DataTelemetry
 				int instance = host.IndexOf('\\', StringComparison.Ordinal);
 
 				// A named instance listens on a port the browser service assigns: unknown here unless the string gives it.
-				return (instance >= 0 ? host[..instance] : host, port ?? (instance >= 0 ? null : 1433));
+				return instance >= 0
+					? (host[..instance], port, host[(instance + 1)..])
+					: (host, port ?? 1433, null);
 			}
 
 			case SqlDialect.PostgreSql:
-				return (First(Setting(settings, "Host", "Server")), Port(settings, 5432));
+				return (First(Setting(settings, "Host", "Server")), Port(settings, 5432), null);
 
 			case SqlDialect.MySql:
-				return (First(Setting(settings, "Server", "Host", "Data Source", "Address", "Addr", "Network Address")), Port(settings, 3306));
+				return (First(Setting(settings, "Server", "Host", "Data Source", "Address", "Addr", "Network Address")), Port(settings, 3306), null);
 
 			case SqlDialect.Oracle:
 			{
@@ -190,10 +218,17 @@ internal static partial class DataTelemetry
 				if (OracleHost().Match(source) is { Success: true } host)
 				{
 					Match port = OraclePort().Match(source);
-					return (host.Groups[1].Value, port.Success ? int.Parse(port.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture) : 1521);
+					return (host.Groups[1].Value,
+						port.Success && int.TryParse(port.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out int given) ? given : 1521,
+						null);
 				}
 
-				// Easy connect: [//]host[:port][/service]
+				// Easy connect, [//]host[:port][/service]; a bare name is a TNS alias, whose host only tnsnames.ora knows.
+				if (!source.StartsWith("//", StringComparison.Ordinal) && source.AsSpan().IndexOfAny(':', '/') < 0)
+				{
+					return default;
+				}
+
 				string address = source.StartsWith("//", StringComparison.Ordinal) ? source[2..] : source;
 				int slash = address.IndexOf('/', StringComparison.Ordinal);
 				if (slash >= 0)
@@ -203,8 +238,8 @@ internal static partial class DataTelemetry
 
 				int colon = address.LastIndexOf(':');
 				return colon >= 0 && int.TryParse(address.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int easyPort)
-					? (address[..colon], easyPort)
-					: (address, 1521);
+					? (address[..colon], easyPort, null)
+					: (address, 1521, null);
 			}
 
 			default:
@@ -251,11 +286,8 @@ internal static partial class DataTelemetry
 
 		try
 		{
-			var attributes = new ActivityTagsCollection
-			{
-				["db.system.name"] = tags.SystemName,
-				["db.operation.name"] = tags.Operation,
-			};
+			var attributes = new ActivityTagsCollection { ["db.system.name"] = tags.SystemName };
+			AddIfKnown(attributes, "db.operation.name", tags.Operation);
 			AddIfKnown(attributes, "db.collection.name", tags.Collection);
 			AddIfKnown(attributes, "db.namespace", tags.Namespace);
 			AddIfKnown(attributes, "server.address", tags.ServerAddress);
@@ -274,9 +306,15 @@ internal static partial class DataTelemetry
 				attributes["db.query.text"] = context.CommandText;
 			}
 
+			// {operation} {target}, else {target}, else {db.system.name} (OpenTelemetry database span names).
 			string name = procedure ? $"EXECUTE {context.CommandText}"
-				: tags.Collection is null ? tags.Operation
-				: $"{tags.Operation} {tags.Collection}";
+				: (tags.Operation, tags.Collection) switch
+				{
+					({ } operation, { } collection) => $"{operation} {collection}",
+					({ } operation, null) => operation,
+					(null, { } collection) => collection,
+					_ => tags.SystemName,
+				};
 			return Source.StartActivity(ActivityKind.Client, tags: attributes, name: name);
 		}
 		catch (Exception exception)
@@ -299,11 +337,12 @@ internal static partial class DataTelemetry
 		{
 			if (Duration.Enabled)
 			{
-				var measured = new TagList
+				var measured = new TagList { { "db.system.name", tags.SystemName } };
+				if (tags.Operation is not null)
 				{
-					{ "db.system.name", tags.SystemName },
-					{ "db.operation.name", tags.Operation },
-				};
+					measured.Add("db.operation.name", tags.Operation);
+				}
+
 				if (tags.Collection is not null)
 				{
 					measured.Add("db.collection.name", tags.Collection);

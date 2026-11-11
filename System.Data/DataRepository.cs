@@ -59,13 +59,9 @@ public class DataRepository<TData>(
 
 	private static readonly string? _collectionName = DataTelemetry.CollectionOf(typeof(TData));
 
-	/// <summary>The context of a command of this repository: its entity, and the table observers report.</summary>
-	private static DataCommandContext Context(
-		string commandText,
-		IReadOnlyList<SqlParameter> parameters,
-		DataCommandOperationType operationType,
-		CommandType commandType = CommandType.Text) =>
-		new(commandText, parameters, operationType, _entityTypeName, commandType, _collectionName);
+	/// <summary>The context of a command the repository builds: its entity, and the table observers report.</summary>
+	private static DataCommandContext Context(string commandText, IReadOnlyList<SqlParameter> parameters, DataCommandOperationType operationType) =>
+		new(commandText, parameters, operationType, _entityTypeName, CollectionName: _collectionName);
 
 	/// <summary>
 	/// Gets the current data connection scope used for database operations.
@@ -200,9 +196,7 @@ public class DataRepository<TData>(
 
 	private async Task ReadBatchInOperationAsync(DataConnectionScope scope, QueryRead[] reads, CancellationToken cancellationToken)
 	{
-		await scope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
-		await scope.SendPendingAsync(cancellationToken).ConfigureAwait(false);
-
+		// The connection opens inside the first query's observation (StartObservingAsync).
 		DbBatch batch = scope.NewBatch();
 		await using (batch.ConfigureAwait(false))
 		{
@@ -222,6 +216,7 @@ public class DataRepository<TData>(
 
 			try
 			{
+				await scope.SendPendingAsync(cancellationToken).ConfigureAwait(false);
 				DbDataReader reader = await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
 				await using (reader.ConfigureAwait(false))
 				{
@@ -267,6 +262,8 @@ public class DataRepository<TData>(
 		where TQueryData : class
 	{
 		private readonly DataRepository<TData> _owner;
+		private static readonly string? _queryCollectionName = DataTelemetry.CollectionOf(typeof(TQueryData));
+
 		private readonly IDataQuery<TQueryData, TResult> _query;
 		private readonly List<TResult> _rows = [];
 
@@ -278,7 +275,7 @@ public class DataRepository<TData>(
 			Sql = query is IBoundDataQuery<TQueryData, TResult> bound
 				? bound.BuildSelect(owner._sqlBuilder)
 				: owner._sqlBuilder.BuildSelect(query);
-			Context = new DataCommandContext(Sql.Sql, Sql.Parameters, DataCommandOperationType.Reader, typeof(TQueryData).Name, CollectionName: DataTelemetry.CollectionOf(typeof(TQueryData)));
+			Context = new DataCommandContext(Sql.Sql, Sql.Parameters, DataCommandOperationType.Reader, typeof(TQueryData).Name, CollectionName: _queryCollectionName);
 		}
 
 		public override SqlQueryResult Sql { get; }
@@ -1660,6 +1657,7 @@ public class DataRepository<TData>(
 		exception is DbException failure
 			? ((ConnectionScope as DataConnectionScope)?.Definition ?? SqlDialectDefinition.Of(ConnectionScope.Dialect)).GetErrorCode(failure)
 			: null;
+
 	/// <summary>
 	/// Closes a reader and ends its command: after the last row, or when the consumer stops early. A reader failing while
 	/// it closes (an error of a trailing statement) fails the command; a success after a failure is a no-op.
@@ -1851,7 +1849,8 @@ public class DataRepository<TData>(
 			throw;
 		}
 
-		return (dbCommand, Context(command.CommandText, command.Parameters, operationType, command.CommandType));
+		// SQL text and procedures name no table: the repository's would be a guess.
+		return (dbCommand, new DataCommandContext(command.CommandText, command.Parameters, operationType, _entityTypeName, command.CommandType));
 	}
 
 	/// <summary>Sends the savepoint statements waiting, on their own, before a procedure (whose text cannot carry them).</summary>
