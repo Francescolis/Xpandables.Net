@@ -353,20 +353,33 @@ public sealed partial class EventStore<
 
 	private async Task InsertTombstoneAsync(Guid streamId, long head, DateTime now, CancellationToken cancellationToken)
 	{
-		int inserted = await _domainRepository.ExecuteAsync(
-			Table.Tombstone,
-			[
-				new SqlParameter { Name = "tombstone_key", Value = Guid.CreateVersion7() },
-				new SqlParameter { Name = "tombstone_version", Value = head + 1 },
-				new SqlParameter { Name = "tombstone_status", Value = DeletedStatus },
-				new SqlParameter { Name = "tombstone_name", Value = TombstoneName },
-				new SqlParameter { Name = "tombstone_data", Value = "{}" },
-				new SqlParameter { Name = "tombstone_created", Value = now },
-				new SqlParameter { Name = "tombstone_deleted", Value = now },
-				new SqlParameter { Name = "tombstone_stream", Value = streamId },
-				new SqlParameter { Name = "tombstone_head", Value = head },
-			],
-			cancellationToken).ConfigureAwait(false);
+		EventTable table = Table;
+		Guid key = Guid.CreateVersion7();
+
+		// In the order of the placeholders: a provider that binds by position (Oracle) takes them in that order.
+		var parameters = new SqlParameter[table.TombstoneParameters.Count];
+		for (int i = 0; i < parameters.Length; i++)
+		{
+			string name = table.TombstoneParameters[i];
+			parameters[i] = new SqlParameter
+			{
+				Name = name,
+				Value = name switch
+				{
+					EventTable.TombstoneKey => key,
+					EventTable.TombstoneVersion => head + 1,
+					EventTable.TombstoneStatus => DeletedStatus,
+					EventTable.TombstoneName => TombstoneName,
+					EventTable.TombstoneData => "{}",
+					EventTable.TombstoneCreated or EventTable.TombstoneDeleted => now,
+					EventTable.TombstoneStream => streamId,
+					EventTable.TombstoneHead => head,
+					_ => throw new Diagnostics.UnreachableException($"The tombstone has no parameter '{name}'."),
+				},
+			};
+		}
+
+		int inserted = await _domainRepository.ExecuteAsync(table.Tombstone, parameters, cancellationToken).ConfigureAwait(false);
 
 		// The head row went away since it was read (a hard delete).
 		if (inserted != 1)

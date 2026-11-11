@@ -14,9 +14,11 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Collections.Concurrent;
 using System.Data;
 using System.Events.DomainEvents;
 using System.Events.Tests.Support;
+using System.Text.RegularExpressions;
 
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
@@ -133,29 +135,55 @@ public sealed class StreamDeleteTests : IDisposable
 	}
 
 	[Fact]
-	public async Task Tombstone_MarksItsParameters_WithTheDialectsPrefix()
+	public async Task Tombstone_MarksItsParameters_WithTheDialectsPrefix_InTheirOrder()
 	{
-		// Oracle's ':' prefix, on SQLite (which reads ':' parameters too): the raw tombstone statement is not rewritten by
-		// System.Data, so it must be written with the prefix of the definition the database is written with.
-		var commands = new StoreStatementTests.Commands();
+		// Oracle's ':' prefix and positional binding, on SQLite (which reads ':' parameters too): the raw tombstone statement
+		// is not rewritten by System.Data, so it must be written with the prefix of the definition the database is written
+		// with, and its parameters declared in the order of their placeholders, each placeholder written once (System.Data
+		// never writes a placeholder twice when the provider binds by position).
+		var commands = new RecordedCommands();
 		await using ServiceProvider provider = _database.CreateProvider(
 			configure: services => services.AddSingleton(commands),
-			configureData: data => data.UseSqlDialect(new ColonPrefixedSqliteDialect()).AddInterceptor<StoreStatementTests.Recording>());
+			configureData: data => data.UseSqlDialect(new PositionalColonSqliteDialect()).AddInterceptor<RecordingInterceptor>());
 		Guid id = await SqliteEventsDatabase.AppendAsync(provider, Guid.CreateVersion7(), 1, expectedVersion: -1);
 
 		await DeleteAsync(provider, new DeleteStreamRequest { StreamId = id, HardDelete = false, ExpectedVersion = 0 });
 
-		string tombstone = Assert.Single(commands.Texts, text => text.Contains("SELECT", StringComparison.Ordinal)
-			&& text.TrimStart().StartsWith("INSERT", StringComparison.OrdinalIgnoreCase));
-		Assert.Contains(":tombstone_key", tombstone, StringComparison.Ordinal);
-		Assert.Contains(":tombstone_head", tombstone, StringComparison.Ordinal);
-		Assert.DoesNotContain("@", tombstone, StringComparison.Ordinal);
+		DataCommandContext tombstone = Assert.Single(commands.Contexts, context => context.CommandText.Contains("SELECT", StringComparison.Ordinal)
+			&& context.CommandText.TrimStart().StartsWith("INSERT", StringComparison.OrdinalIgnoreCase));
+		Assert.DoesNotContain("@", tombstone.CommandText, StringComparison.Ordinal);
+		string[] placeholders = [.. Regex.Matches(tombstone.CommandText, @":(\w+)").Select(match => match.Groups[1].Value)];
+		Assert.Contains("tombstone_key", placeholders);
+		Assert.Contains("tombstone_head", placeholders);
+		Assert.Equal(placeholders.Length, placeholders.Distinct(StringComparer.Ordinal).Count());
+		Assert.Equal(placeholders, tombstone.Parameters.Select(parameter => parameter.Name));
 		Assert.Equal((1L, "DELETED", "$StreamDeleted"), Rows()[^1]);
 	}
 
-	private sealed class ColonPrefixedSqliteDialect : SqliteDialect
+	private sealed class PositionalColonSqliteDialect : SqliteDialect
 	{
 		public override string ParameterPrefix => ":";
+
+		public override bool BindsParametersByPosition => true;
+	}
+
+	/// <summary>Every command a repository sends.</summary>
+	private sealed class RecordedCommands
+	{
+		public ConcurrentQueue<DataCommandContext> Contexts { get; } = new();
+	}
+
+	private sealed class RecordingInterceptor(RecordedCommands commands) : IDataCommandInterceptor
+	{
+		public ValueTask CommandExecutingAsync(DataCommandContext context, CancellationToken cancellationToken = default)
+		{
+			commands.Contexts.Enqueue(context);
+			return default;
+		}
+
+		public ValueTask CommandExecutedAsync(DataCommandContext context, TimeSpan duration, int? rowsAffected, CancellationToken cancellationToken = default) => default;
+
+		public ValueTask CommandFailedAsync(DataCommandContext context, TimeSpan duration, Exception exception, CancellationToken cancellationToken = default) => default;
 	}
 
 	private static async Task DeleteAsync(ServiceProvider provider, DeleteStreamRequest request)

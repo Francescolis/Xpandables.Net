@@ -167,7 +167,17 @@ internal sealed class SqliteEventStoreDialect : IEventStoreDialect
 /// <param name="Tombstone">The INSERT of a tombstone: a copy of the stream's head row (so that every column of a custom
 /// record is filled) at the next version, under a new key, with the deleted status, an empty payload and the deletion
 /// time; its parameters are marked with the definition's prefix (<see cref="SqlDialectDefinition.ParameterPrefix"/>).</param>
-internal sealed record EventTable(string Table, string Columns, string CommitToken, string Sequence, string Status, string Tombstone)
+/// <param name="TombstoneParameters">The names of <paramref name="Tombstone"/>'s parameters, in the order of their
+/// placeholders, each written once: a provider that binds by position (<see cref="SqlDialectDefinition.BindsParametersByPosition"/>)
+/// takes them in that order.</param>
+internal sealed record EventTable(
+	string Table,
+	string Columns,
+	string CommitToken,
+	string Sequence,
+	string Status,
+	string Tombstone,
+	IReadOnlyList<string> TombstoneParameters)
 {
 	public static EventTable Of(DataRecordMetadata metadata, SqlDialectDefinition sql)
 	{
@@ -176,23 +186,32 @@ internal sealed record EventTable(string Table, string Columns, string CommitTok
 
 		string table = sql.QualifyTable(metadata.Schema, metadata.Table);
 
-		// System.Data writes the prefix only into the SQL it generates: this statement is written with it.
-		string p = sql.ParameterPrefix;
+		// System.Data writes the prefix only into the SQL it generates: this statement is written with it, and its
+		// parameters are listed as their placeholders are written.
+		var parameters = new List<string>();
+		string Placeholder(string name)
+		{
+			parameters.Add(name);
+			return sql.ParameterPrefix + name;
+		}
 
 		// The columns an insert writes (not the database-generated ones), each from a parameter or the head row's own.
 		DataColumnMetadata[] written = [.. metadata.Columns.Where(column => column.Generation == DataColumnGeneration.None)];
 		string values = string.Join(", ", written.Select(column => column.PropertyName switch
 		{
-			nameof(IDataEvent.KeyId) => $"{p}tombstone_key",
-			nameof(IDataEventDomain.StreamVersion) => $"{p}tombstone_version",
-			nameof(IDataEvent.Status) => $"{p}tombstone_status",
-			nameof(IDataEvent.EventName) => $"{p}tombstone_name",
-			nameof(IDataEventDomain.EventData) => $"{p}tombstone_data",
-			nameof(IDataEvent.CreatedOn) => $"{p}tombstone_created",
-			nameof(IDataEvent.DeletedOn) => $"{p}tombstone_deleted",
+			nameof(IDataEvent.KeyId) => Placeholder(TombstoneKey),
+			nameof(IDataEventDomain.StreamVersion) => Placeholder(TombstoneVersion),
+			nameof(IDataEvent.Status) => Placeholder(TombstoneStatus),
+			nameof(IDataEvent.EventName) => Placeholder(TombstoneName),
+			nameof(IDataEventDomain.EventData) => Placeholder(TombstoneData),
+			nameof(IDataEvent.CreatedOn) => Placeholder(TombstoneCreated),
+			nameof(IDataEvent.DeletedOn) => Placeholder(TombstoneDeleted),
 			nameof(IDataEvent.UpdatedOn) => "NULL",
 			_ => sql.QuoteIdentifier(column.ColumnName),
 		}));
+		string where =
+			$"WHERE {Column(nameof(IDataEventDomain.StreamId))} = {Placeholder(TombstoneStream)} " +
+			$"AND {Column(nameof(IDataEventDomain.StreamVersion))} = {Placeholder(TombstoneHead)}";
 
 		return new EventTable(
 			table,
@@ -201,9 +220,36 @@ internal sealed record EventTable(string Table, string Columns, string CommitTok
 			Column(nameof(IDataEvent.Sequence)),
 			Column(nameof(IDataEvent.Status)),
 			$"INSERT INTO {table} ({string.Join(", ", written.Select(column => sql.QuoteIdentifier(column.ColumnName)))}) " +
-			$"SELECT {values} FROM {table} " +
-			$"WHERE {Column(nameof(IDataEventDomain.StreamId))} = {p}tombstone_stream AND {Column(nameof(IDataEventDomain.StreamVersion))} = {p}tombstone_head");
+			$"SELECT {values} FROM {table} {where}",
+			parameters);
 	}
+
+	/// <summary>The tombstone's new key.</summary>
+	public const string TombstoneKey = "tombstone_key";
+
+	/// <summary>The tombstone's version: the head's plus one.</summary>
+	public const string TombstoneVersion = "tombstone_version";
+
+	/// <summary>The tombstone's status.</summary>
+	public const string TombstoneStatus = "tombstone_status";
+
+	/// <summary>The tombstone's event name.</summary>
+	public const string TombstoneName = "tombstone_name";
+
+	/// <summary>The tombstone's payload.</summary>
+	public const string TombstoneData = "tombstone_data";
+
+	/// <summary>The tombstone's creation time.</summary>
+	public const string TombstoneCreated = "tombstone_created";
+
+	/// <summary>The tombstone's deletion time.</summary>
+	public const string TombstoneDeleted = "tombstone_deleted";
+
+	/// <summary>The stream whose head row is copied.</summary>
+	public const string TombstoneStream = "tombstone_stream";
+
+	/// <summary>The version of the head row copied.</summary>
+	public const string TombstoneHead = "tombstone_head";
 }
 
 /// <summary>A row of a global read and its position.</summary>
