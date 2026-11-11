@@ -2,6 +2,7 @@
 using System.Events.Domain;
 using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
+using System.Events.Tests.Support;
 
 namespace System.Events.Tests;
 
@@ -145,12 +146,12 @@ public sealed class EventSourcingIntegrationTests
 
         await outbox.EnqueueAsync(events);
 
-		IReadOnlyList<IIntegrationEvent> dequeued = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
+		IReadOnlyList<IntegrationEventEnvelope> dequeued = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
         Assert.Equal(2, dequeued.Count);
 
         await outbox.CompleteAsync(dequeued.Select(e => new CompletedOutboxEvent(e.EventId)));
 
-		IReadOnlyList<IIntegrationEvent> empty = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
+		IReadOnlyList<IntegrationEventEnvelope> empty = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
         Assert.Empty(empty);
     }
 
@@ -161,12 +162,12 @@ public sealed class EventSourcingIntegrationTests
         var evt = new AccountCreatedIntegrationEvent(Guid.CreateVersion7(), 100m);
 
         await outbox.EnqueueAsync([evt]);
-		IReadOnlyList<IIntegrationEvent> dequeued = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
+		IReadOnlyList<IntegrationEventEnvelope> dequeued = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
         Assert.Single(dequeued);
 
         await outbox.FailAsync([new FailedOutboxEvent(evt.EventId, "Processing failed")]);
 
-		IReadOnlyList<IIntegrationEvent> empty = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
+		IReadOnlyList<IntegrationEventEnvelope> empty = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
         Assert.Empty(empty);
     }
 
@@ -560,14 +561,14 @@ public sealed class EventSourcingIntegrationTests
             int? maxAttempts = null,
             CancellationToken cancellationToken = default)
         {
-            var result = new List<IIntegrationEvent>();
+            var result = new List<IntegrationEventEnvelope>();
 
             for (int i = 0; i < maxEvents; i++)
             {
                 if (_queue.TryDequeue(out OutboxEntry? entry))
                 {
                     _processing.TryAdd(entry.Event.EventId, entry);
-                    result.Add(entry.Event);
+                    result.Add(TestEnvelopes.Of(entry.Event));
                 }
                 else
                 {

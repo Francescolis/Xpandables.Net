@@ -14,10 +14,10 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Events.IntegrationEvents;
 using System.Linq.Expressions;
+using System.Text;
 
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection;
@@ -184,32 +184,13 @@ public sealed class OutboxStore<
 			.OrderBy(e => e.Sequence)
 			.Build();
 
-		var events = new List<IIntegrationEvent>();
+		var events = new List<IntegrationEventEnvelope>();
 		var attempts = new Dictionary<Guid, int>();
-		var conversionFailures = new List<FailedOutboxEvent>();
 		await foreach (TDataEventOutbox entity in _outboxRepository
 			.QueryAsync(claimedQuery, cancellationToken).ConfigureAwait(false))
 		{
-			try
-			{
-				if (_converter.ConvertDataToEvent(entity) is IIntegrationEvent @event)
-				{
-					events.Add(@event);
-					attempts[entity.KeyId] = entity.AttemptCount;
-				}
-			}
-			catch (Exception exception)
-				when (exception is InvalidOperationException or ValidationException)
-			{
-				conversionFailures.Add(new FailedOutboxEvent(entity.KeyId, exception.Message) { ClaimId = claimId });
-			}
-		}
-
-		// Events that cannot be read back are failed now, so that they are retried and eventually parked.
-		if (conversionFailures.Count > 0)
-		{
-			_ = await FailAsync(conversionFailures, cancellationToken)
-				.ConfigureAwait(false);
+			events.Add(ToEnvelope(entity));
+			attempts[entity.KeyId] = entity.AttemptCount;
 		}
 
 		return new OutboxClaim(claimId, events) { AttemptCounts = attempts };
@@ -375,6 +356,19 @@ public sealed class OutboxStore<
 	}
 
 	private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
+
+	// The row as the relay delivers it: the payload stays the stored JSON, read by the receiver or the bus's consumers.
+	private static IntegrationEventEnvelope ToEnvelope(TDataEventOutbox row) => new()
+	{
+		EventId = row.KeyId,
+		EventName = row.EventName,
+		EventVersion = row.EventVersion,
+		PartitionKey = row.PartitionKey,
+		CorrelationId = row.CorrelationId,
+		CausationId = row.CausationId,
+		Payload = Encoding.UTF8.GetBytes(row.EventData),
+		OccurredOn = StoredTime.AsUtc(row.CreatedOn),
+	};
 
 	// Claimable: pending, unclaimed and past its NotBefore; failed and due; or claimed by a worker whose lease expired (it
 	// died or hung).

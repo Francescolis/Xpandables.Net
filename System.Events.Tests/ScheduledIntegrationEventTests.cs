@@ -2,6 +2,7 @@ using System.Events.Data;
 using System.Events.Integration;
 using System.Events.IntegrationEvents;
 using System.Events.Tests.Support;
+using System.Text.Json;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -48,9 +49,9 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 		Assert.Empty(early.Events);
 		Assert.Equal(notBefore, nextDueOn);
 		Assert.Null(await NextDueOnAsync());
-		IIntegrationEvent claimed = Assert.Single(due.Events);
+		IntegrationEventEnvelope claimed = Assert.Single(due.Events);
 		Assert.Equal(shipped.EventId, claimed.EventId);
-		Assert.Equal(notBefore, claimed.NotBefore);
+		Assert.Equal(notBefore, JsonSerializer.Deserialize(claimed.Payload.Span, SqliteEventsJsonContext.Default.SqliteShipped)!.NotBefore);
 		Assert.Equal(1, due.AttemptCounts[shipped.EventId]);
 	}
 
@@ -127,13 +128,13 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 	public async Task Scheduler_ReadsTheNextDueOn_AfterItsConsumersRan()
 	{
 		var store = new FakeStore(new SchedulerEvent());
-		var publisher = new RecordingPublisher(onPublish: () => store.NextDue = Start.AddSeconds(5));
-		using Scheduler scheduler = CreateScheduler(store, publisher);
+		var receiver = new RecordingReceiver(onReceive: () => store.NextDue = Start.AddSeconds(5));
+		using Scheduler scheduler = CreateScheduler(store, receiver);
 
 		bool fullBatch = await scheduler.ScheduleAsync();
 
 		Assert.False(fullBatch);
-		Assert.Single(publisher.Published);
+		Assert.Single(receiver.Published);
 		Assert.Equal(Start.AddSeconds(5), scheduler.NextDueOn);
 	}
 
@@ -141,7 +142,7 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 	public async Task Scheduler_AFullBatch_DoesNotReadTheNextDueOn()
 	{
 		var store = new FakeStore(new SchedulerEvent()) { NextDue = Start.AddSeconds(5) };
-		using Scheduler scheduler = CreateScheduler(store, new RecordingPublisher(), new SchedulerOptions { BatchSize = 1, MaxConcurrentProcessors = 1 });
+		using Scheduler scheduler = CreateScheduler(store, new RecordingReceiver(), new SchedulerOptions { BatchSize = 1, MaxConcurrentProcessors = 1 });
 
 		Assert.True(await scheduler.ScheduleAsync());
 		Assert.Null(scheduler.NextDueOn);
@@ -152,7 +153,7 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 	public async Task Scheduler_AFailingRead_DoesNotFailTheRun()
 	{
 		var store = new FakeStore() { NextDue = Start.AddSeconds(5), FailNextDue = true };
-		using Scheduler scheduler = CreateScheduler(store, new RecordingPublisher());
+		using Scheduler scheduler = CreateScheduler(store, new RecordingReceiver());
 
 		Assert.False(await scheduler.ScheduleAsync());
 		Assert.Null(scheduler.NextDueOn);
@@ -164,7 +165,7 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 	{
 		var store = new FakeStore() { NextDue = Start.AddMinutes(3) };
 		var options = new SchedulerOptions { BatchSize = 16, MaxConcurrentProcessors = 1 };
-		using Scheduler scheduler = CreateScheduler(store, new RecordingPublisher(), options);
+		using Scheduler scheduler = CreateScheduler(store, new RecordingReceiver(), options);
 		await scheduler.ScheduleAsync();
 		Assert.Equal(Start.AddMinutes(3), scheduler.NextDueOn);
 
@@ -193,10 +194,10 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 		await hosted.StopAsync(CancellationToken.None);
 	}
 
-	private Scheduler CreateScheduler(IOutboxStore store, IEventPublisher publisher, SchedulerOptions? options = null)
+	private Scheduler CreateScheduler(IOutboxStore store, IIntegrationEventReceiver receiver, SchedulerOptions? options = null)
 	{
 		ServiceCollection services = new();
-		services.AddSingleton(publisher);
+		services.AddSingleton(receiver);
 		services.AddSingleton(store);
 		ServiceProvider provider = services.BuildServiceProvider();
 
@@ -255,7 +256,7 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 		{
 			IIntegrationEvent[] claimed = _events;
 			_events = [];
-			return Task.FromResult(new OutboxClaim(Guid.NewGuid(), claimed));
+			return Task.FromResult(new OutboxClaim(Guid.NewGuid(), [.. claimed.Select(@event => TestEnvelopes.Of(@event))]));
 		}
 
 		public Task<DateTimeOffset?> GetNextDueOnAsync(int? maxAttempts = null, CancellationToken cancellationToken = default)
@@ -274,30 +275,29 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 		public Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default) => Task.FromResult(0L);
 	}
 
-	private sealed class RecordingPublisher(Action? onPublish = null) : IEventPublisher
+	private sealed class RecordingReceiver(Action? onReceive = null) : IIntegrationEventReceiver
 	{
-		private readonly List<Guid> _published = [];
+		private readonly List<Guid> _received = [];
 
 		public IReadOnlyList<Guid> Published
 		{
 			get
 			{
-				lock (_published)
+				lock (_received)
 				{
-					return [.. _published];
+					return [.. _received];
 				}
 			}
 		}
 
-		public Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
-			where TEvent : class, IEvent
+		public Task ReceiveAsync(IntegrationEventEnvelope envelope, CancellationToken cancellationToken = default)
 		{
-			lock (_published)
+			lock (_received)
 			{
-				_published.Add(@event.EventId);
+				_received.Add(envelope.EventId);
 			}
 
-			onPublish?.Invoke();
+			onReceive?.Invoke();
 			return Task.CompletedTask;
 		}
 	}

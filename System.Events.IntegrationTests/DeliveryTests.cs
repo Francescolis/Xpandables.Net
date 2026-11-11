@@ -2,6 +2,7 @@
 using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
 using System.Events.IntegrationTests.Support;
+using System.Text;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -37,7 +38,7 @@ public abstract class DeliveryTests(EventsFixture fixture)
 				}
 
 				delivered.AddRange(claim.Events
-					.Where(@event => ((IntegrationShipped)@event).Reference.StartsWith(batch, StringComparison.Ordinal))
+					.Where(@event => Encoding.UTF8.GetString(@event.Payload.Span).Contains(batch, StringComparison.Ordinal))
 					.Select(@event => @event.EventId));
 				await outbox.CompleteAsync([.. claim.Events.Select(@event => new CompletedOutboxEvent(@event.EventId) { ClaimId = claim.ClaimId })]);
 			}

@@ -717,9 +717,9 @@ Integration events are usually enqueued by the aggregate store, in the append's 
 `CompleteAsync` and `FailAsync` throw `ArgumentOutOfRangeException` for an empty list.
 
 - `ClaimAsync` takes, in insertion order, pending events whose `NotBefore` is reached, failed events whose retry is
-  due, and events whose last claim's lease expired (the worker died or hung). It returns at most 1000 events, with their attempt counts
-  (`OutboxClaim.AttemptCounts`). An event that cannot be read back (an `InvalidOperationException` or
-  `ValidationException` from its converter) is failed at once, so it is retried and eventually parked.
+  due, and events whose last claim's lease expired (the worker died or hung). It returns at most 1000 events as
+  `IntegrationEventEnvelope`s (the stored JSON, name and version: nothing is deserialized at claim time), with their
+  attempt counts (`OutboxClaim.AttemptCounts`).
 - `FailAsync` schedules the retry after `SchedulerOptions.EventRetryBaseDelay` (20 s), doubled per attempt up to
   `EventRetryMaxDelay` (10 min), and returns the ids of the rows it updated. An event that failed `maxAttempts` times
   is not claimed again: it is *parked* (`CountParkedAsync(maxAttempts)` counts them).
@@ -869,8 +869,9 @@ to another database commits on its own, as without the unit of work.
 
 ## ⏰ Background Scheduler
 
-`Scheduler` (`AddXScheduler()`, singleton `IScheduler`) claims outbox events and publishes them through
-`IEventPublisher`; `HostedScheduler` (`AddXHostedScheduler()`) runs it as a background service.
+`Scheduler` (`AddXScheduler()`, singleton `IScheduler`) claims outbox events and delivers each one to exactly one
+target: the registered `IEventBus`, else the in-process `IIntegrationEventReceiver`; `HostedScheduler`
+(`AddXHostedScheduler()`) runs it as a background service.
 
 ```csharp
 builder.Services.Configure<SchedulerOptions>(options =>
@@ -911,9 +912,11 @@ The ranges are `[Range]` annotations: they are checked only when you validate th
   `max(5 min, (ceil(BatchSize / MaxConcurrentProcessors) + 1) × EventProcessingTimeout)`, long enough to publish the
   batch and complete it at the end of the run. A `ClaimLease` set by hand must leave that time too.
   The claim runs in its own scope, released before publishing.
-- **Publishing.** Events are published in parallel (`MaxConcurrentProcessors`), each in its own DI scope (the ambient
-  scope of its consumers), and each bounded by `EventProcessingTimeout` even when its consumer ignores the cancellation
-  token; a timeout is a failure.
+- **Delivery.** Events are delivered in parallel (`MaxConcurrentProcessors`), each in its own DI scope (the ambient scope
+  of its consumers), to the `IEventBus` when one is registered, else to the `IIntegrationEventReceiver`; each delivery is
+  bounded by `EventProcessingTimeout` even when its consumer or bus ignores the cancellation token. A timeout is a
+  failure, and an event the receiver cannot read (an unknown name, a missing upcaster) fails like any other: it is
+  retried and eventually parked.
 - **Completion.** The events a run published are completed in one call after the run, in their own scope, even if
   shutdown starts meanwhile. A process that stops between publishing and completing leaves them claimed: when the lease
   expires they are published again, and a consumer registered with `AddXIntegrationEventConsumer` receives each of them as a

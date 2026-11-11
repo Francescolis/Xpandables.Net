@@ -16,6 +16,7 @@
 ********************************************************************************/
 using System.Events.Integration;
 using System.Events.IntegrationEvents;
+using System.Events.Tests.Support;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -35,38 +36,38 @@ public sealed class SchedulerAmbientScopeTests
 	public async Task ScheduleAsync_Publishes_With_Batch_Scope_As_Ambient_Provider()
 	{
 		var tracker = new DisposalTracker();
-		var publisher = new AmbientCapturingPublisher();
+		var receiver = new AmbientCapturingReceiver();
 
-		using Scheduler scheduler = CreateScheduler(tracker, publisher, eventCount: 1);
+		using Scheduler scheduler = CreateScheduler(tracker, receiver, eventCount: 1);
 
 		await scheduler.ScheduleAsync();
 
-		// The publisher observes the batch scope as its ambient provider, so consumers do not resolve from the root.
-		Assert.True(publisher.AmbientProviderWasPresent);
+		// The receiver observes the batch scope as its ambient provider, so consumers do not resolve from the root.
+		Assert.True(receiver.AmbientProviderWasPresent);
 	}
 
 	[Fact]
 	public async Task ScheduleAsync_Disposes_Consumer_Scoped_Services_After_Each_Batch()
 	{
 		var tracker = new DisposalTracker();
-		var publisher = new AmbientCapturingPublisher();
+		var receiver = new AmbientCapturingReceiver();
 
-		using Scheduler scheduler = CreateScheduler(tracker, publisher, eventCount: 3);
+		using Scheduler scheduler = CreateScheduler(tracker, receiver, eventCount: 3);
 
 		await scheduler.ScheduleAsync();
 
 		// Each published event resolved a scoped service from the ambient (batch) scope; every one of
 		// them must have been disposed once the batch scope ended. A leak would leave these alive.
-		Assert.True(tracker.Created > 0, "Expected the publisher to resolve at least one scoped service.");
+		Assert.True(tracker.Created > 0, "Expected the receiver to resolve at least one scoped service.");
 		Assert.Equal(tracker.Created, tracker.Disposed);
 	}
 
-	private static Scheduler CreateScheduler(DisposalTracker tracker, AmbientCapturingPublisher publisher, int eventCount)
+	private static Scheduler CreateScheduler(DisposalTracker tracker, AmbientCapturingReceiver receiver, int eventCount)
 	{
 		ServiceCollection services = new();
 		services.AddSingleton(tracker);
 		services.AddScoped<ScopedTrackedService>();
-		services.AddSingleton<IEventPublisher>(publisher);
+		services.AddSingleton<IIntegrationEventReceiver>(receiver);
 		services.AddSingleton<IOutboxStore>(new SeededOutboxStore(eventCount));
 
 		// ValidateScopes makes resolving a scoped service from the root provider throw. This is what
@@ -91,17 +92,16 @@ public sealed class SchedulerAmbientScopeTests
 	}
 
 	/// <summary>
-	/// Stands in for a user event consumer: on publish it resolves a scoped service from the ambient
+	/// Stands in for a user event consumer: on receive it resolves a scoped service from the ambient
 	/// provider, exactly as <c>EventConsumerWrapper</c> resolves consumers.
 	/// </summary>
-	private sealed class AmbientCapturingPublisher : IEventPublisher
+	private sealed class AmbientCapturingReceiver : IIntegrationEventReceiver
 	{
 		private int _ambientPresent;
 
 		public bool AmbientProviderWasPresent => Volatile.Read(ref _ambientPresent) == 1;
 
-		public Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
-			where TEvent : class, IEvent
+		public Task ReceiveAsync(IntegrationEventEnvelope envelope, CancellationToken cancellationToken = default)
 		{
 			IServiceProvider? ambient = RequestScopeAccessor.Current;
 			if (ambient is not null)
@@ -144,8 +144,8 @@ public sealed class SchedulerAmbientScopeTests
 
 	private sealed class SeededOutboxStore(int eventCount) : IOutboxStore
 	{
-		private readonly List<IIntegrationEvent> _pending =
-			[.. Enumerable.Range(0, eventCount).Select(_ => (IIntegrationEvent)new SchedulerTestEvent())];
+		private readonly List<IntegrationEventEnvelope> _pending =
+			[.. Enumerable.Range(0, eventCount).Select(_ => TestEnvelopes.Of(new SchedulerTestEvent()))];
 
 		public Task EnqueueAsync(IEnumerable<IIntegrationEvent> events, CancellationToken cancellationToken = default) =>
 			Task.CompletedTask;
@@ -162,7 +162,7 @@ public sealed class SchedulerAmbientScopeTests
 			int? maxAttempts = null,
 			CancellationToken cancellationToken = default)
 		{
-			IIntegrationEvent[] claimed = [.. _pending.Take(maxEvents)];
+			IntegrationEventEnvelope[] claimed = [.. _pending.Take(maxEvents)];
 			_pending.RemoveRange(0, claimed.Length);
 			return Task.FromResult(new OutboxClaim(Guid.NewGuid(), claimed));
 		}

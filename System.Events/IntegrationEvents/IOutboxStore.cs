@@ -49,8 +49,9 @@ public readonly record struct CompletedOutboxEvent(Guid EventId)
 /// </summary>
 /// <param name="ClaimId">The claim id, carried to <see cref="IOutboxStore.CompleteAsync"/> and
 /// <see cref="IOutboxStore.FailAsync"/>.</param>
-/// <param name="Events">The claimed events, in enqueue order.</param>
-public sealed record OutboxClaim(Guid ClaimId, IReadOnlyList<IIntegrationEvent> Events)
+/// <param name="Events">The claimed events as the relay delivers them (their stored JSON, name and version), in enqueue
+/// order.</param>
+public sealed record OutboxClaim(Guid ClaimId, IReadOnlyList<IntegrationEventEnvelope> Events)
 {
 	/// <summary>
 	/// Gets the attempt count of each claimed event, this claim included.
@@ -106,7 +107,7 @@ public interface IOutboxStore
 	/// <param name="maxAttempts">The number of attempts after which an event is no longer claimed; <see langword="null"/>
 	/// for no limit.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
-	/// <returns>The claim: its id, the claimed events and their attempt counts.</returns>
+	/// <returns>The claim: its id, the claimed events as envelopes and their attempt counts.</returns>
 	Task<OutboxClaim> ClaimAsync(
 		int maxEvents,
 		TimeSpan lease,

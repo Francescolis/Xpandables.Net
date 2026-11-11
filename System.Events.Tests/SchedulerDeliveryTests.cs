@@ -1,4 +1,5 @@
-﻿using System.Events.Integration;
+﻿using System.Collections.Concurrent;
+using System.Events.Integration;
 using System.Events.IntegrationEvents;
 using System.Events.Tests.Support;
 
@@ -16,7 +17,7 @@ public sealed class SchedulerDeliveryTests
 	public async Task ClaimLease_IsDerivedFromTheBatchWhenNotSet()
 	{
 		var outbox = new FakeOutbox(eventCount: 1);
-		using Scheduler scheduler = Create(new Publisher(), outbox, o => { o.BatchSize = 100; o.MaxConcurrentProcessors = 2; o.EventProcessingTimeout = 30_000; });
+		using Scheduler scheduler = Create(new Receiver(), outbox, o => { o.BatchSize = 100; o.MaxConcurrentProcessors = 2; o.EventProcessingTimeout = 30_000; });
 
 		await scheduler.ScheduleAsync();
 
@@ -27,7 +28,7 @@ public sealed class SchedulerDeliveryTests
 	[Fact]
 	public async Task FullBatch_ReportsMoreWaiting_ThePartialBatchDoesNot()
 	{
-		using Scheduler scheduler = Create(new Publisher(), new FakeOutbox(eventCount: 3), o => o.BatchSize = 2);
+		using Scheduler scheduler = Create(new Receiver(), new FakeOutbox(eventCount: 3), o => o.BatchSize = 2);
 
 		Assert.True(await scheduler.ScheduleAsync());
 		Assert.False(await scheduler.ScheduleAsync());
@@ -37,13 +38,13 @@ public sealed class SchedulerDeliveryTests
 	public async Task ClaimLease_IsAtLeastFiveMinutes_AndAnExplicitValueWins()
 	{
 		var derived = new FakeOutbox(eventCount: 1);
-		using (Scheduler scheduler = Create(new Publisher(), derived, o => { o.BatchSize = 10; o.MaxConcurrentProcessors = 10; }))
+		using (Scheduler scheduler = Create(new Receiver(), derived, o => { o.BatchSize = 10; o.MaxConcurrentProcessors = 10; }))
 		{
 			await scheduler.ScheduleAsync();
 		}
 
 		var explicitLease = new FakeOutbox(eventCount: 1);
-		using (Scheduler scheduler = Create(new Publisher(), explicitLease, o => o.ClaimLease = TimeSpan.FromMinutes(2)))
+		using (Scheduler scheduler = Create(new Receiver(), explicitLease, o => o.ClaimLease = TimeSpan.FromMinutes(2)))
 		{
 			await scheduler.ScheduleAsync();
 		}
@@ -56,7 +57,7 @@ public sealed class SchedulerDeliveryTests
 	public void RaisingMaxConcurrentProcessors_AtRuntime_DoesNotThrow_AndLaterListenersRun()
 	{
 		var monitor = new ChangeableOptionsMonitor(new SchedulerOptions { MaxConcurrentProcessors = 2 });
-		using Scheduler scheduler = Create(new Publisher(), new FakeOutbox(0), monitor);
+		using Scheduler scheduler = Create(new Receiver(), new FakeOutbox(0), monitor);
 		SchedulerOptions? seen = null;
 		using IDisposable? listener = monitor.OnChange((options, _) => seen = options);
 
@@ -69,7 +70,7 @@ public sealed class SchedulerDeliveryTests
 	public async Task RunWhereEveryEventFailed_CountsForHealthAndOpensTheBreaker()
 	{
 		var outbox = new FakeOutbox(eventCount: 4);
-		using Scheduler scheduler = Create(new Publisher(fail: _ => true), outbox, o => { o.BatchSize = 2; o.CircuitBreakerFailureThreshold = 1; });
+		using Scheduler scheduler = Create(new Receiver(fail: _ => true), outbox, o => { o.BatchSize = 2; o.CircuitBreakerFailureThreshold = 1; });
 
 		await scheduler.ScheduleAsync();
 		await scheduler.ScheduleAsync();
@@ -83,7 +84,7 @@ public sealed class SchedulerDeliveryTests
 	{
 		var outbox = new FakeOutbox(eventCount: 10);
 		int published = 0;
-		using Scheduler scheduler = Create(new Publisher(fail: _ => Interlocked.Increment(ref published) > 4), outbox, o => o.BatchSize = 100);
+		using Scheduler scheduler = Create(new Receiver(fail: _ => Interlocked.Increment(ref published) > 4), outbox, o => o.BatchSize = 100);
 
 		await scheduler.ScheduleAsync();
 
@@ -94,7 +95,7 @@ public sealed class SchedulerDeliveryTests
 	public async Task EmptyPoll_WhileRetriesArePending_KeepsTheFailureCount()
 	{
 		var outbox = new FakeOutbox(eventCount: 2);
-		using Scheduler scheduler = Create(new Publisher(fail: _ => true), outbox, o => o.BatchSize = 100);
+		using Scheduler scheduler = Create(new Receiver(fail: _ => true), outbox, o => o.BatchSize = 100);
 
 		await scheduler.ScheduleAsync();
 		await scheduler.ScheduleAsync();
@@ -108,7 +109,7 @@ public sealed class SchedulerDeliveryTests
 		var clock = new FakeTimeProvider();
 		var outbox = new FakeOutbox(eventCount: 2);
 		using Scheduler scheduler = Create(
-			new Publisher(fail: _ => true), outbox, new ChangeableOptionsMonitor(new SchedulerOptions { BatchSize = 100 }), clock: clock);
+			new Receiver(fail: _ => true), outbox, new ChangeableOptionsMonitor(new SchedulerOptions { BatchSize = 100 }), clock: clock);
 
 		await scheduler.ScheduleAsync();
 		clock.Advance(TimeSpan.FromMinutes(5));   // the retries were due long ago: another instance delivered them
@@ -122,7 +123,7 @@ public sealed class SchedulerDeliveryTests
 	{
 		var outbox = new FakeOutbox(eventCount: 2);
 		bool failing = true;
-		using Scheduler scheduler = Create(new Publisher(fail: _ => failing), outbox, o => o.BatchSize = 1);
+		using Scheduler scheduler = Create(new Receiver(fail: _ => failing), outbox, o => o.BatchSize = 1);
 
 		await scheduler.ScheduleAsync();
 		failing = false;
@@ -135,7 +136,7 @@ public sealed class SchedulerDeliveryTests
 	public async Task ConsumerIgnoringItsToken_TimesOut_AndTheEventFails()
 	{
 		var outbox = new FakeOutbox(eventCount: 1);
-		using Scheduler scheduler = Create(new Publisher(ignoreTokenFor: TimeSpan.FromSeconds(10)), outbox, o => o.EventProcessingTimeout = 100);
+		using Scheduler scheduler = Create(new Receiver(ignoreTokenFor: TimeSpan.FromSeconds(10)), outbox, o => o.EventProcessingTimeout = 100);
 
 		Task run = scheduler.ScheduleAsync();
 
@@ -149,7 +150,7 @@ public sealed class SchedulerDeliveryTests
 	{
 		var outbox = new FakeOutbox(eventCount: 2);
 		int calls = 0;
-		using Scheduler scheduler = Create(new Publisher(fail: _ => Interlocked.Increment(ref calls) == 1), outbox, o => o.MaxConcurrentProcessors = 1);
+		using Scheduler scheduler = Create(new Receiver(fail: _ => Interlocked.Increment(ref calls) == 1), outbox, o => o.MaxConcurrentProcessors = 1);
 
 		await scheduler.ScheduleAsync();
 
@@ -162,7 +163,7 @@ public sealed class SchedulerDeliveryTests
 	{
 		var outbox = new FakeOutbox(eventCount: 1, attempts: 3);
 		var logger = new ListLogger<Scheduler>();
-		using Scheduler scheduler = Create(new Publisher(fail: _ => true), outbox, o => o.MaxSchedulerRetries = 3, logger);
+		using Scheduler scheduler = Create(new Receiver(fail: _ => true), outbox, o => o.MaxSchedulerRetries = 3, logger);
 
 		await scheduler.ScheduleAsync();
 
@@ -175,8 +176,8 @@ public sealed class SchedulerDeliveryTests
 	{
 		using var database = new SqliteEventsDatabase();
 		using var shutdown = new CancellationTokenSource();
-		var publisher = new Publisher(onPublish: _ => shutdown.Cancel());
-		await using ServiceProvider provider = database.CreateProvider(configure: services => services.AddSingleton<IEventPublisher>(publisher));
+		var receiver = new Receiver(onReceive: _ => shutdown.Cancel());
+		await using ServiceProvider provider = database.CreateProvider(configure: services => services.AddSingleton<IIntegrationEventReceiver>(receiver));
 		await using (AsyncServiceScope seed = provider.CreateAsyncScope())
 		{
 			await seed.ServiceProvider.GetRequiredService<IOutboxStore>().EnqueueAsync(
@@ -199,7 +200,7 @@ public sealed class SchedulerDeliveryTests
 	public async Task PoisonEventRetries_DoNotFailTheRun_NorOpenTheBreaker()
 	{
 		var outbox = new FakeOutbox(eventCount: 2, attempts: 2);
-		using Scheduler scheduler = Create(new Publisher(fail: _ => true), outbox, o => { o.BatchSize = 1; o.CircuitBreakerFailureThreshold = 1; });
+		using Scheduler scheduler = Create(new Receiver(fail: _ => true), outbox, o => { o.BatchSize = 1; o.CircuitBreakerFailureThreshold = 1; });
 
 		await scheduler.ScheduleAsync();
 		await scheduler.ScheduleAsync();
@@ -214,7 +215,7 @@ public sealed class SchedulerDeliveryTests
 		// Two first attempts (one fails) and a retry at the limit that fails: not a failed run, one parked event.
 		var outbox = new FakeOutbox([1, 1, 3]);
 		int calls = 0;
-		using Scheduler scheduler = Create(new Publisher(fail: _ => Interlocked.Increment(ref calls) != 2), outbox,
+		using Scheduler scheduler = Create(new Receiver(fail: _ => Interlocked.Increment(ref calls) != 2), outbox,
 			o => { o.MaxSchedulerRetries = 3; o.MaxConcurrentProcessors = 1; });
 
 		await scheduler.ScheduleAsync();
@@ -227,7 +228,7 @@ public sealed class SchedulerDeliveryTests
 	public async Task RunPublications_AreCompletedInOneCall()
 	{
 		var outbox = new FakeOutbox(eventCount: 3);
-		using Scheduler scheduler = Create(new Publisher(), outbox, o => o.BatchSize = 10);
+		using Scheduler scheduler = Create(new Receiver(), outbox, o => o.BatchSize = 10);
 
 		await scheduler.ScheduleAsync();
 
@@ -241,7 +242,7 @@ public sealed class SchedulerDeliveryTests
 	{
 		var outbox = new FakeOutbox(eventCount: 3);
 		int calls = 0;
-		using Scheduler scheduler = Create(new Publisher(fail: _ => Interlocked.Increment(ref calls) == 2), outbox, o => o.MaxConcurrentProcessors = 1);
+		using Scheduler scheduler = Create(new Receiver(fail: _ => Interlocked.Increment(ref calls) == 2), outbox, o => o.MaxConcurrentProcessors = 1);
 
 		await scheduler.ScheduleAsync();
 
@@ -270,7 +271,7 @@ public sealed class SchedulerDeliveryTests
 	{
 		var outbox = new FakeOutbox(eventCount: 2) { FailCompletion = true };
 		var logger = new ListLogger<Scheduler>();
-		using Scheduler scheduler = Create(new Publisher(), outbox, o => o.BatchSize = 10, logger);
+		using Scheduler scheduler = Create(new Receiver(), outbox, o => o.BatchSize = 10, logger);
 
 		await scheduler.ScheduleAsync();
 
@@ -278,13 +279,12 @@ public sealed class SchedulerDeliveryTests
 		Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Error && entry.Message.Contains("complete", StringComparison.OrdinalIgnoreCase));
 	}
 
-	/// <summary>Publishes the first event, then cancels the run while publishing the second.</summary>
-	private sealed class CancellingOnSecond(CancellationTokenSource shutdown) : IEventPublisher
+	/// <summary>Delivers the first event, then cancels the run while delivering the second.</summary>
+	private sealed class CancellingOnSecond(CancellationTokenSource shutdown) : IIntegrationEventReceiver
 	{
 		private int _calls;
 
-		public async Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
-			where TEvent : class, IEvent
+		public async Task ReceiveAsync(IntegrationEventEnvelope envelope, CancellationToken cancellationToken = default)
 		{
 			if (Interlocked.Increment(ref _calls) == 2)
 			{
@@ -298,7 +298,7 @@ public sealed class SchedulerDeliveryTests
 	public async Task RunFailures_AreRecordedInOneCall()
 	{
 		var outbox = new FakeOutbox(eventCount: 3);
-		using Scheduler scheduler = Create(new Publisher(fail: _ => true), outbox, o => o.BatchSize = 10);
+		using Scheduler scheduler = Create(new Receiver(fail: _ => true), outbox, o => o.BatchSize = 10);
 
 		await scheduler.ScheduleAsync();
 
@@ -313,14 +313,14 @@ public sealed class SchedulerDeliveryTests
 		using var database = new SqliteEventsDatabase();
 		var logger = new ListLogger<Scheduler>();
 		ServiceProvider? provider = null;
-		var publisher = new Publisher(onPublishAsync: async _ =>
+		var receiver = new Receiver(onReceiveAsync: async _ =>
 		{
 			clock.Advance(TimeSpan.FromMinutes(10));   // this worker's lease expires...
 			await using AsyncServiceScope rival = provider!.CreateAsyncScope();
 			await rival.ServiceProvider.GetRequiredService<IOutboxStore>().ClaimAsync(10, TimeSpan.FromMinutes(5));   // ...and another worker takes the event
 			throw new InvalidOperationException("broker down");
 		});
-		provider = database.CreateProvider(configure: services => services.AddSingleton<TimeProvider>(clock).AddSingleton<IEventPublisher>(publisher));
+		provider = database.CreateProvider(configure: services => services.AddSingleton<TimeProvider>(clock).AddSingleton<IIntegrationEventReceiver>(receiver));
 		await using (AsyncServiceScope seed = provider.CreateAsyncScope())
 		{
 			await seed.ServiceProvider.GetRequiredService<IOutboxStore>().EnqueueAsync([new SqliteShipped { Reference = "lost" }]);
@@ -344,7 +344,7 @@ public sealed class SchedulerDeliveryTests
 		// One new event fails while two retries publish: the broker is up.
 		var outbox = new FakeOutbox([1, 2, 2]);
 		int calls = 0;
-		using Scheduler scheduler = Create(new Publisher(fail: _ => Interlocked.Increment(ref calls) == 1), outbox,
+		using Scheduler scheduler = Create(new Receiver(fail: _ => Interlocked.Increment(ref calls) == 1), outbox,
 			o => { o.MaxConcurrentProcessors = 1; o.CircuitBreakerFailureThreshold = 1; o.BatchSize = 3; });
 
 		await scheduler.ScheduleAsync();
@@ -356,7 +356,7 @@ public sealed class SchedulerDeliveryTests
 	[Fact]
 	public async Task ExceptionOutsideAnEvent_StillRecordsItsFailures_AndReleasesTheRest()
 	{
-		// No IEventPublisher registered: resolving it throws before the event's own try.
+		// No IIntegrationEventReceiver registered: resolving it throws before the event's own try.
 		var outbox = new FakeOutbox(eventCount: 2);
 		ServiceCollection services = new();
 		services.AddSingleton<IOutboxStore>(outbox);
@@ -390,7 +390,7 @@ public sealed class SchedulerDeliveryTests
 			CircuitBreakerFailureThreshold = 1,
 			CircuitBreakerTimeoutMs = 5000,
 		});
-		using Scheduler scheduler = Create(new Publisher(fail: _ => Interlocked.Increment(ref calls) <= 2), outbox, monitor, logger, clock);
+		using Scheduler scheduler = Create(new Receiver(fail: _ => Interlocked.Increment(ref calls) <= 2), outbox, monitor, logger, clock);
 
 		await scheduler.ScheduleAsync();   // the first attempt fails: the breaker opens
 		monitor.Set(new SchedulerOptions { BatchSize = 2, MaxConcurrentProcessors = 1, CircuitBreakerFailureThreshold = 1, CircuitBreakerTimeoutMs = 5000 });
@@ -405,7 +405,7 @@ public sealed class SchedulerDeliveryTests
 	{
 		var clock = new FakeTimeProvider();
 		var outbox = new FakeOutbox([1, 2, 2]);
-		using Scheduler scheduler = Create(new Publisher(fail: _ => true), outbox,
+		using Scheduler scheduler = Create(new Receiver(fail: _ => true), outbox,
 			new ChangeableOptionsMonitor(new SchedulerOptions { BatchSize = 1, CircuitBreakerFailureThreshold = 1, CircuitBreakerTimeoutMs = 5000 }),
 			clock: clock);
 
@@ -417,21 +417,56 @@ public sealed class SchedulerDeliveryTests
 		Assert.Equal(2, outbox.ClaimCallCount);
 	}
 
+	[Fact] // G5: with a bus registered, the relay publishes to the bus and to nothing else
+	public async Task Delivery_GoesToTheBus_WhenOneIsRegistered()
+	{
+		var outbox = new FakeOutbox(eventCount: 2);
+		var bus = new RecordingBus();
+		var receiver = new Receiver();
+		ServiceCollection services = new();
+		services.AddSingleton<IOutboxStore>(outbox);
+		services.AddSingleton<IEventBus>(bus);
+		services.AddSingleton<IIntegrationEventReceiver>(receiver);
+		using var scheduler = new Scheduler(
+			services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+			new ChangeableOptionsMonitor(new SchedulerOptions()),
+			NullLogger<Scheduler>.Instance);
+
+		await scheduler.ScheduleAsync();
+
+		Assert.Equal(outbox.Claimed.Select(e => e.EventId).Order(), bus.Published.Select(e => e.EventId).Order());
+		Assert.Equal(0, receiver.Received);
+		Assert.Equal(2, outbox.Completions.Count);
+	}
+
+	[Fact] // G5: without a bus, the in-process receiver gets every event
+	public async Task Delivery_GoesToTheReceiver_WithoutABus()
+	{
+		var outbox = new FakeOutbox(eventCount: 2);
+		var receiver = new Receiver();
+		using Scheduler scheduler = Create(receiver, outbox, o => o.BatchSize = 10);
+
+		await scheduler.ScheduleAsync();
+
+		Assert.Equal(2, receiver.Received);
+		Assert.Equal(2, outbox.Completions.Count);
+	}
+
 	[Fact]
 	public void ClaimLease_MustBePositive() =>
 		Assert.Throws<ArgumentOutOfRangeException>(() => new SchedulerOptions { ClaimLease = TimeSpan.Zero });
 
-	private static Scheduler Create(IEventPublisher publisher, IOutboxStore outbox, Action<SchedulerOptions> configure, ILogger<Scheduler>? logger = null)
+	private static Scheduler Create(IIntegrationEventReceiver receiver, IOutboxStore outbox, Action<SchedulerOptions> configure, ILogger<Scheduler>? logger = null)
 	{
 		var options = new SchedulerOptions();
 		configure(options);
-		return Create(publisher, outbox, new ChangeableOptionsMonitor(options), logger);
+		return Create(receiver, outbox, new ChangeableOptionsMonitor(options), logger);
 	}
 
-	private static Scheduler Create(IEventPublisher publisher, IOutboxStore outbox, IOptionsMonitor<SchedulerOptions> monitor, ILogger<Scheduler>? logger = null, TimeProvider? clock = null)
+	private static Scheduler Create(IIntegrationEventReceiver receiver, IOutboxStore outbox, IOptionsMonitor<SchedulerOptions> monitor, ILogger<Scheduler>? logger = null, TimeProvider? clock = null)
 	{
 		ServiceCollection services = new();
-		services.AddSingleton(publisher);
+		services.AddSingleton(receiver);
 		services.AddSingleton(outbox);
 		ServiceProvider provider = services.BuildServiceProvider();
 
@@ -472,23 +507,28 @@ public sealed class SchedulerDeliveryTests
 		}
 	}
 
-	private sealed class Publisher(
-		Func<IEvent, bool>? fail = null,
+	private sealed class Receiver(
+		Func<IntegrationEventEnvelope, bool>? fail = null,
 		TimeSpan? ignoreTokenFor = null,
-		Action<IEvent>? onPublish = null,
-		Func<IEvent, Task>? onPublishAsync = null) : IEventPublisher
+		Action<IntegrationEventEnvelope>? onReceive = null,
+		Func<IntegrationEventEnvelope, Task>? onReceiveAsync = null) : IIntegrationEventReceiver
 	{
-		public async Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
-			where TEvent : class, IEvent
+		private int _received;
+
+		public int Received => Volatile.Read(ref _received);
+
+		public async Task ReceiveAsync(IntegrationEventEnvelope envelope, CancellationToken cancellationToken = default)
 		{
-			if (onPublishAsync is not null)
+			Interlocked.Increment(ref _received);
+
+			if (onReceiveAsync is not null)
 			{
-				await onPublishAsync(@event);
+				await onReceiveAsync(envelope);
 			}
 
-			if (onPublish is not null)
+			if (onReceive is not null)
 			{
-				onPublish(@event);
+				onReceive(envelope);
 				await Task.Delay(Timeout.Infinite, cancellationToken);
 			}
 
@@ -497,16 +537,29 @@ public sealed class SchedulerDeliveryTests
 				await Task.Delay(delay, CancellationToken.None);
 			}
 
-			if (fail?.Invoke(@event) == true)
+			if (fail?.Invoke(envelope) == true)
 			{
 				throw new InvalidOperationException("publish failed");
 			}
 		}
 	}
 
+	private sealed class RecordingBus : IEventBus
+	{
+		private readonly ConcurrentQueue<IntegrationEventEnvelope> _published = new();
+
+		public IReadOnlyCollection<IntegrationEventEnvelope> Published => _published;
+
+		public Task PublishAsync(IntegrationEventEnvelope envelope, CancellationToken cancellationToken = default)
+		{
+			_published.Enqueue(envelope);
+			return Task.CompletedTask;
+		}
+	}
+
 	private sealed class FakeOutbox : IOutboxStore
 	{
-		private readonly List<IIntegrationEvent> _pending;
+		private readonly List<IntegrationEventEnvelope> _pending;
 		private readonly Dictionary<Guid, int> _attempts = [];
 
 		public FakeOutbox(int eventCount, int attempts = 1)
@@ -516,7 +569,7 @@ public sealed class SchedulerDeliveryTests
 
 		public FakeOutbox(int[] attemptsPerEvent)
 		{
-			_pending = [.. attemptsPerEvent.Select(_ => (IIntegrationEvent)new SchedulerTestEvent())];
+			_pending = [.. attemptsPerEvent.Select(_ => TestEnvelopes.Of(new SchedulerTestEvent()))];
 			for (int index = 0; index < attemptsPerEvent.Length; index++)
 			{
 				_attempts[_pending[index].EventId] = attemptsPerEvent[index];
@@ -530,7 +583,7 @@ public sealed class SchedulerDeliveryTests
 		public bool FailCompletion { get; init; }
 
 		/// <summary>The events of the last claim, in order.</summary>
-		public IReadOnlyList<IIntegrationEvent> Claimed { get; private set; } = [];
+		public IReadOnlyList<IntegrationEventEnvelope> Claimed { get; private set; } = [];
 		private readonly List<CompletedOutboxEvent> _completions = [];
 		private readonly List<FailedOutboxEvent> _failures = [];
 
@@ -546,7 +599,7 @@ public sealed class SchedulerDeliveryTests
 			ClaimCallCount++;
 			LastLease = lease;
 			LastClaimId = Guid.NewGuid();
-			IIntegrationEvent[] claimed = [.. _pending.Take(maxEvents)];
+			IntegrationEventEnvelope[] claimed = [.. _pending.Take(maxEvents)];
 			_pending.RemoveRange(0, claimed.Length);
 			Claimed = claimed;
 			return Task.FromResult(new OutboxClaim(LastClaimId, claimed)

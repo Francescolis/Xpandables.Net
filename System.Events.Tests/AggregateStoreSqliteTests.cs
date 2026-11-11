@@ -523,7 +523,7 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 		return keys;
 	}
 
-	private static async Task<IReadOnlyList<IIntegrationEvent>> DequeueAsync(ServiceProvider provider)
+	private static async Task<IReadOnlyList<IntegrationEventEnvelope>> DequeueAsync(ServiceProvider provider)
 	{
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 		return (await scope.ServiceProvider.GetRequiredService<IOutboxStore>().ClaimAsync(100, TimeSpan.FromMinutes(5))).Events;

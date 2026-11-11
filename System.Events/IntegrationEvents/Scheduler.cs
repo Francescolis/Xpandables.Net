@@ -214,7 +214,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 						// Marked before publishing: an event cancelled in flight has been attempted and is not released.
 						outcomes[index] = Outcome.Failed;
 						errors[index] = "Event processing did not complete";
-						(outcomes[index], errors[index]) = await ProcessEventAsync(claim, claim.Events[index], options, token)
+						(outcomes[index], errors[index]) = await ProcessEventAsync(claim.Events[index], options, token)
 							.ConfigureAwait(false);
 					})
 					.ConfigureAwait(false);
@@ -270,11 +270,11 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		return TimeSpan.FromTicks(Math.Max(TimeSpan.FromMinutes(5).Ticks, ticks));
 	}
 
-	// Publishes one event; its completion, or its failure, is recorded with the run's others in one call.
+	// Delivers one event to its one target: the registered IEventBus, else the in-process receiver. Its completion, or its
+	// failure, is recorded with the run's others in one call.
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failing event is recorded in the outbox and must not stop the others.")]
 	private async Task<(Outcome Outcome, string? Error)> ProcessEventAsync(
-		OutboxClaim claim,
-		IIntegrationEvent @event,
+		IntegrationEventEnvelope envelope,
 		SchedulerOptions options,
 		CancellationToken cancellationToken)
 	{
@@ -284,7 +284,10 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		await using (eventScope.ConfigureAwait(false))
 		{
 			using IDisposable ambientScope = RequestScopeAccessor.BeginScope(eventScope.ServiceProvider);
-			IEventPublisher eventPublisher = eventScope.ServiceProvider.GetRequiredService<IEventPublisher>();
+			IEventBus? bus = eventScope.ServiceProvider.GetService<IEventBus>();
+			IIntegrationEventReceiver? receiver = bus is null
+				? eventScope.ServiceProvider.GetRequiredService<IIntegrationEventReceiver>()
+				: null;
 			TimeSpan timeout = TimeSpan.FromMilliseconds(options.EventProcessingTimeout);
 
 			try
@@ -292,27 +295,27 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 				using var timeoutSource = new CancellationTokenSource(timeout, _clock);
 				using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
 
-				// WaitAsync bounds a consumer that ignores its token as well.
-				await eventPublisher
-					.PublishAsync(@event, linked.Token)
-					.WaitAsync(timeout, _clock, cancellationToken)
-					.ConfigureAwait(false);
+				// WaitAsync bounds a consumer, or a bus, that ignores its token as well.
+				Task delivery = bus is not null
+					? bus.PublishAsync(envelope, linked.Token)
+					: receiver!.ReceiveAsync(envelope, linked.Token);
+				await delivery.WaitAsync(timeout, _clock, cancellationToken).ConfigureAwait(false);
 
 				return (Outcome.Published, null);
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
-				LogEventCancelled(_logger, @event.EventId);
+				LogEventCancelled(_logger, envelope.EventId);
 				throw;
 			}
 			catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
 			{
-				LogEventProcessingFailed(_logger, exception, @event.EventId, @event.GetType().Name);
+				LogEventProcessingFailed(_logger, exception, envelope.EventId, envelope.EventName);
 				return (Outcome.Failed, "Event processing timeout exceeded");
 			}
 			catch (Exception exception)
 			{
-				LogEventProcessingFailed(_logger, exception, @event.EventId, @event.GetType().Name);
+				LogEventProcessingFailed(_logger, exception, envelope.EventId, envelope.EventName);
 				return (Outcome.Failed, exception.ToString());
 			}
 		}
@@ -397,7 +400,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 
 		for (int index = 0; index < outcomes.Length; index++)
 		{
-			IIntegrationEvent @event = claim.Events[index];
+			IntegrationEventEnvelope @event = claim.Events[index];
 			if (outcomes[index] == Outcome.Failed
 				&& matched.Contains(@event.EventId)
 				&& claim.AttemptCounts.TryGetValue(@event.EventId, out int attempts)
@@ -405,7 +408,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			{
 				outcomes[index] = Outcome.Parked;
 				_ = Interlocked.Increment(ref _parkedEvents);
-				LogEventParked(_logger, @event.EventId, @event.GetType().Name, attempts);
+				LogEventParked(_logger, @event.EventId, @event.EventName, attempts);
 			}
 		}
 	}
