@@ -40,7 +40,7 @@ public sealed class TraceContextStorageTests : IDisposable
 	{
 		var listener = new ActivityListener
 		{
-			ShouldListenTo = source => source.Name == Caller.Name,
+			ShouldListenTo = source => source.Name == "Xpandables.Events.Tests.Storage",
 			Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
 		};
 		ActivitySource.AddActivityListener(listener);

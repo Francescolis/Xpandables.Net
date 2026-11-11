@@ -37,7 +37,7 @@ public abstract class TraceContextTests(EventsFixture fixture)
 	{
 		using var listener = new ActivityListener
 		{
-			ShouldListenTo = source => source.Name == Caller.Name,
+			ShouldListenTo = source => source.Name == "Xpandables.Events.IntegrationTests.Trace",
 			Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
 		};
 		ActivitySource.AddActivityListener(listener);

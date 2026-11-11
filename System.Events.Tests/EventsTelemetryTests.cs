@@ -54,7 +54,8 @@ public sealed class EventsTelemetryTests : IDisposable
 		{
 			_listener = new ActivityListener
 			{
-				ShouldListenTo = source => source.Name == EventsSource || source.Name == Caller.Name,
+				// By name: a listener reading Caller.Name would run while another class creates its source, before Caller exists.
+				ShouldListenTo = source => source.Name == EventsSource || source.Name == "Xpandables.Events.Tests.Caller",
 				Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
 				ActivityStopped = Stopped.Enqueue,
 			};
