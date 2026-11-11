@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Data;
 using System.Events.DomainEvents;
 using System.Events.IntegrationTests.Support;
 
@@ -21,13 +22,16 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Events.IntegrationTests;
 
-/// <summary>A soft delete and an append race for the stream's next version: the unique index lets one of them win.</summary>
+/// <summary>A delete at an expected version and an append race for the stream's next version: the unique index lets one
+/// of them win, and a lost delete deletes nothing.</summary>
 public abstract class DeleteTests(EventsFixture fixture)
 {
 	protected EventsFixture Fixture { get; } = fixture;
 
-	[Fact]
-	public async Task SoftDelete_RacedByAnAppend_ThrowsAndDeletesNothing()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task Delete_RacedByAnAppend_ThrowsAndDeletesNothing(bool hardDelete)
 	{
 		var hook = new CommandHook();
 		await using ServiceProvider deleting = Fixture.CreateProvider(
@@ -37,14 +41,16 @@ public abstract class DeleteTests(EventsFixture fixture)
 		Guid id = Guid.CreateVersion7();
 		await EventsFixture.AppendAsync(appending, id, expectedVersion: -1, count: 2);
 
-		// Just before the tombstone takes version 2, another connection appends version 2.
-		hook.Once(context => CommandHook.IsInsertInto(context, "EventDomain"), () => EventsFixture.AppendAsync(appending, id, expectedVersion: 1, count: 1));
+		// Just before the delete's first write (the claim of version 2), another connection appends version 2.
+		hook.Once(
+			context => CommandHook.IsInsertInto(context, "EventDomain") || IsDeleteFrom(context, "EventDomain"),
+			() => EventsFixture.AppendAsync(appending, id, expectedVersion: 1, count: 1));
 
 		await using (AsyncServiceScope scope = deleting.CreateAsyncScope())
 		{
 			EventStreamConcurrencyException conflict = await Assert.ThrowsAsync<EventStreamConcurrencyException>(() =>
 				scope.ServiceProvider.GetRequiredService<IEventStore>()
-					.DeleteStreamAsync(new DeleteStreamRequest { StreamId = id, HardDelete = false, ExpectedVersion = 1 }));
+					.DeleteStreamAsync(new DeleteStreamRequest { StreamId = id, HardDelete = hardDelete, ExpectedVersion = 1 }));
 			Assert.Equal(2L, conflict.ActualVersion);
 		}
 
@@ -53,6 +59,10 @@ public abstract class DeleteTests(EventsFixture fixture)
 		Assert.True(await store.StreamExistsAsync(id));
 		Assert.Equal(2, await store.GetStreamVersionAsync(id));
 	}
+
+	private static bool IsDeleteFrom(DataCommandContext context, string table) =>
+		context.CommandText.TrimStart().StartsWith("DELETE", StringComparison.OrdinalIgnoreCase)
+		&& context.CommandText.Contains(table, StringComparison.Ordinal);
 }
 
 public sealed class SqlServerDeleteTests(SqlServerEventsFixture fixture) : DeleteTests(fixture), IClassFixture<SqlServerEventsFixture>;

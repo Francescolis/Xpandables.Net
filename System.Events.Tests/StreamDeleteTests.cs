@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Data;
 using System.Events.DomainEvents;
 using System.Events.Tests.Support;
 
@@ -104,6 +105,57 @@ public sealed class StreamDeleteTests : IDisposable
 			DeleteAsync(provider, new DeleteStreamRequest { StreamId = id, HardDelete = true }));
 
 		Assert.Equal(2, Rows().Count);
+	}
+
+	[Fact]
+	public async Task HardDelete_OfASoftDeletedStream_AtVersionMinusOne_PurgesIt()
+	{
+		await using ServiceProvider provider = _database.CreateProvider();
+		Guid id = await SqliteEventsDatabase.AppendAsync(provider, Guid.CreateVersion7(), 2, expectedVersion: -1);
+		await DeleteAsync(provider, new DeleteStreamRequest { StreamId = id, HardDelete = false });
+
+		// A soft-deleted stream reports version -1, as GetStreamVersionAsync does.
+		await DeleteAsync(provider, new DeleteStreamRequest { StreamId = id, HardDelete = true, ExpectedVersion = -1 });
+
+		Assert.Empty(Rows());
+	}
+
+	[Fact]
+	public async Task SoftDelete_OfASoftDeletedStream_AtVersionMinusOne_ChangesNothing()
+	{
+		await using ServiceProvider provider = _database.CreateProvider();
+		Guid id = await SqliteEventsDatabase.AppendAsync(provider, Guid.CreateVersion7(), 1, expectedVersion: -1);
+		await DeleteAsync(provider, new DeleteStreamRequest { StreamId = id, HardDelete = false });
+
+		await DeleteAsync(provider, new DeleteStreamRequest { StreamId = id, HardDelete = false, ExpectedVersion = -1 });
+
+		Assert.Equal(2, Rows().Count);
+	}
+
+	[Fact]
+	public async Task Tombstone_MarksItsParameters_WithTheDialectsPrefix()
+	{
+		// Oracle's ':' prefix, on SQLite (which reads ':' parameters too): the raw tombstone statement is not rewritten by
+		// System.Data, so it must be written with the prefix of the definition the database is written with.
+		var commands = new StoreStatementTests.Commands();
+		await using ServiceProvider provider = _database.CreateProvider(
+			configure: services => services.AddSingleton(commands),
+			configureData: data => data.UseSqlDialect(new ColonPrefixedSqliteDialect()).AddInterceptor<StoreStatementTests.Recording>());
+		Guid id = await SqliteEventsDatabase.AppendAsync(provider, Guid.CreateVersion7(), 1, expectedVersion: -1);
+
+		await DeleteAsync(provider, new DeleteStreamRequest { StreamId = id, HardDelete = false, ExpectedVersion = 0 });
+
+		string tombstone = Assert.Single(commands.Texts, text => text.Contains("SELECT", StringComparison.Ordinal)
+			&& text.TrimStart().StartsWith("INSERT", StringComparison.OrdinalIgnoreCase));
+		Assert.Contains(":tombstone_key", tombstone, StringComparison.Ordinal);
+		Assert.Contains(":tombstone_head", tombstone, StringComparison.Ordinal);
+		Assert.DoesNotContain("@", tombstone, StringComparison.Ordinal);
+		Assert.Equal((1L, "DELETED", "$StreamDeleted"), Rows()[^1]);
+	}
+
+	private sealed class ColonPrefixedSqliteDialect : SqliteDialect
+	{
+		public override string ParameterPrefix => ":";
 	}
 
 	private static async Task DeleteAsync(ServiceProvider provider, DeleteStreamRequest request)

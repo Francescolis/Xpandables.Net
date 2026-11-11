@@ -88,7 +88,8 @@ public interface IEventStore
 	/// at the stream's next version (as an append, so a concurrent append makes one of them fail with
 	/// <see cref="EventStreamConcurrencyException"/>), then hides the earlier events and the snapshots; the stream's id stays
 	/// taken: a later append throws <see cref="EventStreamDeletedException"/>. A hard delete removes the events and the
-	/// snapshots, and frees the id. <see cref="DeleteStreamRequest.ExpectedVersion"/> is checked by both.</remarks>
+	/// snapshots, and frees the id. <see cref="DeleteStreamRequest.ExpectedVersion"/> is enforced by both:
+	/// a hard delete at an expected version first claims the next version as a soft delete does.</remarks>
 	/// <param name="request">The request containing the details of the stream to delete. Cannot be null.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the delete operation.</param>
 	/// <returns>A task that represents the asynchronous delete operation.</returns>

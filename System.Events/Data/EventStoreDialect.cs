@@ -166,7 +166,7 @@ internal sealed class SqliteEventStoreDialect : IEventStoreDialect
 /// <param name="Status">The status column.</param>
 /// <param name="Tombstone">The INSERT of a tombstone: a copy of the stream's head row (so that every column of a custom
 /// record is filled) at the next version, under a new key, with the deleted status, an empty payload and the deletion
-/// time.</param>
+/// time; its parameters are marked with the definition's prefix (<see cref="SqlDialectDefinition.ParameterPrefix"/>).</param>
 internal sealed record EventTable(string Table, string Columns, string CommitToken, string Sequence, string Status, string Tombstone)
 {
 	public static EventTable Of(DataRecordMetadata metadata, SqlDialectDefinition sql)
@@ -176,17 +176,20 @@ internal sealed record EventTable(string Table, string Columns, string CommitTok
 
 		string table = sql.QualifyTable(metadata.Schema, metadata.Table);
 
+		// System.Data writes the prefix only into the SQL it generates: this statement is written with it.
+		string p = sql.ParameterPrefix;
+
 		// The columns an insert writes (not the database-generated ones), each from a parameter or the head row's own.
 		DataColumnMetadata[] written = [.. metadata.Columns.Where(column => column.Generation == DataColumnGeneration.None)];
 		string values = string.Join(", ", written.Select(column => column.PropertyName switch
 		{
-			nameof(IDataEvent.KeyId) => "@tombstone_key",
-			nameof(IDataEventDomain.StreamVersion) => "@tombstone_version",
-			nameof(IDataEvent.Status) => "@tombstone_status",
-			nameof(IDataEvent.EventName) => "@tombstone_name",
-			nameof(IDataEventDomain.EventData) => "@tombstone_data",
-			nameof(IDataEvent.CreatedOn) => "@tombstone_created",
-			nameof(IDataEvent.DeletedOn) => "@tombstone_deleted",
+			nameof(IDataEvent.KeyId) => $"{p}tombstone_key",
+			nameof(IDataEventDomain.StreamVersion) => $"{p}tombstone_version",
+			nameof(IDataEvent.Status) => $"{p}tombstone_status",
+			nameof(IDataEvent.EventName) => $"{p}tombstone_name",
+			nameof(IDataEventDomain.EventData) => $"{p}tombstone_data",
+			nameof(IDataEvent.CreatedOn) => $"{p}tombstone_created",
+			nameof(IDataEvent.DeletedOn) => $"{p}tombstone_deleted",
 			nameof(IDataEvent.UpdatedOn) => "NULL",
 			_ => sql.QuoteIdentifier(column.ColumnName),
 		}));
@@ -199,7 +202,7 @@ internal sealed record EventTable(string Table, string Columns, string CommitTok
 			Column(nameof(IDataEvent.Status)),
 			$"INSERT INTO {table} ({string.Join(", ", written.Select(column => sql.QuoteIdentifier(column.ColumnName)))}) " +
 			$"SELECT {values} FROM {table} " +
-			$"WHERE {Column(nameof(IDataEventDomain.StreamId))} = @tombstone_stream AND {Column(nameof(IDataEventDomain.StreamVersion))} = @tombstone_head");
+			$"WHERE {Column(nameof(IDataEventDomain.StreamId))} = {p}tombstone_stream AND {Column(nameof(IDataEventDomain.StreamVersion))} = {p}tombstone_head");
 	}
 }
 

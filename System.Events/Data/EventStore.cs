@@ -269,13 +269,19 @@ public sealed partial class EventStore<
 
 	private async Task HardDeleteAsync(DeleteStreamRequest request, CancellationToken cancellationToken)
 	{
-		if (request.ExpectedVersion is { } expected)
+		if (request.ExpectedVersion is not null)
 		{
-			long current = await GetStreamVersionCoreAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
-			if (current != expected)
+			StreamHead? head = await CheckedHeadAsync(request, cancellationToken).ConfigureAwait(false);
+
+			// Nothing at the expected version: a DELETE now could take the first events of a concurrent append.
+			if (head is null)
 			{
-				throw new EventStreamConcurrencyException(request.StreamId, expected, current);
+				return;
 			}
+
+			// The delete claims the next version first, as the soft delete does: an append that took it since the check
+			// wins, and nothing is deleted. The claim goes with the stream's other rows.
+			await ClaimNextVersionAsync(request, head, UtcNow, cancellationToken).ConfigureAwait(false);
 		}
 
 		await _domainRepository
@@ -290,12 +296,7 @@ public sealed partial class EventStore<
 
 	private async Task SoftDeleteAsync(DeleteStreamRequest request, CancellationToken cancellationToken)
 	{
-		StreamHead? head = await HeadAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
-		long current = head?.Version ?? -1;
-		if (request.ExpectedVersion is { } expected && expected != current)
-		{
-			throw new EventStreamConcurrencyException(request.StreamId, expected, current);
-		}
+		StreamHead? head = await CheckedHeadAsync(request, cancellationToken).ConfigureAwait(false);
 
 		// Nothing to delete, or a tombstone already.
 		if (head is null || head.Status == DeletedStatus)
@@ -303,13 +304,8 @@ public sealed partial class EventStore<
 			return;
 		}
 
-		// The tombstone takes the next version through the unique (StreamId, StreamVersion) index, as an append does.
 		DateTime now = UtcNow;
-		if (await SavepointInsert.TryInsertAsync(_unitOfWork, token => InsertTombstoneAsync(request.StreamId, current, now, token), "2601", cancellationToken)
-			.ConfigureAwait(false) is { } failure)
-		{
-			await ThrowLostRaceAsync(request.StreamId, request.ExpectedVersion ?? current, current, failure, cancellationToken).ConfigureAwait(false);
-		}
+		await ClaimNextVersionAsync(request, head, now, cancellationToken).ConfigureAwait(false);
 
 		await _domainRepository
 			.UpdateAsync(
@@ -327,7 +323,32 @@ public sealed partial class EventStore<
 			.ConfigureAwait(false);
 	}
 
-	// The name of a soft delete's tombstone row (never read: its status is DELETED).
+	// The stream's head row, deleted or not, once ExpectedVersion matches the stream's version as GetStreamVersionAsync
+	// reports it: -1 for a missing or soft-deleted stream.
+	private async Task<StreamHead?> CheckedHeadAsync(DeleteStreamRequest request, CancellationToken cancellationToken)
+	{
+		StreamHead? head = await HeadAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
+		long version = head is null || head.Status == DeletedStatus ? -1 : head.Version;
+		if (request.ExpectedVersion is { } expected && expected != version)
+		{
+			throw new EventStreamConcurrencyException(request.StreamId, expected, version);
+		}
+
+		return head;
+	}
+
+	// A tombstone takes the version after the head row through the unique (StreamId, StreamVersion) index, as an append
+	// does: of the delete and a concurrent append, one fails.
+	private async Task ClaimNextVersionAsync(DeleteStreamRequest request, StreamHead head, DateTime now, CancellationToken cancellationToken)
+	{
+		if (await SavepointInsert.TryInsertAsync(_unitOfWork, token => InsertTombstoneAsync(request.StreamId, head.Version, now, token), "2601", cancellationToken)
+			.ConfigureAwait(false) is { } failure)
+		{
+			await ThrowLostRaceAsync(request.StreamId, request.ExpectedVersion ?? head.Version, head.Version, failure, cancellationToken).ConfigureAwait(false);
+		}
+	}
+
+	// The name of a delete's tombstone row (never read: its status is DELETED).
 	private const string TombstoneName = "$StreamDeleted";
 
 	private async Task InsertTombstoneAsync(Guid streamId, long head, DateTime now, CancellationToken cancellationToken)

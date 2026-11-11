@@ -42,10 +42,11 @@ public readonly record struct DeleteStreamRequest
     public readonly required bool HardDelete { get; init; } = false;
 
     /// <summary>
-    /// Gets the version the stream must be at for the delete to happen; <see langword="null"/> deletes whatever it holds.
+    /// Gets the version the stream must be at for the delete to happen, as <see cref="IEventStore.GetStreamVersionAsync"/>
+    /// reports it (-1 for a missing or soft-deleted stream); <see langword="null"/> deletes whatever it holds.
     /// </summary>
-    /// <remarks>A stale version throws <see cref="EventStreamConcurrencyException"/>. A soft delete takes the next version
-    /// for its tombstone through the unique <c>(StreamId, StreamVersion)</c> index, as an append does: of a soft delete and
-    /// a concurrent append, one fails.</remarks>
+    /// <remarks>A stale version throws <see cref="EventStreamConcurrencyException"/>. A soft delete, and a hard delete at an
+    /// expected version, take the next version for a tombstone through the unique <c>(StreamId, StreamVersion)</c> index,
+    /// as an append does: of such a delete and a concurrent append, one fails.</remarks>
     public readonly long? ExpectedVersion { get; init; }
 }

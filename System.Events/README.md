@@ -331,7 +331,8 @@ await using IAsyncDisposable subscription = store.SubscribeToStream(new Subscrib
 // Delete, in one transaction (the store's own when none is active). A soft delete appends a tombstone at the next
 // version (a concurrent append makes one of them fail) and hides the stream: its id stays taken (appending throws
 // EventStreamDeletedException). A hard delete removes its events and its snapshots, and frees the id.
-// ExpectedVersion (optional) is checked by both.
+// ExpectedVersion (optional, -1 for a soft-deleted stream) is enforced by both: at an expected version, a hard delete
+// claims the next version first, as a soft delete does.
 await store.DeleteStreamAsync(new DeleteStreamRequest { StreamId = streamId, HardDelete = false, ExpectedVersion = version }, ct);
 
 // Truncate: removes the events before a version, for good (typically once a snapshot covers them)
