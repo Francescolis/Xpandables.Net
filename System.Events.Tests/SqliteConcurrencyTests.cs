@@ -63,7 +63,7 @@ public sealed class SqliteConcurrencyTests : IDisposable
 		await using ServiceProvider holding = _database.CreateProvider();
 		Guid id = Guid.CreateVersion7();
 		await using AsyncServiceScope holder = holding.CreateAsyncScope();
-		IDataTransaction transaction = await holder.ServiceProvider
+		await using IDataTransaction transaction = await holder.ServiceProvider
 			.GetRequiredKeyedService<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork)
 			.BeginTransactionAsync();
 		await holder.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(
@@ -75,7 +75,6 @@ public sealed class SqliteConcurrencyTests : IDisposable
 		Assert.Null(conflict.ActualVersion);
 		Assert.IsType<SqliteException>(conflict.InnerException);
 		await transaction.CommitAsync();
-		await transaction.DisposeAsync();
 		Assert.Equal(new long[] { 0L }, await VersionsAsync(holding, id));
 	}
 
@@ -98,6 +97,48 @@ public sealed class SqliteConcurrencyTests : IDisposable
 		await SqliteEventsDatabase.AppendAsync(provider, next);
 
 		Assert.True((await SqliteEventsDatabase.ReadStreamAsync(provider, next)).Single().GlobalPosition > removed);
+	}
+
+	[Fact]
+	public async Task ConcurrentAppends_OnTwoConnections_NumberEveryRowOnce()
+	{
+		await using ServiceProvider first = _database.CreateProvider();
+		await using ServiceProvider second = _database.CreateProvider();
+		Guid[] ids = [.. Enumerable.Range(0, 8).Select(_ => Guid.CreateVersion7())];
+
+		await Task.WhenAll(ids.Select((id, index) =>
+			Task.Run(() => SqliteEventsDatabase.AppendAsync(index % 2 == 0 ? first : second, id, count: 3))));
+
+		long[] positions = [.. (await Task.WhenAll(ids.Select(id => SqliteEventsDatabase.ReadStreamAsync(first, id))))
+			.SelectMany(read => read).Select(envelope => envelope.GlobalPosition)];
+		Assert.Equal(ids.Length * 3, positions.Length);
+		Assert.Equal(positions.Length, positions.Distinct().Count());
+	}
+
+	[Fact]
+	public void IsDuplicateKey_IsTrueOnlyForASqliteUniqueViolation()
+	{
+		using SqliteConnection connection = _database.OpenEventDatabase();
+		Exception unique = Record.Exception(() => Execute(connection, "CREATE TABLE t (a INTEGER UNIQUE); INSERT INTO t VALUES (1); INSERT INTO t VALUES (1)"));
+		Exception notNull = Record.Exception(() => Execute(connection, "CREATE TABLE u (a INTEGER NOT NULL); INSERT INTO u VALUES (NULL)"));
+
+		Assert.True(Classify("IsDuplicateKey", unique));
+		Assert.True(Classify("IsReportedBy", unique));
+		Assert.False(Classify("IsDuplicateKey", notNull));
+		Assert.False(Classify("IsReportedBy", notNull));
+	}
+
+	// LostRace is internal and the assembly exposes nothing to the tests: they reach it by reflection.
+	private static bool Classify(string method, Exception failure) =>
+		(bool)typeof(IEventStore).Assembly.GetType("System.Events.Data.LostRace", throwOnError: true)!
+			.GetMethod(method, [typeof(System.Data.Common.DbException), typeof(string)])!
+			.Invoke(null, [failure, "2601"])!;
+
+	private static void Execute(SqliteConnection connection, string sql)
+	{
+		using SqliteCommand command = connection.CreateCommand();
+		command.CommandText = sql;
+		command.ExecuteNonQuery();
 	}
 
 	private static SqliteDeposited Deposit(Guid id) => new() { StreamId = id, Amount = 1m };

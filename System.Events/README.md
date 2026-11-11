@@ -310,7 +310,9 @@ stream id and the next version. An empty batch appends nothing and checks nothin
 `ExpectedVersion`, `ActualVersion`; it derives from `InvalidOperationException`) — also when two writers race and the
 database's unique `(StreamId, StreamVersion)` index refuses the loser, under any isolation level. Under a snapshot (SQL
 Server SNAPSHOT, PostgreSQL REPEATABLE READ or SERIALIZABLE), or when the database rolled the transaction back, the
-winner cannot be read, so `ActualVersion` is `null`. On SQLite, an append refused because another connection holds the write lock (`SQLITE_BUSY`, `SQLITE_LOCKED`, after the connection's busy timeout) throws it too, with `ActualVersion` `null`. Reload and retry:
+winner cannot be read, so `ActualVersion` is `null`.
+On SQLite, an append refused because another connection holds the write lock (`SQLITE_BUSY`, `SQLITE_LOCKED`, after the
+connection's busy timeout) throws it too, with `ActualVersion` `null`. Reload and retry:
 
 ```csharp
 try
@@ -850,7 +852,9 @@ The scripts create only missing objects.
 The scripts create the unique `(StreamId, StreamVersion)` index the concurrency check relies on, the inbox's
 `(KeyId, Consumer)` key, the claim and retry indexes of the outbox and inbox, and index the snapshot table on
 `(OwnerId, Sequence DESC)` (loading an aggregate seeks its newest snapshot). On SQL Server the GUID primary keys are
-non-clustered and every table is clustered on its `Sequence` identity, so inserts append instead of splitting pages. On SQLite every table's `Sequence` is its `INTEGER PRIMARY KEY AUTOINCREMENT` rowid — never given twice, even after the last rows are deleted — and the GUID key is a `UNIQUE` column.
+non-clustered and every table is clustered on its `Sequence` identity, so inserts append instead of splitting pages.
+On SQLite every table's `Sequence` is its `INTEGER PRIMARY KEY AUTOINCREMENT` rowid — never given twice, even after the
+last rows are deleted — and the GUID key is a `UNIQUE` column.
 
 On SQLite, which has no schemas, the dialect writes bare table names (`"EventDomain"`), so the SQLite script ignores
 `schema` and its tables live in the main database. `new SqliteDialect { SchemaAsAttachedDatabase = true }` (with `DataBuilder.UseSqlDialect`) writes
