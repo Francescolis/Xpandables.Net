@@ -270,6 +270,43 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 		Assert.Equal(3000, await entries.CountAsync(DataQuery.For<Entry>().Build()));
 	}
 
+	[Fact] // E2
+	public async Task DateOnly_TimeOnly_RoundTrip_AndFilter()
+	{
+		Func<string, string> q = Db.Q;
+		(string date, string time) = Db.Dialect switch
+		{
+			SqlDialect.SqlServer => ("date", "time(7)"),
+			SqlDialect.PostgreSql => ("date", "time"),
+			SqlDialect.MySql => ("date", "time(6)"),
+			_ => ("DATE", "INTERVAL DAY(0) TO SECOND(7)"),
+		};
+		await Db.RecreateAsync("Slots", $"CREATE TABLE {q("Slots")} ({q("Id")} {Db.Ddl.Int} PRIMARY KEY, {q("Day")} {date} NOT NULL, {q("At")} {time} NOT NULL, {q("Until")} {date} NULL)");
+		DataRepository<Slot> slots = Db.Repository<Slot>();
+		var day = new DateOnly(2026, 11, 10);
+		var at = new TimeOnly(13, 45, 30, 125);
+		await slots.InsertAsync(new Slot { Id = 1, Day = day, At = at });
+		await slots.InsertAsync(new Slot { Id = 2, Day = day.AddDays(1), At = at.AddHours(1), Until = day });
+
+		Slot read = await slots.QuerySingleAsync(DataQuery.For<Slot>().Where(slot => slot.Day == day && slot.At == at).Build());
+
+		Assert.Equal((1, day, at, (DateOnly?)null), (read.Id, read.Day, read.At, read.Until));
+		Assert.Equal(2, (await slots.QuerySingleAsync(DataQuery.For<Slot>().Where(slot => slot.Until == day).Build())).Id);
+		Assert.Equal(1L, await slots.CountAsync(DataQuery.For<Slot>().Where(slot => slot.At < at.AddMinutes(1)).Build()));
+	}
+
+	[Fact] // E1: past SQL Server's 2 100 parameters (OPENJSON there, OR-ed lists on Oracle, an array on PostgreSQL)
+	public async Task LargeContainsList_IsAnswered()
+	{
+		DataRepository<Entry> entries = await EntriesAsync();
+		await entries.InsertAsync(Enumerable.Range(0, 3000).Select(i => new Entry { Name = $"e{i}", Qty = i }));
+		int[] ids = [.. Enumerable.Range(1, 2500)];
+		string[] names = [.. Enumerable.Range(0, 2200).Select(i => $"e{i}")];
+
+		Assert.Equal(2500, await entries.CountAsync(DataQuery.For<Entry>().Where(entry => ids.Contains(entry.Id)).Build()));
+		Assert.Equal(2200, await entries.CountAsync(DataQuery.For<Entry>().Where(entry => names.Contains(entry.Name)).Build()));
+	}
+
 	[Fact]
 	public async Task StringConcat_TreatsNullAsEmpty() =>
 		Assert.Equal(new[] { 1 }, await IdsAsync(await MeasuresAsync(), m => string.Concat(m.Name, m.Nick) == "abc"));
@@ -576,4 +613,17 @@ public sealed class Entry
 	public int Qty { get; set; }
 
 	public string? Note { get; set; }
+}
+
+[Table("Slots")]
+[DataRecord]
+public sealed class Slot
+{
+	public int Id { get; set; }
+
+	public DateOnly Day { get; set; }
+
+	public TimeOnly At { get; set; }
+
+	public DateOnly? Until { get; set; }
 }
