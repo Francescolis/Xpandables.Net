@@ -529,7 +529,7 @@ All diagnostics are in the `Usage` category and enabled by default.
 | `XSR001` | Warning | Service type cannot be registered | `ServiceRegistrationGenerator` |
 | `XSR002` | Warning | Endpoint route cannot be registered | `ServiceRegistrationGenerator` |
 | `XCT001` | Error | Duplicate cache type name | `ServiceRegistrationGenerator` |
-| `XCT002` | Error | Cache type name is empty | `ServiceRegistrationGenerator` |
+| `XCT002` | Error | Cache type name, event name or alias is empty | `ServiceRegistrationGenerator` |
 | `XCT003` | Error | Duplicate event name or alias | `ServiceRegistrationGenerator` |
 | `XCT004` | Error | Event version is not positive | `ServiceRegistrationGenerator` |
 | `XOJ001` | Warning | `Optional<T>` converter cannot be generated | `OptionalJsonConverterGenerator` |
