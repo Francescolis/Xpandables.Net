@@ -23,6 +23,7 @@ XHG002 | Usage | Warning | Open-generic behavior matches no request
 XHG003 | Usage | Info | Request has no handler in this assembly
 XHG004 | Usage | Error | Request marker that no behavior serves
 XHG005 | Usage | Error | Request marker whose behavior is not referenced
+XHG006 | Usage | Error | Request has two handlers
 XSR002 | Usage | Warning | Endpoint route cannot be registered
 XVA001 | Usage | Warning | Validator or validated type not accessible from generated code
 XVA002 | Usage | Warning | Generic validator or validated type

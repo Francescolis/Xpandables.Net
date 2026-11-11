@@ -465,6 +465,10 @@ The response, stream and paged handler registrations also register the resolver 
 | Handlers, exception handlers | scoped, or the `lifetime` passed (`AddXRequestHandler<TRequest, THandler>(ServiceLifetime.Singleton)`) | ignored: the first registration for a request wins, so register yours before the generated `AddX{Assembly}Handlers` to choose its lifetime |
 | Pre-behaviors, behaviors, post-behaviors (built-in or yours) | scoped | a behavior type is added once per request, however often it is registered — also after `XTryDecorate` wrapped it |
 
+Within one assembly a request has one handler: a second one is error `XHG006`. Across assemblies the generator sees one
+assembly at a time: the handler of the first `AddX{Assembly}Handlers` called is registered and the others are ignored
+(`TryAdd`), so call the registrations in the order that picks the handler you want.
+
 A second call of the generated `AddX{Assembly}Handlers` therefore registers nothing more. Registration is always
 explicit and closed: the library does not scan assemblies or register open generic types, which need run-time
 reflection that trimming and Native AOT do not support; the generated method writes those closed calls for you. The
@@ -589,6 +593,7 @@ What it collects:
 | `XHG003` | Info | A request has behaviors but no handler in the assembly; the behaviors are registered, the handler must be registered by its own assembly. |
 | `XHG004` | Error | A request implements a marker that no built-in behavior applies to its shape (`IRequiresDataUnitOfWork` on a stream or paged request, or either marker on a value type): the build fails. |
 | `XHG005` | Error | An application handles a request carrying `IRequiresValidation` or `IRequiresDataUnitOfWork` without referencing Xpandables.AspNetCore.Net, where their behaviors live: reference it. |
+| `XHG006` | Error | Two handlers of one request in the assembly; the second is not registered. |
 | `XGN001` | Warning | The generated class has the same name as one generated in a referenced assembly whose name maps to the same identifier (`My.App` and `MyApp`): rename one of the assemblies. |
 
 ---

@@ -59,6 +59,14 @@ public sealed partial class HandlerSourceGenerator
 		DiagnosticSeverity.Error,
 		isEnabledByDefault: true);
 
+	private static readonly DiagnosticDescriptor DuplicateHandler = new(
+		"XHG006",
+		"Request has two handlers",
+		"'{0}' is a second handler of '{1}', already handled by '{2}' in this assembly: a request has one handler",
+		"Usage",
+		DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
+
 	private static readonly DiagnosticDescriptor NoLocalHandler = new(
 		"XHG003",
 		"Request has no handler in this assembly",
@@ -215,11 +223,30 @@ public sealed partial class HandlerSourceGenerator
 				source.Line();
 				source.Line($"// {request.Request.Name}{(request.Response is { } response ? " -> " + response.Name : string.Empty)} ({request.Shape})");
 
+				ServiceModel? firstHandler = null;
+
 				foreach (ServiceModel service in ordered)
 				{
 					if (service.Kind == ServiceKind.PreBehavior && !preBehaviorsWritten.Add(request.Request.Name + "|" + service.Implementation))
 					{
 						continue;
+					}
+
+					if (service.Kind == ServiceKind.Handler)
+					{
+						if (firstHandler is not null)
+						{
+							// Ordered by file and position: the later declaration is the second handler.
+							context.ReportDiagnostic(Diagnostic.Create(
+								DuplicateHandler,
+								service.Location?.ToLocation() ?? Location.None,
+								service.Implementation.Replace("global::", string.Empty),
+								request.Request.Name.Replace("global::", string.Empty),
+								firstHandler.Implementation.Replace("global::", string.Empty)));
+							continue;
+						}
+
+						firstHandler = service;
 					}
 
 					source.Line(Call(MethodOf(service.Kind, request.Shape), request, service.Implementation));

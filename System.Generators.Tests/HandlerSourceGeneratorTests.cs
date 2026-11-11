@@ -673,6 +673,35 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains("IRequiresValidation", missing.GetMessage(), StringComparison.Ordinal);
 	}
 
+	[Fact] // A4: two handlers of one request in one compilation
+	public void SecondHandlerOfARequest_ReportsXHG006_AndIsNotRegistered()
+	{
+		const string source = Usings + """
+			namespace Twice;
+
+			public sealed record Ping : IRequest<string>;
+
+			public sealed class FirstPingHandler : IRequestHandler<Ping, string>
+			{
+				public ValueTask<string> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new("first");
+			}
+
+			public sealed class SecondPingHandler : IRequestHandler<Ping, string>
+			{
+				public ValueTask<string> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new("second");
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Twice");
+
+		Diagnostic duplicate = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG006");
+		Assert.Equal(DiagnosticSeverity.Error, duplicate.Severity);
+		Assert.Contains("Twice.SecondPingHandler", duplicate.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("Twice.FirstPingHandler", duplicate.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("global::Twice.FirstPingHandler>(services)", run.Output);
+		Assert.DoesNotContain("SecondPingHandler", run.Output);
+	}
+
 	[Fact] // handlers in a library without ASP.NET Core get their behaviors from the application that references AspNetCore.Net
 	public void Host_ClosesTheBehaviors_OfAReferencedLibrary()
 	{
