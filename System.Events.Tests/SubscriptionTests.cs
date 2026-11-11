@@ -182,6 +182,38 @@ public sealed class SubscriptionTests : IDisposable
 	}
 
 	[Fact]
+	public async Task Subscription_DisposedFromItsCallback_Returns_AndDeliversNoFurtherEvent()
+	{
+		Guid id = Guid.CreateVersion7();
+		await AppendAsync(id, 1m);
+		await AppendAsync(id, 2m);
+		await AppendAsync(id, 3m);
+		var subscribed = new TaskCompletionSource<IAsyncDisposable>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var received = new ConcurrentQueue<IDomainEvent>();
+		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
+		IAsyncDisposable subscription = scope.ServiceProvider.GetRequiredService<IEventStore>().SubscribeToStream(new SubscribeToStreamRequest
+		{
+			StreamId = id,
+			FromVersion = 0,
+			PollingInterval = Poll,
+			OnEvent = async @event =>
+			{
+				received.Enqueue(@event);
+				await (await subscribed.Task).DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+				disposed.TrySetResult();
+			},
+		});
+		subscribed.SetResult(subscription);
+
+		await disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+		await Task.Delay(200);
+		await subscription.DisposeAsync();
+
+		Assert.Single(received);
+	}
+
+	[Fact]
 	public async Task Subscription_DisposedTwice_DoesNotThrow()
 	{
 		await using AsyncServiceScope scope = _provider.CreateAsyncScope();

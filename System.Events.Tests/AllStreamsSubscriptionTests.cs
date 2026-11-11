@@ -346,6 +346,58 @@ public sealed class AllStreamsSubscriptionTests : IDisposable
 		await subscription.DisposeAsync();
 	}
 
+	[Fact] // the callback ignores its token: the batch stops after it, unsaved, and the next holder delivers it again
+	public async Task Dispose_FromTheCallback_OnTheFirstEventOfABatch_DeliversNoFurtherEvent()
+	{
+		await AppendAsync(Guid.CreateVersion7(), 1m, 2m, 3m, 4m, 5m);
+		var subscribed = new TaskCompletionSource<IAsyncDisposable>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var received = new ConcurrentQueue<EventEnvelope>();
+		IAsyncDisposable subscription = Subscribe(_provider, "stopped", async (envelope, _) =>
+		{
+			received.Enqueue(envelope);
+			await (await subscribed.Task).DisposeAsync();
+		});
+		subscribed.SetResult(subscription);
+
+		await WaitUntilAsync(async () => !received.IsEmpty && await InfoAsync("stopped") is { Owner: null });
+		await Task.Delay(200);
+		await subscription.DisposeAsync();
+
+		Assert.Single(received);
+		var again = new ConcurrentQueue<EventEnvelope>();
+		await using (Subscribe(_provider, "stopped", (envelope, _) => { again.Enqueue(envelope); return ValueTask.CompletedTask; }))
+		{
+			await WaitUntilAsync(() => again.Count == 5);
+		}
+
+		Assert.Equal(received.Single().Position, again.First().Position);
+	}
+
+	[Fact] // the callback ignores its token: disposal waits for it, not for the rest of the batch
+	public async Task Dispose_DuringABatch_ReturnsAfterTheCurrentDelivery()
+	{
+		await AppendAsync(Guid.CreateVersion7(), 1m, 2m, 3m, 4m, 5m);
+		var delivering = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var received = new ConcurrentQueue<EventEnvelope>();
+		IAsyncDisposable subscription = Subscribe(_provider, "outside", async (envelope, _) =>
+		{
+			received.Enqueue(envelope);
+			delivering.TrySetResult();
+			await release.Task;
+		});
+
+		await delivering.Task.WaitAsync(TimeSpan.FromSeconds(10));
+		Task disposing = subscription.DisposeAsync().AsTask();
+		await Task.Delay(100);
+		Assert.False(disposing.IsCompleted);
+		release.SetResult();
+		await disposing.WaitAsync(TimeSpan.FromSeconds(10));
+
+		Assert.Single(received);
+		Assert.Null((await InfoAsync("outside"))!.Owner);
+	}
+
 	[Fact]
 	public async Task EndedByItsToken_ReleasesTheLease()
 	{

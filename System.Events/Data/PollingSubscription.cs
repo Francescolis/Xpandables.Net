@@ -33,6 +33,9 @@ internal sealed partial class PollingSubscription<TEntity> : IAsyncDisposable
 {
 	private static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(30);
 
+	// The subscription whose callback runs on this flow: its own disposal must not wait for that callback.
+	private static readonly AsyncLocal<object?> Delivering = new();
+
 	private readonly Func<long, CancellationToken, Task<List<TEntity>>> _fetch;
 	private readonly Func<TEntity, long> _position;
 	private readonly Func<IDomainEvent, ValueTask> _onEvent;
@@ -77,6 +80,8 @@ internal sealed partial class PollingSubscription<TEntity> : IAsyncDisposable
 		// Leaves the constructor before the first poll.
 		await Task.Yield();
 
+		// Flows into the callbacks below.
+		Delivering.Value = this;
 		CancellationToken token = _cts.Token;
 		int failures = 0;
 
@@ -88,6 +93,12 @@ internal sealed partial class PollingSubscription<TEntity> : IAsyncDisposable
 				List<TEntity> batch = await _fetch(last, token).ConfigureAwait(false);
 				foreach (TEntity entity in batch)
 				{
+					// Disposed or ended, from a callback or not: the rest of the batch is not delivered.
+					if (token.IsCancellationRequested)
+					{
+						return;
+					}
+
 					await _onEvent(_converter.ConvertDataToEvent(entity)).ConfigureAwait(false);
 					last = _position(entity);
 				}
@@ -121,6 +132,8 @@ internal sealed partial class PollingSubscription<TEntity> : IAsyncDisposable
 	}
 
 	/// <inheritdoc />
+	/// <remarks>Called from the subscription's own callback, it returns at once: the loop ends after that callback.
+	/// Called from elsewhere, it waits for the delivery in flight, not for the rest of its batch.</remarks>
 	public async ValueTask DisposeAsync()
 	{
 		if (Interlocked.Exchange(ref _disposed, 1) != 0)
@@ -129,6 +142,16 @@ internal sealed partial class PollingSubscription<TEntity> : IAsyncDisposable
 		}
 
 		await _cts.CancelAsync().ConfigureAwait(false);
+		if (ReferenceEquals(Delivering.Value, this))
+		{
+			_ = _loop.ContinueWith(
+				static (_, cts) => ((CancellationTokenSource)cts!).Dispose(),
+				_cts,
+				CancellationToken.None,
+				TaskContinuationOptions.ExecuteSynchronously,
+				TaskScheduler.Default);
+			return;
+		}
 
 		// The loop never faults: it returns on cancellation and catches everything else.
 		await _loop.ConfigureAwait(false);

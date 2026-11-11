@@ -167,6 +167,13 @@ internal sealed partial class AllStreamsSubscription<TDataEventDomain, TDataEven
 
 		foreach (GlobalRow<TDataEventDomain> row in batch)
 		{
+			// Disposed or ended (from a callback or not): the batch stops unsaved, so the next holder delivers again what
+			// followed the last saved checkpoint (at least once).
+			if (token.IsCancellationRequested)
+			{
+				return _pollingInterval;
+			}
+
 			try
 			{
 				IDomainEvent @event = store.DomainConverter.ConvertDataToEvent(row.Entity);
@@ -246,7 +253,9 @@ internal sealed partial class AllStreamsSubscription<TDataEventDomain, TDataEven
 
 	/// <inheritdoc />
 	/// <remarks>Called from the subscription's own callback, it returns at once: the loop waits for that callback, and
-	/// ends (releasing the lease) after it.</remarks>
+	/// ends (releasing the lease) after it. Called from elsewhere, it waits for the delivery in flight, not for the rest
+	/// of its batch. Either way the batch is not saved: the next holder delivers it again from the last saved
+	/// checkpoint.</remarks>
 	public async ValueTask DisposeAsync()
 	{
 		if (Interlocked.Exchange(ref _disposed, 1) != 0)
