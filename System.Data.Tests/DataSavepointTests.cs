@@ -231,6 +231,7 @@ public sealed class DataSavepointTests
 		}
 
 		public void OnCommitted(Action callback) => inner.OnCommitted(callback);
+		public void OnCommitted(Func<CancellationToken, ValueTask> callback) => inner.OnCommitted(callback);
 
 		public void Dispose() => inner.Dispose();
 

@@ -57,6 +57,12 @@ public class DataRepository<TData>(
 {
 	private static readonly string _entityTypeName = typeof(TData).Name;
 
+	private static readonly string? _collectionName = DataTelemetry.CollectionOf(typeof(TData));
+
+	/// <summary>The context of a command the repository builds: its entity, and the table observers report.</summary>
+	private static DataCommandContext Context(string commandText, IReadOnlyList<SqlParameter> parameters, DataCommandOperationType operationType) =>
+		new(commandText, parameters, operationType, _entityTypeName, CollectionName: _collectionName);
+
 	/// <summary>
 	/// Gets the current data connection scope used for database operations.
 	/// </summary>
@@ -126,7 +132,7 @@ public class DataRepository<TData>(
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(query);
 
-		return ReadRowsAsync(() => PrepareRead(query, BuildSelect(query)), CommandBehavior.Default, null, cancellationToken);
+		return ReadRowsAsync(() => PrepareRead(query, BuildSelect(query)), CommandBehavior.Default, null, isRead: true, cancellationToken);
 	}
 
 	/// <inheritdoc/>
@@ -177,9 +183,20 @@ public class DataRepository<TData>(
 	// The queries in one DbBatch: one round trip, a result set each, every query observed as if it ran alone.
 	private async Task ReadBatchAsync(DataConnectionScope scope, QueryRead[] reads, CancellationToken cancellationToken)
 	{
-		await scope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
-		await scope.SendPendingAsync(cancellationToken).ConfigureAwait(false);
+		scope.EnterOperation();
+		try
+		{
+			await ReadBatchInOperationAsync(scope, reads, cancellationToken).ConfigureAwait(false);
+		}
+		finally
+		{
+			await scope.ExitOperationAsync().ConfigureAwait(false);
+		}
+	}
 
+	private async Task ReadBatchInOperationAsync(DataConnectionScope scope, QueryRead[] reads, CancellationToken cancellationToken)
+	{
+		// The connection opens inside the first query's observation (StartObservingAsync).
 		DbBatch batch = scope.NewBatch();
 		await using (batch.ConfigureAwait(false))
 		{
@@ -191,15 +208,11 @@ public class DataRepository<TData>(
 				batch.BatchCommands.Add(command);
 			}
 
-			var observations = new CommandObservation[reads.Length];
-			for (int index = 0; index < reads.Length; index++)
-			{
-				observations[index] = await StartObservingAsync(reads[index].Context, cancellationToken).ConfigureAwait(false);
-			}
-
+			// An observation that fails to start ends itself; the ones started before it end in the catch.
+			var observations = new CommandObservation?[reads.Length];
 			try
 			{
-				DbDataReader reader = await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+				DbDataReader reader = await ExecuteBatchObservedAsync(scope, batch, reads, observations, cancellationToken).ConfigureAwait(false);
 				await using (reader.ConfigureAwait(false))
 				{
 					for (int index = 0; index < reads.Length; index++)
@@ -210,18 +223,65 @@ public class DataRepository<TData>(
 						}
 
 						await reads[index].ReadAsync(reader, cancellationToken).ConfigureAwait(false);
-						await observations[index].SucceedAsync(rowsAffected: null, cancellationToken).ConfigureAwait(false);
+						await observations[index]!.SucceedAsync(rowsAffected: null, cancellationToken).ConfigureAwait(false);
 					}
 				}
 			}
 			catch (Exception exception)
 			{
-				foreach (CommandObservation observation in observations)
+				foreach (CommandObservation? observation in observations)
 				{
-					await observation.FailAsync(exception).ConfigureAwait(false);
+					if (observation is not null)
+					{
+						await observation.FailAsync(exception).ConfigureAwait(false);
+					}
 				}
 
 				throw;
+			}
+		}
+	}
+
+	/// <summary>
+	/// Starts the observation of every query, then sends the batch and returns its reader. No row is read yet: outside a
+	/// transaction a transient failure sends the batch again, as a read, each attempt observed on its own. On a failure that
+	/// is not retried, the observations started stay in <paramref name="observations"/> for the caller to end.
+	/// </summary>
+	private async Task<DbDataReader> ExecuteBatchObservedAsync(
+		DataConnectionScope scope,
+		DbBatch batch,
+		QueryRead[] reads,
+		CommandObservation?[] observations,
+		CancellationToken cancellationToken)
+	{
+		DataConnectionScope? retrying = scope.RetriesCommands && !HasOneShotValue(reads) ? scope : null;
+		for (int attempt = 1; ; attempt++)
+		{
+			try
+			{
+				for (int index = 0; index < reads.Length; index++)
+				{
+					observations[index] = await StartObservingAsync(reads[index].Context, cancellationToken).ConfigureAwait(false);
+				}
+
+				await scope.SendPendingAsync(cancellationToken).ConfigureAwait(false);
+				return await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+			}
+			catch (Exception exception) when (retrying is not null)
+			{
+				for (int index = 0; index < observations.Length; index++)
+				{
+					if (observations[index] is { } observation)
+					{
+						await observation.FailAsync(exception).ConfigureAwait(false);
+						observations[index] = null;
+					}
+				}
+
+				if (!await retrying.WaitBeforeRetryAsync(exception, attempt, isRead: true, cancellationToken).ConfigureAwait(false))
+				{
+					throw;
+				}
 			}
 		}
 	}
@@ -243,18 +303,21 @@ public class DataRepository<TData>(
 	private sealed class QueryRead<TQueryData, TResult> : QueryRead
 		where TQueryData : class
 	{
+		private static readonly string? _queryCollectionName = DataTelemetry.CollectionOf(typeof(TQueryData));
+
 		private readonly DataRepository<TData> _owner;
 		private readonly IDataQuery<TQueryData, TResult> _query;
 		private readonly List<TResult> _rows = [];
 
 		public QueryRead(DataRepository<TData> owner, IDataQuery<TQueryData, TResult> query)
 		{
+			owner.ThrowIfLockedOutsideATransaction(query.IsForUpdateSkipLocked);
 			_owner = owner;
 			_query = query;
 			Sql = query is IBoundDataQuery<TQueryData, TResult> bound
 				? bound.BuildSelect(owner._sqlBuilder)
 				: owner._sqlBuilder.BuildSelect(query);
-			Context = new DataCommandContext(Sql.Sql, Sql.Parameters, DataCommandOperationType.Reader, typeof(TQueryData).Name);
+			Context = new DataCommandContext(Sql.Sql, Sql.Parameters, DataCommandOperationType.Reader, typeof(TQueryData).Name, CollectionName: _queryCollectionName);
 		}
 
 		public override SqlQueryResult Sql { get; }
@@ -267,6 +330,7 @@ public class DataRepository<TData>(
 				() => (_owner.ConnectionScope.CreateCommand(Sql), Context, Map),
 				CommandBehavior.Default,
 				null,
+				isRead: true,
 				cancellationToken).ConfigureAwait(false))
 			{
 				_rows.Add(row);
@@ -298,10 +362,24 @@ public class DataRepository<TData>(
 	/// <summary>The command of a statement built for <paramref name="query"/>, and the row mapper of its reader.</summary>
 	private (DbCommand Command, DataCommandContext Context, Func<DbDataReader, Func<DbDataReader, TResult>> Mapper) PrepareRead<TResult>(
 		IDataQuery<TData, TResult> query,
-		SqlQueryResult queryResult) =>
-		(ConnectionScope.CreateCommand(queryResult),
-			new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Reader, _entityTypeName),
+		SqlQueryResult queryResult)
+	{
+		ThrowIfLockedOutsideATransaction(query.IsForUpdateSkipLocked);
+		return (ConnectionScope.CreateCommand(queryResult),
+			Context(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Reader),
 			reader => _sqlMapper.CreateRowMapper(query, reader, queryResult.ProjectionLayout));
+	}
+
+	/// <summary>A row-locking read holds its locks until the transaction ends: outside one they would be released at once.</summary>
+	private void ThrowIfLockedOutsideATransaction(bool forUpdateSkipLocked)
+	{
+		// An ambient transaction counts before the connection enlists: the query's command opens it, which enlists it.
+		if (forUpdateSkipLocked && !ConnectionScope.HasActiveTransaction && Transactions.Transaction.Current is null)
+		{
+			throw new InvalidOperationException(
+				"ForUpdateSkipLocked locks the rows it reads until the transaction ends: run the query inside a transaction (BeginTransactionAsync).");
+		}
+	}
 
 	/// <summary>
 	/// The one read loop, and the only iterator a query goes through. When the enumeration starts it checks the repository
@@ -312,73 +390,82 @@ public class DataRepository<TData>(
 		Func<(DbCommand Command, DataCommandContext Context, Func<DbDataReader, Func<DbDataReader, T>> Mapper)> prepare,
 		CommandBehavior behavior,
 		DataCommand? raw,
+		bool isRead,
 		[EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		ThrowIfDisposed();
-		(DbCommand command, DataCommandContext context, Func<DbDataReader, Func<DbDataReader, T>> mapper) = prepare();
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			if (raw is not null)
+			(DbCommand command, DataCommandContext context, Func<DbDataReader, Func<DbDataReader, T>> mapper) = prepare();
+			await using (command.ConfigureAwait(false))
 			{
-				await SendPendingBeforeProcedureAsync(raw, cancellationToken).ConfigureAwait(false);
-			}
-
-			(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(command, context, behavior, cancellationToken)
-				.ConfigureAwait(false);
-			try
-			{
-				Func<DbDataReader, T>? map = null;
-				while (true)
-				{
-					T item;
-					try
-					{
-						if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-						{
-							break;
-						}
-
-						map ??= mapper(reader);
-						item = map(reader);
-					}
-					catch (Exception exception)
-					{
-						await observation.FailAsync(exception).ConfigureAwait(false);
-						throw;
-					}
-
-					yield return item;
-				}
-
-				// Hand-written SQL may return more than the one result set this read gives back: a further one would be lost.
 				if (raw is not null)
 				{
-					InvalidOperationException? lost = null;
-					try
+					await SendPendingBeforeProcedureAsync(raw, cancellationToken).ConfigureAwait(false);
+				}
+
+				(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(command, context, behavior, isRead, cancellationToken)
+					.ConfigureAwait(false);
+				try
+				{
+					Func<DbDataReader, T>? map = null;
+					while (true)
 					{
-						if (await HasFurtherResultSetAsync(reader, cancellationToken).ConfigureAwait(false))
+						T item;
+						try
 						{
-							lost = new InvalidOperationException(
-								"The command returned more than one result set: read them with QueryMultipleAsync(DataCommand), or the rows of the others are lost.");
+							if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+							{
+								break;
+							}
+
+							map ??= mapper(reader);
+							item = map(reader);
 						}
-					}
-					catch (Exception exception)
-					{
-						await observation.FailAsync(exception).ConfigureAwait(false);
-						throw;
+						catch (Exception exception)
+						{
+							await observation.FailAsync(exception).ConfigureAwait(false);
+							throw;
+						}
+
+						yield return item;
 					}
 
-					if (lost is not null)
+					// Hand-written SQL may return more than the one result set this read gives back: a further one would be lost.
+					if (raw is not null)
 					{
-						await observation.FailAsync(lost).ConfigureAwait(false);
-						throw lost;
+						InvalidOperationException? lost = null;
+						try
+						{
+							if (await HasFurtherResultSetAsync(reader, cancellationToken).ConfigureAwait(false))
+							{
+								lost = new InvalidOperationException(
+									"The command returned more than one result set: read them with QueryMultipleAsync(DataCommand), or the rows of the others are lost.");
+							}
+						}
+						catch (Exception exception)
+						{
+							await observation.FailAsync(exception).ConfigureAwait(false);
+							throw;
+						}
+
+						if (lost is not null)
+						{
+							await observation.FailAsync(lost).ConfigureAwait(false);
+							throw lost;
+						}
 					}
 				}
+				finally
+				{
+					await CloseReaderAsync(reader, observation).ConfigureAwait(false);
+				}
 			}
-			finally
-			{
-				await CloseReaderAsync(reader, observation).ConfigureAwait(false);
-			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -405,6 +492,7 @@ public class DataRepository<TData>(
 			() => PrepareRead(query, query is IBoundDataQuery<TData, TResult> bound ? bound.BuildSelect(_sqlBuilder) : _sqlBuilder.BuildSelect(query, limit)),
 			limit == 1 ? CommandBehavior.SingleRow : CommandBehavior.Default,
 			null,
+			isRead: true,
 			cancellationToken);
 
 	/// <inheritdoc/>
@@ -420,6 +508,7 @@ public class DataRepository<TData>(
 	{
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(query);
+		ThrowIfLockedOutsideATransaction(query.IsForUpdateSkipLocked);
 
 		// The page carries its total in a COUNT(*) OVER() column, read on the first row. DISTINCT and GROUP BY change
 		// what a row is, and a compiled query keeps its prepared SQL: those count separately, before the page is read.
@@ -436,7 +525,9 @@ public class DataRepository<TData>(
 		// once, so the gate keeps them apart; it is never held across the enumeration itself, so a consumer that asks
 		// for the pagination mid-stream cannot deadlock against its own loop. The total is -1 until known.
 		SemaphoreSlim commandGate = new(1, 1);
-		bool readerOpen = false;
+
+		// The settlements of the enumerations started and not ended, newest last (guarded by the gate).
+		List<TaskCompletionSource> openSettlements = [];
 		long total = -1;
 
 		// Settled when the open page's first row gives the total, or when its reader closes (an empty or failed page):
@@ -460,7 +551,7 @@ public class DataRepository<TData>(
 			using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(outer, ct);
 			CancellationToken token = linked.Token;
 
-			var selectContext = new DataCommandContext(selectResult.Sql, selectResult.Parameters, DataCommandOperationType.Reader, _entityTypeName);
+			var selectContext = Context(selectResult.Sql, selectResult.Parameters, DataCommandOperationType.Reader);
 
 			// This enumeration's settlement: a later enumeration replaces the shared one, never this one's.
 			var settledHere = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -474,7 +565,7 @@ public class DataRepository<TData>(
 				}
 
 				totalSettled = settledHere;
-				readerOpen = true;
+				openSettlements.Add(settledHere);
 			}
 			finally
 			{
@@ -500,6 +591,7 @@ public class DataRepository<TData>(
 					}),
 					CommandBehavior.Default,
 					null,
+					isRead: true,
 					token).ConfigureAwait(false))
 				{
 					yield return result;
@@ -510,7 +602,14 @@ public class DataRepository<TData>(
 				await commandGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
 				try
 				{
-					readerOpen = false;
+					// An enumeration that ends while others are open (refused, as the scope runs one operation at a time) hands the
+					// shared settlement to the newest one still open.
+					_ = openSettlements.Remove(settledHere);
+					if (openSettlements.Count > 0)
+					{
+						totalSettled = openSettlements[^1];
+					}
+
 					_ = settledHere.TrySetResult();
 				}
 				finally
@@ -543,7 +642,7 @@ public class DataRepository<TData>(
 				try
 				{
 					// Before enumeration nothing streams: count. While the page streams, its first row has the total.
-					if (!readerOpen)
+					if (openSettlements.Count == 0)
 					{
 						await EnsureTotalAsync(ct).ConfigureAwait(false);
 					}
@@ -678,13 +777,21 @@ public class DataRepository<TData>(
 		ArgumentNullException.ThrowIfNull(query);
 
 		SqlQueryResult queryResult = BuildCount(query);
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Scalar, _entityTypeName);
+		var context = Context(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Scalar);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			object? result = await ExecuteScalarInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
-			return Convert.ToInt64(result, CultureInfo.InvariantCulture);
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
+			{
+				object? result = await ExecuteScalarInterceptedAsync(command, context, isRead: true, cancellationToken).ConfigureAwait(false);
+				return Convert.ToInt64(result, CultureInfo.InvariantCulture);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -699,13 +806,21 @@ public class DataRepository<TData>(
 		SqlQueryResult queryResult = query is IBoundDataQuery<TData, TResult> bound
 			? bound.BuildExists(_sqlBuilder)
 			: _sqlBuilder.BuildExists(query);
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Scalar, _entityTypeName);
+		var context = Context(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Scalar);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			object? result = await ExecuteScalarInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
-			return Convert.ToInt32(result, CultureInfo.InvariantCulture) == 1;
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
+			{
+				object? result = await ExecuteScalarInterceptedAsync(command, context, isRead: true, cancellationToken).ConfigureAwait(false);
+				return Convert.ToInt32(result, CultureInfo.InvariantCulture) == 1;
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -782,6 +897,7 @@ public class DataRepository<TData>(
 			},
 			CommandBehavior.Default,
 			command,
+			isRead: false,
 			cancellationToken);
 
 	private void ThrowIfNotASingleResultCommand(DataCommand command)
@@ -805,10 +921,18 @@ public class DataRepository<TData>(
 	{
 		ThrowIfDisposed();
 		DataCommand command = SingleResultCommand(sql, parameters);
-		(DbCommand dbCommand, DataCommandContext context) = PrepareRawCommand(command, DataCommandOperationType.NonQuery);
-		await using (dbCommand.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			return await RunNonQueryAsync(dbCommand, context, command, cancellationToken).ConfigureAwait(false);
+			(DbCommand dbCommand, DataCommandContext context) = PrepareRawCommand(command, DataCommandOperationType.NonQuery);
+			await using (dbCommand.ConfigureAwait(false))
+			{
+				return await RunNonQueryAsync(dbCommand, context, command, cancellationToken).ConfigureAwait(false);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -818,12 +942,20 @@ public class DataRepository<TData>(
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(command);
 		ThrowIfUnsupported(command);
-		(DbCommand dbCommand, DataCommandContext context) = PrepareRawCommand(command, DataCommandOperationType.NonQuery);
-		await using (dbCommand.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			int affected = await RunNonQueryAsync(dbCommand, context, command, cancellationToken).ConfigureAwait(false);
-			// Read before the command is disposed: the provider fills the output values into its parameters.
-			return DataCommandResult.Read(dbCommand, command.ParameterArray, affected);
+			(DbCommand dbCommand, DataCommandContext context) = PrepareRawCommand(command, DataCommandOperationType.NonQuery);
+			await using (dbCommand.ConfigureAwait(false))
+			{
+				int affected = await RunNonQueryAsync(dbCommand, context, command, cancellationToken).ConfigureAwait(false);
+				// Read before the command is disposed: the provider fills the output values into its parameters.
+				return DataCommandResult.Read(dbCommand, command.ParameterArray, affected);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -832,12 +964,12 @@ public class DataRepository<TData>(
 	private ValueTask<int> RunNonQueryAsync(DbCommand dbCommand, DataCommandContext context, DataCommand command, CancellationToken cancellationToken) =>
 		command.CommandType is CommandType.StoredProcedure
 			? SendThenExecuteAsync(dbCommand, context, command, cancellationToken)
-			: ExecuteNonQueryInterceptedAsync(dbCommand, context, cancellationToken);
+			: ExecuteNonQueryInterceptedAsync(dbCommand, context, isRead: false, cancellationToken);
 
 	private async ValueTask<int> SendThenExecuteAsync(DbCommand dbCommand, DataCommandContext context, DataCommand command, CancellationToken cancellationToken)
 	{
 		await SendPendingBeforeProcedureAsync(command, cancellationToken).ConfigureAwait(false);
-		return await ExecuteNonQueryInterceptedAsync(dbCommand, context, cancellationToken).ConfigureAwait(false);
+		return await ExecuteNonQueryInterceptedAsync(dbCommand, context, isRead: false, cancellationToken).ConfigureAwait(false);
 	}
 
 	/// <inheritdoc />
@@ -847,20 +979,46 @@ public class DataRepository<TData>(
 		ArgumentNullException.ThrowIfNull(command);
 		ThrowIfUnsupported(command);
 
-		(DbCommand dbCommand, DataCommandContext context) = PrepareRawCommand(command, DataCommandOperationType.Reader);
+		EnterOperation();
+		DbCommand? dbCommand = null;
 		try
 		{
+			(dbCommand, DataCommandContext context) = PrepareRawCommand(command, DataCommandOperationType.Reader);
 			await SendPendingBeforeProcedureAsync(command, cancellationToken).ConfigureAwait(false);
-			(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(dbCommand, context, CommandBehavior.Default, cancellationToken)
+			(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(dbCommand, context, CommandBehavior.Default, isRead: false, cancellationToken)
 				.ConfigureAwait(false);
-			return new DataResultSets(dbCommand, reader, command.ParameterArray, _sqlMapper, observation.EndAsync);
+
+			// The operation lasts as long as the result sets: it ends when they are disposed.
+			return new DataResultSets(dbCommand, reader, command.ParameterArray, _sqlMapper, async failure =>
+			{
+				try
+				{
+					await observation.EndAsync(failure).ConfigureAwait(false);
+				}
+				finally
+				{
+					await ExitOperationAsync().ConfigureAwait(false);
+				}
+			});
 		}
 		catch
 		{
-			await dbCommand.DisposeAsync().ConfigureAwait(false);
+			if (dbCommand is not null)
+			{
+				await dbCommand.DisposeAsync().ConfigureAwait(false);
+			}
+
+			await ExitOperationAsync().ConfigureAwait(false);
 			throw;
 		}
 	}
+
+	/// <summary>Starts an operation on a <see cref="DataConnectionScope"/>: a second one meanwhile throws.</summary>
+	private void EnterOperation() => (ConnectionScope as DataConnectionScope)?.EnterOperation();
+
+	/// <summary>Ends it: the scope may give its connection back (<see cref="DataConnectionRelease"/>).</summary>
+	private ValueTask ExitOperationAsync() =>
+		ConnectionScope is DataConnectionScope scope ? scope.ExitOperationAsync() : ValueTask.CompletedTask;
 
 	/// <inheritdoc />
 	public virtual Task<DataCommandResult> ExecuteProcedureAsync(
@@ -906,12 +1064,20 @@ public class DataRepository<TData>(
 			return 1;
 		}
 
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
+		var context = Context(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
+			{
+				return await ExecuteNonQueryInterceptedAsync(command, context, isRead: false, cancellationToken).ConfigureAwait(false);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -934,22 +1100,55 @@ public class DataRepository<TData>(
 			? [.. builder.BuildInsertBatches(dataList)]
 			: [_sqlBuilder.BuildInsertBatch(dataList)];
 
+		return await ExecuteStatementsAsync(statements, cancellationToken).ConfigureAwait(false);
+	}
+
+	/// <inheritdoc />
+	public virtual Task<int> UpsertAsync(TData data, Expression<Func<TData, object?>>? conflictKey = null, CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(data);
+		return UpsertAsync([data], conflictKey, cancellationToken);
+	}
+
+	/// <inheritdoc />
+	public virtual async Task<int> UpsertAsync(IEnumerable<TData> data, Expression<Func<TData, object?>>? conflictKey = null, CancellationToken cancellationToken = default)
+	{
+		ThrowIfDisposed();
+		ArgumentNullException.ThrowIfNull(data);
+
+		TData[] rows = [.. data];
+		if (rows.Length == 0)
+		{
+			return 0;
+		}
+
+		// The built-in builders split the upsert to stay within the database's parameter and row limits.
+		SqlQueryResult[] statements = _sqlBuilder is DataSqlBuilder builder
+			? [.. builder.BuildUpsertBatches(rows, conflictKey)]
+			: [_sqlBuilder.BuildUpsert(rows, conflictKey)];
+		return await ExecuteStatementsAsync(statements, cancellationToken).ConfigureAwait(false);
+	}
+
+	/// <summary>
+	/// Runs the statements of one write. Several statements are one write: without a transaction of the caller's, this call
+	/// owns one, so a failing statement leaves no row behind. Inside the caller's transaction they simply take part in it.
+	/// </summary>
+	private async Task<int> ExecuteStatementsAsync(SqlQueryResult[] statements, CancellationToken cancellationToken)
+	{
 		if (statements.Length == 1)
 		{
 			return await ExecuteNonQueryAsync(statements[0], cancellationToken).ConfigureAwait(false);
 		}
 
-		// Several statements are one insert: without a transaction of the caller's, this call owns one, so a failing
-		// statement leaves no row behind. Inside the caller's transaction the statements simply take part in it.
 		IDataTransaction? owned = ConnectionScope.HasActiveTransaction
 			? null
 			: await ConnectionScope.BeginTransactionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
 		try
 		{
-			int inserted = 0;
+			int affected = 0;
 			foreach (SqlQueryResult statement in statements)
 			{
-				inserted += await ExecuteNonQueryAsync(statement, cancellationToken).ConfigureAwait(false);
+				affected += await ExecuteNonQueryAsync(statement, cancellationToken).ConfigureAwait(false);
 			}
 
 			if (owned is not null)
@@ -957,11 +1156,12 @@ public class DataRepository<TData>(
 				await owned.CommitAsync(cancellationToken).ConfigureAwait(false);
 			}
 
-			return inserted;
+			return affected;
 		}
 		catch
 		{
-			if (owned is not null)
+			// A commit with an unknown outcome (DataCommitOutcomeUnknownException) completed the transaction: nothing to roll back.
+			if (owned is { IsCompleted: false })
 			{
 				await RollbackKeepingTheFailureAsync(owned).ConfigureAwait(false);
 			}
@@ -991,18 +1191,26 @@ public class DataRepository<TData>(
 		}
 		catch (Exception rollbackFailure)
 		{
-			Trace.TraceError($"Rolling back the batch insert into '{_entityTypeName}' failed after the insert failed: {rollbackFailure}");
+			Trace.TraceError($"Rolling back the write into '{_entityTypeName}' failed after the write failed: {rollbackFailure}");
 		}
 	}
 
 	private async Task<int> ExecuteNonQueryAsync(SqlQueryResult queryResult, CancellationToken cancellationToken)
 	{
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
+		var context = Context(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
+			{
+				return await ExecuteNonQueryInterceptedAsync(command, context, isRead: false, cancellationToken).ConfigureAwait(false);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -1037,30 +1245,37 @@ public class DataRepository<TData>(
 		// A builder that does not report generated columns: Oracle returns the key through an output parameter; the other
 		// dialects select it.
 		bool outputParameter = queryResult.Parameters.Any(parameter => parameter.Direction is not ParameterDirection.Input);
-		var context = new DataCommandContext(
+		var context = Context(
 			queryResult.Sql,
 			queryResult.Parameters,
-			outputParameter ? DataCommandOperationType.NonQuery : DataCommandOperationType.Scalar,
-			_entityTypeName);
+			outputParameter ? DataCommandOperationType.NonQuery : DataCommandOperationType.Scalar);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			object? result;
-			if (outputParameter)
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
 			{
-				_ = await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
-				result = command.Parameters.Cast<DbParameter>().First(parameter => parameter.Direction is not ParameterDirection.Input).Value;
-			}
-			else
-			{
-				result = await ExecuteScalarInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
-			}
+				object? result;
+				if (outputParameter)
+				{
+					_ = await ExecuteNonQueryInterceptedAsync(command, context, isRead: false, cancellationToken).ConfigureAwait(false);
+					result = command.Parameters.Cast<DbParameter>().First(parameter => parameter.Direction is not ParameterDirection.Input).Value;
+				}
+				else
+				{
+					result = await ExecuteScalarInterceptedAsync(command, context, isRead: false, cancellationToken).ConfigureAwait(false);
+				}
 
-			// Providers return the key as their own integer type (SQLite Int64, MySQL UInt64, Oracle decimal).
-			return result is null || result == DBNull.Value
-				? throw new InvalidOperationException($"The insert into '{_entityTypeName}' returned no identity value.")
-				: DataScalarConverter.Convert<TIdentity>(result);
+				// Providers return the key as their own integer type (SQLite Int64, MySQL UInt64, Oracle decimal).
+				return result is null || result == DBNull.Value
+					? throw new InvalidOperationException($"The insert into '{_entityTypeName}' returned no identity value.")
+					: DataScalarConverter.Convert<TIdentity>(result);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -1105,12 +1320,20 @@ public class DataRepository<TData>(
 
 	private async Task<int> ExecuteUpdateAsync(SqlQueryResult queryResult, CancellationToken cancellationToken)
 	{
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
+		var context = Context(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
+			{
+				return await ExecuteNonQueryInterceptedAsync(command, context, isRead: false, cancellationToken).ConfigureAwait(false);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -1144,12 +1367,20 @@ public class DataRepository<TData>(
 
 	private async Task ExecuteByKeyAsync(SqlQueryResult queryResult, TData entity, CancellationToken cancellationToken)
 	{
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
+		var context = Context(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery);
 		int affected;
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			affected = await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
+			{
+				affected = await ExecuteNonQueryInterceptedAsync(command, context, isRead: false, cancellationToken).ConfigureAwait(false);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 
 		if (affected == 0)
@@ -1184,70 +1415,78 @@ public class DataRepository<TData>(
 			output = queryResult.Parameters[i].Direction is not ParameterDirection.Input;
 		}
 
-		var context = new DataCommandContext(
+		var context = Context(
 			queryResult.Sql,
 			queryResult.Parameters,
-			output ? DataCommandOperationType.NonQuery : DataCommandOperationType.Reader,
-			_entityTypeName);
+			output ? DataCommandOperationType.NonQuery : DataCommandOperationType.Reader);
 		object?[] values = new object?[generated.Count];
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			if (output)
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
 			{
-				int affected = await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
-				if (affected == 0)
+				if (output)
 				{
-					throw update ? ConcurrencyFailure(entity) : NoRowReturned();
-				}
-
-				int next = 0;
-				foreach (DbParameter parameter in command.Parameters)
-				{
-					if (parameter.Direction is not ParameterDirection.Input && next < values.Length)
+					int affected = await ExecuteNonQueryInterceptedAsync(command, context, isRead: false, cancellationToken).ConfigureAwait(false);
+					if (affected == 0)
 					{
-						values[next++] = parameter.Value is DBNull ? null : parameter.Value;
+						throw update ? ConcurrencyFailure(entity) : NoRowReturned();
 					}
-				}
-			}
-			else
-			{
-				(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(
-					command,
-					context,
-					CommandBehavior.Default,
-					cancellationToken).ConfigureAwait(false);
-				bool found;
-				try
-				{
-					await using (reader.ConfigureAwait(false))
-					{
-						while (reader.FieldCount == 0 && await reader.NextResultAsync(cancellationToken).ConfigureAwait(false))
-						{
-						}
 
-						found = reader.FieldCount != 0 && await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
-						for (int i = 0; found && i < values.Length; i++)
+					int next = 0;
+					foreach (DbParameter parameter in command.Parameters)
+					{
+						if (parameter.Direction is not ParameterDirection.Input && next < values.Length)
 						{
-							object value = reader.GetValue(i);
-							values[i] = value is DBNull ? null : value;
+							values[next++] = parameter.Value is DBNull ? null : parameter.Value;
 						}
 					}
 				}
-				catch (Exception exception)
+				else
 				{
-					await observation.FailAsync(exception).ConfigureAwait(false);
-					throw;
-				}
+					(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(
+						command,
+						context,
+						CommandBehavior.Default,
+						isRead: false,
+						cancellationToken).ConfigureAwait(false);
+					bool found;
+					try
+					{
+						await using (reader.ConfigureAwait(false))
+						{
+							while (reader.FieldCount == 0 && await reader.NextResultAsync(cancellationToken).ConfigureAwait(false))
+							{
+							}
 
-				// The command ran: a missing row is the entity's outcome, not the command's failure.
-				await observation.SucceedAsync(rowsAffected: null, cancellationToken).ConfigureAwait(false);
-				if (!found)
-				{
-					throw update ? ConcurrencyFailure(entity) : NoRowReturned();
+							found = reader.FieldCount != 0 && await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+							for (int i = 0; found && i < values.Length; i++)
+							{
+								object value = reader.GetValue(i);
+								values[i] = value is DBNull ? null : value;
+							}
+						}
+					}
+					catch (Exception exception)
+					{
+						await observation.FailAsync(exception).ConfigureAwait(false);
+						throw;
+					}
+
+					// The command ran: a missing row is the entity's outcome, not the command's failure.
+					await observation.SucceedAsync(rowsAffected: null, cancellationToken).ConfigureAwait(false);
+					if (!found)
+					{
+						throw update ? ConcurrencyFailure(entity) : NoRowReturned();
+					}
 				}
 			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 
 		DataRecordMetadata<TData> metadata = DataRecords.Get<TData>();
@@ -1273,12 +1512,20 @@ public class DataRepository<TData>(
 		SqlQueryResult queryResult = query is IBoundDataQuery<TData, TData> boundDelete
 			? boundDelete.BuildDelete(_sqlBuilder)
 			: _sqlBuilder.BuildDelete(query);
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
+		var context = Context(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		EnterOperation();
+		try
 		{
-			return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			DbCommand command = ConnectionScope.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
+			{
+				return await ExecuteNonQueryInterceptedAsync(command, context, isRead: false, cancellationToken).ConfigureAwait(false);
+			}
+		}
+		finally
+		{
+			await ExitOperationAsync().ConfigureAwait(false);
 		}
 	}
 
@@ -1295,78 +1542,203 @@ public class DataRepository<TData>(
 			? bound.BuildCount(_sqlBuilder)
 			: _sqlBuilder.BuildCount(query);
 
-	private ValueTask<object?> ExecuteScalarInterceptedAsync(DbCommand command, DataCommandContext context, CancellationToken cancellationToken) =>
-		ExecuteInterceptedAsync(command, context, static (dbCommand, token) => dbCommand.ExecuteScalarAsync(token), static _ => null, cancellationToken);
+	private ValueTask<object?> ExecuteScalarInterceptedAsync(DbCommand command, DataCommandContext context, bool isRead, CancellationToken cancellationToken) =>
+		ExecuteInterceptedAsync(command, context, static (dbCommand, token) => dbCommand.ExecuteScalarAsync(token), static _ => null, isRead, cancellationToken);
 
-	private ValueTask<int> ExecuteNonQueryInterceptedAsync(DbCommand command, DataCommandContext context, CancellationToken cancellationToken) =>
-		ExecuteInterceptedAsync(command, context, static (dbCommand, token) => dbCommand.ExecuteNonQueryAsync(token), static rows => rows, cancellationToken);
+	private ValueTask<int> ExecuteNonQueryInterceptedAsync(DbCommand command, DataCommandContext context, bool isRead, CancellationToken cancellationToken) =>
+		ExecuteInterceptedAsync(command, context, static (dbCommand, token) => dbCommand.ExecuteNonQueryAsync(token), static rows => rows, isRead, cancellationToken);
 
 	/// <summary>
 	/// Runs a command between the interceptor callbacks. The failure callback gets <see cref="CancellationToken.None"/>,
 	/// so a cancelled command is still reported; a callback that throws is traced and ignored, because observing a
-	/// command must never change its outcome.
+	/// command must never change its outcome. Outside a transaction a transient failure runs the command again, each
+	/// attempt observed on its own: a read (<paramref name="isRead"/>) on any transient failure, a write only on one that
+	/// guarantees it had no effect (<see cref="SqlDialectDefinition.IsTransientWithoutEffect"/>) — or on any transient failure
+	/// before it was sent (opening the connection). A command with a one-shot parameter value (a stream, a reader) runs once.
 	/// </summary>
 	private async ValueTask<T> ExecuteInterceptedAsync<T>(
 		DbCommand command,
 		DataCommandContext context,
 		Func<DbCommand, CancellationToken, Task<T>> execute,
 		Func<T, int?> rowsAffected,
+		bool isRead,
 		CancellationToken cancellationToken)
 	{
-		CommandObservation observation = await StartObservingAsync(context, cancellationToken).ConfigureAwait(false);
-		T result;
-		try
+		// Inside a transaction the transaction is doomed and nothing is retried.
+		DataConnectionScope? retrying = ConnectionScope is DataConnectionScope { RetriesCommands: true } scope ? scope : null;
+		for (int attempt = 1; ; attempt++)
 		{
-			result = await execute(command, cancellationToken).ConfigureAwait(false);
-		}
-		catch (Exception exception)
-		{
-			await observation.FailAsync(exception).ConfigureAwait(false);
-			throw;
-		}
+			CommandObservation? observation = null;
+			bool cancelledBeforeSend = false;
+			T result;
+			try
+			{
+				observation = await StartObservingAsync(context, cancellationToken).ConfigureAwait(false);
+				cancelledBeforeSend = cancellationToken.IsCancellationRequested;
+				result = await execute(command, cancellationToken).ConfigureAwait(false);
+			}
+			catch (Exception exception)
+			{
+				if (observation is not null)
+				{
+					await observation.FailAsync(exception).ConfigureAwait(false);
+				}
 
-		await observation.SucceedAsync(rowsAffected(result), cancellationToken).ConfigureAwait(false);
-		return result;
+				if (await WaitBeforeRetryAsync(retrying, command, exception, attempt, isRead || observation is null, cancellationToken).ConfigureAwait(false))
+				{
+					continue;
+				}
+
+				RequeueIfUnsent(command, unsent: observation is null || (cancelledBeforeSend && exception is OperationCanceledException));
+				throw;
+			}
+
+			await observation.SucceedAsync(rowsAffected(result), cancellationToken).ConfigureAwait(false);
+			return result;
+		}
 	}
 
 	/// <summary>
 	/// Opens a reader between the interceptor callbacks: a failure to open ends the command at once; otherwise the
-	/// caller ends it when the reader closes (<see cref="CommandObservation"/>).
+	/// caller ends it when the reader closes (<see cref="CommandObservation"/>). No row is read yet: outside a transaction a
+	/// transient failure runs the command again, as <see cref="ExecuteInterceptedAsync"/> does; queries sent in one
+	/// <see cref="DbBatch"/> are retried the same way (<see cref="ExecuteBatchObservedAsync"/>).
 	/// </summary>
 	private async ValueTask<(DbDataReader Reader, CommandObservation Observation)> ExecuteReaderObservedAsync(
 		DbCommand command,
 		DataCommandContext context,
 		CommandBehavior behavior,
+		bool isRead,
 		CancellationToken cancellationToken)
 	{
-		CommandObservation observation = await StartObservingAsync(context, cancellationToken).ConfigureAwait(false);
-		try
+		DataConnectionScope? retrying = ConnectionScope is DataConnectionScope { RetriesCommands: true } scope ? scope : null;
+		for (int attempt = 1; ; attempt++)
 		{
-			return (await command.ExecuteReaderAsync(behavior, cancellationToken).ConfigureAwait(false), observation);
-		}
-		catch (Exception exception)
-		{
-			await observation.FailAsync(exception).ConfigureAwait(false);
-			throw;
+			CommandObservation? observation = null;
+			bool cancelledBeforeSend = false;
+			try
+			{
+				observation = await StartObservingAsync(context, cancellationToken).ConfigureAwait(false);
+				cancelledBeforeSend = cancellationToken.IsCancellationRequested;
+				return (await command.ExecuteReaderAsync(behavior, cancellationToken).ConfigureAwait(false), observation);
+			}
+			catch (Exception exception)
+			{
+				if (observation is not null)
+				{
+					await observation.FailAsync(exception).ConfigureAwait(false);
+				}
+
+				if (await WaitBeforeRetryAsync(retrying, command, exception, attempt, isRead || observation is null, cancellationToken).ConfigureAwait(false))
+				{
+					continue;
+				}
+
+				RequeueIfUnsent(command, unsent: observation is null || (cancelledBeforeSend && exception is OperationCanceledException));
+				throw;
+			}
 		}
 	}
 
-	/// <summary>Tells the interceptor a command starts, then starts its span and its clock.</summary>
+	/// <summary>
+	/// Puts back the savepoint statements <paramref name="command"/> carried when it failed before it was sent: the
+	/// connection did not open, or the token was cancelled before the provider was called (a provider checks it first).
+	/// </summary>
+	private void RequeueIfUnsent(DbCommand command, bool unsent)
+	{
+		if (unsent)
+		{
+			(ConnectionScope as DataConnectionScope)?.RequeueUnsent(command);
+		}
+	}
+
+	/// <summary>
+	/// Whether a failed command runs again: only on a scope that retries it (<see cref="DataConnectionScope.RetriesCommands"/>),
+	/// never when a parameter carries a value the provider reads once (a stream, a reader), after the back-off.
+	/// </summary>
+	private static ValueTask<bool> WaitBeforeRetryAsync(
+		DataConnectionScope? retrying,
+		DbCommand command,
+		Exception exception,
+		int attempt,
+		bool isRead,
+		CancellationToken cancellationToken) =>
+		retrying is null || HasOneShotValue(command)
+			? ValueTask.FromResult(false)
+			: retrying.WaitBeforeRetryAsync(exception, attempt, isRead, cancellationToken);
+
+	/// <summary>Whether a parameter of <paramref name="command"/> holds a value consumed when the command is sent.</summary>
+	private static bool HasOneShotValue(DbCommand command)
+	{
+		foreach (DbParameter parameter in command.Parameters)
+		{
+			if (IsOneShot(parameter.Value))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>Whether a parameter of a query read in a <see cref="DbBatch"/> holds a value consumed when the batch is sent.</summary>
+	private static bool HasOneShotValue(QueryRead[] reads)
+	{
+		foreach (QueryRead read in reads)
+		{
+			foreach (SqlParameter parameter in read.Sql.Parameters)
+			{
+				if (IsOneShot(parameter.Value))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>A value the provider reads once: a stream, a reader, or streamed records (a table-valued parameter).</summary>
+	private static bool IsOneShot(object? value) =>
+		value is IO.Stream or IO.TextReader or Xml.XmlReader or DbDataReader or IEnumerable<IDataRecord>;
+
+	/// <summary>
+	/// Tells the interceptor a command starts, starts its span and its clock, then opens the connection inside them. A
+	/// failure to open ends the observation here and is thrown: the caller holds no observation, the command was not sent.
+	/// </summary>
 	private async ValueTask<CommandObservation> StartObservingAsync(DataCommandContext context, CancellationToken cancellationToken)
 	{
-		await ConnectionScope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
-
 		// Nothing observes: the exact no-op interceptor or an empty chain (a subclass or a chain with interceptors is observed) and no telemetry listener.
 		if ((_interceptor.GetType() == typeof(DataCommandInterceptor) || _interceptor is DataCommandInterceptorChain { IsEmpty: true }) && !DataTelemetry.IsObserved)
 		{
+			await ConnectionScope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
 			return CommandObservation.None;
 		}
 
 		await NotifyExecutingAsync(context, cancellationToken).ConfigureAwait(false);
 
 		bool recordCommandText = _interceptor is DataCommandInterceptorChain { Telemetry.RecordCommandText: true };
-		return new CommandObservation(this, context, DataTelemetry.StartCommand(context, ConnectionScope.Dialect, recordCommandText), Stopwatch.GetTimestamp());
+		DataCommandTags tags = DataCommandTags.For(context, ConnectionScope.Dialect, ConnectionScope.Connection);
+		var observation = new CommandObservation(this, context, tags, DataTelemetry.StartCommand(context, tags, recordCommandText), Stopwatch.GetTimestamp());
+		try
+		{
+			// The opening of the connection is part of the operation (OpenTelemetry database conventions).
+			await ConnectionScope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
+		}
+		catch (Exception exception)
+		{
+			await observation.FailAsync(exception).ConfigureAwait(false);
+			throw;
+		}
+
+		return observation;
 	}
+
+	/// <summary>The database's code of a failure (<c>db.response.status_code</c>), by the scope's dialect.</summary>
+	private string? StatusCode(Exception exception) =>
+		exception is DbException failure
+			? ((ConnectionScope as DataConnectionScope)?.Definition ?? SqlDialectDefinition.Of(ConnectionScope.Dialect)).GetErrorCode(failure)
+			: null;
 
 	/// <summary>
 	/// Closes a reader and ends its command: after the last row, or when the consumer stops early. A reader failing while
@@ -1392,7 +1764,7 @@ public class DataRepository<TData>(
 	/// or a failure. The failure callback gets <see cref="CancellationToken.None"/>, so a cancelled command is still
 	/// reported; a callback that throws is traced and ignored, because observing a command must never change its outcome.
 	/// </summary>
-	private sealed class CommandObservation(DataRepository<TData> owner, DataCommandContext context, Activity? activity, long startTimestamp)
+	private sealed class CommandObservation(DataRepository<TData> owner, DataCommandContext context, DataCommandTags tags, Activity? activity, long startTimestamp)
 	{
 		private int _ended;
 
@@ -1401,7 +1773,7 @@ public class DataRepository<TData>(
 
 		private static CommandObservation Ended()
 		{
-			var observation = new CommandObservation(null!, default, null, 0);
+			var observation = new CommandObservation(null!, default, default, null, 0);
 			observation._ended = 1;
 			return observation;
 		}
@@ -1417,7 +1789,7 @@ public class DataRepository<TData>(
 			if (Interlocked.Exchange(ref _ended, 1) == 0)
 			{
 				TimeSpan duration = Stopwatch.GetElapsedTime(startTimestamp);
-				DataTelemetry.EndCommand(activity, context, owner.ConnectionScope.Dialect, duration, failure: null);
+				DataTelemetry.EndCommand(activity, tags, duration, failure: null, statusCode: null);
 				await owner.NotifyExecutedAsync(context, duration, rowsAffected, cancellationToken).ConfigureAwait(false);
 			}
 		}
@@ -1437,7 +1809,7 @@ public class DataRepository<TData>(
 			if (Interlocked.Exchange(ref _ended, 1) == 0)
 			{
 				TimeSpan duration = Stopwatch.GetElapsedTime(startTimestamp);
-				DataTelemetry.EndCommand(activity, context, owner.ConnectionScope.Dialect, duration, exception);
+				DataTelemetry.EndCommand(activity, tags, duration, exception, owner.StatusCode(exception));
 				await owner.NotifyFailedAsync(context, duration, exception).ConfigureAwait(false);
 			}
 		}
@@ -1549,7 +1921,7 @@ public class DataRepository<TData>(
 			ApplyParameters(dbCommand, command.ParameterArray);
 			if (scope is not null && command.CommandType is CommandType.Text)
 			{
-				dbCommand.CommandText = scope.WithPending(command.CommandText);
+				dbCommand.CommandText = scope.WithPending(command.CommandText, dbCommand);
 			}
 		}
 		catch
@@ -1559,13 +1931,16 @@ public class DataRepository<TData>(
 			throw;
 		}
 
+		// SQL text and procedures name no table: the repository's would be a guess.
 		return (dbCommand, new DataCommandContext(command.CommandText, command.Parameters, operationType, _entityTypeName, command.CommandType));
 	}
 
 	/// <summary>Sends the savepoint statements waiting, on their own, before a procedure (whose text cannot carry them).</summary>
 	private async ValueTask SendPendingBeforeProcedureAsync(DataCommand command, CancellationToken cancellationToken)
 	{
-		if (command.CommandType is CommandType.StoredProcedure && ConnectionScope is DataConnectionScope scope)
+		// Savepoint statements wait only inside a local transaction: otherwise the connection opens with the command, in its
+		// retry loop.
+		if (command.CommandType is CommandType.StoredProcedure && ConnectionScope is DataConnectionScope { HasPending: true } scope)
 		{
 			await scope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
 			await scope.SendPendingAsync(cancellationToken).ConfigureAwait(false);

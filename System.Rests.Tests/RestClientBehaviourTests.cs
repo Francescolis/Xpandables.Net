@@ -113,4 +113,5 @@ public sealed record Row(int Id);
 [JsonSerializable(typeof(Row))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(RestStreamEdgeCaseTests.Shared))]
+[JsonSerializable(typeof(PutRowRequest))]
 internal sealed partial class RestClientTestsJsonContext : JsonSerializerContext;

@@ -106,6 +106,12 @@ internal sealed class DataSavepoint(DataTransaction owner, string name, DataConn
 	public void OnCommitted(Action callback)
 	{
 		ArgumentNullException.ThrowIfNull(callback);
+		OnCommitted(DataTransaction.Wrap(callback));
+	}
+
+	public void OnCommitted(Func<CancellationToken, ValueTask> callback)
+	{
+		ArgumentNullException.ThrowIfNull(callback);
 		if (_isRolledBack)
 		{
 			throw new InvalidOperationException($"The savepoint '{name}' has been rolled back: its work will not be committed.");
@@ -157,7 +163,7 @@ internal sealed class DataSavepoint(DataTransaction owner, string name, DataConn
 		if (owner.IsCompleted)
 		{
 			throw new InvalidOperationException(
-				$"The transaction of the savepoint '{name}' has already been {(owner.IsCommitted ? "committed" : "rolled back")}.");
+				$"The transaction of the savepoint '{name}' has already been {owner.Outcome}.");
 		}
 
 		if (IsCompleted)

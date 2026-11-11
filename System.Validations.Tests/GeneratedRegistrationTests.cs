@@ -12,11 +12,10 @@ public sealed class GeneratedRegistrationTests
 		using ServiceProvider provider = new ServiceCollection().AddXSystemValidationsTestsValidators().BuildServiceProvider();
 		using IServiceScope scope = provider.CreateScope();
 
-		IReadOnlyCollection<ValidationResult> results = scope.ServiceProvider.GetRequiredService<IValidatorProvider>()
-			.GetRequiredValidator(typeof(Ticket)).Validate(new Ticket { Seat = null, Row = 0 });
+		IValidator validator = scope.ServiceProvider.GetRequiredService<IValidatorProvider>().GetRequiredValidator(typeof(Ticket));
 
-		Assert.Contains(results, r => r.MemberNames.Contains(nameof(Ticket.Seat)));   // [Required], generated
-		Assert.Contains(results, r => r.MemberNames.Contains(nameof(Ticket.Row)));    // TicketRule, custom
+		Assert.Contains(validator.Validate(new Ticket { Seat = null, Row = 1 }), r => r.MemberNames.Contains(nameof(Ticket.Seat)));   // [Required], generated
+		Assert.Contains(validator.Validate(new Ticket { Seat = "A1", Row = 0 }), r => r.MemberNames.Contains(nameof(Ticket.Row)));    // TicketRule, custom, once the attributes pass
 	}
 
 	[Fact] // Review Focus 4
@@ -29,10 +28,10 @@ public sealed class GeneratedRegistrationTests
 			.BuildServiceProvider();
 		using IServiceScope scope = provider.CreateScope();
 
-		IReadOnlyCollection<ValidationResult> results = scope.ServiceProvider.GetRequiredService<ICompositeValidator<Ticket>>()
-			.Validate(new Ticket { Seat = null, Row = 0 });
+		ICompositeValidator<Ticket> composite = scope.ServiceProvider.GetRequiredService<ICompositeValidator<Ticket>>();
 
-		Assert.Equal(2, results.Count);
+		Assert.Single(composite.Validate(new Ticket { Seat = null, Row = 1 }));   // the attribute validator, once
+		Assert.Single(composite.Validate(new Ticket { Seat = "A1", Row = 0 }));   // TicketRule, once
 	}
 
 	public sealed class Ticket : IRequiresValidation

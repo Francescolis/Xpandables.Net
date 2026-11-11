@@ -45,6 +45,19 @@ public sealed class RestRegistrationTests
 		Assert.Equal(TimeSpan.FromSeconds(60), billing.Timeout);
 	}
 
+	[Fact] // C8: a named client starts from the shared options, ForwardedResponseHeaders included (RestClientOptions.Copy)
+	public void NamedClient_KeepsTheSharedForwardedResponseHeaders()
+	{
+		var services = new ServiceCollection();
+		services.Configure<RestClientOptions>(options => options.ForwardedResponseHeaders = ["X-Id"]);
+		services.AddXRestClient("billing", (_, http) => http.BaseAddress = new Uri("http://billing/"));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		RestClientOptions billing = provider.GetRequiredService<IOptionsMonitor<RestClientOptions>>().Get("billing");
+
+		Assert.Equal("X-Id", Assert.Single(billing.ForwardedResponseHeaders));
+	}
+
 	[Fact]
 	public void NamedConfiguration_OverridesTheSharedOne_AndStaysWithItsName()
 	{
@@ -81,15 +94,15 @@ public sealed class RestRegistrationTests
 	public void ClientOptions_ApplyToEveryClient_AndOneNameOverrides()
 	{
 		var services = new ServiceCollection();
-		services.ConfigureXRestClientOptions(options => options.MaxLoggedBodyLength = 10);
-		services.ConfigureXRestClientOptions("payments", options => options.LogRequestBody = true);
+		services.ConfigureXRestClientOptions(options => options.Logging.MaxLoggedBodyLength = 10);
+		services.ConfigureXRestClientOptions("payments", options => options.Logging.LogRequestBody = true);
 		using ServiceProvider provider = services.BuildServiceProvider();
 		IOptionsMonitor<RestClientOptions> monitor = provider.GetRequiredService<IOptionsMonitor<RestClientOptions>>();
 
-		Assert.Equal(10, monitor.Get("payments").MaxLoggedBodyLength);
-		Assert.True(monitor.Get("payments").LogRequestBody);
-		Assert.False(monitor.Get("search").LogRequestBody);
-		Assert.Equal(10, monitor.CurrentValue.MaxLoggedBodyLength);
+		Assert.Equal(10, monitor.Get("payments").Logging.MaxLoggedBodyLength);
+		Assert.True(monitor.Get("payments").Logging.LogRequestBody);
+		Assert.False(monitor.Get("search").Logging.LogRequestBody);
+		Assert.Equal(10, monitor.CurrentValue.Logging.MaxLoggedBodyLength);
 	}
 
 	[Fact]
@@ -186,7 +199,7 @@ public sealed class RestRegistrationTests
 
 	private sealed class NoOpRequestInterceptor : IRestRequestInterceptor
 	{
-		public ValueTask InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default) => default;
+		public ValueTask<RestResponse?> InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default) => default;
 	}
 
 	private sealed class NoOpResponseInterceptor : IRestResponseInterceptor

@@ -10,7 +10,12 @@ using System.Data.Tests.Support;
 
 namespace System.Data.Tests;
 
+[CollectionDefinition(nameof(DataTelemetryTests), DisableParallelization = true)]
+public sealed class DataTelemetryCollection;
+
 /// <summary>S5: one client span and one duration measurement per command, following the OpenTelemetry database conventions.</summary>
+/// <remarks>Runs alone: activity and meter listeners are process-wide.</remarks>
+[Collection(nameof(DataTelemetryTests))]
 public sealed class DataTelemetryTests
 {
 	private const string Source = "Xpandables.Data";
@@ -19,26 +24,29 @@ public sealed class DataTelemetryTests
 		"CREATE TABLE Beacons (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL)",
 		"CREATE TABLE Flares (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL)");
 
+	/// <summary>Records the spans of the test that creates it: those of its own trace.</summary>
 	private sealed class Spans : IDisposable
 	{
 		private readonly ActivityListener _listener;
+		private readonly Activity _test = new Activity(nameof(DataTelemetryTests)).Start();
 
-		public Spans(string entity, Action<Activity>? onStarted = null)
+		public Spans(Action<Activity>? onStarted = null)
 		{
+			ActivityTraceId trace = _test.TraceId;
 			_listener = new ActivityListener
 			{
 				ShouldListenTo = source => source.Name == Source,
 				Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
 				ActivityStarted = activity =>
 				{
-					if (Equals(activity.GetTagItem("db.collection.name"), entity))
+					if (activity.TraceId == trace)
 					{
 						onStarted?.Invoke(activity);
 					}
 				},
 				ActivityStopped = activity =>
 				{
-					if (Equals(activity.GetTagItem("db.collection.name"), entity))
+					if (activity.TraceId == trace)
 					{
 						Stopped.Add(activity);
 					}
@@ -49,14 +57,18 @@ public sealed class DataTelemetryTests
 
 		public ConcurrentBag<Activity> Stopped { get; } = [];
 
-		public void Dispose() => _listener.Dispose();
+		public void Dispose()
+		{
+			_listener.Dispose();
+			_test.Stop();
+		}
 	}
 
 	[Fact]
 	public async Task EachCommand_EmitsOneClientSpan_WithTheAttributes()
 	{
 		await using SqliteDb db = await CreateAsync();
-		using var spans = new Spans(nameof(Beacon));
+		using var spans = new Spans();
 		DataRepository<Beacon> beacons = db.Repository<Beacon>();
 
 		await beacons.InsertAsync(new Beacon { Id = 1, Name = "a" });
@@ -69,7 +81,7 @@ public sealed class DataTelemetryTests
 			Assert.Equal("sqlite", span.GetTagItem("db.system.name"));
 			Assert.Null(span.GetTagItem("db.query.text"));
 		});
-		Assert.Contains(spans.Stopped, span => Equals(span.GetTagItem("db.operation.name"), "NonQuery"));
+		Assert.Contains(spans.Stopped, span => Equals(span.GetTagItem("db.operation.name"), "INSERT"));
 	}
 
 	[Fact]
@@ -91,7 +103,7 @@ public sealed class DataTelemetryTests
 		{
 			foreach (KeyValuePair<string, object?> tag in tags)
 			{
-				if (tag.Key == "db.collection.name" && Equals(tag.Value, nameof(Beacon)))
+				if (tag.Key == "db.collection.name" && Equals(tag.Value, "Beacons"))
 				{
 					measurements.Add(value);
 				}
@@ -108,7 +120,7 @@ public sealed class DataTelemetryTests
 	public async Task FailedCommand_SetsErrorType()
 	{
 		await using SqliteDb db = await CreateAsync();
-		using var spans = new Spans(nameof(Beacon));
+		using var spans = new Spans();
 
 		await Assert.ThrowsAnyAsync<SqliteException>(() => db.Repository<Beacon>().ExecuteAsync("INSERT INTO Missing VALUES (1)"));
 
@@ -121,7 +133,7 @@ public sealed class DataTelemetryTests
 	public async Task CommandText_IsRecordedOnlyWhenEnabled()
 	{
 		await using SqliteDb db = await CreateAsync();
-		using var spans = new Spans(nameof(Beacon));
+		using var spans = new Spans();
 		var chain = new DataCommandInterceptorChain([], telemetry: new DataTelemetryOptions { RecordCommandText = true });
 
 		await db.Repository<Beacon>(chain).InsertAsync(new Beacon { Id = 1, Name = "a" });
@@ -135,7 +147,7 @@ public sealed class DataTelemetryTests
 	public async Task DefaultInterceptor_WithAListener_StillRecordsTheCommand()
 	{
 		await using SqliteDb db = await CreateAsync();
-		using var spans = new Spans(nameof(Beacon));
+		using var spans = new Spans();
 
 		await db.Repository<Beacon>().ExecuteAsync("DELETE FROM Beacons");
 
@@ -157,7 +169,7 @@ public sealed class DataTelemetryTests
 	public async Task EmptyChain_WithAListener_StillRecordsTheCommandText()
 	{
 		await using SqliteDb db = await CreateAsync();
-		using var spans = new Spans(nameof(Flare));
+		using var spans = new Spans();
 		var chain = new DataCommandInterceptorChain([], telemetry: new DataTelemetryOptions { RecordCommandText = true });
 
 		await db.Repository<Flare>(chain).InsertAsync(new Flare { Id = 1, Name = "a" });
@@ -200,7 +212,7 @@ public sealed class DataTelemetryTests
 
 		Assert.Equal(1, await notes.InsertAsync(new Note { Id = 1, Text = "a" }));
 
-		using var spans = new Spans(nameof(Note));
+		using var spans = new Spans();
 		Assert.Equal(1, await notes.InsertAsync(new Note { Id = 2, Text = "b" }));
 		Assert.NotEmpty(spans.Stopped);
 	}
@@ -209,7 +221,7 @@ public sealed class DataTelemetryTests
 	public async Task ThrowingActivityListener_DoesNotFailTheCommand()
 	{
 		await using SqliteDb db = await CreateAsync();
-		using var spans = new Spans(nameof(Flare), _ => throw new InvalidOperationException("listener failed"));
+		using var spans = new Spans(_ => throw new InvalidOperationException("listener failed"));
 
 		Assert.Equal(1, await db.Repository<Flare>().InsertAsync(new Flare { Id = 1, Name = "a" }));
 	}

@@ -16,14 +16,15 @@ public sealed class RestClientOptionsTests
         Assert.Null(options.PerAttemptTimeout);
 
         // Logging is on unless turned off.
-        Assert.True(options.EnableLogging);
-        Assert.Equal(LogLevel.Information, options.LogLevel);
+        Assert.True(options.Logging.EnableLogging);
+        Assert.Equal(LogLevel.Information, options.Logging.LogLevel);
 
-        // Bodies stay off by default: they routinely carry credentials or personal data, and logging
-        // them buffers content that would otherwise stream.
-        Assert.False(options.LogRequestBody);
-        Assert.False(options.LogResponseBody);
-        Assert.Equal(4096, options.MaxLoggedBodyLength);
+        // Bodies and queries stay out by default: they routinely carry credentials or personal data, and logging
+        // bodies buffers content that would otherwise stream.
+        Assert.False(options.Logging.LogRequestBody);
+        Assert.False(options.Logging.LogResponseBody);
+        Assert.Equal(4096, options.Logging.MaxLoggedBodyLength);
+        Assert.False(options.Logging.LogQueryString);
     }
 
     [Fact]
@@ -31,16 +32,21 @@ public sealed class RestClientOptionsTests
     {
         var options = new RestClientOptions
         {
-            LogLevel = LogLevel.Debug,
-            LogRequestBody = true,
-            LogResponseBody = true,
-            MaxLoggedBodyLength = 128
+            Logging =
+            {
+                LogLevel = LogLevel.Debug,
+                LogRequestBody = true,
+                LogResponseBody = true,
+                MaxLoggedBodyLength = 128,
+                LogQueryString = true
+            }
         };
 
-        Assert.Equal(LogLevel.Debug, options.LogLevel);
-        Assert.True(options.LogRequestBody);
-        Assert.True(options.LogResponseBody);
-        Assert.Equal(128, options.MaxLoggedBodyLength);
+        Assert.Equal(LogLevel.Debug, options.Logging.LogLevel);
+        Assert.True(options.Logging.LogRequestBody);
+        Assert.True(options.Logging.LogResponseBody);
+        Assert.Equal(128, options.Logging.MaxLoggedBodyLength);
+        Assert.True(options.Logging.LogQueryString);
     }
 
     [Fact]
@@ -127,13 +133,13 @@ public sealed class RestClientOptionsTests
             Timeout = TimeSpan.FromSeconds(60),
             Retry = retry,
             CircuitBreaker = circuitBreaker,
-            EnableLogging = false
+            Logging = { EnableLogging = false }
         };
 
         Assert.Equal(TimeSpan.FromSeconds(60), options.Timeout);
         Assert.Same(retry, options.Retry);
         Assert.Same(circuitBreaker, options.CircuitBreaker);
-        Assert.False(options.EnableLogging);
+        Assert.False(options.Logging.EnableLogging);
     }
 
     [Fact]

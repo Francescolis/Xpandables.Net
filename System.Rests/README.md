@@ -24,7 +24,7 @@ interfaces that provide its values (path, query string, headers, cookies, body).
 - JSON bodies and results through your source-generated `JsonSerializerContext` (`IJsonSerializerContext`).
 - JSON Patch (RFC 6902), byte array, stream, form URL-encoded and multipart bodies.
 - Streamed (`IAsyncEnumerable<T>`) and paged (`IAsyncPagedEnumerable<T>`) responses.
-- Request and response interceptors, a `RestAuthorizationHandler` for secured requests.
+- Request and response interceptors; token providers for secured requests; correlation headers on every request.
 - Retry (idempotent methods only, `Retry-After` honoured), circuit breaker, and a per-attempt timeout for retried methods.
 - Failures as results with meaningful statuses; configuration errors as `RestConfigurationException`.
 
@@ -183,7 +183,7 @@ All attributes derive from `RestAttribute`, take the path in their constructor, 
 
 | Interface | Member | Location / BodyFormat | Sent as |
 |-----------|--------|-----------------------|---------|
-| `IRestPathString` | `IDictionary<string, string> GetPathString()` | `Path` | Each `{key}` of the path (case-insensitive) replaced by its percent-encoded value |
+| `IRestPathString` | `IDictionary<string, string> GetPathString()` | `Path` | Each `{key}` of the path (case-insensitive) replaced by its percent-encoded value; a null, empty, `.` or `..` value throws `ArgumentException` (it would join or remove a segment) |
 | `IRestQueryString` | `IDictionary<string, string?>? GetQueryString()` | `Query` | Appended to the path (after an existing query, before a fragment), URL-encoded; null values omitted |
 | `IRestHeader` | `IReadOnlyCollection<ElementEntry> GetHeaders()`, `string? GetHeaderModelName()` | `Header` | Request headers (see below) |
 | `IRestCookie` | `IDictionary<string, object?> GetCookieHeaderValue()` | `Cookie` | One `Cookie` header, `name=value; …`, values percent-encoded (invariant culture), blank names skipped |
@@ -191,7 +191,7 @@ All attributes derive from `RestAttribute`, take the path in their constructor, 
 | `IRestString` | `object GetStringContent()` (the request itself by default) | `Body` + `String` | JSON, UTF-8 bytes with `Content-Length`; `charset=utf-8` added to the content type when absent |
 | `IRestPatch` | `Collection<IPatchOperation> PatchOperations` | `Body` + `String` | A JSON Patch document (see [JSON Patch](#-json-patch-rfc-6902)), UTF-8; `charset=utf-8` added to the content type when absent |
 | `IRestByteArray` | `ByteArrayContent GetByteArrayContent()` | `Body` + `ByteArray` | The content as given |
-| `IRestStream` | `StreamContent GetStreamContent()` | `Body` + `Stream` | The content as given |
+| `IRestStream` | `Stream GetStream()` | `Body` + `Stream` | A `StreamContent` around the stream, disposed with the request |
 | `IRestFormUrlEncoded` | `FormUrlEncodedContent GetFormUrlEncodedContent()` | `Body` + `FormUrlEncoded` | The content as given |
 | `IRestMultipart` | `MultipartFormDataContent GetMultipartContent()` | `Body` + `Multipart` | The content as given |
 
@@ -218,8 +218,10 @@ checked before anything is composed:
 - a request implements at most one body interface (`IRestString`, `IRestPatch`, `IRestByteArray`, `IRestMultipart`,
   `IRestStream`, `IRestFormUrlEncoded`): a request has one body.
 
-A disagreement throws `RestConfigurationException` rather than sending a request with its `{placeholders}` in the URL,
-without its body, or with one body in place of another. Requests built with `RestRequestBuilder` compute their location and are not checked.
+A disagreement throws `RestConfigurationException` rather than sending a request without its body, or with one body
+in place of another. Requests built with `RestRequestBuilder` compute their location and are not checked. Whatever
+the request, a path that still holds a `{placeholder}` once composed throws `InvalidOperationException` before anything
+is sent.
 
 ---
 
@@ -280,8 +282,8 @@ query parameter or cookie set again replaces the earlier value, and a path, auth
 the factory set for them earlier (and the other way round).
 The location is computed from what the request carries (`Query` for GET, DELETE, HEAD, OPTIONS and TRACE). Each
 factory runs once per send against the services of the caller, so a per-user token or a per-tenant path never leaks
-between concurrent sends. `RequiresAuthentication` sets the `Authorization` header: a header with a parameter is sent
-as is and `RestAuthorizationHandler` is not called; a scheme without a parameter is filled in by the handler (see
+between concurrent sends. `RequiresAuthentication` sets the `Authorization` header, sent as given;
+`RequiresAuthorization()` leaves it to the client's token provider (see
 [Authentication](#-authentication-and-authorization)).
 
 ---
@@ -306,10 +308,12 @@ else
 
 A failure body is buffered and read once, as bytes, and stays readable for later response interceptors; problem details
 are parsed from UTF-8 without decoding the body whole, other text is decoded once, a non-UTF-8 `Content-Type` charset is
-honoured, and the exception message carries an excerpt of at most `MaxLoggedBodyLength` characters, then `…[truncated]`.
+honoured, and the exception message carries an excerpt of at most `Logging.MaxLoggedBodyLength` characters, then
+`…[truncated]`.
 
 `SendAsync` never throws for an HTTP outcome. Always dispose the response (`using`): it may own the HTTP response and
 its connection. `IRestClient.HttpClient` exposes the underlying client, owned by `IHttpClientFactory`: do not dispose it.
+The message is sent with the `HttpClient`'s `DefaultRequestVersion` and `DefaultVersionPolicy`.
 
 ### Outcomes
 
@@ -318,19 +322,22 @@ its connection. `IRestClient.HttpClient` exposes the underlying client, owned by
 | A `2xx` with a body | Success with the value (see [Response Handling](#-response-handling)) |
 | `204 No Content`, or an empty body | Success without a value (`GetObjectValue()` is `null`) |
 | A `2xx` whose body is not the declared result (`IRestRequestResult<T>`) | Failure, `502 Bad Gateway`, with the `JsonException` |
-| The server answered with an error status | Failure with that status; the body becomes the failure result (problem details are read) and the `HttpRequestException` message carries at most `MaxLoggedBodyLength` characters of it |
-| A request interceptor set `IsAborted` | Failure, `499`, with an `OperationCanceledException`; nothing is sent |
+| The server answered with an error status | Failure with that status; the body becomes the failure result (problem details are read) and the `HttpRequestException` message carries at most `Logging.MaxLoggedBodyLength` characters of it |
+| A request interceptor returned a response | That response; nothing is sent |
 | The client timeout (`RestClientOptions.Timeout`), the `HttpClient.Timeout` (100 s by default) or a handler's `ConnectTimeout`, whichever elapsed first | Failure, `408 Request Timeout`, with a `TimeoutException` naming that timeout |
 | The server could not be reached (DNS, connection, TLS, proxy) | Failure, `503 Service Unavailable`, with the `HttpRequestException` |
 | The exchange failed after the server was reached | Failure, `502 Bad Gateway`, with the `HttpRequestException` |
 | A per-attempt timeout of the resilience pipeline / an open circuit | Failure, `504` / `503` |
+| With a retry policy, a retryable status (a `429` or `503`, for example) whose `Retry-After` reaches past the client's `Timeout` | That failure at once, its `Retry-After` in `Result.Headers`; not retried |
 | Any other exception during the exchange | Failure carrying the exception, with the status it maps to |
 | The caller's token was cancelled | Throws `OperationCanceledException` |
+| A read of a streamed or binary success body waits longer than `ReadIdleTimeout` (30 s) for data | That read throws `TimeoutException` |
+| An `ArgumentException` or `InvalidOperationException` raised while the request is composed (a null, empty, `.` or `..` path value, a placeholder left in the path, a failing attribute builder, composer or request interceptor) | Throws it; nothing is sent |
 | A misconfiguration (no JSON metadata or JSON serializer context, a composer or interceptor the container cannot build, a `Location` that disagrees with the request, several body interfaces, an invalid path, `Accept` or content type, no composer for its values, no response composer for the response, no `IRestAttributeBuilder`, no stream deserializer) | Throws `RestConfigurationException` |
 
-A failure raised by the client because the exchange did not complete (an abort, a timeout, a transport or pipeline
+A failure raised by the client because the exchange did not complete (a timeout, a transport or pipeline
 exception) carries the exception that caused it (`Result.Exception`) and no headers; a failure returned by the server
-carries an `HttpRequestException` whose `StatusCode` is that status, and the response headers.
+carries an `HttpRequestException` whose `StatusCode` is that status, and the forwarded response headers.
 A failure result never copies the client's request headers (they typically hold the `Authorization` header).
 
 ---
@@ -343,7 +350,8 @@ RestResponse response = await client.SendAsync(request);
 // The outcome is the Result
 bool ok = response.Result.IsSuccess;
 HttpStatusCode status = response.Result.StatusCode;
-ElementCollection headers = response.Result.Headers;   // the HTTP response headers (not the content headers)
+ElementCollection headers = response.Result.Headers;   // Location, Retry-After, ETag, … (see below)
+HttpResponseHeaders? all = response.Headers;           // every response header received
 Exception? error = response.Result.Exception;
 object? value = response.Result.GetObjectValue();
 Version version = response.Version;
@@ -366,6 +374,12 @@ binary response, the HTTP response behind it — to the converted response, keep
 converted response. A value that `ToRestResponse<T>` does not carry over (it is not a `T`; the converted result holds
 `default`) stays with the original, which disposes it when disposed.
 
+`Result.Headers` receives the headers a caller acts on — `Location`, `Retry-After`, `ETag`, `Last-Modified`,
+`Content-Language`, `Content-Disposition`, `WWW-Authenticate`, `Link` — and those named in
+`RestClientOptions.ForwardedResponseHeaders`: a result's headers can be written to the application's own HTTP response,
+and upstream headers (`Set-Cookie`, internal routing headers) must not travel that far. The response headers, not the
+content headers, stay on `RestResponse.Headers`.
+
 The response composer is chosen by the response and the request:
 
 | Composer | Composes | Value |
@@ -373,22 +387,23 @@ The response composer is chosen by the response and the request:
 | `RestResponseFailureComposer` | A non-success status | Failure result read from the body |
 | `RestResponseNoContentComposer` | A success with `204` or a body of length zero | None |
 | `RestResponseContentComposer` | A success with a body, request without result type | A `Stream` for a binary body (`application/octet-stream`, `image/*`, `audio/*`, `video/*`, PDF, archives, Office documents); otherwise the body as a `string` (none when empty) |
-| `RestResponseResultComposer` | A success with a body, `IRestRequestResult<T>` | `T`, deserialized from the body bytes (`502` when unreadable) |
-| `RestResponseStreamComposer` | A success with a body, `IRestRequestStream<T>` | `IAsyncEnumerable<T?>` |
-| `RestResponseStreamPagedComposer` | A success with a body, `IRestRequestStreamPaged<T>` | `IAsyncPagedEnumerable<T?>` |
+| `RestResponseResultComposer` | A success with a body, `IRestRequestResult<T>` | `T`, deserialized from the body bytes, transcoded first when the `Content-Type` charset is not UTF-8; an unknown or unregistered charset is read as UTF-8 (`502` when unreadable) |
+| `RestResponseStreamComposer` | A success with a body, `IRestRequestStream<T>` | `IAsyncEnumerable<T?>`; an unknown charset fails when enumerated |
+| `RestResponseStreamPagedComposer` | A success with a body, `IRestRequestStreamPaged<T>` | `IAsyncPagedEnumerable<T?>`; an unknown charset fails when enumerated |
 
 Every response is read with `HttpCompletionOption.ResponseHeadersRead`. A text, JSON or error body, which its composer
 reads whole, is buffered once within `HttpClient.MaxResponseContentBufferSize`. A binary body is returned as a `Stream`
 read from the network, readable until the response is disposed; a streamed or paged body is read as it is enumerated.
+Each read of either waits at most `ReadIdleTimeout` for data, then throws `TimeoutException`.
 
 ---
 
 ## 🔧 Request Composer Pipeline
 
-`RestRequestFactory` builds the message: it sets the method, URI and `Accept` header from the attribute, runs the
-[request interceptors](#-interceptors), then every request composer whose `CanCompose` accepts the request, in
-ascending `Order` (registration order among equals). Each composer is asked just before it would run, so it sees what
-the earlier ones wrote.
+`RestRequestFactory` builds the message: it sets the method, URI and `Accept` header from the attribute, runs every
+request composer whose `CanCompose` accepts the request, in ascending `Order` (registration order among equals),
+completes the message (content type, authorization flag), and runs the [request interceptors](#-interceptors) last.
+Each composer is asked just before it would run, so it sees what the earlier ones wrote.
 
 | Composer | Order | Handles |
 |----------|-------|---------|
@@ -413,26 +428,26 @@ attached to it are disposed.
 ### Custom composers
 
 ```csharp
-public sealed class TraceparentComposer : IRestRequestComposer
+public sealed class ApiVersionComposer : IRestRequestComposer
 {
     public int Order => 120;   // after the headers
 
-    public bool CanCompose(RestRequestContext context) => Activity.Current is not null;
+    public bool CanCompose(RestRequestContext context) => true;
 
     public ValueTask ComposeAsync(RestRequestContext context, CancellationToken cancellationToken = default)
     {
-        context.Message.Headers.TryAddWithoutValidation("traceparent", Activity.Current!.Id);
+        context.Message.Headers.TryAddWithoutValidation("X-Api-Version", "2");
         return ValueTask.CompletedTask;
     }
 }
 
-builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, TraceparentComposer>());
+builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, ApiVersionComposer>());
 ```
 
-`RestRequestContext` carries the `Attribute`, the `Request`, the `Message` being built, `IsAborted` and the caller's
-`Services`. An `IRestResponseComposer` has `CanCompose(RestResponseContext)` and `ComposeAsync`; the first registered
-response composer whose `CanCompose` accepts the response composes it, so a custom one registered before
-`AddXRestResponseComposers()` takes precedence. When no response composer accepts the response,
+`RestRequestContext` carries the `Attribute`, the `Request`, the `Message` being built, the sending client's `Options`
+and the caller's `Services`. An `IRestResponseComposer` has `CanCompose(RestResponseContext)` and `ComposeAsync`; the
+first registered response composer whose `CanCompose` accepts the response composes it, so a custom one registered
+before `AddXRestResponseComposers()` takes precedence. When no response composer accepts the response,
 `RestConfigurationException` is thrown.
 
 `RestUriExtensions.AddPathString(path, values)` and `AddQueryString(path, values)` are the helpers the composers use,
@@ -443,14 +458,14 @@ available to custom ones.
 ## 🪝 Interceptors
 
 ```csharp
-public sealed class CorrelationInterceptor(ICorrelation correlation) : IRestRequestInterceptor
+public sealed class TenantInterceptor(ITenant tenant) : IRestRequestInterceptor
 {
     public int Order => 0;
 
-    public ValueTask InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default)
+    public ValueTask<RestResponse?> InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default)
     {
-        context.Message.Headers.TryAddWithoutValidation("X-Correlation-Id", correlation.Id);
-        return ValueTask.CompletedTask;
+        context.Message.Headers.TryAddWithoutValidation("X-Tenant", tenant.Id);
+        return default;   // null: send the request
     }
 }
 
@@ -461,22 +476,30 @@ public sealed class AuditInterceptor : IRestResponseInterceptor
         => ValueTask.FromResult(response);   // inspect, or return another response
 }
 
-builder.Services.AddXRestRequestInterceptor<CorrelationInterceptor>();
+builder.Services.AddXRestRequestInterceptor<TenantInterceptor>();
 builder.Services.AddXRestResponseInterceptor<AuditInterceptor>();
 ```
 
-- **Request interceptors** run after the method, URI and `Accept` header are set and before the composers, in ascending
-  `Order` (registration order among equals); they write into the message that is sent. Setting
-  `context.IsAborted = true` stops the pipeline: no later interceptor runs, nothing is sent, and the client returns a
-  `499` failure with an `OperationCanceledException`.
+- **Request interceptors** run after the composers, in ascending `Order` (registration order among equals): they see
+  the message as it is sent (final URI, headers, content, the authorization flag) and write into it; the message
+  itself is never replaced (`RestRequestContext.Message` is init-only). Returning a `RestResponse` short-circuits the
+  send: no later interceptor runs, nothing is sent, and `SendAsync` returns that response.
 - **Response interceptors** run after the response composer, in ascending `Order`; each receives the response the
-  previous one returned. They run for every response received from the server, not for a failure the client raises
-  itself (an aborted request, a timeout, a transport exception).
+  previous one returned. They run for every response received from the server, not for a response a request
+  interceptor returned nor for a failure the client raises itself (a timeout, a transport exception).
 - Interceptors are registered as transient and resolved for each request from the caller's services.
 
 `AddXRestAcceptLanguage()` registers `RestAcceptLanguageInterceptor`, which sends `CultureInfo.CurrentUICulture` as the
 `Accept-Language` header of every request that does not set one (none for the invariant culture). No `Accept-Language`
 is sent otherwise.
+
+### Correlation
+
+Every client registered by `AddXRestClient*` sends the caller's correlation context: `X-Correlation-Id` and
+`X-Causation-Id`, each when the context holds it as printable ASCII (no whitespace or control character) and the request
+does not carry the header already. The context is read from the registered `ICorrelationContextAccessor`, or from the
+ambient scope (`AsyncLocalCorrelationContextAccessor`) when none is registered. The W3C trace context (`traceparent`) is
+propagated by `HttpClient` itself.
 
 ---
 
@@ -484,38 +507,38 @@ is sent otherwise.
 
 - **A header carried by the request**: implement `IRestBasicAuthentication` with `Location.BasicAuth`, or use
   `RequiresAuthentication(...)` on the builder. The header is sent as given, whatever its scheme.
-- **A secured request** (`IsSecured = true`, the default of `[RestPost]`, `[RestPut]`, `[RestDelete]` and `[RestPatch]`):
-  when it carries no credentials yet (no `Authorization` header, or one without a parameter), the message is flagged in
-  its `Options` and given an `Authorization` header with the attribute's `Scheme` and no parameter. A
-  `RestAuthorizationHandler` fills it in. A request whose credentials are already set (by the request or an
-  interceptor) is sent as it is:
+- **A secured request** (`IsSecured = true`, the default of `[RestPost]`, `[RestPut]`, `[RestDelete]` and `[RestPatch]`,
+  or `RequiresAuthorization()` on the builder): when it carries no `Authorization` header of its own it is flagged in
+  its `Options`, and the client's token provider writes the header.
 
 ```csharp
-public sealed class BearerTokenHandler(ITokenProvider tokens) : RestAuthorizationHandler
+public sealed class ApiTokenProvider(ITokenClient tokens) : IRestTokenProvider
 {
-    // Called for every secured request that carries no credentials yet.
-    protected override async Task ApplySecurityAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    public async ValueTask<RestToken> GetTokenAsync(RestTokenContext context, CancellationToken cancellationToken)
     {
-        string token = await tokens.GetTokenAsync(cancellationToken);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        AccessToken token = await tokens.RequestAsync(forceRefresh: context.ForceRefresh, cancellationToken);
+        return new RestToken(context.Scheme, token.Value, token.ExpiresOn);
     }
 }
 
-builder.Services.AddTransient<BearerTokenHandler>();
 builder.Services
-    .AddXRestClient((_, client) => client.BaseAddress = new Uri("https://api.example.com"))
-    .ConfigurePrimaryHttpMessageHandler<BearerTokenHandler>();
+    .AddXRestClientWithResilience("payments", (_, client) => client.BaseAddress = new Uri("https://api.example.com"))
+    .AddXRestTokenProvider<ApiTokenProvider>();
 ```
 
-`RestAuthorizationHandler` is an `HttpClientHandler`, used as the primary handler. It is created and pooled by
-`IHttpClientFactory`, outside the caller's scope. `ApplySecurityAsync` is called for every secured request without
-credentials, and again for each retry attempt (the message of a retried attempt carries what the previous attempt set);
-a request that carries its own (an `IRestBasicAuthentication` request under `[RestPost]`, a builder request with
-`RequiresAuthentication(...)`) is not passed to it. Credentials are a header with a parameter (`scheme parameter`): a
-header holding a single token (`Authorization: <api-key>`) reads as a scheme without a parameter, so it is still passed
-to the handler. Without a handler, a
-secured request without credentials is sent with the bare scheme (`Authorization: Bearer`); set `IsSecured = false` on
-endpoints that need no authorization.
+`AddXRestTokenProvider<TProvider>()` registers the provider for that client only, as a singleton keyed by the client's
+name: it is called from the client's message handler, outside the caller's scope. The client keeps the token until 30
+seconds before its `ExpiresOn` (a token without one is kept until the server rejects it) and asks the provider for one
+token at a time. A token that expires within 30 seconds, or has already expired, is not kept: a provider that returns
+one is asked on every request. When the server answers `401` to a secured request, the client drops the token. When
+the body can be sent again (see [Resilience](#%EF%B8%8F-resilience)), it asks for a new token
+(`RestTokenContext.ForceRefresh`) and sends the request once more; a second `401` is returned. A body that cannot be
+sent again gets the `401`, and the next request asks for a new token. Call it after `AddXRestClientWithResilience`:
+each attempt then carries the current token.
+
+A message that carries an `Authorization` header when it is sent keeps it: one set by an interceptor, or the client's
+`HttpClient.DefaultRequestHeaders.Authorization`. Without a token provider, a secured request goes out without a header
+of its own, so the client's default header applies. `RestToken.ToString()` never shows the token's value.
 
 ---
 
@@ -691,14 +714,13 @@ A retried method (GET) of a named client that inherits a shared `Retry` shares t
 | Option | Default | Meaning |
 |--------|---------|---------|
 | `Timeout` | 30 s | Total budget of a send, every retry included (enforced by `RestClient`); positive and at most about 49.7 days, or `Timeout.InfiniteTimeSpan` (no budget of the client's own: set `HttpClient.Timeout` too); `ArgumentOutOfRangeException` otherwise; the `HttpClient.Timeout` (100 s by default) and a handler's `ConnectTimeout` still apply, with the same `408` |
+| `ReadIdleTimeout` | 30 s | Longest wait for data in one read of a streamed or binary body, which the caller reads after `SendAsync` returned (`TimeoutException`); positive, or `Timeout.InfiniteTimeSpan` for none |
 | `PerAttemptTimeout` | `null` | Timeout of one attempt, for every method; without it a retried method gets `AttemptTimeout` and the others the whole budget; must be shorter than `Timeout` for retries to be reachable |
 | `AttemptTimeout` | (computed) | `PerAttemptTimeout` when set to a positive value; otherwise `Timeout` divided by the attempts (`MaxRetryAttempts + 1` when `Retry` is set, else 1), never below 1 s; infinite when `Timeout` is infinite and `PerAttemptTimeout` is not set |
 | `Retry` | `null` | Retry policy; `null` disables it |
 | `CircuitBreaker` | `null` | Circuit breaker policy; `null` disables it |
-| `EnableLogging` | `true` | Per-request log entries |
-| `LogLevel` | `Information` | Level of the request/response entries |
-| `LogRequestBody` / `LogResponseBody` | `false` | Body logging |
-| `MaxLoggedBodyLength` | 4096 | Characters logged from a body, and copied from an error body into the failure's exception message |
+| `ForwardedResponseHeaders` | empty | Response headers copied into `Result.Headers` besides `Location`, `Retry-After`, `ETag`, `Last-Modified`, `Content-Language`, `Content-Disposition`, `WWW-Authenticate`, `Link` |
+| `Logging` | (see [Logging](#-logging)) | `EnableLogging` (`true`), `LogLevel` (`Information`), `LogRequestBody` / `LogResponseBody` (`false`), `MaxLoggedBodyLength` (4096, also the excerpt of an error body in the failure's exception message), `LogQueryString` (`false`) |
 
 ### `RestRetryOptions`
 
@@ -711,12 +733,21 @@ A retried method (GET) of a named client that inherits a shared `Retry` shares t
 | `JitterFactor` | 0.2 | Randomizes the computed back-off by up to ± this ratio (0.0 – 1.0) |
 | `RetryableMethods` | GET, HEAD, OPTIONS, TRACE, PUT, DELETE | Methods that may be retried (case-insensitive) |
 | `RetryableStatusCodes` | 408, 429, 500, 502, 503, 504 | Statuses that trigger a retry |
+| `IdempotencyKeyHeader` | `null` | When set (`Idempotency-Key`), a POST or PATCH whose body can be sent again gets this header with a GUID, the same on every attempt, and is retried |
 
 Only idempotent methods are retried by default: a POST or PATCH retried after a timeout or a `503` could be applied
 twice, since the first attempt may have reached the server. Add a method to `RetryableMethods` only for endpoints known
-to be idempotent (for example with an idempotency key). An exception is retried too, except a cancellation: a cancelled
-request is never re-issued. A server's `Retry-After` (a delay or a date) is honoured, capped at `MaxDelay`; the jitter
-applies to the computed back-off only.
+to be idempotent; for endpoints that honour an idempotency key, set `IdempotencyKeyHeader` instead: the key makes a
+repeated attempt recognizable. A request whose body cannot be sent again — a non-seekable stream, or a multipart body
+with a stream part — is never retried, whatever its method; a seekable stream is rewound to where it stood when the
+request was sent, and a string, byte array, JSON or form body (multipart included) is sent again as it is. To retry a
+multipart upload, give its file parts as bytes. An exception is retried too, except a cancellation: a cancelled request
+is never re-issued. A server's `Retry-After` (a delay or a date) is honoured, capped at `MaxDelay`; the jitter applies
+to the computed back-off only. A `Retry-After` that would end after the client's `Timeout` stops the retries: a
+retryable status that carries one (a `429` or `503`, for example) is returned with its `Retry-After`, instead of a
+`408` after waiting in vain. The idempotency key is already on the message when the request interceptors run: an
+interceptor that wants its own key replaces the header (`Headers.Remove`, then add), while a value set by a header
+composer or an `IRestHeader` request before that is kept.
 
 ### `RestCircuitBreakerOptions`
 
@@ -727,7 +758,8 @@ applies to the computed back-off only.
 | `SamplingDuration` | 30 s | Window over which the ratio is computed |
 | `MinimumThroughput` | 10 | Requests needed in the window before the circuit can open |
 
-An open circuit surfaces as a `503` failure, a per-attempt timeout as a `504`, and the overall `Timeout` (or the `HttpClient.Timeout`, or a `ConnectTimeout`) as a `408`.
+An open circuit surfaces as a `503` failure and is not retried, a per-attempt timeout as a `504`, and the overall
+`Timeout` (or the `HttpClient.Timeout`, or a `ConnectTimeout`) as a `408`.
 
 ---
 
@@ -737,18 +769,18 @@ An open circuit surfaces as a `503` failure, a per-attempt timeout as a `504`, a
 
 | Event | Level | Entry |
 |-------|-------|-------|
-| 1 | `LogLevel` option | Sending `{Method}` request to `{Uri}` for `{RequestName}` |
-| 2 | `LogLevel` option | Received `{StatusCode}` response for `{RequestName}` |
-| 6 / 7 | `LogLevel` option | Request / response body (opt-in) |
+| 1 | `Logging.LogLevel` | Sending `{Method}` request to `{Uri}` for `{RequestName}`; the URI without its query unless `Logging.LogQueryString` |
+| 2 | `Logging.LogLevel` | Received `{StatusCode}` response for `{RequestName}` |
+| 6 / 7 | `Logging.LogLevel` | Request / response body (opt-in) |
 | 4 / 9 | Warning | Request timed out (the client's `Timeout` / the HTTP stack's timeout) |
 | 5 | Error | Request failed with an exception |
-| 8 | Debug | Request aborted by a request interceptor |
+| 8 | Debug | Request answered by a request interceptor |
 
-`EnableLogging = false` silences these entries. Bodies are logged only with `LogRequestBody` / `LogResponseBody`, only
-when the logger is enabled at that level, truncated to `MaxLoggedBodyLength`. A request body of unknown length (a
-non-seekable stream, for example) or that cannot be rewound, a streamed response and a binary response are never read
-for a log. `RestRequestFactory` logs, at `Debug`, the
-interceptor that short-circuited a request.
+`Logging.EnableLogging = false` silences these entries. Bodies are logged only with `Logging.LogRequestBody`
+/ `Logging.LogResponseBody`, only when the logger is enabled at that level, truncated to
+`Logging.MaxLoggedBodyLength`. A request body of unknown length (a non-seekable stream, for example) or that
+cannot be rewound, a streamed response and a binary response are never read for a log. `RestRequestFactory`
+logs, at `Debug`, the interceptor that answered a request.
 
 ---
 
@@ -762,6 +794,7 @@ All registration methods live in `Microsoft.Extensions.DependencyInjection` (`IR
 | `AddXRestClient<TRestClient>([name,] configureClient)` | `IRestClient` → your client |
 | `AddXRestClient<TRestClientService, TRestClient>([name,] configureClient)` | Your service interface → your client |
 | `AddXRestClientWithResilience([name,] configureClient)` / `AddXRestClientWithResilience<TRestClientService, TRestClient>([name,] configureClient)` | The same, plus the [resilience handler](#%EF%B8%8F-resilience) |
+| `AddXRestTokenProvider<TProvider>()` (on the client's `IHttpClientBuilder`) | The token provider of that client's secured requests (keyed singleton) and the handler that sends its token |
 | `ConfigureXRestClientOptions(configure)` / `ConfigureXRestClientOptions(name, configure)` | `RestClientOptions` of every client / of one named client (after the shared ones) |
 | `AddXRestRequestComposers()` | The eleven request composers (singletons) |
 | `AddXRestResponseComposers()` | The six response composers (singletons) |
@@ -778,13 +811,13 @@ builder.Services
     .AddXJsonSerializerContext()
     .AddXRestRequestComposers()
     .AddXRestResponseComposers()
-    .AddXRestRequestInterceptor<CorrelationInterceptor>()
+    .AddXRestRequestInterceptor<TenantInterceptor>()
     .AddXRestAcceptLanguage();
 
 // A typed client with its own interface, returning the IHttpClientBuilder for further configuration
 builder.Services
     .AddXRestClient<IMyApiClient, MyApiClient>((sp, client) => client.BaseAddress = new Uri("https://api.example.com"))
-    .ConfigurePrimaryHttpMessageHandler<BearerTokenHandler>();
+    .AddXRestTokenProvider<ApiTokenProvider>();
 ```
 
 - Every `AddXRestClient*` also registers the attribute provider and the request and response factories, only when absent.
@@ -859,11 +892,11 @@ naming the type.
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Rests` | `IRestClient`, `RestClient`, `RestClientOptions`, `RestRetryOptions`, `RestCircuitBreakerOptions`, `RestConfigurationException` |
+| `System.Rests` | `IRestClient`, `RestClient`, `RestClientOptions`, `RestLoggingOptions`, `RestRetryOptions`, `RestCircuitBreakerOptions`, `RestConfigurationException` |
 | `System.Rests` (requests) | `IRestRequest`, `IRestRequestResult`, `IRestRequestResult<T>`, `IRestRequestStream`, `IRestRequestStream<T>`, `IRestRequestStreamPaged`, `IRestRequestStreamPaged<T>`, `IRestPathString`, `IRestQueryString`, `IRestHeader`, `IRestCookie`, `IRestBasicAuthentication`, `IRestString`, `IRestPatch`, `IRestByteArray`, `IRestStream`, `IRestFormUrlEncoded`, `IRestMultipart`, `RestContentPatch<T>`, `IPatchOperation`, `PatchOperation`, `PatchOperationJsonContext` |
 | `System.Rests` (attributes) | `RestAttribute`, `RestGetAttribute`, `RestPostAttribute`, `RestPutAttribute`, `RestDeleteAttribute`, `RestPatchAttribute`, `RestHeadAttribute`, `RestOptionsAttribute`, `RestTraceAttribute`, `RestConnectAttribute`, `RestSettings`, `IRestAttributeBuilder`, `IRestAttributeProvider`, `RestAttributeProvider` |
 | `System.Rests` (builder) | `RestRequestBuilder`, `RequestBuilder`, `ResultRequestBuilder<T>`, `StreamRequestBuilder<T>`, `StreamPagedRequestBuilder<T>` |
-| `System.Rests` (pipeline) | `IRestRequestFactory`, `RestRequestFactory`, `IRestResponseFactory`, `RestResponseFactory`, `IRestRequestComposer`, `IRestResponseComposer`, `IRestRequestInterceptor`, `IRestResponseInterceptor`, `RestAcceptLanguageInterceptor`, `RestRequestContext`, `RestResponseContext`, `RestRequest`, `RestAuthorizationHandler`, `RestUriExtensions` |
+| `System.Rests` (pipeline) | `IRestRequestFactory`, `RestRequestFactory`, `IRestResponseFactory`, `RestResponseFactory`, `IRestRequestComposer`, `IRestResponseComposer`, `IRestRequestInterceptor`, `IRestResponseInterceptor`, `RestAcceptLanguageInterceptor`, `RestRequestContext`, `RestResponseContext`, `RestRequest`, `IRestTokenProvider`, `RestToken`, `RestTokenContext`, `RestUriExtensions` |
 | `System.Rests` (responses) | `Response` (the base, hidden from IntelliSense), `RestResponse`, `RestResponse<TResult>`, `RestResponseExtensions`, `IRestStreamDeserializer`, `IRestStreamDeserializer<T>`, `IRestStreamPagedDeserializer`, `IRestStreamPagedDeserializer<T>`, `DefaultRestStreamDeserializer<T>`, `DefaultRestStreamPagedDeserializer<T>` |
 | `System.Rests.RequestBuilders` | `RestRequestBuilderBase`, `RestPathStringComposer`, `RestQueryStringComposer`, `RestHeaderComposer`, `RestCookieComposer`, `RestBasicAuthComposer`, `RestStringComposer`, `RestByteArrayComposer`, `RestStreamComposer`, `RestFormUrlEncodedComposer`, `RestMultipartComposer`, `RestPatchComposer` |
 | `System.Rests.ResponseBuilders` | `RestResponseNoContentComposer`, `RestResponseContentComposer`, `RestResponseResultComposer`, `RestResponseFailureComposer`, `RestResponseStreamComposer`, `RestResponseStreamPagedComposer` |

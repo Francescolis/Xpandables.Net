@@ -37,8 +37,8 @@ public sealed class SqlDialectDefinitionTests
 	[InlineData("Ms", SqlDialect.SqlServer, "@", 2100, 1000, 2000, "1", "", true, false)]
 	[InlineData("Postgre", SqlDialect.PostgreSql, "@", 65535, int.MaxValue, 10000, "TRUE", "", true, false)]
 	[InlineData("My", SqlDialect.MySql, "@", 65535, int.MaxValue, 10000, "1", "", true, false)]
-	[InlineData("Oracle", SqlDialect.Oracle, ":", 1000, int.MaxValue, 1000, "1", " FROM DUAL", true, true)]
-	[InlineData("Lite", SqlDialect.SQLite, "@", 999, int.MaxValue, 900, "1", "", false, false)]
+	[InlineData("Oracle", SqlDialect.Oracle, ":", 65535, 1000, 1000, "1", " FROM DUAL", true, true)]
+	[InlineData("Lite", SqlDialect.SQLite, "@", 32766, int.MaxValue, 900, "1", "", false, false)]
 	public void Data_MatchesTodaysBuilders(
 		string dialect,
 		SqlDialect expectedDialect,
@@ -258,7 +258,7 @@ public sealed class SqlDialectDefinitionTests
 	public void SqlServerTakeWithoutSkip() =>
 		Assert.EndsWith(
 			" ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT 5 ROWS ONLY",
-			new DataSqlBuilder(new FetchOnlyDialect()).BuildSelect(DataQuery.For<GoldenOrder>().Take(5).Select(o => o.Id)).Sql,
+			new DataSqlBuilder(new FetchOnlyDialect(), new DataSqlBuilderOptions { AllowUnorderedPaging = true }).BuildSelect(DataQuery.For<GoldenOrder>().Take(5).Select(o => o.Id)).Sql,
 			StringComparison.Ordinal);
 
 	[Fact]

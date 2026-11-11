@@ -217,7 +217,7 @@ public sealed class DataTransactionCommittedTests
 		var transaction = new DataTransaction(new StubDbTransaction(failRollback: false), () => throw new InvalidOperationException("dispose failed"));
 		transaction.OnCommitted(() => runs++);
 
-		Assert.Throws<InvalidOperationException>(transaction.Commit);   // the commit is durable; the handler's failure surfaces
+		transaction.Commit();                                            // the commit is durable: the handler's failure is traced
 
 		Assert.True(transaction.IsCommitted);
 		Assert.Equal(1, runs);

@@ -173,6 +173,8 @@ public sealed class AggregateStoreTransactionTests
 			_callbacks.Add(callback);
 		}
 
+		public void OnCommitted(Func<CancellationToken, ValueTask> callback) => OnCommitted(() => callback(CancellationToken.None).AsTask().GetAwaiter().GetResult());
+
 		public void CommitOuter() => _callbacks.ForEach(callback => callback());
 
 		public void RollbackOuter() => _callbacks.Clear();

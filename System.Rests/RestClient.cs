@@ -44,6 +44,8 @@ namespace System.Rests;
 /// root's nor another caller's.</param>
 /// <param name="options">Optional settings for configuring the RestClient's behavior, such as request timeouts.</param>
 /// <param name="logger">An optional logger for logging information, warnings, and errors during request processing.</param>
+/// <param name="timeProvider">The clock of the retry deadline and of the body read timeout;
+/// <see cref="TimeProvider.System"/> when not specified.</param>
 public partial class RestClient(
 	IRestRequestFactory requestBuilder,
 	IRestResponseFactory responseBuilder,
@@ -51,16 +53,18 @@ public partial class RestClient(
 	IRestAttributeProvider attributeProvider,
 	IServiceProvider serviceProvider,
 	IOptions<RestClientOptions>? options = null,
-	ILogger<RestClient>? logger = null) : IRestClient
+	ILogger<RestClient>? logger = null,
+	TimeProvider? timeProvider = null) : IRestClient
 {
 	private readonly IRestAttributeProvider _attributeProvider = attributeProvider;
+	private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 	private readonly RestClientOptions _options = RestClientOptions.From(options);
 	private readonly IServiceProvider _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
 
-	// RestClientOptions.EnableLogging: resolving to the null logger when disabled applies the setting
+	// RestLoggingOptions.EnableLogging: resolving to the null logger when disabled applies the setting
 	// without threading a check through every call site.
 	private readonly ILogger<RestClient> _logger =
-		RestClientOptions.From(options).EnableLogging
+		RestClientOptions.From(options).Logging.EnableLogging
 			? logger ?? NullLogger<RestClient>.Instance
 			: NullLogger<RestClient>.Instance;
 
@@ -85,56 +89,80 @@ public partial class RestClient(
 		// here would make every registration on that token throw ObjectDisposedException.
 		CancellationTokenSource? timeoutCts = null;
 
+		// Set while the request is composed: an ArgumentException or InvalidOperationException raised then is a
+		// programming error in the request or the pipeline (an empty path value, a placeholder left in the path, a
+		// failing composer or interceptor), thrown to the caller rather than returned as a failure.
+		bool composing = false;
+
 		try
 		{
 			timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 			timeoutCts.CancelAfter(_options.Timeout);
 
+			// The end of the client's budget, read by the retry policy: a server asking to wait past it is answered at
+			// once.
+			DateTimeOffset? deadline = _options.Retry is not null && _options.Timeout != Timeout.InfiniteTimeSpan
+				? _timeProvider.GetUtcNow() + _options.Timeout
+				: null;
+
+			composing = true;
 			RestAttribute attribute = _attributeProvider.GetRestAttribute(sendRequest, _serviceProvider);
 
 			RestRequestContext requestContext = new()
 			{
 				Attribute = attribute,
-				Message = new(),
+				// HttpClient.SendAsync(HttpRequestMessage) applies none of the client's defaults: the message takes
+				// them.
+				Message = new()
+				{
+					Version = httpClient.DefaultRequestVersion,
+					VersionPolicy = httpClient.DefaultVersionPolicy,
+				},
 				Request = sendRequest,
-				IsAborted = false,
+				Options = _options,
 				Services = _serviceProvider
 			};
 
 			using RestRequest restRequest = await requestBuilder
 				.CreateRequestAsync(requestContext, timeoutCts.Token)
 				.ConfigureAwait(false);
+			composing = false;
 
-			if (requestContext.IsAborted)
+			if (restRequest.Response is { } intercepted)
 			{
-				// A deliberate client-side cancellation, not a timeout: 499 (client closed request), as System.Net maps an
-				// OperationCanceledException. Not a 408, which a retry policy keyed on 408 would treat as a transient
-				// timeout, and not logged as an error.
-				OperationCanceledException aborted = new("The request was aborted by a request interceptor.");
-				LogRequestAborted(_logger, request.Name);
-				return new RestResponse
-				{
-					Version = httpClient.DefaultRequestVersion,
-					Result = Result.Failure(aborted.GetHttpStatusCode()).WithException(aborted),
-				};
+				// A request interceptor answered in place of the server: nothing is sent.
+				LogRequestShortCircuited(_logger, request.Name);
+				return intercepted;
 			}
 
-			LogLevel logLevel = _options.LogLevel;
+			if (deadline is { } end)
+			{
+				restRequest.HttpRequestMessage.Options.Set(RestMessageOptions.Deadline, end);
+			}
 
-			LogSendingRequest(_logger, logLevel, restRequest.HttpRequestMessage.Method,
-				restRequest.HttpRequestMessage.RequestUri, request.Name);
+			RestLoggingOptions logging = _options.Logging;
+			LogLevel logLevel = logging.LogLevel;
+
+			// Checked first: the URI without its query is a new string, made only for an entry that is written.
+			if (_logger.IsEnabled(logLevel))
+			{
+#pragma warning disable CA1873 // reported although IsEnabled(logLevel) guards the call: the analyzer does not match a level passed as an argument
+				LogSendingRequest(_logger, logLevel, restRequest.HttpRequestMessage.Method,
+					LoggedUri(restRequest.HttpRequestMessage.RequestUri, logging.LogQueryString), request.Name);
+#pragma warning restore CA1873
+			}
 
 			bool isStreaming = sendRequest is IRestRequestStream or IRestRequestStreamPaged;
 
 			// Bodies are read for a log only when it will be written: never with logging disabled (a null logger) or
 			// the level off.
-			bool logRequestBody = _options.LogRequestBody && _logger.IsEnabled(logLevel);
-			bool logResponseBody = _options.LogResponseBody && !isStreaming && _logger.IsEnabled(logLevel);
+			bool logRequestBody = logging.LogRequestBody && _logger.IsEnabled(logLevel);
+			bool logResponseBody = logging.LogResponseBody && !isStreaming && _logger.IsEnabled(logLevel);
 
 			// A body of unknown length (a stream, chunked) is never read for a log: that would load the whole upload.
 			if (logRequestBody
 				&& restRequest.HttpRequestMessage.Content is { Headers.ContentLength: not null } requestContent
-				&& await ReadBodyForLoggingAsync(requestContent, _options.MaxLoggedBodyLength, timeoutCts.Token)
+				&& await ReadBodyForLoggingAsync(requestContent, logging.MaxLoggedBodyLength, timeoutCts.Token)
 					.ConfigureAwait(false) is { } requestBody)
 			{
 				LogRequestBody(_logger, logLevel, request.Name, requestBody);
@@ -169,11 +197,18 @@ public partial class RestClient(
 						.LoadIntoBufferAsync(httpClient.MaxResponseContentBufferSize, timeoutCts.Token)
 						.ConfigureAwait(false);
 				}
+				else if (response.IsSuccessStatusCode && _options.ReadIdleTimeout != Timeout.InfiniteTimeSpan)
+				{
+					// A success read by the caller after this method returns (a stream, a binary download): a read that
+					// waits longer than ReadIdleTimeout for data fails, rather than hanging on a server that stopped
+					// sending. A streamed failure is read here, within Timeout, and is not wrapped.
+					response.Content = new RestIdleTimeoutContent(response.Content, _options.ReadIdleTimeout, _timeProvider);
+				}
 
 				// Logged before composing, from the buffered body the composer then reads in full. Never for a
 				// streaming or binary response: reading it would consume the stream the caller is about to read.
 				if (logResponseBody && buffered
-					&& await ReadBodyForLoggingAsync(response.Content, _options.MaxLoggedBodyLength, timeoutCts.Token)
+					&& await ReadBodyForLoggingAsync(response.Content, logging.MaxLoggedBodyLength, timeoutCts.Token)
 						.ConfigureAwait(false) is { } responseBody)
 				{
 					LogResponseBody(_logger, logLevel, request.Name, responseBody);
@@ -183,6 +218,7 @@ public partial class RestClient(
 				{
 					Message = response,
 					Request = sendRequest,
+					Options = _options,
 					Services = _serviceProvider
 				};
 
@@ -257,10 +293,10 @@ public partial class RestClient(
 			// The caller cancelled: that is theirs to handle, not a failed response.
 			throw;
 		}
-		catch (Exception exception) when (exception is not ArgumentNullException and not RestConfigurationException)
+		catch (Exception exception) when (!IsProgrammingError(exception, composing))
 		{
-			// Not caught: a configuration error, which is a programming error to fix and not an HTTP status
-			// to handle, and the caller's cancellation (above).
+			// Not caught: a programming error, to fix rather than an HTTP status to handle (see IsProgrammingError),
+			// and the caller's cancellation (above).
 			LogRequestFailed(_logger, exception, request.Name);
 
 			return new RestResponse
@@ -289,7 +325,8 @@ public partial class RestClient(
 	/// be reached (name resolution, connection, TLS, proxy tunnel) → <c>503 Service Unavailable</c>; it was
 	/// reached but the exchange failed → <c>502 Bad Gateway</c>. An exception that carries a status code
 	/// (<c>EnsureSuccessStatusCode</c>) keeps it. A per-attempt timeout of the resilience pipeline → <c>504</c>; an
-	/// open circuit → <c>503</c>: neither is an answer from the server.
+	/// open circuit → <c>503</c>: neither is an answer from the server. A <see cref="TimeoutException"/> raised on the
+	/// client → <c>408</c>: the <c>504</c> of System.Net is the server side of an upstream timeout.
 	/// </remarks>
 	private static HttpStatusCode GetFailureStatusCode(Exception exception) => exception switch
 	{
@@ -301,11 +338,35 @@ public partial class RestClient(
 		HttpRequestException => HttpStatusCode.BadGateway,
 		Polly.Timeout.TimeoutRejectedException => HttpStatusCode.GatewayTimeout,
 		Polly.CircuitBreaker.BrokenCircuitException => HttpStatusCode.ServiceUnavailable,
+		TimeoutException => HttpStatusCode.RequestTimeout,
 		_ => exception.GetHttpStatusCode()
 	};
 
+	/// <summary>Whether <paramref name="exception"/> is a programming error, thrown to the caller rather than returned
+	/// as a failure: a configuration error or a null argument anywhere, and an <see cref="ArgumentException"/> or
+	/// <see cref="InvalidOperationException"/> raised while the request is <paramref name="composing"/>. A provider
+	/// disposed under the client (<see cref="ObjectDisposedException"/>) is not: the client outlived its scope, and
+	/// gets a failure.</summary>
+	private static bool IsProgrammingError(Exception exception, bool composing) =>
+		exception is ArgumentNullException or RestConfigurationException
+		|| (composing && exception is ArgumentException or (InvalidOperationException and not ObjectDisposedException));
+
+	/// <summary>The URI as logged: up to its path (no query, no fragment) unless
+	/// <paramref name="withQuery"/>.</summary>
+	private static string? LoggedUri(Uri? uri, bool withQuery)
+	{
+		if (uri is null)
+		{
+			return null;
+		}
+
+		string text = uri.OriginalString;
+		int end = withQuery ? -1 : text.AsSpan().IndexOfAny('?', '#');
+		return end < 0 ? text : text[..end];
+	}
+
 	/// <summary>
-	/// Reads a body for logging, truncated to <see cref="RestClientOptions.MaxLoggedBodyLength"/>.
+	/// Reads a body for logging, truncated to <see cref="RestLoggingOptions.MaxLoggedBodyLength"/>.
 	/// </summary>
 	/// <remarks>Reads at most <paramref name="maxLength"/> + 1 characters of a seekable (buffered) body and rewinds it,
 	/// so the body is still sent or composed in full. Returns null when the body cannot be rewound or read. Callers must
@@ -349,7 +410,7 @@ public partial class RestClient(
 	}
 
 	[LoggerMessage(EventId = 1, Message = "Sending {Method} request to {Uri} for {RequestName}")]
-	private static partial void LogSendingRequest(ILogger logger, LogLevel level, HttpMethod method, Uri? uri, string requestName);
+	private static partial void LogSendingRequest(ILogger logger, LogLevel level, HttpMethod method, string? uri, string requestName);
 
 	[LoggerMessage(EventId = 2, Message = "Received {StatusCode} response for {RequestName}")]
 	private static partial void LogReceivedResponse(ILogger logger, LogLevel level, HttpStatusCode statusCode, string requestName);
@@ -366,8 +427,8 @@ public partial class RestClient(
 	[LoggerMessage(EventId = 9, Level = LogLevel.Warning, Message = "Request {RequestName} timed out in the HTTP stack")]
 	private static partial void LogRequestTimedOut(ILogger logger, Exception exception, string requestName);
 
-	[LoggerMessage(EventId = 8, Level = LogLevel.Debug, Message = "Request {RequestName} was aborted by a request interceptor")]
-	private static partial void LogRequestAborted(ILogger logger, string requestName);
+	[LoggerMessage(EventId = 8, Level = LogLevel.Debug, Message = "Request {RequestName} was answered by a request interceptor")]
+	private static partial void LogRequestShortCircuited(ILogger logger, string requestName);
 
 	[LoggerMessage(EventId = 5, Level = LogLevel.Error, Message = "Request {RequestName} failed with exception")]
 	private static partial void LogRequestFailed(ILogger logger, Exception exception, string requestName);

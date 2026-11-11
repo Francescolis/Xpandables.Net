@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Diagnostics;
+using System.Globalization;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
@@ -26,14 +27,16 @@ namespace Microsoft.AspNetCore;
 /// Middleware that manages the event context for each HTTP request, setting correlation and causation identifiers for
 /// distributed tracing and event tracking.
 /// </summary>
-/// <remarks>EventContextMiddleware reads correlation and causation IDs from incoming HTTP headers or the current
-/// activity, and makes them available via ICorrelationContextAccessor for the duration of the request. It also ensures the
-/// correlation ID is included in the response headers if present, set again when the response starts, so an error
-/// response written after a <c>Response.Clear()</c> (the exception handler's) carries it too. This middleware is
-/// typically used to enable end-to-end tracing and event correlation across distributed systems. Register this
-/// middleware early in the pipeline to ensure downstream components have access to the event context. Identifiers
-/// longer than 100 characters (the width of the event tables' columns) or with characters outside visible ASCII are
-/// ignored: the correlation falls back to the current activity's id.</remarks>
+/// <remarks>EventContextMiddleware reads the correlation id from its header, else the trace id of the current
+/// W3C activity (32 hex digits; another id format is not used), else a new identifier (a GUID, 32 hex digits), and
+/// the causation id from its header, and makes them available via ICorrelationContextAccessor for the duration of the
+/// request. It also ensures the correlation ID is always included in the response headers, set again when the response
+/// starts, so an error response written after a <c>Response.Clear()</c> (the exception handler's) carries it too. This
+/// middleware is typically used to enable end-to-end tracing and event correlation across distributed systems.
+/// Register this middleware early in the pipeline to ensure downstream components have access to the event context.
+/// Identifiers longer than 100 characters (the width of the event tables' columns) or with characters outside visible
+/// ASCII are ignored: the correlation falls back to the W3C activity's trace id or a new identifier. The trace context
+/// (<c>traceparent</c>) is never a correlation identifier.</remarks>
 public sealed class EventContextMiddleware : IMiddleware
 {
 	/// <summary>The width of the event tables' <c>CorrelationId</c> and <c>CausationId</c> columns (Xpandables.Events).</summary>
@@ -67,10 +70,12 @@ public sealed class EventContextMiddleware : IMiddleware
 		// registered transient makes no subscription per request.
 		EventContextOptions options = _options.CurrentValue;
 
-		// activity.Id is the W3C "traceparent" when the id format is W3C.
-		string? correlationValue =
-			Identifier(ReadHeaderValue(context, options.CorrelationIdHeaderName)) ??
-			Identifier(Activity.Current?.Id);
+		// The correlation header, else the trace id of the current activity, else a new identifier: never the trace context.
+		string correlationValue =
+			Identifier(ReadHeaderValue(context, options.CorrelationIdHeaderName))
+			?? (Activity.Current is { IdFormat: ActivityIdFormat.W3C } activity
+				? activity.TraceId.ToHexString()
+				: Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture));
 
 		string? causationValue = Identifier(ReadHeaderValue(context, options.CausationIdHeaderName));
 
@@ -82,18 +87,15 @@ public sealed class EventContextMiddleware : IMiddleware
 
 		using IDisposable _ = _contextAccessor.BeginScope(eventContext);
 
-		if (correlationValue is not null)
-		{
-			context.Response.Headers[options.CorrelationIdHeaderName] = correlationValue;
-			context.Response.OnStarting(
-				static state =>
-				{
-					(HttpResponse response, string name, string value) = ((HttpResponse, string, string))state;
-					response.Headers[name] = value;
-					return Task.CompletedTask;
-				},
-				(context.Response, options.CorrelationIdHeaderName, correlationValue));
-		}
+		context.Response.Headers[options.CorrelationIdHeaderName] = correlationValue;
+		context.Response.OnStarting(
+			static state =>
+			{
+				(HttpResponse response, string name, string value) = ((HttpResponse, string, string))state;
+				response.Headers[name] = value;
+				return Task.CompletedTask;
+			},
+			(context.Response, options.CorrelationIdHeaderName, correlationValue));
 
 		await next(context).ConfigureAwait(false);
 	}

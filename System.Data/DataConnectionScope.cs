@@ -16,6 +16,8 @@
 ********************************************************************************/
 using System.Data.Common;
 
+using Microsoft.Extensions.Logging;
+
 namespace System.Data;
 
 /// <summary>
@@ -31,13 +33,13 @@ namespace System.Data;
 /// <param name="connection">The database connection to manage. May be open or closed;
 /// if closed, it will be opened lazily on first use via <see cref="EnsureOpenAsync"/>.</param>
 /// <param name="dialect">The SQL dialect used for query generation and parameter type mapping.</param>
-/// <param name="configureCommand">Configures every command the scope creates, once its transaction is set
-/// (<c>DataBuilder.ConfigureCommands</c>), or <see langword="null"/>; see <see cref="CreateCommand()"/>.</param>
+/// <param name="options">How the scope runs its commands (<c>DataBuilder</c> fills it per database), or <see langword="null"/> for the defaults.</param>
 /// <exception cref="ArgumentNullException">Thrown when <paramref name="connection"/> is null.</exception>
-public sealed class DataConnectionScope(DbConnection connection, SqlDialect dialect, Action<DbCommand>? configureCommand = null)
+public sealed class DataConnectionScope(DbConnection connection, SqlDialect dialect, DataConnectionScopeOptions? options = null)
 	: IDataConnectionScope
 {
 	private readonly DbConnection _connection = connection ?? throw new ArgumentNullException(nameof(connection));
+	private readonly DataConnectionScopeOptions _options = options ?? DataConnectionScopeOptions.Default;
 	private DataTransaction? _currentTransaction;
 	private int _savepointCount;
 	private Transactions.Transaction? _enlistedIn;
@@ -45,9 +47,28 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	private readonly SemaphoreSlim _openLock = new(1, 1);
 	private readonly SqlDialectDefinition _definition = SqlDialectDefinition.Of(dialect);
 
+	// The repository commands running (EnterOperation, ExitOperationAsync); more than one only where MARS allows it.
+	private int _operations;
+
+	// Whether the scope opened the connection itself: only then may it close it before disposal (DataConnectionRelease).
+	private bool _openedHere;
+
+	private ILogger? _transactionLogger;
+	private readonly bool _allowsOverlap = AllowsOverlap(connection.ConnectionString);
+
+	// A database that lives only with its connection (a private in-memory SQLite database) keeps it until disposal (SqlDialectDefinition.KeepsConnectionOpen).
+	private readonly bool _keepsOpen = SqlDialectDefinition.Of(dialect).KeepsConnectionOpen(connection.ConnectionString);
+
 	// Savepoint statements waiting for the next command, where the dialect defers them: a savepoint and its release travel
 	// with the command that follows them instead of a round trip each.
 	private readonly List<(string Savepoint, bool Release)> _pending = [];
+
+	// The last command that took the waiting statements (WithPending), and those statements: put back if it fails unsent.
+	private DbCommand? _carrier;
+	private (string Savepoint, bool Release)[] _carried = [];
+
+	/// <summary>The logger of the scope's transactions, created once from the options' logger factory.</summary>
+	private ILogger? TransactionLogger => _transactionLogger ??= _options.LoggerFactory?.CreateLogger<DataTransaction>();
 
 	/// <summary>
 	/// Initializes a scope over <paramref name="connection"/> written for a custom dialect definition (its savepoint name
@@ -55,13 +76,15 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	/// </summary>
 	/// <param name="connection">The database connection to manage.</param>
 	/// <param name="definition">The dialect definition; its <see cref="SqlDialectDefinition.Dialect"/> is the scope's dialect.</param>
-	/// <param name="configureCommand">Configures every command the scope creates, once its transaction is set
-	/// (<c>DataBuilder.ConfigureCommands</c>), or <see langword="null"/>; see <see cref="CreateCommand()"/>.</param>
+	/// <param name="options">How the scope runs its commands (<c>DataBuilder</c> fills it per database), or <see langword="null"/> for the defaults.</param>
 	/// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="definition"/> is
 	/// <see langword="null"/>.</exception>
-	public DataConnectionScope(DbConnection connection, SqlDialectDefinition definition, Action<DbCommand>? configureCommand = null)
-		: this(connection, (definition ?? throw new ArgumentNullException(nameof(definition))).Dialect, configureCommand) =>
+	public DataConnectionScope(DbConnection connection, SqlDialectDefinition definition, DataConnectionScopeOptions? options = null)
+		: this(connection, (definition ?? throw new ArgumentNullException(nameof(definition))).Dialect, options)
+	{
 		_definition = definition;
+		_keepsOpen = definition.KeepsConnectionOpen(_connection.ConnectionString);
+	}
 
 	/// <inheritdoc />
 	public DbConnection Connection
@@ -109,6 +132,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			}
 
 			await _connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+			_openedHere = true;
 
 			// Opening enlists the connection in the ambient transaction, if there is one.
 			_enlistedIn = Transactions.Transaction.Current;
@@ -156,6 +180,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			}
 
 			_connection.Open();
+			_openedHere = true;
 			_enlistedIn = Transactions.Transaction.Current;
 		}
 		finally
@@ -199,7 +224,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			.BeginTransactionAsync(isolationLevel, cancellationToken)
 			.ConfigureAwait(false);
 
-		_currentTransaction = new DataTransaction(transaction, OnTransactionCompleted);
+		_currentTransaction = new DataTransaction(transaction, OnTransactionCompleted, TransactionLogger) { Dialect = Dialect };
 		return _currentTransaction;
 	}
 
@@ -221,7 +246,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		}
 
 		DbTransaction transaction = _connection.BeginTransaction(isolationLevel);
-		_currentTransaction = new DataTransaction(transaction, OnTransactionCompleted);
+		_currentTransaction = new DataTransaction(transaction, OnTransactionCompleted, TransactionLogger) { Dialect = Dialect };
 		return _currentTransaction;
 	}
 
@@ -307,11 +332,11 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	/// <remarks>
 	/// <para>The caller writes the command's text: a savepoint statement still waiting is sent first, so that the command
 	/// runs inside it.</para>
-	/// <para>Every command the scope creates goes to its <c>configureCommand</c> once its transaction is set: this one,
+	/// <para>Every command the scope creates gets the options' timeout, then goes to their <c>ConfigureCommand</c>: this one,
 	/// <see cref="CreateCommand(SqlQueryResult)"/>'s, the repositories' SQL, raw text and procedures, and the command that
 	/// sends waiting savepoint statements. An exception it throws reaches the caller, and the command it was configuring is
-	/// disposed. A <see cref="DbBatch"/> (the queries of <c>QueryAsync(queries)</c> where the provider batches them) holds
-	/// <see cref="DbBatchCommand"/>s, which are not <see cref="DbCommand"/>s: it is not configured.</para>
+	/// disposed. A <see cref="DbBatch"/> (the queries of <c>QueryAsync(queries)</c> where the provider batches them) gets the timeout
+	/// but is not configured: its <see cref="DbBatchCommand"/>s are not <see cref="DbCommand"/>s.</para>
 	/// </remarks>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "Savepoint statements over validated names.")]
 	public DbCommand CreateCommand()
@@ -340,17 +365,19 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			command.Transaction = _currentTransaction.DbTransaction;
 		}
 
-		if (configureCommand is not null)
+		try
 		{
-			try
+			if (_options.CommandTimeout is { } timeout)
 			{
-				configureCommand(command);
+				command.CommandTimeout = DataConnectionScopeOptions.Seconds(timeout);
 			}
-			catch
-			{
-				command.Dispose();
-				throw;
-			}
+
+			_options.ConfigureCommand?.Invoke(command);
+		}
+		catch
+		{
+			command.Dispose();
+			throw;
 		}
 
 		return command;
@@ -369,8 +396,24 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			batch.Transaction = _currentTransaction.DbTransaction;
 		}
 
+		try
+		{
+			if (_options.CommandTimeout is { } timeout)
+			{
+				batch.Timeout = DataConnectionScopeOptions.Seconds(timeout);
+			}
+		}
+		catch
+		{
+			batch.Dispose();
+			throw;
+		}
+
 		return batch;
 	}
+
+	/// <summary>Whether savepoint statements wait to be sent (only inside a local transaction, where the dialect defers them).</summary>
+	internal bool HasPending => _pending.Count > 0;
 
 	/// <summary>Sends the savepoint statements waiting, if any, on their own.</summary>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "Savepoint statements over validated names.")]
@@ -381,6 +424,9 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			return;
 		}
 
+		// A send cancelled before it starts must not take the statements: the next command carries them.
+		cancellationToken.ThrowIfCancellationRequested();
+
 		DbCommand pending = NewCommand();
 		await using (pending.ConfigureAwait(false))
 		{
@@ -389,9 +435,11 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		}
 	}
 
-	/// <summary>The text of a command with the savepoint statements waiting before it, which it then carries.</summary>
-	internal string WithPending(string sql)
+	/// <summary>The text of a command with the savepoint statements waiting before it, which it then carries. Given the
+	/// <paramref name="carrier"/>, they wait again when it fails before it was sent (<see cref="RequeueUnsent"/>).</summary>
+	internal string WithPending(string sql, DbCommand? carrier = null)
 	{
+		_carrier = null;
 		if (_pending.Count == 0)
 		{
 			return sql;
@@ -403,8 +451,26 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			_ = text.Append(release ? "RELEASE SAVEPOINT " : "SAVEPOINT ").Append(savepoint).Append("; ");
 		}
 
+		if (carrier is not null)
+		{
+			_carried = [.. _pending];
+			_carrier = carrier;
+		}
+
 		_pending.Clear();
 		return text.Append(sql).ToString();
+	}
+
+	/// <summary>Puts back the savepoint statements <paramref name="command"/> carried: it failed before it was sent, so
+	/// they never ran and the next command sends them.</summary>
+	internal void RequeueUnsent(DbCommand command)
+	{
+		if (ReferenceEquals(_carrier, command))
+		{
+			_pending.InsertRange(0, _carried);
+			_carrier = null;
+			_carried = [];
+		}
 	}
 
 	/// <summary>Releases a deferred savepoint: one not set yet ends with nothing sent (with what was opened after it);
@@ -445,7 +511,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		{
 			command.CommandText = queryResult.Sql;
 			queryResult.ApplyParameters(command, Dialect);
-			command.CommandText = WithPending(queryResult.Sql);
+			command.CommandText = WithPending(queryResult.Sql, command);
 		}
 		catch
 		{
@@ -520,7 +586,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			_enlistedIn = ambient;
 		}
 
-		return new AmbientTransactionParticipant(ambient);
+		return new AmbientTransactionParticipant(ambient, TransactionLogger);
 	}
 
 	/// <summary>
@@ -551,7 +617,177 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		DataTransaction? completed = _currentTransaction;
 		_currentTransaction = null;
 		_pending.Clear();
+		_carrier = null;
+		_carried = [];
 
 		completed?.Dispose();
+
+		// Outside a running operation, the transaction's end is the connection's last use for now.
+		ReleaseIfIdle();
+	}
+
+	/// <summary>
+	/// Whether <paramref name="connectionString"/> enables <c>MultipleActiveResultSets</c> (SQL Server's MARS): the connection
+	/// then runs nested reads, and the scope does not refuse overlapping operations. A connection string
+	/// <see cref="DbConnectionStringBuilder"/> cannot read does not enable it.
+	/// </summary>
+	internal static bool AllowsOverlap(string? connectionString)
+	{
+		if (string.IsNullOrEmpty(connectionString))
+		{
+			return false;
+		}
+
+		var builder = new DbConnectionStringBuilder();
+		try
+		{
+			builder.ConnectionString = connectionString;
+		}
+		catch (ArgumentException)
+		{
+			// A provider-specific syntax the generic reader refuses: building the scope must not fail on it.
+			return false;
+		}
+
+		return (builder.TryGetValue("MultipleActiveResultSets", out object? value)
+				|| builder.TryGetValue("Multiple Active Result Sets", out value))
+			&& value is string text
+			&& (text.Equals("true", StringComparison.OrdinalIgnoreCase) || text.Equals("yes", StringComparison.OrdinalIgnoreCase));
+	}
+
+	/// <summary>Gets the dialect definition the scope runs.</summary>
+	internal SqlDialectDefinition Definition => _definition;
+
+	/// <summary>
+	/// Whether a command run now is retried on a transient failure: retries are on and no transaction is active, neither the
+	/// scope's nor an ambient one the connection takes part in or will enlist in when it opens.
+	/// </summary>
+	internal bool RetriesCommands =>
+		_options.Retry is { Enabled: true, MaxRetries: > 0 } && !HasActiveTransaction && Transactions.Transaction.Current is null;
+
+	/// <summary>
+	/// Whether <paramref name="exception"/> is a failure of the scope's database that running the work again can cure: for a
+	/// read (or a whole transaction) any transient failure, for a write only one that guarantees the statement had no effect.
+	/// </summary>
+	internal bool IsTransient(Exception exception, bool isRead) =>
+		exception is DbException failure && (isRead ? _definition.IsTransient(failure) : _definition.IsTransientWithoutEffect(failure));
+
+	/// <summary>
+	/// Decides retry <paramref name="retry"/> (1 for the first) of work that failed with <paramref name="exception"/>: when
+	/// the failure is transient for that work (<see cref="IsTransient(Exception, bool)"/>) and retries remain, waits the
+	/// back-off on the options' clock and returns <see langword="true"/>.
+	/// </summary>
+	internal async ValueTask<bool> WaitBeforeRetryAsync(Exception exception, int retry, bool isRead, CancellationToken cancellationToken)
+	{
+		DataRetryOptions retries = _options.Retry;
+		if (!retries.Enabled || retry > retries.MaxRetries || !IsTransient(exception, isRead))
+		{
+			return false;
+		}
+
+		TimeSpan delay = retries.Delay(retry);
+		if (delay > TimeSpan.Zero)
+		{
+			await Task.Delay(delay, _options.TimeProvider, cancellationToken).ConfigureAwait(false);
+		}
+
+		return true;
+	}
+
+	/// <summary>
+	/// Starts one operation (a repository command, from its execution to its reader's closing): a second one started before
+	/// the first ends throws, since a connection runs one command at a time — unless the connection string enables
+	/// <c>MultipleActiveResultSets</c>.
+	/// </summary>
+	/// <exception cref="InvalidOperationException">An operation is running on the scope.</exception>
+	internal void EnterOperation()
+	{
+		ThrowIfDisposed();
+		if (Interlocked.Increment(ref _operations) > 1 && !_allowsOverlap)
+		{
+			_ = Interlocked.Decrement(ref _operations);
+			throw new InvalidOperationException(
+				"The scope is in use by another operation: its connection runs one command at a time. Finish reading the " +
+				"previous query (or dispose its DataResultSets) before the next one, and give each concurrent task its own scope.");
+		}
+	}
+
+	/// <summary>
+	/// Ends the operation. With <see cref="DataConnectionRelease.AfterCommand"/>, a connection the scope opened goes back to
+	/// the pool when it was the last operation running, no transaction is active and no savepoint statement waits.
+	/// </summary>
+	internal ValueTask ExitOperationAsync() =>
+		Interlocked.Decrement(ref _operations) == 0 ? ReleaseIfIdleAsync() : ValueTask.CompletedTask;
+
+	/// <summary>Whether the connection goes back to the pool now (see <see cref="ExitOperationAsync"/>).</summary>
+	private bool CanRelease() =>
+		_options.ConnectionRelease == DataConnectionRelease.AfterCommand
+		&& !_keepsOpen
+		&& _openedHere
+		&& !_isDisposed
+		&& Volatile.Read(ref _operations) == 0
+		&& _pending.Count == 0
+		&& !HasActiveTransaction
+		&& _connection.State is ConnectionState.Open;
+
+	// Closed under the open lock with the conditions checked again: an operation that started meanwhile keeps it.
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "Returning the connection to the pool must not replace the outcome of the command that ran.")]
+	private async ValueTask ReleaseIfIdleAsync()
+	{
+		if (!CanRelease())
+		{
+			return;
+		}
+
+		try
+		{
+			await _openLock.WaitAsync().ConfigureAwait(false);
+			try
+			{
+				if (CanRelease())
+				{
+					await _connection.CloseAsync().ConfigureAwait(false);
+				}
+			}
+			finally
+			{
+				_openLock.Release();
+			}
+		}
+		catch (Exception exception)
+		{
+			Diagnostics.Trace.TraceWarning($"Returning the connection to the pool failed: {exception}");
+		}
+	}
+
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "Returning the connection to the pool must not replace the outcome of the transaction that ended.")]
+	private void ReleaseIfIdle()
+	{
+		if (!CanRelease())
+		{
+			return;
+		}
+
+		try
+		{
+			_openLock.Wait();
+			try
+			{
+				if (CanRelease())
+				{
+					_connection.Close();
+				}
+			}
+			finally
+			{
+				_openLock.Release();
+			}
+		}
+		catch (Exception exception)
+		{
+			Diagnostics.Trace.TraceWarning($"Returning the connection to the pool failed: {exception}");
+		}
 	}
 }

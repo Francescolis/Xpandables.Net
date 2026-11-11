@@ -30,17 +30,12 @@ public readonly struct WeakCacheEntry<T> : IEquatable<T>, IEquatable<WeakCacheEn
 	private readonly DateTime _createdAt;
 
 	/// <summary>
-	/// Initializes a new entry that weakly references <paramref name="value"/>, created now
-	/// (<see cref="DateTime.UtcNow"/>).
+	/// Initializes a new entry that weakly references <paramref name="value"/>, created at <paramref name="createdAtUtc"/>.
 	/// </summary>
-	/// <param name="value">The target object.</param>
-	public WeakCacheEntry(T value)
-		: this(value, DateTime.UtcNow)
-	{
-	}
-
-	// Lets MemoryAwareCache stamp entries with its TimeProvider's clock.
-	internal WeakCacheEntry(T value, DateTime createdAtUtc)
+	/// <param name="value">The value to reference.</param>
+	/// <param name="createdAtUtc">The creation time (UTC) the entry's age is measured from: the clock of the cache that holds
+	/// it (<see cref="TimeProvider.GetUtcNow"/>).</param>
+	public WeakCacheEntry(T value, DateTime createdAtUtc)
 	{
 		_weakReference = new WeakReference<T>(value);
 		_createdAt = createdAtUtc;
@@ -56,21 +51,17 @@ public readonly struct WeakCacheEntry<T> : IEquatable<T>, IEquatable<WeakCacheEn
 	public readonly bool TryGetValue(out T? value) => _weakReference.TryGetTarget(out value);
 
 	/// <summary>
-	/// Determines whether the current instance is considered expired based on the specified maximum age.
-	/// If <paramref name="maxAge"/> is less than or equal to <see cref="TimeSpan.Zero"/>, the instance is never
-	/// expired.
+	/// Determines whether the entry is expired at <paramref name="utcNow"/>: older than <paramref name="maxAge"/>. If
+	/// <paramref name="maxAge"/> is less than or equal to <see cref="TimeSpan.Zero"/>, the entry never expires.
 	/// </summary>
-	/// <remarks>Expiration is absolute: it is measured from the moment the entry was created, not from the
-	/// last read. This type is a readonly struct held by value inside the cache, so a read cannot refresh a
-	/// timestamp on the stored entry.</remarks>
-	/// <param name="maxAge">The maximum allowable age as a <see cref="TimeSpan"/>.
-	/// This value represents the duration after which the
-	/// instance is considered expired.</param>
-	/// <returns><see langword="true"/> if the instance is expired (i.e., the time since it was created exceeds
-	/// <paramref name="maxAge"/>); otherwise, <see langword="false"/>.</returns>
-	public readonly bool IsExpired(TimeSpan maxAge) => IsExpired(maxAge, DateTime.UtcNow);
-
-	internal readonly bool IsExpired(TimeSpan maxAge, DateTime utcNow) =>
+	/// <remarks>Expiration is absolute: it is measured from the moment the entry was created, not from the last read.
+	/// This type is a readonly struct held by value inside the cache, so a read cannot refresh a timestamp on the stored
+	/// entry.</remarks>
+	/// <param name="maxAge">The maximum age of the entry.</param>
+	/// <param name="utcNow">The current time (UTC), from the clock the entry was created with.</param>
+	/// <returns><see langword="true"/> if the entry is older than <paramref name="maxAge"/>; otherwise,
+	/// <see langword="false"/>.</returns>
+	public readonly bool IsExpired(TimeSpan maxAge, DateTime utcNow) =>
 		maxAge > TimeSpan.Zero && utcNow - _createdAt > maxAge;
 
 	/// <summary>

@@ -18,7 +18,7 @@
 - Public API: every member XML-documented; the `PublicApi/*.approved.txt` snapshots change only by what a task states.
 - Libraries never depend on a host library for a fix (System.* never reference AspNetCore.*).
 - Clocks: library code takes time from the injected `TimeProvider`, or from the database where this spec says so; never `DateTime.UtcNow`.
-- Tests run in Docker only (the `.superpowers/sdd/release-1012` scripts).
+- Tests run in Docker only (the parallel-safe scripts in `/c/Users/Kamersoft/Software/xnet-scripts`: green.sh, aot.sh).
 - Every review minor is fixed in the task that raised it.
 - Nothing is published: packages are built locally at 10.1.3 for the Kamersoft validation.
 - Indentation: tabs; LF line endings for `.cs`; the repository license header (lines 1-16 of `System.Net/Results/Result.cs`) on every new `.cs` file.
@@ -26,7 +26,7 @@
 
 ## Review Focus
 
-1. **A `Result<T>` built from `null`** — implicitly (`Result<User> r = user;` with `user == null`) it is a 404, never a 200; `Result.Success(null)` throws; but `Try(() => null)` and a JSON `null` body read by System.Rests stay a success without a value (they are not a programmer's success claim). Tests: B.1 `ImplicitConversion_FromNull_IsNotFound`, `Try_FuncReturningNull_IsASuccessWithoutAValue`, the System.Rests suite.
+1. **A `Result<T>` built from `null`** — implicitly (`Result<User> r = user;` with `user == null`) it is a 404, never a 200; an explicit `Result.Success<T>(null)` stays a success without a value (SPEC CHANGE B1: `Try(() => null)` and a JSON `null` body read by System.Rests go through it). Tests: B.1 `ImplicitConversion_FromNull_IsNotFound`, `Success_Null_IsASuccessWithoutAValue`, `Try_FuncReturningNull_IsASuccessWithoutAValue`, the System.Rests suite.
 2. **`Result.Success().Merge(failure)`** — the failure, with the failure's title. Test: B.2 `SuccessMergedWithAFailure_IsTheFailure`.
 3. **A 302 / 304 / 204 returned by an endpoint** — status and `Location` written, no body, never problem details (a 3xx was a failure, and Kestrel throws on a 204 body). Tests: B.3 `Filter_Redirect_IsAnEmptyBodyWithItsLocation`, `Filter_BodilessStatusWithAValue_IsAnEmptyBody`; B.10 `Filter_Redirect_IsAStatusCodeResult`.
 4. **An exception thrown by application code** — `ArgumentException` / `KeyNotFoundException` are 500 without their message, an `IExceptionStatusMapper` wins, a lost append race is 409. Tests: B.4 `Middleware_UnmappedArgumentException_IsA500WithoutItsMessage`, `Middleware_MappedException_AnswersTheMappedStatus`, `Middleware_EventStreamConcurrency_IsAConflict`.
@@ -41,8 +41,8 @@
 | File | Responsibility |
 |---|---|
 | `System.Net/Results/Result.cs` | implicit conversion of `null` (B1); `Merge` status rule (B2); `IsFailure` doc (B3) |
-| `System.Net/Results/ResultMethods.cs` | `Success<TValue>` refuses `null`, new `NotFound<TValue>()`, `NoContent<TValue>()` without value (B1) |
-| `System.Net/Results/ResultExtensions.cs` | `Try` / `TryAsync` with a `null` value (B1); `ToResult` of validation results with a naming policy (B6) |
+| `System.Net/Results/ResultMethods.cs` | new `NotFound<TValue>()`, `NoContent<TValue>()` without value (B1) |
+| `System.Net/Results/ResultExtensions.cs` | `ToResult` of validation results with a naming policy (B6) |
 | `System.Net/Results/ResultException.cs` | docs: a failure is 4xx/5xx (B3) |
 | `System.Net/HttpStatusCodeExtensions.cs` | `IsFailure` = 4xx/5xx, `EnsureFailure` (B3); `GetException` round trip (B4) |
 | `System.Net/ExceptionExtensions.cs` | the exception map (B4) |
@@ -51,7 +51,6 @@
 | `System.Net/MemoryAwareCache.cs`, `System.Net/WeakCacheEntry.cs` | default sweep, expiry on read, one factory run per key, caller's clock (B10) |
 | `System.Net/TextCryptography.cs`, `System.Net/TextGenerator.cs` | password and payload checks, ASCII alphabet (B11) |
 | `System.Net/States/StateContext.cs` | swap before exit, the context's clock (B12) |
-| `System.Rests/IRestRequest.cs` | a `null` body stays a success without value (B1 caller) |
 | `System.Rests/RestClient.cs` | a client-side `TimeoutException` stays 408 (B4 caller) |
 | `System.Validations/AttributeValidator.cs` (new) | base of the generated attribute validators (B6) |
 | `System.Validations/RunsAfterFailedAttributesAttribute.cs` (new) | the opt-in mark (B6) |
@@ -76,26 +75,29 @@
 Docker command used by every task (`green.sh` builds the libraries with 0 warnings, then runs the tests):
 
 ```bash
-LIBS="<lib.csproj …>" TESTS="<tests.csproj …>" bash .superpowers/sdd/release-1012/green.sh "<optional filter>"
+LIBS="<lib.csproj …>" TESTS="<tests.csproj …>" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh "<optional filter>"
 ```
 
 Line numbers are those of master `62a4405f`. A task that edits a file an earlier task of this plan already changed locates its fragment by the quoted text, not by the number.
 
 ---
 
-### Task B.1: A null value is never a success (B1)
+### Task B.1: A null value converted implicitly is never a success (B1)
+
+> SPEC CHANGE B1 (reconciliation, 2026-11-10): an explicit `Result.Success<T>(null)` stays allowed — a success without a
+> value (`Try`/`TryAsync` and a REST 200 with a JSON `null` body go through it). Only the implicit conversion maps
+> `null` to the new `Result.NotFound<T>()`. `Success<TValue>` keeps its `TValue?` parameter and does not throw;
+> `Try`/`TryAsync` and System.Rests are unchanged.
 
 **Files:**
 - Modify: `System.Net/Results/Result.cs:375-378` (implicit operator)
-- Modify: `System.Net/Results/ResultMethods.cs:33-42` (`Success<TValue>`), `:68-75` (`NoContent<TValue>`), after `:141` (new `NotFound<TValue>()`)
-- Modify: `System.Net/Results/ResultExtensions.cs:196` (`Try<TResult>`), `:279-280` (`TryCoreAsync<TValue>`)
-- Modify: `System.Rests/IRestRequest.cs:59`, `:90-93` (callers that pass a possibly null value)
-- Modify tests: `System.Net.Tests/ResultMethodsTests.cs:35-42` (delete), `System.Net.Tests/ResultTests.cs:45-52` (delete), `System.Net.Tests/NetEdgeCaseTests.cs:127`
+- Modify: `System.Net/Results/ResultMethods.cs:33-42` (`Success<TValue>` docs), `:68-75` (`NoContent<TValue>`), after `:141` (new `NotFound<TValue>()`)
+- Modify tests: `System.Net.Tests/ResultTests.cs:45-52` (delete)
 - Create: `System.Net.Tests/ResultNullTests.cs`
-- Modify docs: `System.Net/README.md:268,313-319`, `RESULT_PATTERN.md:69,120,219`
+- Modify docs: `System.Net/README.md:313-319`, `RESULT_PATTERN.md:69,120`
 
 **Interfaces:**
-- Produces: `public static Result<TValue> Success<TValue>(TValue value, HttpStatusCode statusCode = HttpStatusCode.OK)` — throws `ArgumentNullException` for `null`.
+- Unchanged: `public static Result<TValue> Success<TValue>(TValue? value, HttpStatusCode statusCode = HttpStatusCode.OK)` — a `null` value is a success without a value (docs say so).
 - Produces: `public static Result<TValue> NotFound<TValue>()` — 404, no error, no value.
 - Produces: `public static Result<TValue> NoContent<TValue>()` — 204, no value (`GetObjectValue()` is `null`, `TryGetValue` is `false`).
 - Produces: `public static implicit operator Result<TValue>(TValue? value)` — `null` → `Result.NotFound<TValue>()`, else `Result.Success(value)`.
@@ -108,7 +110,7 @@ using System.Results;
 
 namespace System.Tests;
 
-/// <summary>B1: a null value is never a 200 success.</summary>
+/// <summary>B1: a null value converted implicitly is a 404, never a 200 success.</summary>
 public sealed class ResultNullTests
 {
 	[Fact] // defect: the implicit conversion turned null into a 200 success
@@ -130,13 +132,15 @@ public sealed class ResultNullTests
 		Assert.Equal("hello", result.Value);
 	}
 
-	[Fact]
-	public void Success_NullReference_Throws() =>
-		Assert.Throws<ArgumentNullException>(() => Result.Success<string>(null!));
+	[Fact] // SPEC CHANGE B1: an explicit Success(null) is a success without a value
+	public void Success_Null_IsASuccessWithoutAValue()
+	{
+		Result<string> result = Result.Success<string>(null);
 
-	[Fact]
-	public void Success_NullNullable_Throws() =>
-		Assert.Throws<ArgumentNullException>(() => Result.Success<int?>(null));
+		Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+		Assert.Null(result.GetObjectValue());
+		Assert.False(result.TryGetValue<string>(out _));
+	}
 
 	[Fact]
 	public void Success_DefaultValueType_IsASuccessCarryingIt()
@@ -167,7 +171,7 @@ public sealed class ResultNullTests
 		Assert.Null(result.GetObjectValue());
 	}
 
-	[Fact] // Try wraps any function: a null return is a success without a value, not an ArgumentNullException turned into a failure
+	[Fact] // Try wraps any function: a null return is a success without a value
 	public void Try_FuncReturningNull_IsASuccessWithoutAValue()
 	{
 		Func<string?> func = static () => null;
@@ -192,30 +196,18 @@ public sealed class ResultNullTests
 
 - [ ] **Step 2: Run, expect failure**
 
-`LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh "FullyQualifiedName~ResultNullTests"` → FAIL: `error CS7036` (`Result.NotFound<TValue>(string, string)` requires `key` and `message`).
+`LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh "FullyQualifiedName~ResultNullTests"` → FAIL: `error CS7036` (`Result.NotFound<TValue>(string, string)` requires `key` and `message`).
 
 - [ ] **Step 3: Implement**
 
-`System.Net/Results/ResultMethods.cs`, replace lines 33-42 (doc and `Success<TValue>`):
+`System.Net/Results/ResultMethods.cs`, in the docs of `Success<TValue>` (lines 33-41), the `<param name="value">` becomes:
 
 ```csharp
-	/// <summary>
-	/// Creates a successful <see cref="Result{TValue}"/> carrying the specified value.
-	/// </summary>
-	/// <param name="value">The value of the successful result. Cannot be <see langword="null"/>: a success without a
-	/// value is <see cref="NoContent{TValue}"/>, a missing value <see cref="NotFound{TValue}()"/>.</param>
-	/// <param name="statusCode">The HTTP status code to associate with the successful result. Defaults to OK (200) if not specified.</param>
-	/// <remarks>You can further customize the result using the builder methods.</remarks>
-	/// <typeparam name="TValue">The type of the value to include in the result.</typeparam>
-	/// <returns>An <see cref="Result{TValue}"/> representing a successful operation containing the specified
-	/// value.</returns>
-	/// <exception cref="ArgumentNullException"><paramref name="value"/> is <see langword="null"/>.</exception>
-	public static Result<TValue> Success<TValue>(TValue value, HttpStatusCode statusCode = HttpStatusCode.OK)
-	{
-		ArgumentNullException.ThrowIfNull(value);
-		return new() { StatusCode = statusCode, Value = value };
-	}
+	/// <param name="value">The value to include in the successful result. A <see langword="null"/> value gives a success
+	/// without a value; a missing value converted implicitly is <see cref="NotFound{TValue}()"/>.</param>
 ```
+
+(the signature and body stay: `Success<TValue>(TValue? value, …) => new() { StatusCode = statusCode, Value = value };`).
 
 Replace lines 73-75 (the `<typeparam>`, `<returns>` and body of `NoContent<TValue>`):
 
@@ -249,55 +241,22 @@ Insert after line 141 (the closing brace of `NotFound<TValue>(string key, string
 		value is null ? Result.NotFound<TValue>() : Result.Success(value);
 ```
 
-`System.Net/Results/ResultExtensions.cs`, in `Try<TResult>` replace line 196 `return Result.Success(func());` with:
-
-```csharp
-			// A null return is a success without a value: Result.Success refuses null.
-			TResult value = func();
-			return value is null ? new Result<TResult>() : Result.Success(value);
-```
-
-and in `TryCoreAsync<TValue>` replace lines 279-280:
-
-```csharp
-			TValue result = await task.ConfigureAwait(false);
-			return result is null ? new Result<TValue>() : Result.Success(result);
-```
-
-`System.Rests/IRestRequest.cs`, replace line 59:
-
-```csharp
-	internal Result ToSuccess(object? value, HttpStatusCode statusCode) =>
-		value is null ? new Result<object> { StatusCode = statusCode } : Result.Success(value, statusCode);
-```
-
-and replace lines 90-93 (`if (value is null) { return Result.Success<TResult>(default, statusCode); }`):
-
-```csharp
-		if (value is null)
-		{
-			// A JSON null body: a success without a value (Result.Success refuses null).
-			return new Result<TResult> { StatusCode = statusCode };
-		}
-```
-
-Tests: delete `Success_Typed_NullValue_ReturnsOkWithDefault` (`System.Net.Tests/ResultMethodsTests.cs:35-42`) and `ImplicitOperator_FromNullValue_ReturnsSuccessWithDefault` (`System.Net.Tests/ResultTests.cs:45-52`), both replaced by `ResultNullTests`. In `System.Net.Tests/NetEdgeCaseTests.cs:127` replace `Result<string> typed = Result.Success<string>(null);` with `Result<string> typed = Result.NoContent<string>();`.
+Tests: delete `ImplicitOperator_FromNullValue_ReturnsSuccessWithDefault` (`System.Net.Tests/ResultTests.cs:45-52`), replaced by `ResultNullTests.ImplicitConversion_FromNull_IsNotFound`. `Success_Typed_NullValue_ReturnsOkWithDefault` (`ResultMethodsTests.cs`) and `NetEdgeCaseTests.cs:127` stay: `Success(null)` is still a success.
 
 - [ ] **Step 4: Run to green**
 
-`LIBS="System.Net/System.Net.csproj System.Rests/System.Rests.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj System.Rests.Tests/System.Rests.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh` → PASS, 0 warnings.
+`LIBS="System.Net/System.Net.csproj System.Rests/System.Rests.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj System.Rests.Tests/System.Rests.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh` → PASS, 0 warnings.
 
 - [ ] **Step 5: Docs**
 
-- `System.Net/README.md:268`: `// A success may carry no value (NoContent, Accepted, Success(null)): Value is read as maybe null` → `// A success may carry no value (NoContent, Accepted): Value is read as maybe null`.
 - `System.Net/README.md:313-319` (the "### Implicit Conversion" paragraph and its example) becomes:
 
 ````markdown
 ### Implicit Conversion
 
 A value converts implicitly to a `Result<TValue>`: a value is a success carrying it (`Result.Success(value)`), `null`
-is a 404 failure without a value (`Result.NotFound<TValue>()`). `Result.Success(value)` throws `ArgumentNullException`
-for `null`; a success without a value is `Result.NoContent<TValue>()`, which carries none.
+is a 404 failure without a value (`Result.NotFound<TValue>()`). An explicit `Result.Success<TValue>(null)` is a success
+without a value, as is `Result.NoContent<TValue>()`, which carries none.
 
 ```csharp
 Result<User> result = new User { Id = 1, Name = "Alice" };   // 200
@@ -305,13 +264,13 @@ Result<User> missing = repository.Find(42);                  // 404 when Find re
 ```
 ````
 
-- `RESULT_PATTERN.md:69`: `// Result.Success(value)` → `// a value: Result.Success(value); null: Result.NotFound<TValue>()`; `:120` `// Using implicit conversion (a value is a success)` → `// Using implicit conversion (a value is a success, null a 404)`; `:219` `(NoContent, Accepted, Success(null))` → `(NoContent, Accepted)`.
+- `RESULT_PATTERN.md:69`: `// Result.Success(value)` → `// a value: Result.Success(value); null: Result.NotFound<TValue>()`; `:120` `// Using implicit conversion (a value is a success)` → `// Using implicit conversion (a value is a success, null a 404)`.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add System.Net System.Net.Tests System.Rests/IRestRequest.cs RESULT_PATTERN.md
-git commit -m "System.Net: a null value converts to a 404, Result.Success refuses null, NoContent<T> carries no value; Try and System.Rests keep a null as a success without value"
+git add System.Net System.Net.Tests RESULT_PATTERN.md
+git commit -m "System.Net: a null value converts implicitly to a 404 (Result.NotFound<T>()); NoContent<T> carries no value"
 ```
 
 ---
@@ -394,7 +353,7 @@ public sealed class ResultMergeTests
 
 - [ ] **Step 2: Run, expect failure**
 
-`LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh "FullyQualifiedName~ResultMergeTests"` → FAIL: `SuccessMergedWithAFailure_IsTheFailure` (expected Conflict, actual OK), `Status_TheFailureWins_ThenTheHigherFailure` rows 1, 4, and `WinningFailureWithoutTitle_DoesNotTakeTheOthersTitle`.
+`LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh "FullyQualifiedName~ResultMergeTests"` → FAIL: `SuccessMergedWithAFailure_IsTheFailure` (expected Conflict, actual OK), `Status_TheFailureWins_ThenTheHigherFailure` rows 1, 4, and `WinningFailureWithoutTitle_DoesNotTakeTheOthersTitle`.
 
 - [ ] **Step 3: Implement** — `System.Net/Results/Result.cs`.
 
@@ -441,7 +400,7 @@ In `System.Net.Tests/ResultTests.cs:508` (`Merge_CombinesTwoResults`) replace `A
 
 - [ ] **Step 4: Run to green**
 
-`LIBS="System.Net/System.Net.csproj AspNetCore.Net/AspNetCore.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh` → PASS (the endpoint validator's `Validator_SeveralFailures_TheFirstSpecificStatusWins` unchanged and green).
+`LIBS="System.Net/System.Net.csproj AspNetCore.Net/AspNetCore.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh` → PASS (the endpoint validator's `Validator_SeveralFailures_TheFirstSpecificStatusWins` unchanged and green).
 
 - [ ] **Step 5: Docs**
 
@@ -641,7 +600,7 @@ Insert in `AspNetCore.Net.Tests/DataUnitOfWorkBehaviorTests.cs` before `private 
 
 - [ ] **Step 2: Run, expect failure**
 
-`LIBS="System.Net/System.Net.csproj AspNetCore.Net/AspNetCore.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh "FullyQualifiedName~StatusClassTests|FullyQualifiedName~ResultHardeningTests|FullyQualifiedName~DataUnitOfWorkBehaviorTests"` → FAIL: `IsFailure_Is4xxAnd5xx` (302, 304, 399), `EnsureFailure_Redirect_Throws`, `ResultException_OfARedirect_Throws`, `Filter_Redirect_IsAnEmptyBodyWithItsLocation` (a problem body, no Location), `Filter_BodilessStatusWithAValue_IsAnEmptyBody` (204 returns "ignored"; 304 is problem details), `HeaderWriter_Location_OnlyFor201And3xx` (200/202 written, 301 not), `HandleAsync_CommitsTransaction_OnARedirectResult`.
+`LIBS="System.Net/System.Net.csproj AspNetCore.Net/AspNetCore.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh "FullyQualifiedName~StatusClassTests|FullyQualifiedName~ResultHardeningTests|FullyQualifiedName~DataUnitOfWorkBehaviorTests"` → FAIL: `IsFailure_Is4xxAnd5xx` (302, 304, 399), `EnsureFailure_Redirect_Throws`, `ResultException_OfARedirect_Throws`, `Filter_Redirect_IsAnEmptyBodyWithItsLocation` (a problem body, no Location), `Filter_BodilessStatusWithAValue_IsAnEmptyBody` (204 returns "ignored"; 304 is problem details), `HeaderWriter_Location_OnlyFor201And3xx` (200/202 written, 301 not), `HandleAsync_CommitsTransaction_OnARedirectResult`.
 
 - [ ] **Step 3: Implement**
 
@@ -744,7 +703,7 @@ perl -pi -e 's/Result\.Success\(42\)\.WithHeader\("X-Id", "7"\)/Result.Created(4
 
 - [ ] **Step 4: Run to green**
 
-`LIBS="System.Net/System.Net.csproj AspNetCore.Net/AspNetCore.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj System.Handlers.Tests/System.Handlers.Tests.csproj System.Rests.Tests/System.Rests.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh` → PASS, 0 warnings.
+`LIBS="System.Net/System.Net.csproj AspNetCore.Net/AspNetCore.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj System.Handlers.Tests/System.Handlers.Tests.csproj System.Rests.Tests/System.Rests.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh` → PASS, 0 warnings.
 
 - [ ] **Step 5: Docs**
 
@@ -966,7 +925,7 @@ Append to `System.Rests.Tests/RestClientCorrectnessTests.cs`, as the last member
 
 - [ ] **Step 2: Run, expect failure**
 
-`LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh "FullyQualifiedName~ExceptionExtensionsTests|FullyQualifiedName~HttpStatusCodeExtensionsTests"` → FAIL (`GetHttpStatusCode_MapsExceptionToStatusCode` rows for `ResultException`, `DBConcurrencyException`, `TimeoutException`, every `HttpRequestException`, `ArgumentException`…; `GetException_OtherFailureStatus_…`). `AspNetCore.Net.Tests` does not compile yet (`IExceptionStatusMapper` missing): expected.
+`LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh "FullyQualifiedName~ExceptionExtensionsTests|FullyQualifiedName~HttpStatusCodeExtensionsTests"` → FAIL (`GetHttpStatusCode_MapsExceptionToStatusCode` rows for `ResultException`, `DBConcurrencyException`, `TimeoutException`, every `HttpRequestException`, `ArgumentException`…; `GetException_OtherFailureStatus_…`). `AspNetCore.Net.Tests` does not compile yet (`IExceptionStatusMapper` missing): expected.
 
 - [ ] **Step 3: Implement**
 
@@ -1154,7 +1113,7 @@ perl -pi -e 's/new KeyNotFoundException\("no order 42"\)/new ResultException(Res
 
 - [ ] **Step 4: Run to green**
 
-`LIBS="System.Net/System.Net.csproj System.Rests/System.Rests.csproj AspNetCore.Net/AspNetCore.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj System.Rests.Tests/System.Rests.Tests.csproj System.Handlers.Tests/System.Handlers.Tests.csproj AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh` → PASS, 0 warnings.
+`LIBS="System.Net/System.Net.csproj System.Rests/System.Rests.csproj AspNetCore.Net/AspNetCore.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj System.Rests.Tests/System.Rests.Tests.csproj System.Handlers.Tests/System.Handlers.Tests.csproj AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh` → PASS, 0 warnings.
 
 - [ ] **Step 5: Docs**
 
@@ -1247,7 +1206,7 @@ git commit -m "System.Net: the exception map answers a server bug with 500, an u
 
 - [ ] **Step 2: Run, expect failure**
 
-`LIBS="AspNetCore.Net/AspNetCore.Net.csproj" TESTS="AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh "FullyQualifiedName~ResultHardeningTests"` → FAIL: `Filter_ClientClosedRequestOnALiveRequest_IsA500` (expected 500, actual 499).
+`LIBS="AspNetCore.Net/AspNetCore.Net.csproj" TESTS="AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh "FullyQualifiedName~ResultHardeningTests"` → FAIL: `Filter_ClientClosedRequestOnALiveRequest_IsA500` (expected 500, actual 499).
 
 - [ ] **Step 3: Implement**
 
@@ -1299,7 +1258,7 @@ git commit -m "System.Net: the exception map answers a server bug with 500, an u
 
 and in the remarks of the class (as set by B.3) append: "A 499 result on a request that was not aborted is written as 500."
 
-- [ ] **Step 4: Run to green** — `LIBS="AspNetCore.Net/AspNetCore.Net.csproj" TESTS="AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh` → PASS (the allocation pins of `ResultFilterPassTests` included).
+- [ ] **Step 4: Run to green** — `LIBS="AspNetCore.Net/AspNetCore.Net.csproj" TESTS="AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh` → PASS (the allocation pins of `ResultFilterPassTests` included).
 
 - [ ] **Step 5: Docs** — `AspNetCore.Net/README.md`, in the "### Result Endpoint Filter" list (after the failure bullet, line 179) add: "- a 499 (client closed request) on a request that was not aborted is written as a 500, as the middleware answers it;".
 
@@ -1360,7 +1319,7 @@ git commit -m "AspNetCore.Net: the endpoint filter writes a 499 on a live reques
 	}
 ```
 
-- [ ] **Step 2: Run, expect failure** — `LIBS="AspNetCore.Net/AspNetCore.Net.csproj" TESTS="AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh "FullyQualifiedName~ResultHardeningTests"` → FAIL: `X-Partial` still present; the middleware body starts with `partial,` and the content type is `text/csv`.
+- [ ] **Step 2: Run, expect failure** — `LIBS="AspNetCore.Net/AspNetCore.Net.csproj" TESTS="AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh "FullyQualifiedName~ResultHardeningTests"` → FAIL: `X-Partial` still present; the middleware body starts with `partial,` and the content type is `text/csv`.
 
 - [ ] **Step 3: Implement** — `AspNetCore.Net/Http/ResultFailureWriter.cs`. In the class remarks (lines 26-34) add a first paragraph: `/// <para>Before writing, the response is cleared (<see cref="HttpResponse.Clear"/>) when it has not started: the headers the endpoint set, its status and its buffered body do not go out with the failure. Headers set again when the response starts (<see cref="HttpResponse.OnStarting(Func{Task})"/>, as the correlation header is) are kept.</para>`. Replace line 51 (`await HeaderWriter(context).WriteAsync(context, result).ConfigureAwait(false);`) with:
 
@@ -1374,7 +1333,7 @@ git commit -m "AspNetCore.Net: the endpoint filter writes a 499 on a live reques
 		await HeaderWriter(context).WriteAsync(context, result).ConfigureAwait(false);
 ```
 
-- [ ] **Step 4: Run to green** — `LIBS="AspNetCore.Net/AspNetCore.Net.csproj" TESTS="AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh` → PASS (`EventContextMiddlewareTests.CorrelationHeader_SurvivesAResponseClearedBeforeItStarts` included).
+- [ ] **Step 4: Run to green** — `LIBS="AspNetCore.Net/AspNetCore.Net.csproj" TESTS="AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh` → PASS (`EventContextMiddlewareTests.CorrelationHeader_SurvivesAResponseClearedBeforeItStarts` included).
 
 - [ ] **Step 5: Docs** — `AspNetCore.Net/README.md`, at the end of the paragraph under "### Exceptions" (line 125) and of the failure bullet of "### Result Endpoint Filter" (line 179) add: "Before an error is written, the response is cleared when it has not started: headers the endpoint set, its status and its buffered body are dropped."
 
@@ -1525,7 +1484,7 @@ In `AspNetCore.Mvc.Tests/ControllerResultTests.cs` (`ControllerResultFilter_Fail
 		Assert.StartsWith("Request GET /orders/42 produced a client failure: NotFound", message, StringComparison.Ordinal);
 ```
 
-- [ ] **Step 2: Run, expect failure** — `LIBS="AspNetCore.Net/AspNetCore.Net.csproj" TESTS="AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh "FullyQualifiedName~ResultLogTests"` → FAIL: level Warning instead of Information, the message contains `ada@example.org`, the server failure is Warning without exception, the middleware logs a 404 at Error.
+- [ ] **Step 2: Run, expect failure** — `LIBS="AspNetCore.Net/AspNetCore.Net.csproj" TESTS="AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh "FullyQualifiedName~ResultLogTests"` → FAIL: level Warning instead of Information, the message contains `ada@example.org`, the server failure is Warning without exception, the middleware logs a 404 at Error.
 
 - [ ] **Step 3: Implement**
 
@@ -1611,7 +1570,7 @@ Add `using System.Results;` at the top of `ResultMiddleware.cs` (before `using M
 
 `AspNetCore.Mvc/Filters/ControllerResultFilter.cs:61` `ResultLog.Failure(loggerFactory.CreateLogger(ResultLog.CategoryName), context.HttpContext, result);` → `ResultLog.Failure(loggerFactory.CreateLogger(ResultLog.CategoryName), context.HttpContext, result, result.Exception);`.
 
-- [ ] **Step 4: Run to green** — `LIBS="AspNetCore.Net/AspNetCore.Net.csproj AspNetCore.Mvc/AspNetCore.Mvc.csproj" TESTS="AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj AspNetCore.Mvc.Tests/AspNetCore.Mvc.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh` → PASS, 0 warnings.
+- [ ] **Step 4: Run to green** — `LIBS="AspNetCore.Net/AspNetCore.Net.csproj AspNetCore.Mvc/AspNetCore.Mvc.csproj" TESTS="AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj AspNetCore.Mvc.Tests/AspNetCore.Mvc.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh` → PASS, 0 warnings.
 
 - [ ] **Step 5: Docs** — `AspNetCore.Net/README.md:229-233` (the logging table) becomes:
 
@@ -1795,7 +1754,7 @@ and
 
 - [ ] **Step 2: Run, expect failure**
 
-`LIBS="System.Validations/System.Validations.csproj System.Generators/System.Generators.csproj" TESTS="System.Validations.Tests/System.Validations.Tests.csproj System.Generators.Tests/System.Generators.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh` → FAIL: `error CS0246: RunsAfterFailedAttributes` in `System.Validations.Tests` (and the generator test fails on the class declaration).
+`LIBS="System.Validations/System.Validations.csproj System.Generators/System.Generators.csproj" TESTS="System.Validations.Tests/System.Validations.Tests.csproj System.Generators.Tests/System.Generators.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh` → FAIL: `error CS0246: RunsAfterFailedAttributes` in `System.Validations.Tests` (and the generator test fails on the class declaration).
 
 - [ ] **Step 3: Implement**
 
@@ -2082,7 +2041,7 @@ In `Hand` (lines 221-231) replace `bool replaces = Replaces(type);` with `bool r
 
 - [ ] **Step 4: Run to green**
 
-`LIBS="System.Validations/System.Validations.csproj System.Generators/System.Generators.csproj AspNetCore.Net/AspNetCore.Net.csproj" TESTS="System.Validations.Tests/System.Validations.Tests.csproj System.Generators.Tests/System.Generators.Tests.csproj AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh` → every test passes except `PublicApi_MatchesTheApprovedSnapshot`, which writes `System.Validations.Tests/PublicApi/Xpandables.Validations.received.txt`. Review the difference (`git diff --no-index System.Validations.Tests/PublicApi/Xpandables.Validations.approved.txt System.Validations.Tests/PublicApi/Xpandables.Validations.received.txt`): it must add exactly `AttributeValidator<TArgument>` (its `Order` and `RunsAfterFailure`, plus its `[EditorBrowsable(Never)]` line) and `RunsAfterFailedAttributesAttribute`. Then `cp System.Validations.Tests/PublicApi/Xpandables.Validations.received.txt System.Validations.Tests/PublicApi/Xpandables.Validations.approved.txt && rm System.Validations.Tests/PublicApi/Xpandables.Validations.received.txt`, and run the command again → PASS, 0 warnings.
+`LIBS="System.Validations/System.Validations.csproj System.Generators/System.Generators.csproj AspNetCore.Net/AspNetCore.Net.csproj" TESTS="System.Validations.Tests/System.Validations.Tests.csproj System.Generators.Tests/System.Generators.Tests.csproj AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh` → every test passes except `PublicApi_MatchesTheApprovedSnapshot`, which writes `System.Validations.Tests/PublicApi/Xpandables.Validations.received.txt`. Review the difference (`git diff --no-index System.Validations.Tests/PublicApi/Xpandables.Validations.approved.txt System.Validations.Tests/PublicApi/Xpandables.Validations.received.txt`): it must add exactly `AttributeValidator<TArgument>` (its `Order` and `RunsAfterFailure`, plus its `[EditorBrowsable(Never)]` line) and `RunsAfterFailedAttributesAttribute`. Then `cp System.Validations.Tests/PublicApi/Xpandables.Validations.received.txt System.Validations.Tests/PublicApi/Xpandables.Validations.approved.txt && rm System.Validations.Tests/PublicApi/Xpandables.Validations.received.txt`, and run the command again → PASS, 0 warnings.
 
 - [ ] **Step 5: Docs** — `System.Validations/README.md`:
 - line 82-85 ("### Composite Validator", first paragraph), replace "…the generated attribute validator and your custom validators all run, whichever path…" with "…the generated attribute validator runs first, and your custom validators run once the attribute rules pass, whichever path…".
@@ -2314,7 +2273,7 @@ Append to `ResultHardeningTests` (add `using System.ComponentModel.DataAnnotatio
 
 - [ ] **Step 2: Run, expect failure**
 
-`LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh "FullyQualifiedName~ValidationKeyTests"` → FAIL: `error CS1501` (no `ToElementCollection` overload takes 2 arguments).
+`LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh "FullyQualifiedName~ValidationKeyTests"` → FAIL: `error CS1501` (no `ToElementCollection` overload takes 2 arguments).
 
 - [ ] **Step 3: Implement**
 
@@ -2647,7 +2606,7 @@ Tests whose keys were CLR names: `AspNetCore.Net.Tests/AspNetCoreCorrectnessTest
 
 - [ ] **Step 4: Run to green**
 
-`LIBS="System.Net/System.Net.csproj System.Validations/System.Validations.csproj System.Generators/System.Generators.csproj AspNetCore.Net/AspNetCore.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj System.Validations.Tests/System.Validations.Tests.csproj System.Generators.Tests/System.Generators.Tests.csproj AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj System.Handlers.Tests/System.Handlers.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh` → all pass except `PublicApi_MatchesTheApprovedSnapshot` (Validations), whose received file adds exactly `public static System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult> Rename(System.Collections.Generic.ICollection<System.ComponentModel.DataAnnotations.ValidationResult>? errors, System.Func<string, string> memberName) { }` in `GeneratedValidation`; copy it over the approved file (as in B.8 Step 4) and run again → PASS, 0 warnings.
+`LIBS="System.Net/System.Net.csproj System.Validations/System.Validations.csproj System.Generators/System.Generators.csproj AspNetCore.Net/AspNetCore.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj System.Validations.Tests/System.Validations.Tests.csproj System.Generators.Tests/System.Generators.Tests.csproj AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj System.Handlers.Tests/System.Handlers.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh` → all pass except `PublicApi_MatchesTheApprovedSnapshot` (Validations), whose received file adds exactly `public static System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult> Rename(System.Collections.Generic.ICollection<System.ComponentModel.DataAnnotations.ValidationResult>? errors, System.Func<string, string> memberName) { }` in `GeneratedValidation`; copy it over the approved file (as in B.8 Step 4) and run again → PASS, 0 warnings.
 
 - [ ] **Step 5: Docs**
 
@@ -2823,7 +2782,7 @@ public sealed record GatedOrder
 }
 ```
 
-- [ ] **Step 2: Run, expect failure** — `LIBS="AspNetCore.Mvc/AspNetCore.Mvc.csproj" TESTS="AspNetCore.Mvc.Tests/AspNetCore.Mvc.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh "FullyQualifiedName~MvcHardeningTests"` → FAIL: Production body contains `System.Int32`; status 200 kept for `Ok(Result.Created(…))`; the redirect is problem details; the 204 is an `ObjectResult`; the 499 is written as 499.
+- [ ] **Step 2: Run, expect failure** — `LIBS="AspNetCore.Mvc/AspNetCore.Mvc.csproj" TESTS="AspNetCore.Mvc.Tests/AspNetCore.Mvc.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh "FullyQualifiedName~MvcHardeningTests"` → FAIL: Production body contains `System.Int32`; status 200 kept for `Ok(Result.Created(…))`; the redirect is problem details; the 204 is an `ObjectResult`; the 499 is written as 499.
 
 - [ ] **Step 3: Implement**
 
@@ -2973,7 +2932,7 @@ Tests whose JSON-root message is the subject (development keeps it): `AspNetCore
 	}
 ```
 
-- [ ] **Step 4: Run to green** — `LIBS="AspNetCore.Mvc/AspNetCore.Mvc.csproj" TESTS="AspNetCore.Mvc.Tests/AspNetCore.Mvc.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh` → all pass except `PublicApi_MatchesTheApprovedSnapshot`, whose received file changes exactly the `MvcResultExtensions.ToResult` line (it gains `bool isDevelopment = false`); copy `AspNetCore.Mvc.Tests/PublicApi/Xpandables.AspNetCore.Mvc.received.txt` over `Xpandables.AspNetCore.Mvc.approved.txt`, delete the received file, run again → PASS, 0 warnings.
+- [ ] **Step 4: Run to green** — `LIBS="AspNetCore.Mvc/AspNetCore.Mvc.csproj" TESTS="AspNetCore.Mvc.Tests/AspNetCore.Mvc.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh` → all pass except `PublicApi_MatchesTheApprovedSnapshot`, whose received file changes exactly the `MvcResultExtensions.ToResult` line (it gains `bool isDevelopment = false`); copy `AspNetCore.Mvc.Tests/PublicApi/Xpandables.AspNetCore.Mvc.received.txt` over `Xpandables.AspNetCore.Mvc.approved.txt`, delete the received file, run again → PASS, 0 warnings.
 
 - [ ] **Step 5: Docs** — `AspNetCore.Mvc/README.md`:
 - lines 58-67 (the four numbered rules) become: "1. the registered `IResultHeaderWriter` … writes the status, the content type of a response with a body (when none is set), the `Location` of a 201 or a redirect and the result's headers — nothing is written once the response has started; 2. a **failure** (4xx, 5xx) becomes an `ObjectResult` with the problem details and the result's status; a 499 on a request that was not aborted is a 500; 3. a **success with a value**, whose status carries a body (a 2xx other than 204), writes that value with the **result's status** (`Ok(Result.Created(order))` answers 201); 4. **any other result** — a success without a value, a 204, a redirect, a 304 — becomes a `StatusCodeResult` with the result's status (no body)."
@@ -3079,7 +3038,7 @@ and replace the test `CreatedAt_ReturnsCreationTime` (its `DateTime.UtcNow` wind
 	}
 ```
 
-- [ ] **Step 2: Run, expect failure** — `LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh "FullyQualifiedName~MemoryAwareCacheTests|FullyQualifiedName~WeakCacheEntryTests"` → FAIL: `error CS1503` (`MemoryAwareCache(TimeProvider)` and `WeakCacheEntry(object, DateTime)` do not exist).
+- [ ] **Step 2: Run, expect failure** — `LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh "FullyQualifiedName~MemoryAwareCacheTests|FullyQualifiedName~WeakCacheEntryTests"` → FAIL: `error CS1503` (`MemoryAwareCache(TimeProvider)` and `WeakCacheEntry(object, DateTime)` do not exist).
 
 - [ ] **Step 3: Implement**
 
@@ -3236,7 +3195,7 @@ and add `using System.Diagnostics.CodeAnalysis;` after `using System.Collections
 
 In `System.Net.Tests/MemoryAwareCacheTests.cs:121` the comment `// Documented contract: a zero interval disables automatic cleanup and maxAge is ignored.` → `// A zero interval disables the sweep; a zero maxAge sets no age limit on reads.`
 
-- [ ] **Step 4: Run to green** — `LIBS="System.Net/System.Net.csproj System.Net.Benchmarks/System.Net.Benchmarks.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh` → PASS, 0 warnings (the benchmark's `new MemoryAwareCache<string, User>()` still compiles).
+- [ ] **Step 4: Run to green** — `LIBS="System.Net/System.Net.csproj System.Net.Benchmarks/System.Net.Benchmarks.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh` → PASS, 0 warnings (the benchmark's `new MemoryAwareCache<string, User>()` still compiles).
 
 - [ ] **Step 5: Docs** — `System.Net/README.md:756-762` (the paragraph under "### Weak-reference cache") becomes: "`MemoryAwareCache<TKey, TValue>` holds its values through `WeakReference<T>` (`WeakCacheEntry<T>`), so a value no other code references can be garbage collected. The parameterless cache sweeps collected entries every 5 minutes. With `cleanupInterval` and `maxAge`, the sweep runs every `cleanupInterval` (`TimeSpan.Zero` or less: no sweep) and removes collected entries and entries older than `maxAge`; a read never returns an entry older than `maxAge` (measured from insertion), sweep or not. Sweeps never overlap. The cache is safe for concurrent use; `GetOrAdd` runs the factory once per key under concurrent misses (the others wait for its value)." and the test example (lines 774-776) becomes `using var testCache = new MemoryAwareCache<string, Template>(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(30), fakeTimeProvider);` preceded by `// Tests: a TimeProvider drives the timer and the entry ages (new MemoryAwareCache<string, Template>(fakeTimeProvider) for the default sweep)`.
 
@@ -3300,7 +3259,7 @@ In `System.Net.Tests/TextGeneratorTests.cs`: in `Generate_DefaultLookup_Contains
 	}
 ```
 
-- [ ] **Step 2: Run, expect failure** — `LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh "FullyQualifiedName~TextCryptographyTests|FullyQualifiedName~TextGeneratorTests"` → FAIL: `HashPassword_EmptyPassword_Throws`, the 1 / 99 999 rows, `Decrypt_SaltOfAnotherLength_…` (elapsed seconds), `LookupCharacters_AreTheUrlSafeAsciiAlphabet`, `Generate_DefaultLookup_ContainsExpectedCharacters`.
+- [ ] **Step 2: Run, expect failure** — `LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh "FullyQualifiedName~TextCryptographyTests|FullyQualifiedName~TextGeneratorTests"` → FAIL: `HashPassword_EmptyPassword_Throws`, the 1 / 99 999 rows, `Decrypt_SaltOfAnotherLength_…` (elapsed seconds), `LookupCharacters_AreTheUrlSafeAsciiAlphabet`, `Generate_DefaultLookup_ContainsExpectedCharacters`.
 
 - [ ] **Step 3: Implement**
 
@@ -3341,7 +3300,7 @@ In `HashPassword`: the `<param name="password">` becomes "The password to hash. 
 	public const string LookupCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
 ```
 
-- [ ] **Step 4: Run to green** — `LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh` → PASS, 0 warnings (the pinned ciphertext tests and `LookupCharacters_HaveNoDuplicate` included).
+- [ ] **Step 4: Run to green** — `LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh` → PASS, 0 warnings (the pinned ciphertext tests and `LookupCharacters_HaveNoDuplicate` included).
 
 - [ ] **Step 5: Docs** — `System.Net/README.md`: in the "**Passwords**" bullet (line 804-810) replace "or the count passed as `iterations` (1 to 10 000 000)" with "or the count passed as `iterations` (`MinPasswordIterations`, 100 000, to 10 000 000); an empty password throws `ArgumentException`"; in the "**Encryption**" bullet (line 801) after "and `ArgumentException` for a default `EncryptedValue`." add "A value or salt `Encrypt` cannot have written (too short, another version, a salt that is not 16 bytes) fails before the key derivation."; line 815 comment `// from TextGenerator.LookupCharacters` → `// from TextGenerator.LookupCharacters: A-Z, a-z, 0-9, '-' and '_'`.
 
@@ -3460,7 +3419,7 @@ git commit -m "System.Net: HashPassword refuses an empty password and fewer than
 	}
 ```
 
-- [ ] **Step 2: Run, expect failure** — `LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh "FullyQualifiedName~StateContextTests"` → FAIL: `error CS0115` (`TimeProvider`: no suitable member to override).
+- [ ] **Step 2: Run, expect failure** — `LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh "FullyQualifiedName~StateContextTests"` → FAIL: `error CS0115` (`TimeProvider`: no suitable member to override).
 
 - [ ] **Step 3: Implement** — `System.Net/States/StateContext.cs`.
 
@@ -3510,7 +3469,7 @@ Replace `TransitionArgs` (lines 151-156) with:
 	protected virtual TimeProvider TimeProvider => TimeProvider.System;
 ```
 
-- [ ] **Step 4: Run to green** — `LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh` → PASS (`TransitionToState_SingleThread_PreservesCallbackOrder` and `TransitionToState_StateChangedByTransitioningHandler_Throws` unchanged and green).
+- [ ] **Step 4: Run to green** — `LIBS="System.Net/System.Net.csproj" TESTS="System.Net.Tests/System.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh` → PASS (`TransitionToState_SingleThread_PreservesCallbackOrder` and `TransitionToState_StateChangedByTransitioningHandler_Throws` unchanged and green).
 
 - [ ] **Step 5: Docs** — `System.Net/README.md:735-741` ("A transition runs, in order: …") becomes: "A transition runs, in order: `CanTransitionTo` (a refusal throws `InvalidOperationException` and runs nothing else), `OnStateTransitioning`, `StateTransitioning`, the swap, exit of the previous state, entry of the new state, `OnStateTransitioned`, `StateTransitioned`. No lock is held while user code runs. The swap is an atomic compare-and-swap against the state the transition started from, made before any state exits: when a concurrent transition replaced it first, this one throws `InvalidOperationException` and exits nothing (its pre-swap callbacks may already have run). The comparison is by reference, so a state replaced and then restored with the same instance is not detected. A state entered with a context of the wrong type throws `InvalidOperationException`. `TransitionTime` comes from the context's `TimeProvider` (override the protected property; `TimeProvider.System` by default)."
 
@@ -3605,7 +3564,7 @@ In `RejectedCorrelationHeader_FallsBackToTheActivity` replace `Assert.Equal(acti
 	}
 ```
 
-- [ ] **Step 2: Run, expect failure** — `LIBS="AspNetCore.Net/AspNetCore.Net.csproj" TESTS="AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh "FullyQualifiedName~EventContext|FullyQualifiedName~RegistrationLifetimeTests"` → FAIL: the default is `traceparent`, `traceparent` is accepted, a missing header gives `null`, the fallback is `activity.Id` (55 characters).
+- [ ] **Step 2: Run, expect failure** — `LIBS="AspNetCore.Net/AspNetCore.Net.csproj" TESTS="AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh "FullyQualifiedName~EventContext|FullyQualifiedName~RegistrationLifetimeTests"` → FAIL: the default is `traceparent`, `traceparent` is accepted, a missing header gives `null`, the fallback is `activity.Id` (55 characters).
 
 - [ ] **Step 3: Implement**
 
@@ -3665,7 +3624,7 @@ In `RejectedCorrelationHeader_FallsBackToTheActivity` replace `Assert.Equal(acti
 			(context.Response, options.CorrelationIdHeaderName, correlationValue));
 ```
 
-- [ ] **Step 4: Run to green** — `LIBS="AspNetCore.Net/AspNetCore.Net.csproj" TESTS="AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash .superpowers/sdd/release-1012/green.sh` → PASS, 0 warnings.
+- [ ] **Step 4: Run to green** — `LIBS="AspNetCore.Net/AspNetCore.Net.csproj" TESTS="AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj" bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh` → PASS, 0 warnings.
 
 - [ ] **Step 5: Docs** — `AspNetCore.Net/README.md`: line 359 `options.CorrelationIdHeaderName = "traceparent";  // default` → `options.CorrelationIdHeaderName = "X-Correlation-Id";  // default; "traceparent" is refused`; line 369 `// From the correlation header, else Activity.Current.Id (the W3C traceparent when the id format is W3C)` → `// From the correlation header, else the activity's trace id (32 hex), else a new GUID ("N")`; lines 375-376 "- the **correlation** identifier: the first value of the correlation header, else `Activity.Current?.Id`; it is echoed" → "- the **correlation** identifier: the first value of the correlation header, else the trace id of `Activity.Current` (32 hex digits, W3C id format), else a new GUID (`N` format) — never the `traceparent` trace context, which tracing keeps separately; it is always echoed"; line 380 "…the correlation falls back to `Activity.Current.Id`," → "…the correlation falls back to the activity's trace id or a new GUID,".
 
@@ -3764,7 +3723,7 @@ internal sealed class ProbeStatusMapper : IExceptionStatusMapper
 }
 ```
 
-- [ ] **Step 2: Run** — `bash .superpowers/sdd/release-1012/aot.sh` → no `IL2xxx`/`IL3xxx`/`X??nnn`/`HNRnnn` line, `RUN AotProbe … EXIT 0`, `RUN AotProbe.Web … EXIT 0` (`AotProbe.Web: all checks passed`), `probe exit: 0`. On a failure, read `.superpowers/sdd/release-1012/run-AotProbe.Web.log` (`FAIL …` lines) and fix the cause in the library, not the check.
+- [ ] **Step 2: Run** — `bash /c/Users/Kamersoft/Software/xnet-scripts/aot.sh` → no `IL2xxx`/`IL3xxx`/`X??nnn`/`HNRnnn` line, `RUN AotProbe … EXIT 0`, `RUN AotProbe.Web … EXIT 0` (`AotProbe.Web: all checks passed`), `probe exit: 0`. On a failure, read `.superpowers/sdd/runs/run-AotProbe.Web.log` (`FAIL …` lines) and fix the cause in the library, not the check.
 
 - [ ] **Step 3: Commit**
 
@@ -3782,14 +3741,14 @@ git commit -m "AOT probes: RunsAfterFailedAttributes, IExceptionStatusMapper, an
 ```bash
 LIBS="System.Net/System.Net.csproj System.Validations/System.Validations.csproj System.Generators/System.Generators.csproj System.Rests/System.Rests.csproj System.Handlers/System.Handlers.csproj System.Events/System.Events.csproj AspNetCore.Net/AspNetCore.Net.csproj AspNetCore.Mvc/AspNetCore.Mvc.csproj AspNetCore.AsyncPaged/AspNetCore.AsyncPaged.csproj System.Net.Benchmarks/System.Net.Benchmarks.csproj AspNetCore.Benchmarks/AspNetCore.Benchmarks.csproj" \
 TESTS="System.Net.Tests/System.Net.Tests.csproj System.Validations.Tests/System.Validations.Tests.csproj System.Generators.Tests/System.Generators.Tests.csproj System.Rests.Tests/System.Rests.Tests.csproj System.Handlers.Tests/System.Handlers.Tests.csproj System.Events.Tests/System.Events.Tests.csproj AspNetCore.Net.Tests/AspNetCore.Net.Tests.csproj AspNetCore.Mvc.Tests/AspNetCore.Mvc.Tests.csproj AspNetCore.AsyncPaged.Tests/AspNetCore.AsyncPaged.Tests.csproj" \
-bash .superpowers/sdd/release-1012/green.sh
+bash /c/Users/Kamersoft/Software/xnet-scripts/green.sh
 ```
 
 → every library `0 Warning(s) 0 Error(s)`, every test project `Passed!`. No integration suite covers this section (no database code changes); `integration.sh` is not run here.
 
-- [ ] **Step 2: AOT** — `bash .superpowers/sdd/release-1012/aot.sh` → `probe exit: 0`, no trim/AOT/generator warning.
+- [ ] **Step 2: AOT** — `bash /c/Users/Kamersoft/Software/xnet-scripts/aot.sh` → `probe exit: 0`, no trim/AOT/generator warning.
 
-- [ ] **Step 3: Snapshots and docs** — `git status` shows no `*.received.txt`; `git diff master --stat -- '*.approved.txt'` lists only `Xpandables.Validations.approved.txt` (B.8, B.9) and `Xpandables.AspNetCore.Mvc.approved.txt` (B.10). `grep -rn "traceparent\"; *// default\|Success(null)\|KeyNotFoundException\` | 404\|3xx included" System.Net/README.md AspNetCore.Net/README.md RESULT_PATTERN.md` prints nothing.
+- [ ] **Step 3: Snapshots and docs** — `git status` shows no `*.received.txt`; `git diff master --stat -- '*.approved.txt'` lists only `Xpandables.Validations.approved.txt` (B.8, B.9) and `Xpandables.AspNetCore.Mvc.approved.txt` (B.10). `grep -rn "traceparent\"; *// default\|KeyNotFoundException\` | 404\|3xx included" System.Net/README.md AspNetCore.Net/README.md RESULT_PATTERN.md` prints nothing.
 
 - [ ] **Step 4: Pull request** (the controller pushes and opens it)
 
@@ -3800,7 +3759,7 @@ Body:
 ```markdown
 Section B of `docs/superpowers/specs/2026-11-10-xpandables-10.1.3-production-hardening-design.md`.
 
-- B1 a `null` converts to 404; `Result.Success` refuses `null`; `NoContent<T>` carries no value
+- B1 a `null` converts implicitly to 404 (`Result.NotFound<T>()`); `NoContent<T>` carries no value
 - B2 `Merge` keeps the failure, then the higher failure
 - B3 a failure is 4xx/5xx; redirects are written with `Location` and no body; the unit of work commits them
 - B4 server bugs answer 500, upstream failures 502/504, lost races 409; `IExceptionStatusMapper` first
@@ -3845,7 +3804,7 @@ Verification: green.sh (11 libraries, 9 test projects), aot.sh (both probes exit
 2. **B4 `OperationCanceledException` caused by a `TimeoutException`.** The spec lists OCE as 499/500 and "everything else 500"; the code maps an OCE wrapping a `TimeoutException` (an `HttpClient` timeout) to 504 (`System.Net/ExceptionExtensions.cs:170`, pinned by `AspNetCore.Net.Tests/AspNetCoreCorrectnessTests.cs:275-288`). The plan keeps 504, consistent with `TimeoutException` → 504 and the `HttpRequestException` timeout rule.
 3. **B4 `GetException` round trip.** B4 makes `ArgumentException`, `KeyNotFoundException`, `NotSupportedException`, `InvalidDataException`, `NotImplementedException` 500, which breaks the documented `code.GetException(m).GetHttpStatusCode() == code` (`System.Net/HttpStatusCodeExtensions.cs:402-409`, test `HttpStatusCodeExtensionsTests.cs:370-374`). The plan has `GetException` return a `ResultException` carrying the code for every 4xx/5xx without a BCL meaning, and keeps the invariant.
 4. **B4 "TimeoutException → 504 (server side)".** `System.Rests/RestClient.cs:304` falls back to `GetHttpStatusCode` on the client; the plan adds `TimeoutException → 408` there so the client side is unchanged.
-5. **B1 `Result.NotFound<TValue>()`** does not exist (only `NotFound<TValue>(string key, string message)`, `System.Net/Results/ResultMethods.cs:135`); the plan adds the parameterless overload. `Try`/`TryAsync` and System.Rests passed possibly-null values to `Result.Success` (`ResultExtensions.cs:196,280`, `IRestRequest.cs:59,92`): they keep a `null` as a success without a value instead of throwing.
+5. **B1 `Result.NotFound<TValue>()`** does not exist (only `NotFound<TValue>(string key, string message)`, `System.Net/Results/ResultMethods.cs:135`); the plan adds the parameterless overload. SPEC CHANGE B1 (reconciliation): an explicit `Result.Success<T>(null)` stays a success without a value (`Try`/`TryAsync` and System.Rests pass possibly-null values through it, `ResultExtensions.cs:196,280`, `IRestRequest.cs:59,92`); only the implicit conversion maps `null` to 404.
 6. **B6 "[JsonPropertyName] wins … applied at run time by ValidationResultExtensions".** `ValidationResultExtensions` (System.Net) sees only BCL `ValidationResult`s and no type metadata (no reflection), so it cannot find `[JsonPropertyName]`. The plan has the generated attribute validator name such members by their JSON path (`$.json_name`, attribute errors and `IValidatableObject` results), which `ValidationResultExtensions` keeps unconverted (minus `$.`). A hand-written validator names such a member the same way.
 7. **B6 "unless the validator is marked [RunsAfterFailedAttributes]".** Reading the attribute at run time is reflection; the plan compiles the mark into the generated attribute validator (`RunsAfterFailure` type tests). Only validators that the type's assembly registers through `AddX{Assembly}Validators()` are recognized (the same limit as `[ReplacesAttributeValidation]`).
 8. **B7 "binder messages".** MVC's model state does not record where an error came from: the messages of `ModelBindingMessageProvider` ("The value 'x' is not valid for Id.") are indistinguishable from validation messages. The plan gates the input formatters' errors (keyed by JSON path, `$…`, whose messages carry CLR types and positions); errors carrying an exception already get MVC's generic text.

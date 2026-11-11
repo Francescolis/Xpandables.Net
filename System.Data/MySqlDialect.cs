@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Globalization;
+
 namespace System.Data;
 
 /// <summary>
@@ -229,6 +231,13 @@ public class MySqlDialect : SqlDialectDefinition
 	}
 
 	/// <inheritdoc/>
+	public override void WriteUtcNow(SqlWriter writer)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("UTC_TIMESTAMP(6)");
+	}
+
+	/// <inheritdoc/>
 	/// <remarks>An ordinal comparison uses a binary collation: the column's own collation may ignore case or accents.</remarks>
 	public override void WriteLike(SqlWriter writer, SqlLikeKind kind, StringComparison? comparison, SqlFragment operand, SqlFragment pattern, SqlFragment value)
 	{
@@ -240,5 +249,44 @@ public class MySqlDialect : SqlDialectDefinition
 		}
 
 		base.WriteLike(writer, kind, comparison, operand, pattern, value);
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>MySqlConnector writes the error number in the exception's <c>Server Error Code</c> data entry.</remarks>
+	public override string? GetErrorCode(Common.DbException exception)
+	{
+		ArgumentNullException.ThrowIfNull(exception);
+		return exception.Data["Server Error Code"] is { } number ? Convert.ToString(number, CultureInfo.InvariantCulture) : null;
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>A deadlock (1213), a lock wait timeout (1205), a server gone away (2006) and a connection lost during a query (2013).</remarks>
+	public override bool IsTransient(Common.DbException exception) => GetErrorCode(exception) is "1213" or "1205" or "2006" or "2013";
+
+	/// <inheritdoc/>
+	/// <remarks>A deadlock (1213) and a lock wait timeout (1205) roll the statement back.</remarks>
+	public override bool IsTransientWithoutEffect(Common.DbException exception) => GetErrorCode(exception) is "1213" or "1205";
+
+	/// <inheritdoc/>
+	/// <remarks>MySQL 8.0.19 and later: <c>INSERT … AS new_row ON DUPLICATE KEY UPDATE</c>. MySQL matches every unique key of
+	/// the table, not only the conflict key, and reports an updated row as two affected rows. The existing row is read through
+	/// the table's name: a bare column is ambiguous with the column of <c>new_row</c>.</remarks>
+	public override void WriteUpsert(SqlWriter writer, SqlUpsert upsert)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(upsert);
+		writer.Write("INSERT INTO ").Write(upsert.Table).Write(" (");
+		WriteList(writer, upsert.Columns, prefix: null);
+		writer.Write(") VALUES ");
+		WriteList(writer, upsert.Rows, prefix: null);
+		writer.Write(" AS new_row ON DUPLICATE KEY UPDATE ");
+		if (!upsert.Updates)
+		{
+			// MySQL has no DO NOTHING: assigning a key to itself changes nothing.
+			writer.Write(upsert.KeyColumns[0]).Write(" = ").Write(upsert.Table).Write('.').Write(upsert.KeyColumns[0]);
+			return;
+		}
+
+		WriteUpdates(writer, upsert, target: null, newRow: "new_row.", oldRow: upsert.Table + ".");
 	}
 }

@@ -17,6 +17,7 @@
 using System.Results;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Http;
 
@@ -24,6 +25,9 @@ namespace Microsoft.AspNetCore.Http;
 /// Writes a failed <see cref="Result"/> as an HTTP response: its status and headers, then a problem details body.
 /// </summary>
 /// <remarks>
+/// <para>Before writing, the response is cleared (<c>HttpResponse.Clear()</c>) when it has not started: the
+/// headers the endpoint set, its status and its buffered body do not go out with the failure. Headers set again when
+/// the response starts (<see cref="HttpResponse.OnStarting(Func{Task})"/>, as the correlation header is) are kept.</para>
 /// <para>Shared by the result endpoint filter, the result middleware and the endpoint validator, so a failure is
 /// rendered the same way wherever it is produced.</para>
 /// <para>The header writer is resolved from the request, and falls back to <see cref="ResultHeaderWriter"/> when
@@ -48,9 +52,17 @@ internal static class ResultFailureWriter
 		Exception? exception,
 		IProblemDetailsService? problemDetailsService = null)
 	{
+		// Nothing the endpoint set before failing goes out with the failure: its headers, its status, its buffered body.
+		if (!context.Response.HasStarted)
+		{
+			context.Response.Clear();
+		}
+
 		await HeaderWriter(context).WriteAsync(context, result).ConfigureAwait(false);
 
-		if (context.Response.HasStarted)
+		// Started, nothing more can be written; a status that is not a failure (an application mapping can answer an
+		// exception with a redirect) has no problem details.
+		if (context.Response.HasStarted || !result.IsFailure)
 		{
 			return;
 		}
@@ -91,6 +103,13 @@ internal sealed class ResultFailureHttpResult(Result result) : IResult
 	public Task ExecuteAsync(HttpContext httpContext)
 	{
 		ArgumentNullException.ThrowIfNull(httpContext);
+
+		// No other path logs this failure: the endpoint filter only sees a returned Result, not this IResult.
+		if (httpContext.RequestServices.GetService<ILoggerFactory>() is { } loggers)
+		{
+			ResultLog.Failure(loggers.CreateLogger(ResultLog.CategoryName), httpContext, result, result.Exception);
+		}
+
 		return ResultFailureWriter.WriteAsync(httpContext, result, result.Exception);
 	}
 }

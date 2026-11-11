@@ -110,7 +110,9 @@ internal sealed class FakeDbParameter : DbParameter
 	[AllowNull]
 	public override string ParameterName { get; set; }
 	public override object? Value { get; set; }
-	public override DbType DbType { get; set; }
+	public override DbType DbType { get => _dbType; set { _dbType = value; DbTypeWasSet = true; } }
+	private DbType _dbType;
+	public bool DbTypeWasSet { get; private set; }
 	public override ParameterDirection Direction { get; set; }
 	public override bool IsNullable { get; set; }
 	[AllowNull]

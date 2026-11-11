@@ -17,6 +17,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Results;
+using System.Text.Json;
 
 using Microsoft.AspNetCore.Http;
 
@@ -78,7 +79,7 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 				Argument = argument,
 				Validator = validatorProvider.GetRequiredValidator(argumentType),
 			};
-			failure = await ApplyValidationAsync(descriptor, null, context.HttpContext.RequestAborted).ConfigureAwait(false);
+			failure = await ApplyValidationAsync(descriptor, null, context.HttpContext).ConfigureAwait(false);
 		}
 		else
 		{
@@ -86,7 +87,7 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 			failure = null;
 			foreach (ValidatorDescriptor descriptor in validators)
 			{
-				failure = await ApplyValidationAsync(descriptor, failure, context.HttpContext.RequestAborted).ConfigureAwait(false);
+				failure = await ApplyValidationAsync(descriptor, failure, context.HttpContext).ConfigureAwait(false);
 			}
 		}
 
@@ -112,21 +113,22 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 	private static async ValueTask<Result?> ApplyValidationAsync(
 		ValidatorDescriptor descriptor,
 		Result? failure,
-		CancellationToken cancellationToken)
+		HttpContext httpContext)
 	{
 		try
 		{
+			CancellationToken cancellationToken = httpContext.RequestAborted;
 			cancellationToken.ThrowIfCancellationRequested();
 
 			IReadOnlyCollection<ValidationResult> validationResults = await descriptor.Validator
 				.ValidateAsync(descriptor.Argument, cancellationToken)
 				.ConfigureAwait(false);
 
-			return validationResults.Count == 0 ? failure : Combine(failure, validationResults.ToResult());
+			return validationResults.Count == 0 ? failure : Combine(failure, validationResults.ToResult(HttpResultContext.NamingPolicy(httpContext)));
 		}
 		catch (ValidationException validationException)
 		{
-			return Combine(failure, validationException.ToResult());
+			return Combine(failure, validationException.ToResult(HttpResultContext.NamingPolicy(httpContext)));
 		}
 		catch (ResultException executionException)
 		{

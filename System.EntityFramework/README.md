@@ -59,7 +59,7 @@ UTC timestamp per save, read from the `TimeProvider` passed to its constructor (
 
 - `CreatedOn` on an added `IEntity`;
 - `UpdatedOn` on a modified one, including one attached with `Update()` without being loaded (only `UpdatedOn` is
-  marked modified in addition to what EF Core detected);
+  marked modified in addition to what EF Core detected). `CreatedOn` is never written for a modified entity;
 - `DeletedOn` on a removed one, which is **soft-deleted** (below).
 
 An entity whose `DeletedOn` goes from `null` to a value (set by your code) is a soft delete, not an update: it does not
@@ -121,6 +121,10 @@ await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
 EF Core's exceptions are not wrapped: catch `DbUpdateConcurrencyException` for a concurrency conflict and
 `DbUpdateException` for a rejected save.
 
+An entity saved as `Modified` — a disconnected entity passed to `Update()` included — keeps its stored `CreatedOn`: only
+`UpdatedOn` is stamped. `ExecuteUpdate`/`ExecuteDelete` bypass the context: they stamp nothing and delete rows physically,
+soft-delete filter or not.
+
 ### Transactions
 
 | Method | Description |
@@ -173,6 +177,17 @@ public sealed class OrderRepository : EntityRepository<OrdersContext>, IOrderRep
 }
 
 IOrderRepository orders = unitOfWork.GetRepository<IOrderRepository>();
+```
+
+## Paging
+
+`ToAsyncPagedEnumerable()` over an EF Core query counts the total with `LongCountAsync` on the provider, cancelled with the
+pagination request. The extensions are in the `Microsoft.EntityFrameworkCore` namespace, in four forms: `()`,
+`(strategy)`, `(cursorOptions)` and `(cursorOptions, strategy)`:
+
+```csharp
+IAsyncPagedEnumerable<Order> page = context.Orders.OrderBy(order => order.KeyId).Skip(40).Take(20).ToAsyncPagedEnumerable();
+Pagination pagination = await page.GetPaginationAsync(cancellationToken);
 ```
 
 ## Dependency Injection

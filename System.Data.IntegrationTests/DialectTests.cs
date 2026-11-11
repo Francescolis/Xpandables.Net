@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations.Schema;
+using System.Data.Common;
 
 using Microsoft.Extensions.DependencyInjection;
 using System.Data.IntegrationTests.Support;
@@ -268,6 +269,331 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 
 		Assert.Equal(3000, inserted);
 		Assert.Equal(3000, await entries.CountAsync(DataQuery.For<Entry>().Build()));
+	}
+
+	[Fact] // E2
+	public async Task DateOnly_TimeOnly_RoundTrip_AndFilter()
+	{
+		Func<string, string> q = Db.Q;
+		(string date, string time) = Db.Dialect switch
+		{
+			SqlDialect.SqlServer => ("date", "time(7)"),
+			SqlDialect.PostgreSql => ("date", "time"),
+			SqlDialect.MySql => ("date", "time(6)"),
+			_ => ("DATE", "INTERVAL DAY(0) TO SECOND(7)"),
+		};
+		await Db.RecreateAsync("Slots", $"CREATE TABLE {q("Slots")} ({q("Id")} {Db.Ddl.Int} PRIMARY KEY, {q("Day")} {date} NOT NULL, {q("At")} {time} NOT NULL, {q("Until")} {date} NULL)");
+		DataRepository<Slot> slots = Db.Repository<Slot>();
+		var day = new DateOnly(2026, 11, 10);
+		var at = new TimeOnly(13, 45, 30, 125);
+		await slots.InsertAsync(new Slot { Id = 1, Day = day, At = at });
+		await slots.InsertAsync(new Slot { Id = 2, Day = day.AddDays(1), At = at.AddHours(1), Until = day });
+
+		Slot read = await slots.QuerySingleAsync(DataQuery.For<Slot>().Where(slot => slot.Day == day && slot.At == at).Build());
+
+		Assert.Equal((1, day, at, (DateOnly?)null), (read.Id, read.Day, read.At, read.Until));
+		Assert.Equal(2, (await slots.QuerySingleAsync(DataQuery.For<Slot>().Where(slot => slot.Until == day).Build())).Id);
+		Assert.Equal(1L, await slots.CountAsync(DataQuery.For<Slot>().Where(slot => slot.At < at.AddMinutes(1)).Build()));
+	}
+
+	[Fact] // E1: past SQL Server's 2 100 parameters (OPENJSON there, OR-ed lists on Oracle, an array on PostgreSQL)
+	public async Task LargeContainsList_IsAnswered()
+	{
+		DataRepository<Entry> entries = await EntriesAsync();
+		await entries.InsertAsync(Enumerable.Range(0, 3000).Select(i => new Entry { Name = $"e{i}", Qty = i }));
+		int[] ids = [.. Enumerable.Range(1, 2500)];
+		string[] names = [.. Enumerable.Range(0, 2200).Select(i => $"e{i}")];
+
+		Assert.Equal(2500, await entries.CountAsync(DataQuery.For<Entry>().Where(entry => ids.Contains(entry.Id)).Build()));
+		Assert.Equal(2200, await entries.CountAsync(DataQuery.For<Entry>().Where(entry => names.Contains(entry.Name)).Build()));
+	}
+
+	private async Task<DbConnection> OpenAsync()
+	{
+		DbConnection connection = Db.ProviderFactory.CreateConnection()!;
+		connection.ConnectionString = Db.FullConnectionString;
+		await connection.OpenAsync();
+		return connection;
+	}
+
+	private static async Task RunAsync(DbConnection connection, DbTransaction? transaction, string sql)
+	{
+		await using DbCommand command = connection.CreateCommand();
+		command.Transaction = transaction;
+		command.CommandText = sql;
+		_ = await command.ExecuteNonQueryAsync();
+	}
+
+	private async Task<DataRepository<Counter>> CountersAsync()
+	{
+		Func<string, string> q = Db.Q;
+		// PostgreSQL: DataFunctions.UtcNow() is now(), a timestamptz; the columns compared with it are timestamptz.
+		string stamp = Db.Dialect == SqlDialect.PostgreSql ? "timestamptz" : Db.Ddl.DateTime;
+		await Db.RecreateAsync("Counters", $"CREATE TABLE {q("Counters")} ({q("Id")} {Db.Ddl.Int} PRIMARY KEY, {q("V")} {Db.Ddl.Int} NOT NULL, {q("Stamp")} {stamp} NULL)");
+		foreach (int id in new[] { 1, 2, 3 })
+		{
+			await Db.ExecuteAsync($"INSERT INTO {q("Counters")} ({q("Id")}, {q("V")}) VALUES ({id}, 0)");
+		}
+
+		return Db.Repository<Counter>();
+	}
+
+	[Fact] // E3: a deadlock victim on SQL Server is transient
+	public async Task Deadlock_IsTransient()
+	{
+		if (Db.Dialect != SqlDialect.SqlServer)
+		{
+			return;
+		}
+
+		_ = await CountersAsync();
+		await using DbConnection first = await OpenAsync();
+		await using DbConnection second = await OpenAsync();
+		await using DbTransaction a = await first.BeginTransactionAsync();
+		await using DbTransaction b = await second.BeginTransactionAsync();
+		await RunAsync(first, a, "UPDATE [Counters] SET [V] = 1 WHERE [Id] = 1");
+		await RunAsync(second, b, "UPDATE [Counters] SET [V] = 1 WHERE [Id] = 2");
+
+		// Each waits for the row the other holds: SQL Server picks a victim (within its 5-second deadlock check).
+		Task crossA = RunAsync(first, a, "UPDATE [Counters] SET [V] = 2 WHERE [Id] = 2");
+		Task crossB = RunAsync(second, b, "UPDATE [Counters] SET [V] = 2 WHERE [Id] = 1");
+		DbException victim = await Assert.ThrowsAnyAsync<DbException>(() => Task.WhenAll(crossA, crossB));
+
+		Assert.Equal("1205", SqlDialectDefinition.SqlServer.GetErrorCode(victim));
+		Assert.True(SqlDialectDefinition.SqlServer.IsTransient(victim));
+		Assert.True(SqlDialectDefinition.SqlServer.IsTransientWithoutEffect(victim));
+	}
+
+	[Fact] // E4: with MultipleActiveResultSets=True a nested read on one scope runs
+	public async Task NestedRead_WithMultipleActiveResultSets_Runs()
+	{
+		if (Db.Dialect != SqlDialect.SqlServer)
+		{
+			return;
+		}
+
+		_ = await CountersAsync();
+		DbConnection connection = Db.ProviderFactory.CreateConnection()!;
+		connection.ConnectionString = Db.FullConnectionString + ";MultipleActiveResultSets=True";
+		await using var scope = new DataConnectionScope(connection, Db.Dialect);
+		using var counters = new DataRepository<Counter>(scope, new DataSqlServiceAccessor(Db.Builder, Db.Mapper));
+
+		await using IAsyncEnumerator<Counter> outer = counters.QueryAsync(DataQuery.For<Counter>().OrderBy(counter => counter.Id).Build()).GetAsyncEnumerator();
+		Assert.True(await outer.MoveNextAsync());
+
+		Assert.Equal(3L, await counters.CountAsync(DataQuery.For<Counter>().Build()));
+	}
+
+	[Fact] // E3: a serialization failure on PostgreSQL is transient, and ExecuteInTransactionAsync runs the work again
+	public async Task SerializationFailure_IsRetried_ByExecuteInTransaction()
+	{
+		if (Db.Dialect != SqlDialect.PostgreSql)
+		{
+			return;
+		}
+
+		_ = await CountersAsync();
+		await using var scope = new DataConnectionScope(await OpenAsync(), Db.Dialect);
+		IDataUnitOfWork unitOfWork = new DataUnitOfWork(scope, new DataSqlServiceAccessor(Db.Builder, Db.Mapper));
+		int attempts = 0;
+
+		int updated = await unitOfWork.ExecuteInTransactionAsync<IDataUnitOfWork, int>(unitOfWork, async (work, token) =>
+		{
+			attempts++;
+			IDataRepository<Counter> counters = work.GetRepository<Counter>();
+			_ = await counters.QuerySingleAsync(DataQuery.For<Counter>().Where(counter => counter.Id == 1).Build(), token);
+			if (attempts == 1)
+			{
+				// Another session changes the row this snapshot has read: the update below cannot be serialized (40001).
+				await using DbConnection other = await OpenAsync();
+				await RunAsync(other, null, "UPDATE \"Counters\" SET \"V\" = \"V\" + 10 WHERE \"Id\" = 1");
+			}
+
+			return await counters.UpdateAsync(
+				DataQuery.For<Counter>().Where(counter => counter.Id == 1).Build(),
+				DataUpdater.For<Counter>().SetProperty(counter => counter.V, counter => counter.V + 1),
+				token);
+		}, IsolationLevel.Serializable);
+
+		Assert.Equal((2, 1), (attempts, updated));
+		Assert.Equal(11, (await Db.Repository<Counter>().QuerySingleAsync(DataQuery.For<Counter>().Where(counter => counter.Id == 1).Build())).V);
+	}
+
+	[Fact] // E9
+	public async Task ForUpdateSkipLocked_SkipsTheRowsAnotherTransactionLocked()
+	{
+		_ = await CountersAsync();
+		var accessor = new DataSqlServiceAccessor(Db.Builder, Db.Mapper);
+		await using var firstScope = new DataConnectionScope(await OpenAsync(), Db.Dialect);
+		await using var secondScope = new DataConnectionScope(await OpenAsync(), Db.Dialect);
+		using var first = new DataRepository<Counter>(firstScope, accessor);
+		using var second = new DataRepository<Counter>(secondScope, accessor);
+
+		await using IDataTransaction a = await firstScope.BeginTransactionAsync();
+		Assert.Single(await first.QueryAsync(DataQuery.For<Counter>().Where(counter => counter.Id == 1).ForUpdateSkipLocked().Build()).ToListAsync());
+
+		await using IDataTransaction b = await secondScope.BeginTransactionAsync();
+		List<Counter> free = await second.QueryAsync(DataQuery.For<Counter>().Where(counter => counter.V >= 0).ForUpdateSkipLocked().Build()).ToListAsync();
+
+		Assert.Equal([2, 3], free.Select(counter => counter.Id).Order());
+		await b.CommitAsync();
+		await a.CommitAsync();
+	}
+
+	[Fact] // E9
+	public async Task DatabaseClock_InPredicates_AndUpdates()
+	{
+		DataRepository<Counter> counters = await CountersAsync();
+		DateTime before = DateTime.UtcNow.AddMinutes(-5);
+
+		int stamped = await counters.UpdateAsync(
+			DataQuery.For<Counter>().Where(counter => counter.Id == 1).Build(),
+			DataUpdater.For<Counter>().SetProperty(counter => counter.Stamp, counter => DataFunctions.UtcNow()));
+		Counter read = await counters.QuerySingleAsync(
+			DataQuery.For<Counter>().Where(counter => counter.Stamp != null && counter.Stamp <= DataFunctions.UtcNow()).Build());
+
+		Assert.Equal((1, 1), (stamped, read.Id));
+		Assert.InRange(read.Stamp!.Value, before, DateTime.UtcNow.AddMinutes(5));
+	}
+
+	[Fact] // E8
+	public async Task Upsert_InsertsThenUpdates()
+	{
+		Func<string, string> q = Db.Q;
+		await Db.RecreateAsync("StockRows", $"CREATE TABLE {q("StockRows")} ({q("Sku")} {Db.Ddl.Text} PRIMARY KEY, {q("Qty")} {Db.Ddl.Int} NOT NULL, {q("Version")} {Db.Ddl.Int} NOT NULL)");
+		DataRepository<StockRow> stock = Db.Repository<StockRow>();
+
+		// MySQL reports an updated row as two affected rows.
+		int updatedRow = Db.Dialect == SqlDialect.MySql ? 2 : 1;
+		Assert.Equal(1, await stock.UpsertAsync(new StockRow { Sku = "a", Qty = 1 }));
+		Assert.Equal(updatedRow, await stock.UpsertAsync(new StockRow { Sku = "a", Qty = 5 }));
+		Assert.Equal(updatedRow + 2, await stock.UpsertAsync([new StockRow { Sku = "a", Qty = 6 }, new StockRow { Sku = "b", Qty = 2 }, new StockRow { Sku = "c", Qty = 3 }]));
+
+		List<StockRow> rows = await stock.QueryAsync(DataQuery.For<StockRow>().OrderBy(row => row.Sku).Build()).ToListAsync();
+		Assert.Equal([("a", 6, 2), ("b", 2, 0), ("c", 3, 0)], rows.Select(row => (row.Sku, row.Qty, row.Version)));
+	}
+
+	[Fact] // E8: a unique column as the conflict key, an identity key, a null value typed by its column
+	public async Task Upsert_OnAUniqueColumn_WithANullValue()
+	{
+		Func<string, string> q = Db.Q;
+		await Db.RecreateAsync("TagRows", $"CREATE TABLE {q("TagRows")} ({q("Id")} {Db.Ddl.Identity}, {q("Code")} {Db.Ddl.Text} NOT NULL UNIQUE, {q("Label")} {Db.Ddl.Text} NULL, {q("Token")} {Db.Ddl.Guid} NULL)");
+		DataRepository<TagRow> tags = Db.Repository<TagRow>();
+
+		await tags.UpsertAsync(new TagRow { Code = "x", Label = "first", Token = null }, row => row.Code);
+		await tags.UpsertAsync(new TagRow { Code = "x", Label = "second", Token = Guid.CreateVersion7() }, row => row.Code);
+
+		TagRow read = Assert.Single(await tags.QueryAsync(DataQuery.For<TagRow>().Build()).ToListAsync());
+		Assert.Equal("second", read.Label);
+		Assert.NotNull(read.Token);
+	}
+
+	// SQL Server: MERGE … WITH (HOLDLOCK) from VALUES; Oracle: MERGE from SELECT … FROM DUAL UNION ALL (ORA-01790 when the
+	// rows' types differ); PostgreSQL: ON CONFLICT on a unique column that is not the key; MySQL: AS new_row.
+	private async Task<DataRepository<MergeRow>> MergesAsync(IDataCommandInterceptor? interceptor = null)
+	{
+		Func<string, string> q = Db.Q;
+		(string ansi, string stamp) = Db.Dialect switch
+		{
+			SqlDialect.SqlServer => ("varchar(20)", "datetime2"),
+			SqlDialect.PostgreSql => ("text", "timestamp"),
+			SqlDialect.MySql => ("varchar(20)", "datetime(6)"),
+			_ => ("VARCHAR2(20)", "TIMESTAMP"),
+		};
+		await Db.RecreateAsync("Merges", $"CREATE TABLE {q("Merges")} ({q("Id")} {Db.Ddl.Int} PRIMARY KEY, {q("Ref")} {ansi} NOT NULL UNIQUE, {q("Token")} {Db.Ddl.Guid} NULL, {q("Code")} {ansi} NULL, {q("State")} {ansi} NULL, {q("Level")} {Db.Ddl.Int} NULL, {q("At")} {stamp} NULL, {q("Qty")} {Db.Ddl.Int} NOT NULL)");
+		return Db.Repository<MergeRow>(interceptor);
+	}
+
+	[Fact] // E8: one source of several rows, nulls in the first, an update and inserts, on a unique column that is not the key
+	public async Task Upsert_SeveralRows_WithNulls_OnAUniqueColumn()
+	{
+		DataRepository<MergeRow> merges = await MergesAsync();
+		Guid token = Guid.CreateVersion7();
+		var at = new DateTime(2026, 11, 10, 8, 30, 15);
+		Assert.Equal(1, await merges.UpsertAsync(new MergeRow { Id = 1, Ref = "a", Token = Guid.CreateVersion7(), Code = "c1", State = ReviewState.Active, Level = ReviewState.Active, At = at, Qty = 1 }, row => row.Ref));
+
+		// Row 1 updates the seeded row with nulls, row 2 inserts values, row 3 inserts nulls.
+		int affected = await merges.UpsertAsync(
+			[
+				new MergeRow { Id = 10, Ref = "a", Qty = 2 },
+				new MergeRow { Id = 2, Ref = "b", Token = token, Code = "c2", State = ReviewState.Closed, Level = ReviewState.Closed, At = at, Qty = 3 },
+				new MergeRow { Id = 3, Ref = "c", Qty = 4 },
+			],
+			row => row.Ref);
+
+		// MySQL reports an updated row as two affected rows.
+		Assert.Equal(Db.Dialect == SqlDialect.MySql ? 4 : 3, affected);
+
+		// A source where every row is null in a column.
+		Assert.Equal(2, await merges.UpsertAsync([new MergeRow { Id = 4, Ref = "d", Qty = 5 }, new MergeRow { Id = 5, Ref = "e", Qty = 6 }], row => row.Ref));
+
+		List<MergeRow> rows = await merges.QueryAsync(DataQuery.For<MergeRow>().OrderBy(row => row.Id).Build()).ToListAsync();
+		Assert.Equal(
+			[
+				(1, "a", (Guid?)null, (string?)null, (ReviewState?)null, (ReviewState?)null, (DateTime?)null, 2),
+				(2, "b", token, "c2", ReviewState.Closed, ReviewState.Closed, at, 3),
+				(3, "c", null, null, null, null, null, 4),
+				(4, "d", null, null, null, null, null, 5),
+				(5, "e", null, null, null, null, null, 6),
+			],
+			rows.Select(row => (row.Id, row.Ref, row.Token, row.Code, row.State, row.Level, row.At, row.Qty)));
+
+		// The enum stored as text holds its name.
+		Func<string, string> q = Db.Q;
+		await using DbCommand raw = Db.Connection.CreateCommand();
+		raw.CommandText = $"SELECT {q("State")} FROM {q("Merges")} WHERE {q("Id")} = 2";
+		Assert.Equal("Closed", await raw.ExecuteScalarAsync());
+	}
+
+	// E8: more rows than one statement holds (SQL Server: 262 rows of 8 parameters, Oracle: 1 000 rows a MERGE; PostgreSQL
+	// and MySQL run one statement): every statement runs, in one transaction.
+	[Fact]
+	public async Task Upsert_PastOneStatement_RunsEveryStatement()
+	{
+		var commands = new UpsertCounter();
+		DataRepository<MergeRow> merges = await MergesAsync(commands);
+		Assert.Equal(1, await merges.UpsertAsync(new MergeRow { Id = 0, Ref = "r0", Qty = -1 }));
+		commands.Count = 0;
+
+		int affected = await merges.UpsertAsync(Enumerable.Range(0, 1500).Select(i => new MergeRow { Id = i, Ref = $"r{i}", Code = i % 2 == 0 ? null : "odd", Qty = i }));
+
+		int statements = Db.Dialect switch
+		{
+			SqlDialect.SqlServer => 6,
+			SqlDialect.Oracle => 2,
+			_ => 1,
+		};
+		Assert.Equal(statements, commands.Count);
+		Assert.Equal(Db.Dialect == SqlDialect.MySql ? 1501 : 1500, affected);
+		Assert.Equal(1500L, await merges.CountAsync(DataQuery.For<MergeRow>().Build()));
+		Assert.Equal(749L, await merges.CountAsync(DataQuery.For<MergeRow>().Where(row => row.Code == null && row.Qty > 0).Build()));
+		if (statements == 1)
+		{
+			return;
+		}
+
+		// The last statement fails (its last row repeats the unique Ref of row 0 under a new Id): the earlier ones roll back.
+		commands.Count = 0;
+		await Assert.ThrowsAnyAsync<DbException>(() => merges.UpsertAsync(
+			Enumerable.Range(1500, 1500).Select(i => new MergeRow { Id = i, Ref = i == 2999 ? "r0" : $"r{i}", Qty = i })));
+		Assert.Equal(statements, commands.Count);
+		Assert.Equal(1500L, await merges.CountAsync(DataQuery.For<MergeRow>().Build()));
+	}
+
+	[Fact] // E8: a record of keys only - DO NOTHING on PostgreSQL, k = k on MySQL, a MERGE without WHEN MATCHED elsewhere
+	public async Task Upsert_KeyOnly_InsertsTheMissingKeys()
+	{
+		Func<string, string> q = Db.Q;
+		await Db.RecreateAsync("KeyRows", $"CREATE TABLE {q("KeyRows")} ({q("Code")} {Db.Ddl.Text} PRIMARY KEY)");
+		DataRepository<KeyRow> keys = Db.Repository<KeyRow>();
+
+		Assert.Equal(1, await keys.UpsertAsync(new KeyRow { Code = "a" }));
+
+		// MySqlConnector counts found rows (CLIENT_FOUND_ROWS): the row k = k leaves unchanged counts once.
+		Assert.Equal(Db.Dialect == SqlDialect.MySql ? 2 : 1, await keys.UpsertAsync([new KeyRow { Code = "a" }, new KeyRow { Code = "b" }]));
+
+		List<KeyRow> rows = await keys.QueryAsync(DataQuery.For<KeyRow>().OrderBy(row => row.Code).Build()).ToListAsync();
+		Assert.Equal(["a", "b"], rows.Select(row => row.Code));
 	}
 
 	[Fact]
@@ -576,4 +902,107 @@ public sealed class Entry
 	public int Qty { get; set; }
 
 	public string? Note { get; set; }
+}
+
+[Table("Slots")]
+[DataRecord]
+public sealed class Slot
+{
+	public int Id { get; set; }
+
+	public DateOnly Day { get; set; }
+
+	public TimeOnly At { get; set; }
+
+	public DateOnly? Until { get; set; }
+}
+
+[Table("Counters")]
+[DataRecord]
+public sealed class Counter
+{
+	[System.ComponentModel.DataAnnotations.Key]
+	public int Id { get; set; }
+
+	public int V { get; set; }
+
+	public DateTime? Stamp { get; set; }
+}
+
+[Table("StockRows")]
+[DataRecord]
+public sealed class StockRow
+{
+	[System.ComponentModel.DataAnnotations.Key]
+	public string Sku { get; set; } = "";
+
+	public int Qty { get; set; }
+
+	[System.ComponentModel.DataAnnotations.ConcurrencyCheck]
+	public int Version { get; set; }
+}
+
+[Table("TagRows")]
+[DataRecord]
+public sealed class TagRow
+{
+	[System.ComponentModel.DataAnnotations.Key]
+	[DatabaseGenerated(DatabaseGeneratedOption.Identity)]
+	public int Id { get; set; }
+
+	public string Code { get; set; } = "";
+
+	public string? Label { get; set; }
+
+	public Guid? Token { get; set; }
+}
+
+/// <summary>A single-byte text, an enum stored by name and one stored by number, a Guid and a timestamp, all nullable.</summary>
+[Table("Merges")]
+[DataRecord]
+public sealed class MergeRow
+{
+	[System.ComponentModel.DataAnnotations.Key]
+	public int Id { get; set; }
+
+	[Column(TypeName = "varchar(20)")]
+	public string Ref { get; set; } = "";
+
+	public Guid? Token { get; set; }
+
+	[Column(TypeName = "varchar(20)")]
+	public string? Code { get; set; }
+
+	[Column(TypeName = "varchar(20)")]
+	public ReviewState? State { get; set; }
+
+	public ReviewState? Level { get; set; }
+
+	public DateTime? At { get; set; }
+
+	public int Qty { get; set; }
+}
+
+[Table("KeyRows")]
+[DataRecord]
+public sealed class KeyRow
+{
+	[System.ComponentModel.DataAnnotations.Key]
+	public string Code { get; set; } = "";
+}
+
+/// <summary>Counts the upsert statements a repository runs.</summary>
+internal sealed class UpsertCounter : DataCommandInterceptor
+{
+	public int Count { get; set; }
+
+	public override ValueTask CommandExecutingAsync(DataCommandContext context, CancellationToken cancellationToken = default)
+	{
+		if (context.CommandText.StartsWith("MERGE", StringComparison.Ordinal) || context.CommandText.StartsWith("INSERT", StringComparison.Ordinal))
+		{
+			Count++;
+		}
+
+		return ValueTask.CompletedTask;
+	}
 }

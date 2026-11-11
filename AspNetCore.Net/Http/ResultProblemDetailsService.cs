@@ -57,9 +57,19 @@ public sealed class ResultProblemDetailsService(IEnumerable<IProblemDetailsWrite
 		// nothing was supplied (see IsPopulated).
 		if (context.Exception is not null && !IsPopulated(context.ProblemDetails))
 		{
-			context.ProblemDetails = HttpResultContext
-				.ToResult(context.Exception, context.HttpContext)
-				.ToProblemDetails(context.HttpContext);
+			Result result = HttpResultContext.ToResult(context.Exception, context.HttpContext);
+
+			// A status that is not a failure (an application mapping can answer an exception with a redirect): its
+			// status and headers, no problem details.
+			if (!result.IsFailure)
+			{
+				await ResultFailureWriter.HeaderWriter(context.HttpContext)
+					.WriteAsync(context.HttpContext, result)
+					.ConfigureAwait(false);
+				return true;
+			}
+
+			context.ProblemDetails = result.ToProblemDetails(context.HttpContext);
 		}
 		else
 		{

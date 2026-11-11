@@ -520,7 +520,9 @@ internal static class Program
 		using ServiceProvider provider = services.BuildServiceProvider();
 		using IServiceScope scope = provider.CreateScope();
 		IValidator validator = scope.ServiceProvider.GetRequiredService<IValidatorProvider>().GetRequiredValidator(typeof(ProbeOrder));
-		Require(validator.Validate(new ProbeOrder()).Count == 2, "generated attribute validator reports both errors");
+		// The rule runs once the attributes pass; the audit, marked [RunsAfterFailedAttributes], runs anyway.
+		Require(validator.Validate(new ProbeOrder()).Count == 3, "attribute errors and the audit, without the rule");
+		Require(validator.Validate(new ProbeOrder { Name = "probe", Quantity = 7 }).Count == 1, "the rule runs once the attributes pass");
 		Require(validator.Validate(new ProbeOrder { Name = "probe", Quantity = 3 }).Count == 0, "valid order");
 
 		Specification<ProbeRow> positive = new(row => row.Id > 0);
@@ -546,7 +548,7 @@ internal static class Program
 	private static async Task ExerciseRestsAsync()
 	{
 		RestClientOptions options = new();
-		Require(options.MaxLoggedBodyLength > 0, "rest client options defaults");
+		Require(options.Logging.MaxLoggedBodyLength > 0, "rest client options defaults");
 
 		// Both composers serialize through JSON metadata, not reflection-based serialization behind unconditional
 		// IL2026/IL3050 suppressions; this is the exercise that proves it under AOT.
@@ -559,7 +561,6 @@ internal static class Program
 				BodyFormat = RestSettings.BodyFormat.String
 			},
 			Message = new HttpRequestMessage(),
-			IsAborted = false
 		};
 
 		await new RestStringComposer(new ProbeSerializerContext())
@@ -576,7 +577,6 @@ internal static class Program
 			Request = patchRequest,
 			Attribute = new RestPatchAttribute("/probe"),
 			Message = new HttpRequestMessage(),
-			IsAborted = false
 		};
 
 		await new RestPatchComposer(new ProbeSerializerContext()).ComposeAsync(patchContext).ConfigureAwait(false);
@@ -622,6 +622,41 @@ internal static class Program
 		}
 
 		Require(pagination.TotalCount == 2 && pagedCount == 2, "rest generated paged request");
+
+		// The production paths an AOT application reaches: a token provider for a secured POST, the correlation
+		// headers, an idempotency key kept across a retry, and a binary body read under the idle timeout.
+		ServiceCollection secured = new();
+		secured.AddSingleton<IJsonSerializerContext>(new ProbeSerializerContext());
+		secured.AddXRestRequestComposers().AddXRestResponseComposers();
+		secured.ConfigureXRestClientOptions(options => options.Retry = new RestRetryOptions
+		{
+			MaxRetryAttempts = 1,
+			Delay = TimeSpan.Zero,
+			JitterFactor = 0,
+			IdempotencyKeyHeader = "Idempotency-Key"
+		});
+		ProbeSecuredHandler securedHandler = new();
+		secured.AddXRestClientWithResilience((_, http) => http.BaseAddress = new Uri("http://probe/"))
+			.ConfigurePrimaryHttpMessageHandler(() => securedHandler)
+			.AddXRestTokenProvider<ProbeTokenProvider>();
+		await using ServiceProvider securedProvider = secured.BuildServiceProvider();
+		IRestClient securedClient = securedProvider.GetRequiredService<IRestClient>();
+
+		using (new AsyncLocalCorrelationContextAccessor().BeginScope(new CorrelationContext { CorrelationId = "probe-correlation" }))
+		{
+			using RestResponse created = await securedClient.SendAsync(new ProbeCreateRequest()).ConfigureAwait(false);
+			Require(created.Result.StatusCode == System.Net.HttpStatusCode.Created, "rest secured post");
+		}
+
+		Require(securedHandler.Authorizations is ["Bearer probe-token", "Bearer probe-token"], "rest token provider");
+		Require(securedHandler.Correlations is ["probe-correlation", "probe-correlation"], "rest correlation header");
+		Require(securedHandler.IdempotencyKeys is [{ Length: > 0 } first, var second] && first == second, "rest idempotency key");
+
+		using RestResponse download = await securedClient.SendAsync(new ProbeDownloadRequest()).ConfigureAwait(false);
+		Stream body = (Stream)download.Result.GetObjectValue()!;
+		using var downloaded = new MemoryStream();
+		await body.CopyToAsync(downloaded).ConfigureAwait(false);
+		Require(body.GetType().Name == "RestIdleTimeoutStream" && downloaded.Length == 3, "rest binary body under the idle timeout");
 	}
 
 	private static async Task ExerciseAspNetCoreAsync()
@@ -636,8 +671,13 @@ internal static class Program
 		DefaultHttpContext failing = CreateHttpContext(provider);
 		ResultMiddleware middleware = new(NullLoggerFactory.Instance, provider.GetRequiredService<IProblemDetailsService>());
 		await middleware.InvokeAsync(failing, static _ => throw new KeyNotFoundException("no probe 42")).ConfigureAwait(false);
-		Require(failing.Response.StatusCode == StatusCodes.Status404NotFound, "result middleware status");
-		Require((await ReadBodyAsync(failing).ConfigureAwait(false)).Contains("404", StringComparison.Ordinal), "result middleware problem body");
+		Require(failing.Response.StatusCode == StatusCodes.Status500InternalServerError, "result middleware status");
+		Require((await ReadBodyAsync(failing).ConfigureAwait(false)).Contains("\"status\":500", StringComparison.Ordinal), "result middleware problem body");
+
+		DefaultHttpContext notFound = CreateHttpContext(provider);
+		await middleware.InvokeAsync(notFound, static _ => throw new System.Results.ResultException(System.Results.Result.Failure(HttpStatusCode.NotFound))).ConfigureAwait(false);
+		Require(notFound.Response.StatusCode == StatusCodes.Status404NotFound, "result exception status");
+		Require((await ReadBodyAsync(notFound).ConfigureAwait(false)).Contains("\"status\":404", StringComparison.Ordinal), "result exception problem body");
 
 		DefaultHttpContext invalid = CreateHttpContext(provider);
 		bool endpointRan = false;
@@ -837,6 +877,12 @@ internal static class Program
 			Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
 			ActivityStopped = activity =>
 			{
+				// Commits and rollbacks have spans of their own, without a duration point.
+				if (activity.GetTagItem("db.operation.name") is "COMMIT" or "ROLLBACK")
+				{
+					return;
+				}
+
 				Interlocked.Increment(ref activities);
 				systemName = activity.GetTagItem("db.system.name") as string;
 				operationName = activity.GetTagItem("db.operation.name") as string;
@@ -870,16 +916,40 @@ internal static class Program
 		DbProviders.RegisterIfNotExists("Microsoft.Data.Sqlite", SqliteFactory.Instance);
 		Require(DbProviders.IsRegistered("Microsoft.Data.Sqlite"), "SQLite provider registered");
 		ServiceCollection services = new();
-		services.AddXData(data => data.UseSqlite(ConnectionString).AddRepository<ProbeDoc>().AddRepository<ProbeProduct>());
+		services.AddLogging();
+		services.AddXData(data => data.UseSqlite(ConnectionString).ValidateOnStart().CommandTimeout(TimeSpan.FromSeconds(30)).ConnectionRelease(DataConnectionRelease.AfterCommand).AddRepository<ProbeDoc>().AddRepository<ProbeProduct>());
+		services.AddXDataHealthCheck();
 		// Validated: every AddXData registration is planned (and its constructor kept) under Native AOT.
 		await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+		provider.GetRequiredService<Microsoft.Extensions.Options.IStartupValidator>().Validate();
+		Microsoft.Extensions.Diagnostics.HealthChecks.HealthReport health = await provider.GetRequiredService<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckService>().CheckHealthAsync().ConfigureAwait(false);
+		Require(health.Status == Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Healthy, "data health check");
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 		IDataRepository<ProbeDoc> docs = scope.ServiceProvider.GetRequiredService<IDataRepository<ProbeDoc>>();
 		IDataRepository<ProbeProduct> products = scope.ServiceProvider.GetRequiredService<IDataRepository<ProbeProduct>>();
 		IDataUnitOfWork unitOfWork = scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>();
+		using (System.Data.Common.DbCommand timed = scope.ServiceProvider.GetRequiredService<IDataConnectionScope>().CreateCommand())
+		{
+			Require(timed.CommandTimeout == 30, "command timeout");
+		}
 
 		// A record inserted, read twice, projected through a constructor, then updated from a stale copy.
 		await docs.InsertAsync(new ProbeDoc { Id = 1, Title = "one" }).ConfigureAwait(false);
+		Require(scope.ServiceProvider.GetRequiredService<IDataConnectionScope>().Connection.State == ConnectionState.Closed, "connection released after the command");
+
+		// An asynchronous callback registered on a transaction runs once it commits.
+		bool committedRan = false;
+		await using (IDataTransaction transaction = await scope.ServiceProvider.GetRequiredService<IDataConnectionScope>().BeginTransactionAsync().ConfigureAwait(false))
+		{
+			transaction.OnCommitted(async _ =>
+			{
+				await Task.Yield();
+				committedRan = true;
+			});
+			await transaction.CommitAsync().ConfigureAwait(false);
+		}
+
+		Require(committedRan, "async after-commit callback");
 		IDataQuery<ProbeDoc, ProbeDoc> byId = DataQuery.For<ProbeDoc>().Where(doc => doc.Id == 1).Build();
 		ProbeDoc mine = await docs.QuerySingleAsync(byId).ConfigureAwait(false);
 		ProbeDoc theirs = await docs.QuerySingleAsync(byId).ConfigureAwait(false);
@@ -1011,15 +1081,39 @@ internal static class Program
 			}
 		}
 
+		// A row-locking read inside a transaction, filtered on the database's clock.
+		await using (IDataTransaction locking = await unitOfWork.BeginTransactionAsync().ConfigureAwait(false))
+		{
+			List<ProbeProduct> claimed = await products
+				.QueryAsync(DataQuery.For<ProbeProduct>()
+					.Where(product => product.Id == 1 && DataFunctions.UtcNow() > new DateTime(2000, 1, 1))
+					.ForUpdateSkipLocked()
+					.Build())
+				.ToListAsync()
+				.ConfigureAwait(false);
+			Require(claimed is [{ Id: 1 }], "row lock and database time");
+			await locking.CommitAsync().ConfigureAwait(false);
+		}
+
+		// The whole work in one transaction, run again on a transient failure.
+		int counted = await unitOfWork.ExecuteInTransactionAsync<IDataRepository<ProbeProduct>, int>(products, static async (repository, token) =>
+			(int)await repository.CountAsync(DataQuery.For<ProbeProduct>().Build(), token).ConfigureAwait(false)).ConfigureAwait(false);
+		Require(counted > 0, "ExecuteInTransactionAsync");
+
 		List<int> ids = await products
 			.QueryAsync(DataQuery.For<ProbeProduct>().OrderBy(product => product.Id).Select(product => product.Id))
 			.ToListAsync()
 			.ConfigureAwait(false);
 		Require(ids is [1, 2, 3], $"joined transaction, savepoint and rollback-only participant ({string.Join(", ", ids)})");
 
+		// An upsert: inserted, then updated by its key.
+		Require(await products.UpsertAsync(new ProbeProduct { Id = 6, Price = 60m }).ConfigureAwait(false) == 1, "upsert: insert");
+		Require(await products.UpsertAsync(new ProbeProduct { Id = 6, Price = 61m }).ConfigureAwait(false) == 1, "upsert: update");
+		Require(await products.CountAsync(DataQuery.For<ProbeProduct>().Where(product => product.Id == 6 && product.Price == 61m).Build()).ConfigureAwait(false) == 1, "upsert result");
+
 		// One span and one duration point per command, tagged with the OpenTelemetry database attributes.
 		Require(activities > 0 && activities == measurements, $"Xpandables.Data telemetry ({activities} activities, {measurements} measurements)");
-		Require(systemName == "sqlite" && !string.IsNullOrEmpty(operationName), $"Xpandables.Data tags ({systemName}, {operationName})");
+		Require(systemName == "sqlite" && operationName is "SELECT" or "INSERT" or "UPDATE" or "DELETE" or "MERGE", $"Xpandables.Data tags ({systemName}, {operationName})");
 	}
 
 	private static void Require(bool condition, string what)
@@ -1188,6 +1282,50 @@ internal sealed class ProbeRestHandler : HttpMessageHandler
 		});
 }
 
+[RestPost("/created", BodyFormat = RestSettings.BodyFormat.ByteArray)]
+internal sealed partial class ProbeCreateRequest : IRestByteArray
+{
+	public ByteArrayContent GetByteArrayContent() => new([1, 2, 3]);
+}
+
+[RestGet("/download")]
+internal sealed partial class ProbeDownloadRequest : IRestRequest;
+
+internal sealed class ProbeTokenProvider : IRestTokenProvider
+{
+	public ValueTask<RestToken> GetTokenAsync(RestTokenContext context, CancellationToken cancellationToken) =>
+		ValueTask.FromResult(new RestToken(context.Scheme, "probe-token", null));
+}
+
+/// <summary>Answers 503 to the first POST and 201 to the next, recording what every attempt carried; serves a 3-byte
+/// download.</summary>
+internal sealed class ProbeSecuredHandler : HttpMessageHandler
+{
+	public List<string?> Authorizations { get; } = [];
+
+	public List<string?> Correlations { get; } = [];
+
+	public List<string> IdempotencyKeys { get; } = [];
+
+	protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+	{
+		if (request.RequestUri!.AbsolutePath.EndsWith("/download", StringComparison.Ordinal))
+		{
+			return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+			{
+				Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("application/octet-stream") } },
+			});
+		}
+
+		Authorizations.Add(request.Headers.Authorization?.ToString());
+		Correlations.Add(request.Headers.TryGetValues("X-Correlation-Id", out IEnumerable<string>? correlation) ? correlation.Single() : null);
+		IdempotencyKeys.Add(request.Headers.TryGetValues("Idempotency-Key", out IEnumerable<string>? keys) ? keys.Single() : string.Empty);
+		return Task.FromResult(new HttpResponseMessage(IdempotencyKeys.Count == 1
+			? System.Net.HttpStatusCode.ServiceUnavailable
+			: System.Net.HttpStatusCode.Created));
+	}
+}
+
 internal sealed class ProbeSerializerContext : IJsonSerializerContext
 {
 	public JsonSerializerOptions SerializerOptions => ProbeJsonContext.Default.Options;
@@ -1205,6 +1343,21 @@ internal sealed record ProbeOrder : IRequiresValidation
 {
 	[Required] public string? Name { get; init; }
 	[Range(1, 10)] public int Quantity { get; init; }
+}
+
+/// <summary>Runs once ProbeOrder's attributes pass; it rejects a quantity the attributes allow.</summary>
+internal sealed class ProbeOrderRule : Validator<ProbeOrder>
+{
+	public override IReadOnlyCollection<ValidationResult> Validate(ProbeOrder instance) =>
+		instance.Quantity == 7 ? [new ValidationResult("the rule rejects seven")] : [];
+}
+
+/// <summary>Runs even when ProbeOrder's attributes fail.</summary>
+[RunsAfterFailedAttributes]
+internal sealed class ProbeOrderAudit : Validator<ProbeOrder>
+{
+	public override IReadOnlyCollection<ValidationResult> Validate(ProbeOrder instance) =>
+		instance.Name is null ? [new ValidationResult("audit")] : [];
 }
 
 /// <summary>Always finds the one validator of the ASP.NET Core stage, which rejects the argument.</summary>

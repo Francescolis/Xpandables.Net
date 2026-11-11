@@ -55,7 +55,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = request,
             Message = message,
-            IsAborted = false
         };
 
         await composer.ComposeAsync(context);
@@ -97,7 +96,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = request,
             Message = message,
-            IsAborted = false
         };
 
         await composer.ComposeAsync(context);
@@ -133,7 +131,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = request,
             Message = message,
-            IsAborted = false
         };
 
         await composer.ComposeAsync(context);
@@ -168,7 +165,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = request,
             Message = message,
-            IsAborted = false
         };
 
         await composer.ComposeAsync(context);
@@ -201,7 +197,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = request,
             Message = message,
-            IsAborted = false
         };
 
         await composer.ComposeAsync(context);
@@ -252,7 +247,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = request,
             Message = message,
-            IsAborted = false
         };
 
         await composer.ComposeAsync(context);
@@ -288,7 +282,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = request,
             Message = message,
-            IsAborted = false
         };
 
         await composer.ComposeAsync(context);
@@ -324,7 +317,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = request,
             Message = message,
-            IsAborted = false
         };
 
         await composer.ComposeAsync(context);
@@ -360,7 +352,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = request,
             Message = message,
-            IsAborted = false
         };
 
         await composer.ComposeAsync(context);
@@ -396,7 +387,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = request,
             Message = message,
-            IsAborted = false
         };
 
         await composer.ComposeAsync(context);
@@ -417,7 +407,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = request,
             Message = message,
-            IsAborted = false
         };
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => composer.ComposeAsync(context).AsTask());
@@ -431,7 +420,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = request,
             Message = new HttpRequestMessage(),
-            IsAborted = false
         };
     }
 
@@ -443,7 +431,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = request,
             Message = new HttpRequestMessage(),
-            IsAborted = false
         };
     }
 
@@ -455,7 +442,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = new TestByteArrayRequestType(),
             Message = new HttpRequestMessage(),
-            IsAborted = false
         };
     }
 
@@ -467,7 +453,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = new TestFormUrlEncodedRequestType(),
             Message = new HttpRequestMessage(),
-            IsAborted = false
         };
     }
 
@@ -479,7 +464,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = new TestMultipartRequestType(),
             Message = new HttpRequestMessage(),
-            IsAborted = false
         };
     }
 
@@ -491,7 +475,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = new TestStreamRequestType(),
             Message = new HttpRequestMessage(),
-            IsAborted = false
         };
     }
 
@@ -503,7 +486,6 @@ public sealed class IRestRequestComposerTests
             Attribute = attribute,
             Request = new TestPatchRequestType(),
             Message = new HttpRequestMessage(),
-            IsAborted = false
         };
     }
 }
@@ -568,7 +550,7 @@ internal sealed class TestMultipartRequestType : IRestMultipart
 
 internal sealed class TestStreamRequestType : IRestStream
 {
-    public StreamContent GetStreamContent() => new(new MemoryStream([1, 2, 3]));
+    public Stream GetStream() => new MemoryStream([1, 2, 3]);
 }
 
 internal sealed class TestPatchRequestType : IRestPatch

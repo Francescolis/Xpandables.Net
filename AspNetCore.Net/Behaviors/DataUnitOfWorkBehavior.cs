@@ -57,7 +57,7 @@ public sealed class DataUnitOfWorkBehavior<TRequest, TResponse>(IDataUnitOfWork 
 		{
 			TResponse response = await nextHandler().ConfigureAwait(false);
 
-			if (response is System.Results.Result { IsSuccess: false })
+			if (response is System.Results.Result { IsFailure: true })
 			{
 				return response;
 			}

@@ -42,7 +42,6 @@ public sealed class RestRequestPlanTests
 		Attribute = attribute,
 		Message = new HttpRequestMessage(),
 		Request = request,
-		IsAborted = false,
 		Services = services,
 	};
 
@@ -243,11 +242,11 @@ public sealed class RestRequestPlanTests
 
 	private sealed class AcceptTextInterceptor : IRestRequestInterceptor
 	{
-		public ValueTask InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default)
+		public ValueTask<RestResponse?> InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default)
 		{
 			Assert.Equal("application/json", Assert.Single(context.Message.Headers.Accept).MediaType);
 			context.Message.Headers.Accept.Add(new Net.Http.Headers.MediaTypeWithQualityHeaderValue("text/plain"));
-			return ValueTask.CompletedTask;
+			return default;
 		}
 	}
 

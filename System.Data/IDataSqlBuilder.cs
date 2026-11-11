@@ -17,6 +17,7 @@
 using System.Collections.Frozen;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
 
 namespace System.Data;
 
@@ -94,6 +95,13 @@ public readonly record struct SqlParameter
 	public Type? Type { get; init; }
 
 	/// <summary>
+	/// Gets the <see cref="System.Data.DbType"/> the parameter is bound with, before the one <see cref="Type"/> or the value
+	/// implies: <see cref="System.Data.DbType.AnsiString"/> for a <c>varchar</c> column, for instance. <see langword="null"/> (the
+	/// default) lets the type decide.
+	/// </summary>
+	public DbType? DbType { get; init; }
+
+	/// <summary>
 	/// Gets the parameter direction (Input, Output, InputOutput, or ReturnValue).
 	/// Defaults to <see cref="ParameterDirection.Input"/>.
 	/// </summary>
@@ -101,7 +109,7 @@ public readonly record struct SqlParameter
 
 	/// <summary>
 	/// Gets the size of the parameter in bytes (for string or binary types).
-	/// Defaults to 0, meaning the size is not limited or is inferred from the value.
+	/// Defaults to 0, meaning the provider infers it from the value; on SQL Server a string of size 0 is bound with 4000 (8000 single-byte), or -1 (max) when longer, so one plan serves every length.
 	/// </summary>
 	public int Size { get; init; }
 
@@ -295,6 +303,8 @@ internal static class SqlParameterTypeMapperFactory
 		KeyValuePair.Create(typeof(DateTime), DbType.DateTime2),
 		KeyValuePair.Create(typeof(DateTimeOffset), DbType.DateTimeOffset),
 		KeyValuePair.Create(typeof(TimeSpan), DbType.Time),
+		KeyValuePair.Create(typeof(DateOnly), DbType.Date),
+		KeyValuePair.Create(typeof(TimeOnly), DbType.Time),
 	]));
 
 	/// <summary>PostgreSQL parameter type mapping.</summary>
@@ -319,6 +329,8 @@ internal static class SqlParameterTypeMapperFactory
 		KeyValuePair.Create(typeof(DateTime), DbType.DateTime),
 		KeyValuePair.Create(typeof(DateTimeOffset), DbType.DateTimeOffset),
 		KeyValuePair.Create(typeof(TimeSpan), DbType.Time),
+		KeyValuePair.Create(typeof(DateOnly), DbType.Date),
+		KeyValuePair.Create(typeof(TimeOnly), DbType.Time),
 	]));
 
 	/// <summary>MySQL parameter type mapping.</summary>
@@ -343,6 +355,8 @@ internal static class SqlParameterTypeMapperFactory
 		KeyValuePair.Create(typeof(DateTime), DbType.DateTime),
 		KeyValuePair.Create(typeof(DateTimeOffset), DbType.DateTime),
 		KeyValuePair.Create(typeof(TimeSpan), DbType.Time),
+		KeyValuePair.Create(typeof(DateOnly), DbType.Date),
+		KeyValuePair.Create(typeof(TimeOnly), DbType.Time),
 	]));
 
 	/// <summary>Oracle Database (PL/SQL) parameter type mapping.</summary>
@@ -366,7 +380,7 @@ internal static class SqlParameterTypeMapperFactory
 		KeyValuePair.Create(typeof(Guid), DbType.Binary),
 		KeyValuePair.Create(typeof(DateTime), DbType.DateTime),
 		KeyValuePair.Create(typeof(DateTimeOffset), DbType.DateTimeOffset),
-		KeyValuePair.Create(typeof(TimeSpan), DbType.Decimal),
+		KeyValuePair.Create(typeof(DateOnly), DbType.Date),
 	]));
 
 	/// <summary>SQLite parameter type mapping.</summary>
@@ -391,6 +405,8 @@ internal static class SqlParameterTypeMapperFactory
 		KeyValuePair.Create(typeof(DateTime), DbType.String),
 		KeyValuePair.Create(typeof(DateTimeOffset), DbType.String),
 		KeyValuePair.Create(typeof(TimeSpan), DbType.String),
+		KeyValuePair.Create(typeof(DateOnly), DbType.Date),
+		KeyValuePair.Create(typeof(TimeOnly), DbType.Time),
 	]));
 
 	/// <summary>
@@ -516,6 +532,20 @@ public interface IDataSqlBuilder
 	SqlQueryResult BuildInsertBatch<TEntity>(
 		IEnumerable<TEntity> entities)
 		where TEntity : class;
+
+	/// <summary>
+	/// Builds one statement that inserts each entity or updates the row that has its conflict key: the entity's key, or the
+	/// properties <paramref name="conflictKey"/> selects. The default implementation throws.
+	/// </summary>
+	/// <typeparam name="TEntity">The entity type.</typeparam>
+	/// <param name="entities">The entities.</param>
+	/// <param name="conflictKey">Selects the unique properties a row is matched on (<c>x =&gt; x.Code</c>,
+	/// <c>x =&gt; new { x.Tenant, x.Code }</c>), or <see langword="null"/> for the entity's key.</param>
+	/// <returns>The SQL query result with parameterized query.</returns>
+	/// <exception cref="NotSupportedException">The builder writes no upserts.</exception>
+	SqlQueryResult BuildUpsert<TEntity>(IReadOnlyList<TEntity> entities, LambdaExpression? conflictKey = null)
+		where TEntity : class =>
+		throw new NotSupportedException($"{GetType().Name} does not write upserts.");
 
 	/// <summary>
 	/// Builds an UPDATE statement from a query and updater.

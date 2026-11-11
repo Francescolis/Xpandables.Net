@@ -29,6 +29,13 @@ public sealed class RestRequest : IDisposable
     /// method, URI, and content. The property is required and must be initialized before use.</remarks>
     public required HttpRequestMessage HttpRequestMessage { get; init; }
 
+    /// <summary>
+    /// Gets the response a request interceptor returned instead of sending the request; <see langword="null"/> when the
+    /// request is to be sent.
+    /// </summary>
+    /// <remarks>The caller owns it, as any response. Disposing this request disposes the message only.</remarks>
+    public RestResponse? Response { get; init; }
+
     /// <inheritdoc/>
     public void Dispose() => HttpRequestMessage.Dispose();
 }

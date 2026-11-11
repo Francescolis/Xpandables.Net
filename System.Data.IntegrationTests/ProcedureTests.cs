@@ -169,7 +169,7 @@ public sealed class SqlServerProcedureTests(SqlServerFixture db) : ProcedureTest
 	[Fact]
 	public async Task SqlServer_Procedure_Telemetry_NamesTheProcedure_NotItsText()
 	{
-		const string span = "NonQuery dbo.XpCustomer";
+		const string span = "EXECUTE dbo.XpCustomer";
 		var stopped = new ConcurrentBag<Activity>();
 		using var listener = new ActivityListener
 		{
@@ -194,7 +194,7 @@ public sealed class SqlServerProcedureTests(SqlServerFixture db) : ProcedureTest
 
 		Activity activity = Assert.Single(stopped);
 		Assert.Equal("dbo.XpCustomer", activity.GetTagItem("db.stored_procedure.name"));
-		Assert.Equal("NonQuery", activity.GetTagItem("db.operation.name"));
+		Assert.Equal("EXECUTE", activity.GetTagItem("db.operation.name"));
 		Assert.Null(activity.GetTagItem("db.query.text"));
 	}
 }
@@ -383,7 +383,7 @@ public sealed class OracleProcedureTests(OracleFixture db) : ProcedureTests<Orac
 	{
 		DbConnection connection = Db.ProviderFactory.CreateConnection()!;
 		connection.ConnectionString = Db.FullConnectionString;
-		await using var scope = new DataConnectionScope(connection, SqlDialect.Oracle, static command => ((OracleCommand)command).BindByName = true);
+		await using var scope = new DataConnectionScope(connection, SqlDialect.Oracle, new DataConnectionScopeOptions { ConfigureCommand = static command => ((OracleCommand)command).BindByName = true });
 		var repository = new DataRepository<Number>(scope, new DataSqlServiceAccessor(Db.Builder, Db.Mapper));
 
 		DataCommandResult result = await repository.ExecuteProcedureAsync("XpDiff", Reversed());

@@ -132,6 +132,14 @@ public sealed class DataSqlBuilderOptions
 	/// hard provider ceiling such as Oracle's ORA-01795.
 	/// </remarks>
 	public int? InClauseBatchSize { get; set; }
+
+	/// <summary>
+	/// Gets or sets whether <c>Skip</c> and <c>Take</c> are accepted without <c>OrderBy</c>. Defaults to
+	/// <see langword="false"/>: without an ordering the database returns rows in any order, so pages overlap and miss rows,
+	/// and building such a SELECT throws <see cref="InvalidOperationException"/>. <c>Top</c> takes any rows by design and is
+	/// always accepted.
+	/// </summary>
+	public bool AllowUnorderedPaging { get; set; }
 }
 
 /// <summary>Validates <see cref="DataSqlBuilderOptions"/> when the options are resolved from the container.</summary>

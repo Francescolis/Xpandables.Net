@@ -36,7 +36,6 @@ public sealed class RestPatchBodyTests
 		Attribute = Attribute,
 		Request = request,
 		Message = new HttpRequestMessage(),
-		IsAborted = false,
 	};
 
 	[Fact]

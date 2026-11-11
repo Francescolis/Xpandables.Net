@@ -69,6 +69,8 @@ DataQuery<Order, OrderSummary> query = DataQuery
 IAsyncEnumerable<OrderSummary> orders = repository.QueryAsync(query);
 ```
 
+`Skip`/`Take`/`Page` need an `OrderBy` (end it with a unique key so pages are stable); without one, building the SQL throws. `Top(n)` takes any n rows. `DataSqlBuilderOptions.AllowUnorderedPaging` lifts the check.
+
 Optional filters should be expressed in the predicate. Closure-only branches are simplified before SQL is emitted:
 
 ```csharp
@@ -248,6 +250,11 @@ hand with `DataQueryArgs.Register(placeholder, slotNames)`, treat every referenc
 
 A set is expanded into an inline `IN` list, split into `OR`-ed batches at the dialect's limit (SQL Server 2000, Oracle 1000, SQLite 900, PostgreSQL and MySQL 10000). `InClauseBatchSize` lowers that batch size; it never raises it past the dialect's limit. Batching bounds one `IN` list, not the command's total parameter count, so several large sets in one predicate can still exceed a provider ceiling.
 
+A statement never carries as many parameters as the database accepts per command (SQL Server 2 100, SQLite 32 766,
+PostgreSQL and MySQL 65 535): building one throws `InvalidOperationException` with the count. On SQL Server, a list that
+would reach the limit is sent as one JSON array read by `OPENJSON` (SQL Server 2016 or later), so `ids.Contains(x.Id)` works
+for any number of ids. The values are sent exactly: a `decimal` with a nonzero digit past the tenth decimal, a `TimeSpan` outside 00:00 to 24:00, or a non-finite `double` is refused with `NotSupportedException` rather than changed.
+
 At or above `CollectionParameterThreshold` (200 by default) values, a set can instead be bound as a single parameter:
 
 - **PostgreSQL** binds a native array and emits `col = ANY(@p0)`. This needs no schema changes, so the automatic path works out of the box.
@@ -279,6 +286,33 @@ At or above `CollectionParameterThreshold` (200 by default) values, a set can in
 Set `UseCollectionParameters = false` to disable the automatic provider-binding path; an explicit `SqlFunctions.InTable`
 or `InArray` still binds one parameter. PostgreSQL binds both as an array; SQL Server has no array, so `InArray`
 throws `NotSupportedException` there unless the set reaches the threshold with a type registered in `TableTypeNames`.
+
+### Row locks and database time
+
+`ForUpdateSkipLocked()` locks the rows a query reads until the transaction ends and skips the rows another transaction
+holds: several workers claiming rows at once never take the same row. It runs inside a transaction only: the scope's, or an ambient `TransactionScope` (the query's connection enlists as it opens); elsewhere it throws `InvalidOperationException`.
+
+| Database | SQL |
+|---|---|
+| SQL Server | `WITH (UPDLOCK, READPAST, ROWLOCK)` after the table |
+| PostgreSQL, MySQL 8, Oracle | `FOR UPDATE SKIP LOCKED` at the end (Oracle: no `Take`/`Top` with it) |
+| SQLite | nothing: one writer at a time |
+
+`DataFunctions.UtcNow()` is the database's UTC clock, in predicates and in updater values, so every instance compares
+times on one clock. On PostgreSQL it is `now()`, a `timestamptz`: the columns compared with it must be `timestamptz`
+(the event tables are); a `timestamp` column would be compared through the session's time zone.
+
+```csharp
+await using IDataTransaction transaction = await unitOfWork.BeginTransactionAsync();
+List<Job> due = await jobs.QueryAsync(DataQuery.For<Job>()
+    .Where(job => job.DueOn <= DataFunctions.UtcNow())
+    .OrderBy(job => job.Id).Take(20)
+    .ForUpdateSkipLocked().Build()).ToListAsync();
+int[] ids = [.. due.Select(job => job.Id)];
+await jobs.UpdateAsync(DataQuery.For<Job>().Where(job => ids.Contains(job.Id)).Build(),
+    DataUpdater.For<Job>().SetProperty(job => job.LeaseUntil, job => DataFunctions.UtcNow().AddSeconds(30)));
+await transaction.CommitAsync();
+```
 
 ### Compiled Queries
 
@@ -489,6 +523,11 @@ public sealed class Account
 ```
 
 The SQL builder uses this metadata consistently for predicates, joins, inserts, updates, and `Contains` values.
+
+`DateOnly` binds as `date` and `TimeOnly` as `time` (Oracle: `DATE` and `INTERVAL DAY TO SECOND`). A string property whose
+`[Column(TypeName = …)]` starts with `varchar` or `char`, or marked `[Unicode(false)]`, binds as a single-byte string, so
+SQL Server compares it with its `varchar` index instead of converting every row. SQL Server string parameters have a
+fixed size (4000, 8000 single-byte, or max), so one plan serves every value length.
 
 A row maps to a scalar (primitives, enums, `string`, `decimal`, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`, `byte[]`, `Int128`, `UInt128`, `Half`, and their nullable forms) or to a data record whose constructor parameters and writable properties match the columns; a `NULL` column leaves the property's initial value. A result type that receives no column throws `InvalidOperationException`; a `NULL` for a non-nullable value-type constructor parameter, and any value that cannot be converted, throw `InvalidCastException`.
 
@@ -769,6 +808,25 @@ with neither an identity nor a key (the row cannot be selected again), whose gen
 on a table with an enabled trigger: such a table cannot use insert or update by entity when it has generated columns.
 SQLite reports a stored generated column in `RETURNING`; a value a trigger writes is not.
 
+### Upsert
+
+`UpsertAsync` inserts an entity, or updates the row with its key — or with the unique properties a conflict key selects:
+
+```csharp
+await stock.UpsertAsync(new StockItem { Sku = "A-1", Qty = 5 });
+await tags.UpsertAsync(newTags, tag => tag.Code, cancellationToken: token);   // matched on the unique Code
+```
+
+The update writes every column that is not a key, not generated and not a concurrency token, and increments each
+`[ConcurrencyCheck]` version; a `[Timestamp]` row version is left to the database, and the row is not matched on the
+token the entity holds. SQL Server (`MERGE … WITH (HOLDLOCK)`) and Oracle write a `MERGE`, PostgreSQL and SQLite
+`INSERT … ON CONFLICT … DO UPDATE`, MySQL (8.0.19 and later) `INSERT … AS new_row ON DUPLICATE KEY UPDATE` — which
+matches every unique key of the table, so a conflict key does not narrow it, and counts an updated row twice. The
+result is the rows the provider reports; generated columns are not read back. A conflict key on a generated column
+throws `InvalidOperationException`, one that selects anything but properties `NotSupportedException`. The entities of
+one call hold distinct conflict keys; past the database's limits they run as several statements in one transaction the
+call owns when none is active.
+
 ## Unit of Work and Transactions
 
 Inside a DI scope (an HTTP request, a message), the unit of work and every repository share one
@@ -814,11 +872,25 @@ Disposing a transaction that was not committed rolls it back, so `await using` i
   true while that ambient transaction is active.
 - **After the commit.** `transaction.OnCommitted(callback)` runs the callback once the work is durable: after this
   transaction's commit, or after the outermost one for a participant, a savepoint or an ambient transaction; never when
-  it rolls back (a rollback to a savepoint drops the callbacks registered after it). Callbacks run synchronously on the
-  committing thread; registered once the outermost transaction committed, one runs at once; one that throws is traced
-  and does not fail the commit.
+  it rolls back (a rollback to a savepoint drops the callbacks registered after it). Callbacks run after the commit,
+  one after the other, in registration order; registered once the outermost transaction committed, one runs at once; one that throws
+  is logged and does not fail the commit.
 - **One command at a time.** A scope wraps one ADO.NET connection, which runs one command at a time (MARS is
   provider-specific): do not run queries of the same scope concurrently.
+
+A commit is never cancelled by the token passed to `CommitAsync`: once sent, a cancelled commit would have an unknown
+outcome. When the database does not confirm a commit (the connection dropped while committing),
+`DataCommitOutcomeUnknownException` is thrown: the transaction may or may not be committed, no after-commit callback
+runs, and the work must not be run again blindly — read the data back first. The library does not roll it back; the
+provider transaction is disposed, which on some providers aborts what the server still holds open. Once a commit
+succeeded, a failure while completing it (disposing the provider transaction, releasing the connection) is traced and
+never thrown: the commit is durable, and its callbacks still run.
+`OnCommitted(Func<CancellationToken, ValueTask>)` registers asynchronous work after the commit; `CommitAsync` awaits it.
+A callback run by `Commit()`, by an ambient completion, or registered after the outermost commit is waited on
+synchronously: on a single-threaded `SynchronizationContext` (a UI thread) it deadlocks unless its awaits use
+`ConfigureAwait(false)`. A callback that fails is logged at `Error` (logger category `System.Data.DataTransaction`) and
+never fails the commit; scopes created by DI, `IDataConnectionScopeFactoryProvider` included, log through the
+container's `ILoggerFactory`.
 
 Outside DI, build the unit of work from a scope you own, or let `DataUnitOfWorkFactory` create both:
 
@@ -836,6 +908,43 @@ them throws (a single failure is rethrown, several are thrown as an `AggregateEx
 `IRequiresDataUnitOfWork` marks a request (of Xpandables.Handlers) that runs inside a unit of work transaction:
 the pipeline behaviour of Xpandables.AspNetCore.Net commits it on success, and a failed result or an exception rolls it
 back.
+
+### Transient failures
+
+A command run outside a transaction that fails transiently runs again: 3 retries from 100 ms, doubling, with jitter
+(`ConfigureRetry`). A read — the typed query APIs: queries, paged and compiled queries, counts, existence and scalar
+queries — runs again on every transient failure the dialect's `IsTransient` recognises: a deadlock, a serialization
+failure, a lost connection. A write — inserts, updates, deletes, upserts, procedures and raw SQL — runs again only on a
+failure that guarantees it had no effect (`IsTransientWithoutEffect`): a deadlock victim, a serialization failure, a busy
+database (SQL Server 1205, 3960, 40501, 40613; PostgreSQL 40001, 40P01, 57P03; MySQL 1213, 1205; Oracle ORA-00060,
+ORA-08177; SQLite busy or locked). After a lost connection (SQL Server 233, 64, 10053, 10054, 10060; PostgreSQL class 08;
+MySQL 2006, 2013; ORA-03113, ORA-03114) a write may already have run: it is not retried, and the provider's exception
+reaches the caller. A failure before the command is sent (opening the connection) runs any command again, a write
+included. A command whose parameter holds a value the provider reads once — a `Stream`, a `TextReader`, an `XmlReader`,
+a `DbDataReader`, a streamed table-valued parameter (`IEnumerable<IDataRecord>`) — is not retried. A reader runs again
+only before its first row. Several queries read at once (`QueryAsync(queries)`) are reads: sent in one `DbBatch`, the
+batch runs again on a transient failure raised before it returns its reader; where the provider has no batch, each
+query runs alone and is retried as a read. Inside a transaction — the scope's or an ambient `TransactionScope` — nothing is
+retried: the transaction is doomed. Run the whole unit again with `ExecuteInTransactionAsync`, which begins a
+transaction, runs the work, commits, and on a transient failure rolls back and runs it again in a new transaction:
+
+```csharp
+Order order = await unitOfWork.ExecuteInTransactionAsync(request, async (request, token) =>
+{
+    Order created = Order.From(request);
+    await orders.InsertAsync(created, token);
+    await stock.UpdateAsync(…, token);
+    return created;
+}, IsolationLevel.Serializable, cancellationToken);
+```
+
+Inside a transaction already active — local or an ambient `TransactionScope` — `ExecuteInTransactionAsync` runs the
+work once in it. A transient failure while beginning a transaction (the reconnect refused) is retried as one of the
+work. A commit the database does not confirm is never run again (`DataCommitOutcomeUnknownException`). The delays wait on the container's
+`TimeProvider` when one is registered, and the token cancels them. The error codes are read from what the providers
+expose without a reference to them: SQL Server's `HelpLink.EvtID`, the SQLSTATE, MySqlConnector's `Server Error Code`,
+the `ORA-` and `SQLite Error` messages; derive from the dialect and override `IsTransient`, `IsTransientWithoutEffect` or
+`GetErrorCode` to change them.
 
 ## Dependency Injection
 
@@ -871,6 +980,22 @@ silently.
 Invalid `ConfigureSqlBuilder` options (a `CollectionParameterThreshold` or `InClauseBatchSize` not greater than zero) are
 rejected too. A `UseSqlDialect` definition whose `Dialect` is not the connection's throws `InvalidOperationException`
 when the database's services are resolved.
+
+### Startup check and health check
+
+`AddXData` checks each database when the generic host starts: the connection factory is built and a connection created —
+not opened — so an unregistered provider or a malformed connection string stops the application at startup, with a
+message naming the database; every misconfigured database is reported. The generic host runs the check; a plain
+`BuildServiceProvider()` does not, unless you call `IStartupValidator.Validate()`. `ValidateOnStart(false)` turns it off. `AddXDataHealthCheck()` opens a connection and runs
+`SELECT 1` (Oracle `SELECT 1 FROM DUAL`; a `UseSqlDialect` definition can override `PingCommandText`); its `timeout`
+and `failureStatus` are optional:
+
+```csharp
+services.AddXData(data => data.UseSqlServer(connectionString));
+services.AddXData("reporting", data => data.UsePostgreSql(reporting));
+services.AddXDataHealthCheck();                                         // "data"
+services.AddXDataHealthCheck("reporting-db", databaseKey: "reporting");
+```
 
 The individual `AddXData*` methods give finer control:
 
@@ -919,7 +1044,29 @@ its dialect and its current transaction:
   thread blocks while the connection is established; `CreateOpenScope()`/`CreateOpenScopeAsync()` open it at once.
 - The scope owns its connection and disposes it, rolling back a transaction still open.
 - A connection whose state is `Broken` is closed and reopened by `EnsureOpen(Async)`.
+- `DataBuilder.CommandTimeout(TimeSpan)` sets one timeout for every command and batch of the database, including the scopes `IDataConnectionScopeFactoryProvider` creates for the connection named by `UseConnectionStringName`.
 - `CreateCommand(SqlQueryResult)` creates a command bound to the scope's transaction, with the statement's parameters.
+
+A scope gives the connection it opened back to the pool after each command run outside a transaction, and opens it again
+for the next command (`DataConnectionRelease.AfterCommand`, the default): a request that waits between commands holds no
+connection. A local transaction (`BeginTransactionAsync`) keeps the connection until it commits or rolls back, then gives
+it back; inside an ambient `TransactionScope`, it goes back at the end of the first command after the scope completes, or
+when the scope is disposed. `ConnectionRelease(DataConnectionRelease.OnDispose)` keeps it until the scope is disposed —
+needed for session state such as temporary tables. A connection handed to `new DataConnectionScope(…)` already open is
+never closed before disposal, nor is a private in-memory SQLite database's (`Data Source=:memory:`; `file::memory:` or a
+named `file:notes?mode=memory`, its cache not shared; or `Mode=Memory` without `Cache=Shared`) or a private temporary
+one (an empty or absent `Data Source`, deleted on close), which lives only with its connection
+(`SqlDialectDefinition.KeepsConnectionOpen`); a shared-cache one (`cache=shared` in the URI, or the `Cache=Shared`
+keyword) lives while any connection to it is open and is released as usual. With Npgsql and `AfterCommand`, an
+application that keeps no session state can add `No Reset On Close=true` to the connection string: otherwise the pool
+sends reset statements with the next open.
+
+A scope runs one operation at a time: starting a query while another one's rows are still being read throws
+`InvalidOperationException`; read the first one to its end, or give each concurrent task its own scope. A reader opened
+on a command of `scope.CreateCommand()` is not an operation of the scope: while it is open run no repository command on
+that scope, or keep the connection with a transaction or `OnDispose`. A SQL Server connection string with
+`MultipleActiveResultSets=True` runs nested reads on one connection: the check is skipped, and the connection goes back
+to the pool when the last of them ends.
 
 ### Multiple databases
 
@@ -955,10 +1102,12 @@ which logs through source-generated `[LoggerMessage]` methods:
 
 | Level | When |
 |---|---|
-| `Debug` | before execution: SQL text and parameter names |
-| `Information` | after success: duration, row count and SQL text |
-| `Warning` | instead of `Information`, after a success slower than `SlowCommandThreshold` |
-| `Error` | on failure: duration, SQL text and exception |
+| `Debug` | before execution (SQL text and parameter names) and after a success (duration, row count and SQL text) |
+| `Warning` | instead of the success line, after a success slower than `SlowCommandThreshold` |
+| `Error` | on failure: duration, SQL text, parameter names and exception |
+
+Parameter values appear only with `EnableSensitiveDataLogging`; a provider exception message is logged as the provider
+writes it, and some providers include values in it.
 
 | `DataCommandInterceptorOptions` | Default | Purpose |
 |---|---|---|
@@ -976,9 +1125,16 @@ The logging options are shared by every database.
 
 ### Telemetry
 
-Each command emits a client span (`ActivitySource` `Xpandables.Data`) and a `db.client.operation.duration` measurement
-(`Meter` `Xpandables.Data`), with the OpenTelemetry database attributes `db.system.name`, `db.operation.name`,
-`db.collection.name` and `error.type`. Nothing is created unless something listens:
+Each command is one client span (`ActivitySource` `Xpandables.Data`) and one `db.client.operation.duration` point (seconds,
+`Meter` `Xpandables.Data`), with the OpenTelemetry database attributes: `db.system.name`, `db.namespace` (the database),
+`db.operation.name`, `db.collection.name` (the table), `server.address`, `server.port`, and on failure `error.type` and
+`db.response.status_code` (the database's error code). SQL Server's `db.namespace` is `instance|database` for a named
+instance. Only what the command states is reported: `db.operation.name` is the statement's first keyword (`SELECT`,
+`INSERT`, `UPDATE`, `DELETE`, `MERGE`, after whitespace and comments; none for another statement) or `EXECUTE` for a
+procedure (`db.stored_procedure.name`), and `db.collection.name` is set on the commands the repository builds from its
+records, never on SQL text or a procedure. The span is named `"INSERT Orders"`, `"DELETE"` for SQL text,
+`"EXECUTE dbo.Purge"` for a procedure, and covers the opening of the connection. Each commit and rollback is a `COMMIT` /
+`ROLLBACK` span. Nothing is created unless something listens:
 
 ```csharp
 builder.Services.AddOpenTelemetry()

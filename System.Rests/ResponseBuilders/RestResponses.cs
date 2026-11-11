@@ -19,25 +19,38 @@ using System.Collections.Frozen;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Results;
+using System.Text;
 
 namespace System.Rests.ResponseBuilders;
 
 /// <summary>What every response composer does the same way.</summary>
 internal static class RestResponses
 {
-	/// <summary>The REST response of <paramref name="message"/> carrying <paramref name="result"/> and the message's headers.</summary>
-	internal static RestResponse Create(HttpResponseMessage message, Result result)
+	// Copied into the result: the headers a caller acts on (where the resource is, when to come back, its version, date
+	// and language, a download's name, how to authenticate, related links). Any other header stays on the RestResponse:
+	// a result's headers can reach the application's own HTTP response.
+	private static readonly string[] s_forwardedHeaders =
+		["Location", "Retry-After", "ETag", "Last-Modified", "Content-Language", "Content-Disposition", "WWW-Authenticate", "Link"];
+
+	/// <summary>The REST response of the context's message carrying <paramref name="result"/>: the allow-listed
+	/// headers, and those of <see cref="RestClientOptions.ForwardedResponseHeaders"/>, are copied into the result;
+	/// every header stays on <see cref="Response.Headers"/>.</summary>
+	internal static RestResponse Create(RestResponseContext context, Result result)
 	{
-		// Copied once, into the result's own collection, as received (not parsed); a header without a value adds nothing.
-		foreach (KeyValuePair<string, HeaderStringValues> header in message.Headers.NonValidated)
+		HttpResponseMessage message = context.Message;
+		foreach (string name in s_forwardedHeaders)
 		{
-			if (header.Value.Count == 1)
+			Forward(message, result, name);
+		}
+
+		if (context.Options is { ForwardedResponseHeaders: { IsDefaultOrEmpty: false } forwarded })
+		{
+			foreach (string name in forwarded)
 			{
-				result.Headers.Add(header.Key, header.Value.ToString());
-			}
-			else if (header.Value.Count > 1)
-			{
-				result.Headers.Add(header.Key, [.. header.Value]);
+				if (!IsBuiltIn(name))
+				{
+					Forward(message, result, name);
+				}
 			}
 		}
 
@@ -45,8 +58,39 @@ internal static class RestResponses
 		{
 			ReasonPhrase = message.ReasonPhrase,
 			Version = message.Version,
+			Headers = message.Headers,
 			Result = result
 		};
+	}
+
+	// Copied once, as received (not parsed), from the response or its content; a header without a value adds nothing.
+	private static void Forward(HttpResponseMessage message, Result result, string name)
+	{
+		if (message.Headers.NonValidated.TryGetValues(name, out HeaderStringValues values)
+			|| (message.Content is { } content && content.Headers.NonValidated.TryGetValues(name, out values)))
+		{
+			if (values.Count == 1)
+			{
+				result.Headers.Add(name, values.ToString());
+			}
+			else if (values.Count > 1)
+			{
+				result.Headers.Add(name, [.. values]);
+			}
+		}
+	}
+
+	private static bool IsBuiltIn(string name)
+	{
+		foreach (string builtIn in s_forwardedHeaders)
+		{
+			if (string.Equals(builtIn, name, StringComparison.OrdinalIgnoreCase))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/// <summary>Whether the response has no body to read: a 204 (which SocketsHttpHandler reports without a
@@ -60,6 +104,28 @@ internal static class RestResponses
 	/// handed out as a stream, never buffered nor logged as text.</summary>
 	internal static bool HasBinaryContent(HttpResponseMessage message) =>
 		message.Content?.Headers.ContentType?.MediaType is { } mediaType && IsBinaryMediaType(mediaType);
+
+	/// <summary>The charset of <paramref name="content"/> when it is not UTF-8 (a built-in encoding or one the
+	/// application registered with <see cref="Encoding.RegisterProvider"/>; an unknown or unsupported one is read as
+	/// UTF-8), or null.</summary>
+	internal static Encoding? Charset(HttpContent? content)
+	{
+		string? charset = content?.Headers.ContentType?.CharSet?.Trim('"');
+		if (string.IsNullOrEmpty(charset) || string.Equals(charset, "utf-8", StringComparison.OrdinalIgnoreCase))
+		{
+			return null;
+		}
+
+		try
+		{
+			Encoding encoding = Encoding.GetEncoding(charset);
+			return encoding.CodePage == Encoding.UTF8.CodePage ? null : encoding;
+		}
+		catch (Exception e) when (e is ArgumentException or NotSupportedException)
+		{
+			return null;
+		}
+	}
 
 	private static readonly FrozenSet<string> BinaryMediaTypes = FrozenSet.Create(StringComparer.OrdinalIgnoreCase,
 		"application/octet-stream", "application/pdf", "application/zip", "application/x-7z-compressed",

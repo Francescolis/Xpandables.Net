@@ -63,6 +63,21 @@ public sealed class CachingPolicyTests : IDisposable
 	}
 
 	[Fact]
+	public async Task RedirectResult_IsNotCached()
+	{
+		var behavior = new CachingBehavior<ResultQuery, Result>(_cache);
+		int calls = 0;
+
+		_ = await behavior.HandleAsync(new ResultQuery(), () => { calls++; return ValueTask.FromResult(Result.Success(System.Net.HttpStatusCode.Found)); });
+		Result second = await behavior.HandleAsync(new ResultQuery(), () => { calls++; return ValueTask.FromResult(Result.Success()); });
+		Result third = await behavior.HandleAsync(new ResultQuery(), () => { calls++; return ValueTask.FromResult(Result.Failure()); });
+
+		Assert.Equal(2, calls);
+		Assert.True(second.IsSuccess);
+		Assert.True(third.IsSuccess);
+	}
+
+	[Fact]
 	public async Task ShouldCacheOverride_IsHonoured()
 	{
 		var behavior = new CachingBehavior<NeverCachedQuery, string>(_cache);

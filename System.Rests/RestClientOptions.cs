@@ -61,6 +61,31 @@ public sealed class RestClientOptions
     } = TimeSpan.FromSeconds(30);
 
     /// <summary>
+    /// Gets or sets how long a read of a streamed or binary response body may wait for data before it fails with a
+    /// <see cref="TimeoutException"/>. Default is 30 seconds.
+    /// </summary>
+    /// <remarks>Such a body is read by the caller after <see cref="RestClient.SendAsync{TRestRequest}"/> returned,
+    /// outside <see cref="Timeout"/>: a server that stops sending would otherwise hold the read for ever. Each read
+    /// restarts the wait. <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> removes it.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The value is neither positive nor
+    /// <see cref="System.Threading.Timeout.InfiniteTimeSpan"/>, or longer than a timer waits (about 49.7
+    /// days).</exception>
+    public TimeSpan ReadIdleTimeout
+    {
+        get;
+        set
+        {
+            if (value != System.Threading.Timeout.InfiniteTimeSpan)
+            {
+                ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, TimeSpan.Zero);
+                ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxTimeout);
+            }
+
+            field = value;
+        }
+    } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// Gets or sets the timeout applied to each individual attempt.
     /// </summary>
     /// <remarks>
@@ -117,6 +142,41 @@ public sealed class RestClientOptions
     public RestCircuitBreakerOptions? CircuitBreaker { get; set; }
 
     /// <summary>
+    /// Gets or sets the names of the response headers copied into <c>Result.Headers</c> besides the built-in ones
+    /// (<c>Location</c>, <c>Retry-After</c>, <c>ETag</c>, <c>Last-Modified</c>, <c>Content-Language</c>,
+    /// <c>Content-Disposition</c>, <c>WWW-Authenticate</c>, <c>Link</c>). Default is empty.
+    /// </summary>
+    /// <remarks>A result's headers can be written to an HTTP response of the application: only the headers a caller
+    /// acts on, and those named here, travel that far. Every header received stays readable on
+    /// <see cref="Response.Headers"/>.</remarks>
+    public ImmutableArray<string> ForwardedResponseHeaders { get; set; } = [];
+
+    /// <summary>
+    /// Gets the logging options: whether <see cref="RestClient"/> writes entries, at which level, and what they show.
+    /// </summary>
+    public RestLoggingOptions Logging { get; private init; } = new();
+
+    /// <summary>A copy whose own members, and those of its retry and circuit breaker options, can be set without
+    /// touching this instance.</summary>
+    // Every settable member is copied: a member added to the class is added here.
+    internal RestClientOptions Copy() => new()
+    {
+        Timeout = Timeout,
+        PerAttemptTimeout = PerAttemptTimeout,
+        ReadIdleTimeout = ReadIdleTimeout,
+        Retry = Retry?.Copy(),
+        CircuitBreaker = CircuitBreaker?.Copy(),
+        ForwardedResponseHeaders = ForwardedResponseHeaders,
+        Logging = Logging.Copy(),
+    };
+}
+
+/// <summary>
+/// Configuration options for the entries <see cref="RestClient"/> writes.
+/// </summary>
+public sealed class RestLoggingOptions
+{
+    /// <summary>
     /// Gets or sets whether the client emits per-request log entries.
     /// Default is <c>true</c>.
     /// </summary>
@@ -156,19 +216,23 @@ public sealed class RestClientOptions
     /// </summary>
     public int MaxLoggedBodyLength { get; set; } = 4096;
 
-    /// <summary>A copy whose own members, and those of its retry and circuit breaker options, can be set without touching this instance.</summary>
+    /// <summary>
+    /// Gets or sets whether the request URI is logged with its query string.
+    /// Default is <c>false</c>.
+    /// </summary>
+    /// <remarks>A query often carries identifiers, search terms or keys: by default the URI is logged up to its
+    /// path.</remarks>
+    public bool LogQueryString { get; set; }
+
     // Every settable member is copied: a member added to the class is added here.
-    internal RestClientOptions Copy() => new()
+    internal RestLoggingOptions Copy() => new()
     {
-        Timeout = Timeout,
-        PerAttemptTimeout = PerAttemptTimeout,
-        Retry = Retry?.Copy(),
-        CircuitBreaker = CircuitBreaker?.Copy(),
         EnableLogging = EnableLogging,
         LogLevel = LogLevel,
         LogRequestBody = LogRequestBody,
         LogResponseBody = LogResponseBody,
         MaxLoggedBodyLength = MaxLoggedBodyLength,
+        LogQueryString = LogQueryString,
     };
 }
 
@@ -243,6 +307,16 @@ public sealed class RestRetryOptions
         504  // Gateway Timeout
     ];
 
+    /// <summary>
+    /// Gets or sets the name of the idempotency key header, for example <c>Idempotency-Key</c>.
+    /// Default is <c>null</c>: no key is sent.
+    /// </summary>
+    /// <remarks>When set, a POST or PATCH whose body can be sent again gets this header with a new GUID, the same on
+    /// every attempt, and is retried as the methods of <see cref="RetryableMethods"/> are: the server recognizes a
+    /// repeated attempt by its key and applies the request once. A request that already carries the header keeps its
+    /// value and is retried too.</remarks>
+    public string? IdempotencyKeyHeader { get; set; }
+
     // Every settable member is copied: a member added to the class is added here.
     internal RestRetryOptions Copy() => new()
     {
@@ -253,6 +327,7 @@ public sealed class RestRetryOptions
         JitterFactor = JitterFactor,
         RetryableMethods = RetryableMethods,
         RetryableStatusCodes = RetryableStatusCodes,
+        IdempotencyKeyHeader = IdempotencyKeyHeader,
     };
 }
 
