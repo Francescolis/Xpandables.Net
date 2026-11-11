@@ -198,9 +198,8 @@ builder.Services.AddXShopOrdersEventConsumers();
 ```
 
 - Every non-abstract class or record class implementing `IEventConsumer<TEvent>` is registered once per implemented
-  interface: through `AddXInboxEventConsumer<TEvent, TConsumer>()` when `TEvent` is an `IIntegrationEvent` and the
-  consumer implements `IInboxConsumer` (the consumer is wrapped in the inbox behavior), otherwise through
-  `AddXEventConsumer<TEvent, TConsumer>(factory: null)`.
+  interface: through `AddXIntegrationEventConsumer<TEvent, TConsumer>()` when `TEvent` is an `IIntegrationEvent` (wrapped
+  in the inbox behavior), else through `AddXEventConsumer<TEvent, TConsumer>(services, null)`.
 - An open consumer `C<TEvent> : IEventConsumer<TEvent>` is closed over every concrete, accessible, non-generic event
   class of the assembly that satisfies its constraints (base types, interfaces, `new()`; a `struct` constraint matches
   nothing). Any other generic shape is reported (`XEC002`).

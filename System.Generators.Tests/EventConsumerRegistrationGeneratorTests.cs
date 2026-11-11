@@ -67,18 +67,19 @@ public sealed class EventConsumerRegistrationGeneratorTests
 		Assert.Empty(run.Errors);
 		Assert.Empty(run.Warnings);
 		Assert.Equal("ShopOrdersEventConsumerRegistrations.g.cs", run.HintName);
-		Assert.Contains("AddXEventConsumer<global::Shop.Paid, global::Shop.PaidConsumer>(services, null)", run.Output);
+		Assert.Contains("AddXIntegrationEventConsumer<global::Shop.Paid, global::Shop.PaidConsumer>(services)", run.Output);
 		Assert.Contains("AddXEventConsumer<global::Shop.Placed, global::Shop.Billing>(services, null)", run.Output);
 	}
 
-	[Fact]
-	public void InboxConsumer_WrapsOnlyIntegrationEvents()
+	[Fact] // G6: every consumer of an integration event goes through the inbox; a domain event's does not
+	public void IntegrationEventConsumers_GoThroughTheInbox_DomainOnesDoNot()
 	{
 		GeneratorRun run = Run(Shapes, "Shop.Orders");
 
-		Assert.Contains("AddXInboxEventConsumer<global::Shop.Paid, global::Shop.Billing>(services)", run.Output);
-		Assert.DoesNotContain("AddXInboxEventConsumer<global::Shop.Placed", run.Output);
-		Assert.DoesNotContain("AddXEventConsumer<global::Shop.Paid, global::Shop.Billing>", run.Output);
+		Assert.Contains("AddXIntegrationEventConsumer<global::Shop.Paid, global::Shop.Billing>(services)", run.Output);
+		Assert.Contains("AddXIntegrationEventConsumer<global::Shop.Paid, global::Shop.PaidConsumer>(services)", run.Output);
+		Assert.Contains("AddXEventConsumer<global::Shop.Placed, global::Shop.Billing>(services, null)", run.Output);
+		Assert.DoesNotContain("AddXEventConsumer<global::Shop.Paid", run.Output);
 	}
 
 	[Fact]
@@ -93,7 +94,7 @@ public sealed class EventConsumerRegistrationGeneratorTests
 			""", "Shop.Orders");
 
 		Assert.Empty(run.Errors);
-		Assert.Contains("AddXEventConsumer<global::Shop.Paid, global::Shop.Audit<global::Shop.Paid>>(services, null)", run.Output);
+		Assert.Contains("AddXIntegrationEventConsumer<global::Shop.Paid, global::Shop.Audit<global::Shop.Paid>>(services)", run.Output);
 		Assert.DoesNotContain("Audit<global::Shop.Placed>", run.Output);
 	}
 
@@ -188,7 +189,7 @@ public sealed class EventConsumerRegistrationGeneratorTests
 			""", "Shop.Orders");
 
 		Assert.Empty(run.Errors);
-		Assert.Contains("AddXEventConsumer<global::Shop.Paid, global::Shop.Dedup<global::Shop.Paid>>(services, null)", run.Output);
+		Assert.Contains("AddXIntegrationEventConsumer<global::Shop.Paid, global::Shop.Dedup<global::Shop.Paid>>(services)", run.Output);
 		Assert.Contains("AddXEventConsumer<global::Shop.Placed, global::Shop.Dedup<global::Shop.Placed>>(services, null)", run.Output);
 	}
 

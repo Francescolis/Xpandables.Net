@@ -468,7 +468,7 @@ public static class IEventExtensions
 	/// every consumer of an assembly. A consumer type is registered once for an event, so that it runs once: a
 	/// registration without a factory adds nothing when the consumer is already registered, and one with a factory
 	/// replaces the consumer's earlier registration — generated or not, in whatever order — so the factory is used. A
-	/// factory typed as an abstract class or an interface cannot name its consumer: it is always added.
+	/// factory typed as an abstract class or an interface cannot name its consumer: it is always added. A consumer of an integration event registered here runs without the inbox, so a redelivery runs it again: register it with <see cref="AddXIntegrationEventConsumer{TEvent, TEventConsumer}"/> (the generated registration does).
 	/// </remarks>
 	public static IServiceCollection AddXEventConsumer<TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventConsumer>(this IServiceCollection services, Func<IServiceProvider, TEventConsumer>? factory)
 		where TEvent : class, IEvent
@@ -486,7 +486,7 @@ public static class IEventExtensions
 		{
 			// An inbox consumer is wrapped in the inbox behavior: registering it directly would run it outside the inbox.
 			throw new InvalidOperationException(
-				$"'{typeof(TEventConsumer).Name}' is an inbox consumer: register its factory with AddXInboxEventConsumer, which keeps it in the inbox.");
+				$"'{typeof(TEventConsumer).Name}' is an inbox consumer: register its factory with AddXIntegrationEventConsumer, which keeps it in the inbox.");
 		}
 		else if (typeof(TEventConsumer).IsAbstract || typeof(TEventConsumer).IsInterface)
 		{
@@ -514,9 +514,11 @@ public static class IEventExtensions
 	}
 
 	/// <summary>
-	/// Registers <typeparamref name="TEventConsumer"/> as the consumer of <typeparamref name="TEvent"/>, wrapped in
-	/// <see cref="InboxEventConsumerBehavior{TEvent, TEventConsumer}"/> so that each event is handled once per consumer
-	/// through the <see cref="IInboxStore"/> (Native AOT safe).
+	/// Registers <typeparamref name="TEventConsumer"/> as a consumer of the integration event <typeparamref name="TEvent"/>,
+	/// wrapped in <see cref="InboxEventConsumerBehavior{TEvent, TEventConsumer}"/>: each event is handled once per consumer
+	/// through the <see cref="IInboxStore"/>, so a redelivery runs only the consumers that have not completed it. The inbox
+	/// name is <see cref="IInboxConsumer.Consumer"/> when the consumer implements it, else its full type name. Also registers
+	/// the <see cref="IIntegrationEventReceiver"/> (Native AOT safe).
 	/// </summary>
 	/// <typeparam name="TEvent">The integration event type.</typeparam>
 	/// <typeparam name="TEventConsumer">The consumer type.</typeparam>
@@ -524,10 +526,10 @@ public static class IEventExtensions
 	/// <param name="factory">Builds the consumer the behavior wraps; it replaces an earlier registration of the consumer
 	/// (the generated one, say). Without it, the container builds the consumer unless it is registered already.</param>
 	/// <returns>The service collection for chaining.</returns>
-	public static IServiceCollection AddXInboxEventConsumer<TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventConsumer>(this IServiceCollection services,
+	public static IServiceCollection AddXIntegrationEventConsumer<TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventConsumer>(this IServiceCollection services,
 		Func<IServiceProvider, TEventConsumer>? factory = null)
 		where TEvent : class, IIntegrationEvent
-		where TEventConsumer : class, IEventConsumer<TEvent>, IInboxConsumer
+		where TEventConsumer : class, IEventConsumer<TEvent>
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		if (factory is null)
@@ -541,6 +543,7 @@ public static class IEventExtensions
 		}
 
 		services.XTryAddEnumerable(ServiceDescriptor.Transient<IEventConsumer<TEvent>, InboxEventConsumerBehavior<TEvent, TEventConsumer>>());
+		services.AddXIntegrationEventReceiver();
 		return services.AddXEventConsumerWrapper<TEvent>();
 	}
 

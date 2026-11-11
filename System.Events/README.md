@@ -299,8 +299,10 @@ catch (InboxEventDeferredException deferred)
 
 The receiver resolves the event by its name and version (the upcasters of an older version run first), then runs every
 consumer of its type, base types and interfaces in one scope (the ambient request scope, else one of its own), each one
-even when another failed. One failure is rethrown as it is; several are an `AggregateException`; when every consumer
-that did not complete deferred the event, the deferral with the latest `RetryAfter` is thrown.
+even when another failed. A consumer registered with `AddXIntegrationEventConsumer` (the generated registration does)
+runs through the inbox, so a redelivered event runs only the consumers that have not completed it. One failure is
+rethrown as it is; several are an `AggregateException`; when every consumer that did not complete deferred the event,
+the deferral with the latest `RetryAfter` is thrown.
 
 ---
 
@@ -758,7 +760,7 @@ await orders.AppendAsync(order, [new ShipmentDue(order.Id) { NotBefore = order.S
   when the work is no longer due (the order was cancelled, the date moved).
 - **Repeating.** The consumer writes the next occurrence itself (`NotBefore = previous + period`), with the aggregate
   it appends or with `IOutboxStore.EnqueueAsync`, both through the events unit of work. Register it with
-  `AddXInboxEventConsumer` (an `IInboxConsumer`) and the events unit of work: delivery is at least once, and an
+  `AddXIntegrationEventConsumer` and the events unit of work: delivery is at least once, and an
   occurrence delivered again — its completion was lost, its lease expired — would otherwise write a second next
   occurrence, and the series would then run twice. The inbox records the receipt, the consumer's writes (the next
   occurrence included) and the completion in one transaction, so the event delivered again is a `DUPLICATE` and
@@ -817,22 +819,25 @@ event counts as an attempt, so an event whose receivers keep dying is suspended 
 services.Configure<InboxOptions>(options => { options.MaxAttempts = 5; options.Lease = TimeSpan.FromMinutes(2); });
 ```
 
-### Inbox consumer decorator
+### Integration event consumers
 
 ```csharp
-public sealed class OrderSubmittedHandler :
-    IEventConsumer<OrderSubmittedIntegrationEvent>, IInboxConsumer
+public sealed class OrderSubmittedHandler : IEventConsumer<OrderSubmittedIntegrationEvent>, IInboxConsumer
 {
-    public string Consumer => "OrderHandler";
+    public string Consumer => "OrderHandler";   // optional: the inbox name; without IInboxConsumer, the full type name
     public Task ConsumeAsync(OrderSubmittedIntegrationEvent @event, CancellationToken ct) => Task.CompletedTask;
 }
 
-// Register with inbox idempotency: the consumer is wrapped in InboxEventConsumerBehavior
-services.AddXInboxEventConsumer<OrderSubmittedIntegrationEvent, OrderSubmittedHandler>();
+services.AddXIntegrationEventConsumer<OrderSubmittedIntegrationEvent, OrderSubmittedHandler>();
 ```
 
-The generated `AddX{Assembly}EventConsumers()` does this for every consumer of an integration event that implements
-`IInboxConsumer`. A blank `Consumer` falls back to the consumer's full type name.
+Every consumer of an integration event runs through the inbox: the generated `AddX{Assembly}EventConsumers()` registers
+each one with `AddXIntegrationEventConsumer`, which wraps it in `InboxEventConsumerBehavior` and registers the
+`IIntegrationEventReceiver`; register an `IInboxStore` (`AddXInboxStore()`). The inbox name is `IInboxConsumer.Consumer`
+when the consumer implements it (a blank one falls back), else the consumer's full type name: renaming the class changes
+its inbox rows, so give a consumer a stable `Consumer` when events may be redelivered across a deployment. A redelivered
+event runs only the consumers that have not completed it. A consumer of an integration event registered by hand with
+`AddXEventConsumer` runs without the inbox.
 
 The behavior receives the event with the inbox's lease, runs the consumer on `ACCEPTED` and completes it, or records the
 failure (with `CancellationToken.None`, so a cancellation is recorded too) and rethrows. It returns for a `DUPLICATE`
@@ -897,7 +902,7 @@ The ranges are `[Range]` annotations: they are checked only when you validate th
   token; a timeout is a failure.
 - **Completion.** The events a run published are completed in one call after the run, in their own scope, even if
   shutdown starts meanwhile. A process that stops between publishing and completing leaves them claimed: when the lease
-  expires they are published again, and a consumer registered with `AddXInboxEventConsumer` receives each of them as a
+  expires they are published again, and a consumer registered with `AddXIntegrationEventConsumer` receives each of them as a
   `DUPLICATE` and does not run again. A completion that fails is logged, and the lease expiry recovers the events the
   same way.
 - **Retries and parking.** A failed event is retried after `EventRetryBaseDelay`, doubled per attempt up to
@@ -1056,7 +1061,7 @@ All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtension
 | `AddXEventPublisher<T>(lifetime)` | Your `IEventPublisher`, replacing any |
 | `AddXEventSubscriber()` / `<T>(lifetime)` | `IEventSubscriber`: the `EventPublisherSubscriber` singleton with its consumer registry, or yours (replacing any) |
 | `AddXEventConsumer<TEvent, TConsumer>(factory)` | One consumer (transient) and its wrapper |
-| `AddXInboxEventConsumer<TEvent, TConsumer>(factory)` | One consumer wrapped in `InboxEventConsumerBehavior`; a factory replaces the consumer's registration (`AddXEventConsumer` with a factory refuses an inbox consumer) |
+| `AddXIntegrationEventConsumer<TEvent, TConsumer>(factory)` | One consumer of an integration event wrapped in `InboxEventConsumerBehavior`, and the receiver; a factory replaces the consumer's registration (`AddXEventConsumer` with a factory refuses an `IInboxConsumer`) |
 | `AddXEventConsumerWrapper<TEvent>()` | The `EventConsumerWrapper<TEvent>` the static registry dispatches through |
 | `AddX{Assembly}EventConsumers()` (generated) | Every consumer of the assembly, closed |
 | `AddXEventBus<TEventBus>()` | `IEventBus` (singleton, replacing any): the relay publishes the integration events to it |
@@ -1104,7 +1109,7 @@ For an assembly that declares event consumers, Xpandables.Generators emits
 `{Assembly}` is the assembly name without its dots and other characters invalid in an identifier, each segment
 capitalized (`My.App` and `my.app` give `AddXMyAppEventConsumers`). Each accessible,
 non-abstract class implementing `IEventConsumer<TEvent>` is registered once per implemented interface: through
-`AddXInboxEventConsumer` when `TEvent` is an integration event and the class implements `IInboxConsumer`, else through
+`AddXIntegrationEventConsumer` when `TEvent` is an integration event, else through
 `AddXEventConsumer`. A generic consumer whose only type parameter is the event (`AuditConsumer<TEvent> :
 IEventConsumer<TEvent>`) is closed over every concrete, accessible event type of the assembly that satisfies its
 constraints.

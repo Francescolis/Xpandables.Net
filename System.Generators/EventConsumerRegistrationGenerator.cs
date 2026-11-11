@@ -30,11 +30,7 @@ namespace System.Events;
 /// that registers every consumer with closed types, so that event consumption works under Native AOT.
 /// </summary>
 /// <remarks>
-/// <para>Each accessible, non-abstract class implementing <c>IEventConsumer&lt;TEvent&gt;</c> is registered once per
-/// implemented interface: through <c>AddXInboxEventConsumer&lt;TEvent, TConsumer&gt;()</c> when <c>TEvent</c> is an
-/// integration event and the class implements <c>IInboxConsumer</c>, else through
-/// <c>AddXEventConsumer&lt;TEvent, TConsumer&gt;(services, null)</c>. A generic consumer whose only type parameter is the event is closed
-/// over every concrete, accessible event type of the assembly that satisfies its constraints.</para>
+/// <para>Each accessible, non-abstract class implementing <c>IEventConsumer&lt;TEvent&gt;</c> is registered once per implemented interface: through <c>AddXIntegrationEventConsumer&lt;TEvent, TConsumer&gt;(services)</c> when <c>TEvent</c> is an integration event (wrapped in the inbox behavior), else through <c>AddXEventConsumer&lt;TEvent, TConsumer&gt;(services, null)</c>. A generic consumer whose only type parameter is the event is closed over every concrete, accessible event type of the assembly that satisfies its constraints.</para>
 /// <para>Nothing is generated without the <c>System.Events</c> contracts, nor in the assembly that declares them.</para>
 /// </remarks>
 [Generator]
@@ -46,7 +42,6 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 	private const string ConsumerMetadataName = "System.Events.IEventConsumer`1";
 	private const string EventMetadataName = "System.Events.IEvent";
 	private const string IntegrationEventMetadataName = "System.Events.IntegrationEvents.IIntegrationEvent";
-	private const string InboxConsumerMetadataName = "System.Events.IntegrationEvents.IInboxConsumer";
 	private const string Extensions = "global::Microsoft.Extensions.DependencyInjection.IEventExtensions";
 	private const string ServiceCollection = "global::Microsoft.Extensions.DependencyInjection.IServiceCollection";
 
@@ -120,7 +115,6 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 
 		INamedTypeSymbol? eventContract = compilation.GetTypeByMetadataName(EventMetadataName);
 		INamedTypeSymbol? integrationContract = compilation.GetTypeByMetadataName(IntegrationEventMetadataName);
-		INamedTypeSymbol? inboxContract = compilation.GetTypeByMetadataName(InboxConsumerMetadataName);
 		bool accessible = Reachability.IsReachable(type, compilation);
 
 		bool errorObsolete = Usage.IsErrorObsolete(type);
@@ -156,7 +150,6 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 
 		EquatableArray<string> suppressed = Usage.SuppressedIds(type);
 
-		bool inbox = inboxContract is not null && Symbols.Implements(type, inboxContract);
 		LocationInfo? location = LocationInfo.From(type.Locations.FirstOrDefault());
 
 		if (type.TypeParameters.Length > 0)
@@ -175,7 +168,7 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 				parameter.ConstraintTypes.Select(constraint => ConstraintTemplate(constraint, parameter)).ToEquatableArray(),
 				parameter.HasConstructorConstraint,
 				parameter.HasValueTypeConstraint);
-			return new TypeModel(@event, new ConsumerModel(name, inbox, default, open, location, suppressed), null);
+			return new TypeModel(@event, new ConsumerModel(name, default, open, location, suppressed), null);
 		}
 
 		EquatableArray<ConsumedEvent> events = consumed
@@ -185,7 +178,7 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 				Usage.SuppressedIds(contract.TypeArguments[0])))
 			.ToEquatableArray();
 
-		return new TypeModel(@event, new ConsumerModel(name, inbox, events, null, location, suppressed), null);
+		return new TypeModel(@event, new ConsumerModel(name, events, null, location, suppressed), null);
 	}
 
 	private static void Emit(SourceProductionContext context, string assemblyName, EquatableArray<string> colliding, ImmutableArray<TypeModel> types)
@@ -211,7 +204,7 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 				int closed = 0;
 				foreach (EventModel @event in events.Where(@event => Satisfies(@event, open)))
 				{
-					_ = registrations.Add(Registration(@event.Name, open.Definition + "<" + @event.Name + ">", consumer.IsInbox && @event.IsIntegration));
+					_ = registrations.Add(Registration(@event.Name, open.Definition + "<" + @event.Name + ">", @event.IsIntegration));
 					suppressed.AddRange(consumer.SuppressedIds.Items);
 					suppressed.AddRange(@event.SuppressedIds.Items);
 					closed++;
@@ -227,7 +220,7 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 
 			foreach (ConsumedEvent @event in consumer.Events)
 			{
-				_ = registrations.Add(Registration(@event.Name, consumer.Name, consumer.IsInbox && @event.IsIntegration));
+				_ = registrations.Add(Registration(@event.Name, consumer.Name, @event.IsIntegration));
 				suppressed.AddRange(consumer.SuppressedIds.Items);
 				suppressed.AddRange(@event.SuppressedIds.Items);
 			}
@@ -255,7 +248,7 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 			.Append("    public static class ").Append(name).Append("EventConsumerRegistrations\r\n")
 			.Append("    {\r\n")
 			.Append("        /// <summary>\r\n")
-			.Append("        /// Registers every event consumer of the ").Append(escaped).Append(" assembly; the inbox consumers of integration events are\r\n")
+			.Append("        /// Registers every event consumer of the ").Append(escaped).Append(" assembly; the consumers of integration events are\r\n")
 			.Append("        /// wrapped in the inbox behavior.\r\n")
 			.Append("        /// </summary>\r\n")
 			.Append("        /// <param name=\"services\">The service collection.</param>\r\n")
@@ -278,9 +271,9 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 		context.AddSource(name + "EventConsumerRegistrations.g.cs", source.ToString());
 	}
 
-	private static string Registration(string @event, string consumer, bool inbox) =>
-		inbox
-			? Extensions + ".AddXInboxEventConsumer<" + @event + ", " + consumer + ">(services);"
+	private static string Registration(string @event, string consumer, bool integration) =>
+		integration
+			? Extensions + ".AddXIntegrationEventConsumer<" + @event + ", " + consumer + ">(services);"
 			: Extensions + ".AddXEventConsumer<" + @event + ", " + consumer + ">(services, null);";
 
 	private static bool Satisfies(EventModel @event, OpenConsumer open) =>
@@ -332,7 +325,6 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 
 	private sealed record ConsumerModel(
 		string Name,
-		bool IsInbox,
 		EquatableArray<ConsumedEvent> Events,
 		OpenConsumer? Open,
 		LocationInfo? Location,

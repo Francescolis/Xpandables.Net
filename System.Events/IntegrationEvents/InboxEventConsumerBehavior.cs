@@ -25,7 +25,7 @@ namespace System.Events.IntegrationEvents;
 /// Decorates integration event handlers with inbox idempotency checks.
 /// </summary>
 /// <typeparam name="TEvent">Integration event type.</typeparam>
-/// <typeparam name="TEventConsumer">Consumer type that implements both <see cref="IEventConsumer{TEvent}"/> and <see cref="IInboxConsumer"/>.</typeparam>
+/// <typeparam name="TEventConsumer">The consumer type; its inbox name is <see cref="IInboxConsumer.Consumer"/> when it implements <see cref="IInboxConsumer"/> (a blank one falls back), else its full type name.</typeparam>
 /// <remarks>An event already processed by the consumer returns without running it. An event another receiver is
 /// processing, one that failed and waits for its retry, and one suspended after <see cref="InboxOptions.MaxAttempts"/>
 /// throw <see cref="InboxEventDeferredException"/>: the message must not be acknowledged.
@@ -39,7 +39,7 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 	ILogger<InboxEventConsumerBehavior<TEvent, TEventConsumer>> logger,
 	[FromKeyedServices(EventStoreServiceKeys.UnitOfWork)] IDataUnitOfWork? unitOfWork = null) : IEventConsumer<TEvent>
 	where TEvent : class, IIntegrationEvent
-	where TEventConsumer : class, IEventConsumer<TEvent>, IInboxConsumer
+	where TEventConsumer : class, IEventConsumer<TEvent>
 {
 	private readonly TEventConsumer _inner = inner ?? throw new ArgumentNullException(nameof(inner));
 	private readonly IInboxStore _inbox = inbox ?? throw new ArgumentNullException(nameof(inbox));
@@ -50,12 +50,9 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 	{
 		ArgumentNullException.ThrowIfNull(@event);
 
-		string consumer = _inner.Consumer;
-
-		if (string.IsNullOrWhiteSpace(consumer))
-		{
-			consumer = _inner.GetType().FullName ?? _inner.GetType().Name;
-		}
+		string consumer = _inner is IInboxConsumer { Consumer: { } name } && !string.IsNullOrWhiteSpace(name)
+			? name
+			: _inner.GetType().FullName ?? _inner.GetType().Name;
 
 		if (unitOfWork is null)
 		{

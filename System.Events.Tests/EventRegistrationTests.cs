@@ -64,11 +64,11 @@ public sealed class EventRegistrationTests
 	}
 
 	[Fact]
-	public void InboxConsumer_AFactory_ReplacesTheConsumer_TheBehaviorStaysSingle()
+	public void IntegrationConsumer_AFactory_ReplacesTheConsumer_TheBehaviorStaysSingle()
 	{
 		var services = new ServiceCollection();
-		services.AddXInboxEventConsumer<Shipped, ShippedConsumer>();
-		services.AddXInboxEventConsumer<Shipped, ShippedConsumer>(_ => new ShippedConsumer("factory"));
+		services.AddXIntegrationEventConsumer<Shipped, ShippedConsumer>();
+		services.AddXIntegrationEventConsumer<Shipped, ShippedConsumer>(_ => new ShippedConsumer("factory"));
 		using ServiceProvider provider = services.BuildServiceProvider(Strict);
 
 		Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IEventConsumer<Shipped>));

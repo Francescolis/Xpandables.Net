@@ -5,6 +5,7 @@ using System.Events.Data;
 using System.Events.Data.Scripts;
 using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -78,6 +79,24 @@ internal sealed class SqliteEventsDatabase : IDisposable
 		services.AddXInboxStore();
 		configure?.Invoke(services);
 		return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+	}
+
+	/// <summary>
+	/// Moves the inbox's due times (<c>NextAttemptOn</c>) back by <paramref name="by"/>: a lease expires or a retry falls
+	/// due this way, whichever clock wrote them (the inbox compares them with the database's clock from G.7b on, which a
+	/// test cannot advance).
+	/// </summary>
+	public Task ShiftInboxAsync(TimeSpan by) => ShiftAsync("EventInbox", by);
+
+	// Rewrites the due times in the text Microsoft.Data.Sqlite writes for a DateTime (milliseconds, no trailing fractional
+	// zeros), the text DataFunctions.UtcNow() and its date arithmetic produce on SQLite, so they still compare as dates.
+	private async Task ShiftAsync(string table, TimeSpan by)
+	{
+		await using SqliteConnection connection = OpenEventDatabase();
+		await using SqliteCommand shift = connection.CreateCommand();
+		shift.CommandText = $"""UPDATE "{table}" SET "NextAttemptOn" = rtrim(rtrim(strftime('%Y-%m-%d %H:%M:%f', "NextAttemptOn", @by), '0'), '.') WHERE "NextAttemptOn" IS NOT NULL""";
+		shift.Parameters.AddWithValue("@by", $"-{by.TotalSeconds.ToString(CultureInfo.InvariantCulture)} seconds");
+		await shift.ExecuteNonQueryAsync();
 	}
 
 	/// <summary>Appends <paramref name="count"/> <see cref="SqliteDeposited"/> of 1 to <paramref name="id"/>, in a scope of
