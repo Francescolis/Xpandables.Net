@@ -114,6 +114,76 @@ public sealed class UpsertTests
 		await Assert.ThrowsAsync<NotSupportedException>(() => tags.UpsertAsync(new TaggedItem { Code = "x" }, item => item.Code.ToUpperInvariant()));
 	}
 
+	[Fact]
+	public void NullEnumAsText_AndNullAnsiString_AreTypedByTheirColumns()
+	{
+		SqlQueryResult result = SqlGoldenTests.Create("Ms", null).BuildUpsert([new TypedNullItem { Code = "a" }]);
+
+		Assert.Equal(typeof(string), result.Parameters[1].Type);
+		Assert.Null(result.Parameters[1].DbType);
+		Assert.Equal(DbType.AnsiString, result.Parameters[2].DbType);
+	}
+
+	public static TheoryData<string, string> KeyOnlySql => new()
+	{
+		{ "Ms", "MERGE INTO [KeyOnlyItems] WITH (HOLDLOCK) AS target USING (VALUES (@p0)) AS source ([Code]) ON (target.[Code] = source.[Code]) WHEN NOT MATCHED THEN INSERT ([Code]) VALUES (source.[Code]);" },
+		{ "Oracle", "MERGE INTO \"KeyOnlyItems\" target USING (SELECT :p0 \"Code\" FROM DUAL) source ON (target.\"Code\" = source.\"Code\") WHEN NOT MATCHED THEN INSERT (\"Code\") VALUES (source.\"Code\")" },
+		{ "Postgre", "INSERT INTO \"KeyOnlyItems\" AS t0 (\"Code\") VALUES (@p0) ON CONFLICT (\"Code\") DO NOTHING" },
+		{ "Lite", "INSERT INTO \"KeyOnlyItems\" (\"Code\") VALUES (@p0) ON CONFLICT (\"Code\") DO NOTHING" },
+		{ "My", "INSERT INTO `KeyOnlyItems` (`Code`) VALUES (@p0) AS new_row ON DUPLICATE KEY UPDATE `Code` = `Code`" },
+	};
+
+	[Theory]
+	[MemberData(nameof(KeyOnlySql))]
+	public void KeyOnlyRecord_HasNothingToUpdate(string dialect, string sql) =>
+		Assert.Equal(sql, SqlGoldenTests.Create(dialect, null).BuildUpsert([new KeyOnlyItem { Code = "a" }]).Sql);
+
+	public static TheoryData<string, string> CompositeKeySql => new()
+	{
+		{ "Ms", "MERGE INTO [ScopedItems] WITH (HOLDLOCK) AS target USING (VALUES (@p0, @p1, @p2)) AS source ([Tenant], [Code], [Label])" +
+			" ON (target.[Tenant] = source.[Tenant] AND target.[Code] = source.[Code]) WHEN MATCHED THEN UPDATE SET target.[Label] = source.[Label]" +
+			" WHEN NOT MATCHED THEN INSERT ([Tenant], [Code], [Label]) VALUES (source.[Tenant], source.[Code], source.[Label]);" },
+		{ "Postgre", "INSERT INTO \"ScopedItems\" AS t0 (\"Tenant\", \"Code\", \"Label\") VALUES (@p0, @p1, @p2)" +
+			" ON CONFLICT (\"Tenant\", \"Code\") DO UPDATE SET \"Label\" = EXCLUDED.\"Label\"" },
+	};
+
+	[Theory]
+	[MemberData(nameof(CompositeKeySql))]
+	public void CompositeConflictKey_MatchesOnEveryColumn(string dialect, string sql) =>
+		Assert.Equal(sql, SqlGoldenTests.Create(dialect, null).BuildUpsert(
+			[new ScopedItem { Tenant = 1, Code = "a", Label = "x" }],
+			(Expression<Func<ScopedItem, object?>>)(item => new { item.Tenant, item.Code })).Sql);
+
+	[Fact]
+	public async Task Upsert_PastTheParameterLimit_RunsSeveralStatementsAsOneWrite()
+	{
+		await using SqliteDb db = await StockAsync();
+		DataRepository<StockItem> stock = db.Repository<StockItem>();
+		await stock.UpsertAsync(Item("k00000", 1));
+
+		// Three columns per row: 33000 parameters, over SQLite's 32766, so two statements in a transaction the call owns.
+		Assert.Equal(11000, await stock.UpsertAsync([.. Enumerable.Range(0, 11000).Select(i => Item($"k{i:00000}", 7))]));
+
+		Assert.Equal(11000, await stock.CountAsync(DataQuery.For<StockItem>().Build()));
+		Assert.Equal(11000, await stock.CountAsync(DataQuery.For<StockItem>().Where(item => item.Qty == 7).Build()));
+		Assert.False(db.Scope.HasActiveTransaction);
+	}
+
+	[Fact]
+	public async Task Upsert_FailingLaterStatement_RollsEverythingBack()
+	{
+		await using SqliteDb db = await SqliteDb.CreateAsync(
+			"CREATE TABLE StockItems (Sku TEXT PRIMARY KEY, Qty INTEGER NOT NULL CHECK (Qty >= 0), Version INTEGER NOT NULL)");
+		DataRepository<StockItem> stock = db.Repository<StockItem>();
+		StockItem[] rows = [.. Enumerable.Range(0, 11000).Select(i => Item($"k{i:00000}", 1))];
+		rows[^1].Qty = -1;
+
+		await Assert.ThrowsAnyAsync<Common.DbException>(() => stock.UpsertAsync(rows));
+
+		Assert.Equal(0, await stock.CountAsync(DataQuery.For<StockItem>().Build()));
+		Assert.False(db.Scope.HasActiveTransaction);
+	}
+
 	private static Task<SqliteDb> StockAsync() =>
 		SqliteDb.CreateAsync("CREATE TABLE StockItems (Sku TEXT PRIMARY KEY, Qty INTEGER NOT NULL, Version INTEGER NOT NULL)");
 
@@ -147,4 +217,47 @@ public sealed class TaggedItem
 	public string? Label { get; set; }
 
 	public Guid? Tag { get; set; }
+}
+
+public enum UpsertShade
+{
+	Light,
+	Dark,
+}
+
+[Table("TypedNullItems")]
+[DataRecord]
+public sealed class TypedNullItem
+{
+	[Key]
+	public string Code { get; set; } = "";
+
+	[Column(TypeName = "nvarchar(20)")]
+	public UpsertShade? Shade { get; set; }
+
+	[Column(TypeName = "varchar(50)")]
+	public string? Note { get; set; }
+}
+
+[Table("KeyOnlyItems")]
+[DataRecord]
+public sealed class KeyOnlyItem
+{
+	[Key]
+	public string Code { get; set; } = "";
+}
+
+[Table("ScopedItems")]
+[DataRecord]
+public sealed class ScopedItem
+{
+	[Key]
+	[DatabaseGenerated(DatabaseGeneratedOption.Identity)]
+	public int Id { get; set; }
+
+	public int Tenant { get; set; }
+
+	public string Code { get; set; } = "";
+
+	public string? Label { get; set; }
 }
