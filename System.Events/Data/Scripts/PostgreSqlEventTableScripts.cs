@@ -115,12 +115,14 @@ CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_CommitToken" ON "{{schema}}"."{{e
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_ClaimId" ON "{{schema}}"."{{eventInbox}}" ("ClaimId");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Processing" ON "{{schema}}"."{{eventInbox}}" ("Status", "NextAttemptOn", "Sequence");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Retry" ON "{{schema}}"."{{eventInbox}}" ("Status", "AttemptCount", "NextAttemptOn");
+CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Retention" ON "{{schema}}"."{{eventInbox}}" ("Status", "UpdatedOn");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Sequence" ON "{{schema}}"."{{eventInbox}}" ("Sequence");
 
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_ClaimId" ON "{{schema}}"."{{eventOutbox}}" ("ClaimId");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Processing" ON "{{schema}}"."{{eventOutbox}}" ("Status", "NextAttemptOn", "Sequence");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Retry" ON "{{schema}}"."{{eventOutbox}}" ("Status", "AttemptCount", "NextAttemptOn");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_PartitionKey" ON "{{schema}}"."{{eventOutbox}}" ("PartitionKey", "Sequence");
+CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Retention" ON "{{schema}}"."{{eventOutbox}}" ("Status", "UpdatedOn");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Sequence" ON "{{schema}}"."{{eventOutbox}}" ("Sequence");
 
 CREATE INDEX IF NOT EXISTS "IX_{{eventSnapshot}}_OwnerId_StreamVersion" ON "{{schema}}"."{{eventSnapshot}}" ("OwnerId", "StreamVersion" DESC, "Sequence" DESC);

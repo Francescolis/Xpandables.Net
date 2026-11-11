@@ -25,7 +25,9 @@ using System.Events.IntegrationEvents;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 namespace Microsoft.Extensions.DependencyInjection;
@@ -321,6 +323,43 @@ public static class IEventExtensions
 			failureStatus,
 			tags));
 
+		return services;
+	}
+
+	/// <summary>
+	/// Registers the retention purge: the hosted <see cref="EventRetentionService"/> and the built-in purges of delivered
+	/// outbox events, processed inbox receipts and subscription dead letters (<see cref="IRetentionPurge"/>), over the events
+	/// unit of work. The subscriptions table holds its lease.
+	/// </summary>
+	/// <param name="services">The service collection.</param>
+	/// <param name="configure">Configures the <see cref="EventRetentionOptions"/>.</param>
+	/// <returns>The service collection for chaining.</returns>
+	/// <remarks>The options are validated when the host starts: a positive <see cref="EventRetentionOptions.Interval"/>, a
+	/// <see cref="EventRetentionOptions.Pause"/> not negative and a <see cref="EventRetentionOptions.BatchSize"/> from 1 to
+	/// 10 000.</remarks>
+	public static IServiceCollection AddXEventRetention(this IServiceCollection services, Action<EventRetentionOptions>? configure = null)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		services.AddXEventUnitOfWork();
+		OptionsBuilder<EventRetentionOptions> options = services.AddOptions<EventRetentionOptions>();
+		if (configure is not null)
+		{
+			_ = options.Configure(configure);
+		}
+
+		_ = options
+			.Validate(
+				static value => value.Interval > TimeSpan.Zero && value.Pause >= TimeSpan.Zero && value.BatchSize is >= 1 and <= 10_000,
+				"EventRetentionOptions: Interval must be positive, Pause not negative and BatchSize from 1 to 10 000.")
+			.ValidateOnStart();
+
+		services.XTryAddEnumerable(ServiceDescriptor.Scoped<IRetentionPurge, ProcessedOutboxPurge>());
+		services.XTryAddEnumerable(ServiceDescriptor.Scoped<IRetentionPurge, ProcessedInboxPurge>());
+		services.XTryAddEnumerable(ServiceDescriptor.Scoped<IRetentionPurge, SubscriptionDeadLetterPurge>());
+		services.TryAddSingleton<EventRetentionService>();
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, EventRetentionService>(
+			static provider => provider.GetRequiredService<EventRetentionService>()));
 		return services;
 	}
 

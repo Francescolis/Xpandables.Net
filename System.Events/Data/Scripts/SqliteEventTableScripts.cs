@@ -110,11 +110,13 @@ CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_StreamName" ON "{{eventDomain}}" 
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_ClaimId" ON "{{eventInbox}}" ("ClaimId");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Processing" ON "{{eventInbox}}" ("Status", "NextAttemptOn", "Sequence");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Retry" ON "{{eventInbox}}" ("Status", "AttemptCount", "NextAttemptOn");
+CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Retention" ON "{{eventInbox}}" ("Status", "UpdatedOn");
 
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_ClaimId" ON "{{eventOutbox}}" ("ClaimId");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Processing" ON "{{eventOutbox}}" ("Status", "NextAttemptOn", "Sequence");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Retry" ON "{{eventOutbox}}" ("Status", "AttemptCount", "NextAttemptOn");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_PartitionKey" ON "{{eventOutbox}}" ("PartitionKey", "Sequence");
+CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Retention" ON "{{eventOutbox}}" ("Status", "UpdatedOn");
 
 CREATE INDEX IF NOT EXISTS "IX_{{eventSnapshot}}_OwnerId_StreamVersion" ON "{{eventSnapshot}}" ("OwnerId", "StreamVersion" DESC, "Sequence" DESC);
 

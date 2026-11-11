@@ -130,6 +130,8 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_Process
     CREATE INDEX [IX_{{eventInbox}}_Processing] ON [{{schema}}].[{{eventInbox}}] ([Status], [NextAttemptOn], [Sequence]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_Retry' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
     CREATE INDEX [IX_{{eventInbox}}_Retry] ON [{{schema}}].[{{eventInbox}}] ([Status], [AttemptCount], [NextAttemptOn]);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_Retention' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
+    CREATE INDEX [IX_{{eventInbox}}_Retention] ON [{{schema}}].[{{eventInbox}}] ([Status], [UpdatedOn]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
     AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE type = 1 AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
     CREATE UNIQUE CLUSTERED INDEX [IX_{{eventInbox}}_Sequence] ON [{{schema}}].[{{eventInbox}}] ([Sequence]);
@@ -142,6 +144,8 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_Retry'
     CREATE INDEX [IX_{{eventOutbox}}_Retry] ON [{{schema}}].[{{eventOutbox}}] ([Status], [AttemptCount], [NextAttemptOn]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_PartitionKey' AND object_id = OBJECT_ID('[{{schema}}].[{{eventOutbox}}]'))
     CREATE INDEX [IX_{{eventOutbox}}_PartitionKey] ON [{{schema}}].[{{eventOutbox}}] ([PartitionKey], [Sequence]) INCLUDE ([Status], [AttemptCount], [NextAttemptOn], [ClaimId]);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_Retention' AND object_id = OBJECT_ID('[{{schema}}].[{{eventOutbox}}]'))
+    CREATE INDEX [IX_{{eventOutbox}}_Retention] ON [{{schema}}].[{{eventOutbox}}] ([Status], [UpdatedOn]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventOutbox}}]'))
     AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE type = 1 AND object_id = OBJECT_ID('[{{schema}}].[{{eventOutbox}}]'))
     CREATE UNIQUE CLUSTERED INDEX [IX_{{eventOutbox}}_Sequence] ON [{{schema}}].[{{eventOutbox}}] ([Sequence]);

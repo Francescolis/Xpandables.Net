@@ -799,6 +799,26 @@ key back until it is requeued or purged. An inbox receipt suspended for a consum
 event deferrals, which count once `MaxDeferrals` is passed: requeue the receipt, then the parked outbox event. A store of
 your own throws `NotSupportedException` for these members unless it implements them.
 
+### Retention
+
+```csharp
+services.AddXEventRetention(options =>
+{
+    options.OutboxProcessed = TimeSpan.FromDays(7);          // delivered outbox events; null keeps them
+    options.InboxProcessed = TimeSpan.FromDays(30);          // processed inbox receipts
+    options.SubscriptionDeadLetters = TimeSpan.FromDays(30); // dead letters of the all-streams subscriptions
+});
+```
+
+`EventRetentionService` (hosted) deletes, every `Interval` (1 hour), the delivered outbox events, the processed inbox
+receipts and the subscription dead letters older than their retention, compared with the database's clock, by
+batches of `BatchSize` (1 000) with a `Pause` (1 s) between two. The command idempotency entries of
+Xpandables.AspNetCore.Net are purged on the same schedule once expired (`IdempotencyEntries`). One instance purges at a
+time: it holds the lease row `$retention:Event.EventOutbox` of `Event.EventSubscriptions` (named after the outbox table it purges; stopping releases it). A purge of your own registers as a
+scoped `IRetentionPurge`. Parked and suspended rows are not purged here: see [Dead letters](#dead-letters). An inbox
+receipt is the inbox's memory of a delivery: once it is purged, a redelivery of that event runs the consumer again, so
+keep `InboxProcessed` above the longest time a broker may redeliver.
+
 ### Inbox
 
 ```csharp
@@ -1159,6 +1179,7 @@ All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtension
 | `AddXScheduler()` / `<T>()` | `IScheduler` (singleton; `Scheduler` by default) |
 | `AddXHostedScheduler()` / `<T>()` | `IHostedScheduler` as a hosted service, and the scheduler trigger |
 | `AddXSchedulerHealthCheck(name, failureStatus, tags)` | The `SchedulerHealthCheck` singleton, checked under `name` once (a second call with the name adds nothing) |
+| `AddXEventRetention(configure)` | `EventRetentionService` (hosted), the built-in `IRetentionPurge`s and the validated `EventRetentionOptions` |
 
 The stores also need Xpandables.Data (`AddXData`), an `IJsonSerializerContext` and an `ICacheTypeResolver`
 (Xpandables.Net), and an `EventTypeRegistry`: the generated `AddXCacheTypesGenerated()` registers both. `SnapshotOptions`,
@@ -1213,7 +1234,7 @@ constraints.
 | `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameAliasAttribute`, `EventTypeInfo`, `EventTypeRegistry`, `UnknownEventTypeException`, `EventSerializer`, `SerializedEvent`, `IEventUpcaster`, `EventUpcastException`, `EventStatus`, `IEventPublisher`, `IEventPublisherExtensions`, `IEventSubscriber`, `IEventConsumer<T>`, `EventPublisherSubscriber`, `EventRegistryMode`, `IEventConsumerRegistry`, `StaticEventConsumerRegistry`, `DynamicEventConsumerRegistry`, `CompositeEventConsumerRegistry`, `IEventConsumerWrapper`, `EventConsumerWrapper<T>`, `HostedScheduler`, `EventStoreServiceKeys` |
 | `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `IEventSourcingExtensions`, `IDomainEventEnricher`, `DefaultDomainEventEnricher`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `EventPosition`, `EventPositionJsonConverter`, `ReadStreamRequest`, `ReadAllStreamsRequest`, `SubscribeToStreamRequest`, `SubscribeToAllStreamsRequest`, `SubscriptionStartFrom`, `SubscriptionOptions`, `SubscriptionErrorPolicy`, `EventEnvelope`, `IEventSubscriptionStore`, `EventSubscriptionInfo`, `EventSubscriptionStatus`, `DeleteStreamRequest`, `TruncateStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `EventStreamCorruptedException`, `DomainEventMetaDataJsonStringConverter` |
 | `System.Events.Domain` | `IAggregate`, `Aggregate`, `IAggregateFactory`, `IAggregateFactory<T>`, `CreateArgs`, `IAggregateStore`, `IAggregateStore<T>`, `AggregateStore<TAggregate>`, `AggregateStateContext<TState>`, `SnapshotOptions` |
-| `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IIntegrationEvent<T>`, `IntegrationEvent`, `IntegrationEvent<T>`, `IIntegrationEventEnricher`, `IntegrationEventEnricher`, `IEventBus`, `IntegrationEventEnvelope`, `IIntegrationEventReceiver`, `IntegrationEventReceiver`, `IOutboxStore`, `OutboxClaim`, `CompletedOutboxEvent`, `FailedOutboxEvent`, `DeferredOutboxEvent`, `ParkedOutboxEvent`, `IInboxStore`, `IInboxConsumer`, `InboxReceiveResult`, `SuspendedInboxEvent`, `CompletedInboxEvent`, `FailedInboxEvent`, `ReleasedInboxEvent`, `InboxOptions`, `InboxEventConsumerBehavior<TEvent, TConsumer>`, `InboxEventDeferredException`, `IPendingIntegrationEvents`, `PendingIntegrationEvents`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `EventSchedulerTrigger`, `SchedulerOptions`, `SchedulerBackoff`, `SchedulerHealthCheck` |
+| `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IIntegrationEvent<T>`, `IntegrationEvent`, `IntegrationEvent<T>`, `IIntegrationEventEnricher`, `IntegrationEventEnricher`, `IEventBus`, `IntegrationEventEnvelope`, `IIntegrationEventReceiver`, `IntegrationEventReceiver`, `IOutboxStore`, `OutboxClaim`, `CompletedOutboxEvent`, `FailedOutboxEvent`, `DeferredOutboxEvent`, `ParkedOutboxEvent`, `IInboxStore`, `IInboxConsumer`, `InboxReceiveResult`, `SuspendedInboxEvent`, `CompletedInboxEvent`, `FailedInboxEvent`, `ReleasedInboxEvent`, `InboxOptions`, `InboxEventConsumerBehavior<TEvent, TConsumer>`, `InboxEventDeferredException`, `IPendingIntegrationEvents`, `PendingIntegrationEvents`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `EventSchedulerTrigger`, `SchedulerOptions`, `SchedulerBackoff`, `SchedulerHealthCheck`, `EventRetentionOptions`, `EventRetentionService`, `IRetentionPurge` |
 | `System.Events.Integration` | `Scheduler` |
 | `System.Events.Data` | `EventStore<TDomain, TSnapshot>`, `OutboxStore<T>`, `InboxStore<T>`, `IDataEvent`, `IDataEventDomain`, `IDataEventSnapshot`, `IDataEventOutbox`, `IDataEventInbox`, `DataEvent`, `DataEventDomain`, `DataEventSnapshot`, `DataEventOutbox`, `DataEventInbox`, `IEventConverter`, `IEventConverter<TDataEvent, TEvent>`, `JsonEventConverter<TDataEvent, TEvent>`, `EventConverterDomain`, `EventConverterSnapshot`, `EventConverterOutbox`, `EventConverterInbox`, `IEventConverterProvider`, `EventConverterProvider`, `EventConverterFactoryExtensions` |
 | `System.Events.Data.Scripts` | `IEventTableScriptProvider`, `EventTableScriptProviders`, `SqlServerEventTableScripts`, `PostgreSqlEventTableScripts`, `SqliteEventTableScripts`, `EventTableScriptExporter` |
