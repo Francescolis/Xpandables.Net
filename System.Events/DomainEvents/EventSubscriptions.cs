@@ -49,9 +49,9 @@ public sealed record EventSubscriptionInfo(
 /// Lists the named all-streams subscriptions, moves their checkpoint and resumes a faulted one.
 /// </summary>
 /// <remarks>Registered (scoped) by <c>AddXEventStore()</c>, over the events unit of work. A running subscription reads its
-/// checkpoint and status at every poll, and saves its checkpoint only while it holds the lease and the checkpoint has not
-/// changed since: a reset takes effect at its next poll, and a batch in flight does not overwrite it. Names starting with
-/// <c>$</c> are the library's own leases: they are not listed, and are refused.</remarks>
+/// checkpoint and status at every poll, and saves its checkpoint only while it holds the lease and the checkpoint has
+/// not changed since: a reset takes effect at its next poll, and a batch in flight does not overwrite it. Names
+/// starting with <c>$</c> are the library's own leases: they are not listed, and are refused.</remarks>
 public interface IEventSubscriptionStore
 {
 	/// <summary>Lists the subscriptions, by name.</summary>

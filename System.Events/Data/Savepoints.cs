@@ -95,9 +95,9 @@ internal static partial class Savepoints
 			: null;
 
 	/// <summary>
-	/// Runs <paramref name="work"/> under a savepoint inside an active local transaction, so that a failure undoes only the
-	/// work and the transaction goes on; outside one — no transaction, or an ambient System.Transactions one, which takes
-	/// no savepoint — the work runs as is.
+	/// Runs <paramref name="work"/> under a savepoint inside an active local transaction, so that a failure undoes only
+	/// the work and the transaction goes on; outside one — no transaction, or an ambient System.Transactions one, which
+	/// takes no savepoint — the work runs as is.
 	/// </summary>
 	/// <param name="unitOfWork">The unit of work whose transaction, if any, the work runs in.</param>
 	/// <param name="logger">Logs a savepoint that cannot be rolled back.</param>

@@ -47,8 +47,8 @@ public readonly record struct SubscribeToAllStreamsRequest
     public readonly SubscriptionStartFrom StartFrom { get; init; } = SubscriptionStartFrom.Beginning;
 
     /// <summary>
-    /// Gets the wait between polls when there is nothing new; 1 second by default, 1 millisecond when zero or less, and at
-    /// most <c>uint.MaxValue - 1</c> milliseconds (about 49.7 days, the longest <see cref="Task.Delay(TimeSpan)"/>).
+    /// Gets the wait between polls when there is nothing new; 1 second by default, 1 millisecond when zero or less, and
+    /// at most <c>uint.MaxValue - 1</c> milliseconds (about 49.7 days, the longest <see cref="Task.Delay(TimeSpan)"/>).
     /// </summary>
     public readonly TimeSpan PollingInterval { get; init; } = TimeSpan.FromSeconds(1);
 

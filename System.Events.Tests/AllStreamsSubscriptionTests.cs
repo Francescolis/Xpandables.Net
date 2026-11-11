@@ -357,7 +357,8 @@ public sealed class AllStreamsSubscriptionTests : IDisposable
 		await WaitUntilAsync(async () => (await InfoAsync("ended"))?.Owner is null);
 	}
 
-	[Fact] // the batch started from the very position of the reset: comparing the checkpoint alone would let it save past it
+	// The batch started at the very position of the reset: comparing the checkpoint alone would let it save past it.
+	[Fact]
 	public async Task ResetToTheCheckpointABatchStartedFrom_ReplaysTheBatch()
 	{
 		await AppendAsync(Guid.CreateVersion7(), 1m, 2m);

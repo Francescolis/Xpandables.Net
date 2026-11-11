@@ -44,6 +44,9 @@ public interface IEventTableScriptProvider
 	/// <summary>
 	/// Gets the SQL script to drop all event tables, the subscription tables included.
 	/// </summary>
+	/// <remarks>The subscription tables have fixed names in schema <c>Event</c>, whatever <paramref name="schema"/>: they
+	/// are dropped with the event tables of any schema, and with them the subscriptions of every event store in the
+	/// database.</remarks>
 	/// <param name="schema">Schema name for the tables.</param>
 	/// <param name="eventDomain">Table name for the event domain.</param>
 	/// <param name="eventInbox">Table name for the event inbox.</param>

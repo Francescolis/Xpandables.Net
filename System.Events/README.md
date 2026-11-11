@@ -336,7 +336,8 @@ await using IAsyncDisposable subscription = store.SubscribeToStream(new Subscrib
 await store.DeleteStreamAsync(new DeleteStreamRequest { StreamId = streamId, HardDelete = false, ExpectedVersion = version }, ct);
 
 // Truncate: removes the events before a version, for good — never past the latest snapshot (clamped to its version + 1)
-// nor the last event; a stream without a restorable snapshot (StreamVersion >= 0, BusinessVersion >= 1) is refused
+// nor the last event; a stream without a restorable snapshot (StreamVersion >= 0, BusinessVersion >= 1) is refused,
+// and TruncateBeforeVersion 0 or less does nothing
 await store.TruncateStreamAsync(new TruncateStreamRequest { StreamId = streamId, TruncateBeforeVersion = 100 }, ct);
 ```
 
@@ -367,33 +368,56 @@ catch (EventStreamConcurrencyException)
 }
 ```
 
+**Deleting.** Inside a caller's transaction, a delete joins it; a delete that fails — a stale `ExpectedVersion`
+included — marks that transaction rollback-only, so the caller's commit then fails too. Two soft deletes without an
+`ExpectedVersion` can race: the stream ends deleted either way, and the one that finds the other's tombstone does
+nothing. A hard delete at `ExpectedVersion = -1` of a missing stream leaves everything as it is, its leftover snapshots
+included. An append blocked by a hard delete's claim of the next version goes on once the delete commits: the stream
+then restarts at that version, with no events below it, and reading its aggregate throws `EventStreamCorruptedException`
+until it is deleted again. A tombstone (and a hard delete's claim) is a copy of the head row: a custom record with a
+unique constraint on another copied column makes both deletes fail with the database's own exception.
+
 **Reads.** Soft-deleted events and snapshots are invisible to every read, version query and subscription: a
-soft-deleted stream reports version `-1` and `StreamExistsAsync` false. A soft delete's tombstone row (`$StreamDeleted`) is never returned. `ReadStreamRequest.MaxCount` and
-`ReadAllStreamsRequest.MaxCount` read everything when 0 or less. Truncating a soft-deleted or missing stream does
-nothing; truncating a stream whose latest snapshot is missing or cannot be restored (`StreamVersion` below 0 or
-`BusinessVersion` below 1, which the aggregate store replays in full) throws `InvalidOperationException`. A truncated stream is read back from
-its snapshot: if that snapshot cannot be read, the aggregate throws `EventStreamCorruptedException`.
+soft-deleted stream reports version `-1` and `StreamExistsAsync` false. A soft delete's tombstone row (`$StreamDeleted`)
+is never returned. `ReadStreamRequest.MaxCount` and `ReadAllStreamsRequest.MaxCount` read everything when 0 or less.
 
-**Global order.** `ReadAllStreamsAsync` and `SubscribeToAllStreams` return the rows of every stream in commit order, and
-only below the database's low-water mark — no transaction that could still commit a lower position is open — so a reader
-that continues from the last `Position` never skips a row that committed late. A position is an `EventPosition`: opaque,
-comparable, written as text by `ToString()` and read back by `EventPosition.Parse`. SQL Server orders by the domain
-table's `CommitToken` (`rowversion`, below `MIN_ACTIVE_ROWVERSION()`), PostgreSQL by `CommitToken` (`xid8`: the writing
-transaction, below `pg_snapshot_xmin(pg_current_snapshot())`) then `Sequence`, and SQLite (one writer at a time) by
-`Sequence`; the scripts create the column and its index. A transaction left open anywhere holds back every row written
-after it began, not only one of the event store: on SQL Server any open transaction that wrote a `rowversion` in the
-database, on PostgreSQL any transaction holding a transaction id in the cluster, prepared transactions included. On SQL
-Server a global read refuses to run inside a SNAPSHOT transaction (error 50000): its snapshot could predate rows committed below the mark,
-so run it outside a SNAPSHOT transaction. `EventPosition` serializes with System.Text.Json as its text
-(`EventPositionJsonConverter`). MySQL and Oracle have no global read (`NotSupportedException`). Rows of the domain table are never updated
-except by a delete: an update would give a SQL Server row a new `rowversion`.
+**Truncating.** Truncating a soft-deleted or missing stream, or with `TruncateBeforeVersion` 0 or less, does nothing;
+truncating a stream whose latest snapshot is missing or cannot be restored (`StreamVersion` below 0 or `BusinessVersion`
+below 1, which the aggregate store replays in full) throws `InvalidOperationException`. The truncation is one `DELETE`,
+in the active transaction when there is one; the store opens none, and the clamp is read before it: do not truncate a
+stream that may be hard-deleted and recreated meanwhile (the `DELETE` would remove the new stream's first events). A
+truncated stream is read back only through its latest snapshot, so keep snapshotting enabled for its aggregate: without
+the snapshot, an `AggregateStore` with snapshots disabled, or a latest snapshot that cannot be restored (an
+`AppendSnapshotAsync` with `BusinessVersion` 0, for instance), the stream is replayed from its first event and the read
+throws `EventStreamCorruptedException`; when the latest snapshot cannot be read at all it throws
+`InvalidOperationException`, the snapshot's failure as its inner exception. Both derive from
+`InvalidOperationException`.
 
-**Subscriptions.** Subscriptions poll, 100 events at a time (an all-streams subscription: `SubscriptionOptions.BatchSize`); a `PollingInterval` of zero or less polls every millisecond. Each poll runs in its own DI scope and unit of work (when
-the store was resolved from DI), so a subscription outlives the scope that created it. A failing poll is logged
-(Warning) and retried after a backoff (the polling interval doubled per failure, capped at 30 s). A stream
-subscription's position only advances past a delivered event, so a failing callback sees the same event again; an
-all-streams subscription follows its poison policy (below). Only disposal, or the cancellation token given at
-subscription, ends a subscription. A stream subscription keeps its position in memory: it starts again at `FromVersion`.
+**Global order.** `ReadAllStreamsAsync` and `SubscribeToAllStreams` return the rows of every stream in commit order,
+and only below the database's low-water mark — no transaction that could still commit a lower position is open — so a
+reader that continues from the last `Position` never skips a row that committed late. A position is an
+`EventPosition`: opaque, comparable, written as text by `ToString()` and read back by `EventPosition.Parse`. SQL Server
+orders by the domain table's `CommitToken` (`rowversion`, below `MIN_ACTIVE_ROWVERSION()`), PostgreSQL by `CommitToken`
+(`xid8`: the writing transaction, below `pg_snapshot_xmin(pg_current_snapshot())`) then `Sequence`, and SQLite (one
+writer at a time) by `Sequence`; the scripts create the column and its index. A transaction left open anywhere holds
+back every row written after it began, not only one of the event store: on SQL Server any open transaction that wrote a
+`rowversion` in the database, on PostgreSQL any transaction holding a transaction id in the cluster, prepared
+transactions included. On SQL Server a global read refuses to run inside a SNAPSHOT transaction (error 50000): its
+snapshot could predate rows committed below the mark, so run it outside a SNAPSHOT transaction. `EventPosition`
+serializes with System.Text.Json as its text (`EventPositionJsonConverter`). MySQL and Oracle have no global read
+(`NotSupportedException`). Rows of the domain table are never updated except by a delete: an update would give a SQL
+Server row a new `rowversion`.
+
+**Subscriptions.** Subscriptions poll, 100 events at a time (an all-streams subscription:
+`SubscriptionOptions.BatchSize`); a `PollingInterval` of zero or less polls every millisecond, and one above
+`uint.MaxValue - 1` milliseconds (about 49.7 days, the longest `Task.Delay`) is refused (`ArgumentOutOfRangeException`).
+Each poll runs in its own DI scope and unit of work (when the store was resolved from DI), so a subscription outlives
+the scope that created it. A failing poll is logged (Warning) and retried after a backoff (the polling interval doubled
+per failure, capped at 30 s). A stream subscription's position only advances past a delivered event, so a failing
+callback sees the same event again; an all-streams subscription follows its poison policy (below). Only disposal, or
+the cancellation token given at subscription, ends a subscription; disposing it from its own callback is allowed (it
+returns at once, and the subscription ends after that callback). A stream subscription keeps its position in memory: it
+starts again at `FromVersion`.
 
 `SubscribeToAllStreams` delivers the events of every stream in commit order (see **Global order**) to a **named,
 durable** subscription:
@@ -411,16 +435,22 @@ await using IAsyncDisposable subscription = store.SubscribeToAllStreams(new Subs
 - **Checkpoint.** The `EventSubscriptions` row of the name holds the position of the last delivered event, saved after
   each batch (`SubscriptionOptions.BatchSize`, 100) in a statement of its own: a restart continues after it, and a batch
   interrupted by a crash is delivered again (at least once — make the callback idempotent).
-- **One instance per name.** An instance delivers only while it holds the row's lease (`LeaseDuration`, 30 s), taken and
-  renewed on **database time** at every poll and, inside a long batch, with the checkpoint once half the lease has
-  elapsed (a batch stops when its lease is lost); another instance with the same name waits, and takes over when the lease
-  is released (disposal) or expires.
+- **One instance per name.** An instance delivers only while it holds the row's lease (`LeaseDuration`, 30 s, at most
+  `int.MaxValue` seconds), taken and renewed on **database time** at every poll and, inside a long batch, with the
+  checkpoint once half the lease has elapsed, between two deliveries (a batch stops when its lease is lost); another
+  instance with the same name waits, and takes over when the lease is released (disposal, or the end of the
+  subscription's cancellation token) or expires. The lease is renewed between deliveries only: keep each delivery well
+  under half the lease, or a delivery that outlasts it lets another instance deliver at the same time (the late holder's
+  checkpoint save then fails, so the checkpoint stays right).
 - **Poison events.** A failing delivery is retried after a backoff; after `MaxAttempts`, `Retry` stops the subscription
   (`EventSubscriptionStatus.Faulted`, with its error) until `IEventSubscriptionStore.ResumeAsync(name)`, and
   `SkipToDeadLetter` writes the event's id, position and error to `EventSubscriptionDeadLetters` and goes on.
 - **Administration.** `IEventSubscriptionStore` (registered by `AddXEventStore()`) lists the subscriptions with their
   position, status, owner, lease, failures and last error, moves a checkpoint (`ResetPositionAsync`, taken at the next
-  poll; a batch in flight does not overwrite it) and resumes a faulted one. Names starting with `$` are reserved.
+  poll: it also releases the lease, so a batch in flight stops and never saves over it, even when it started from that
+  very position) and resumes a faulted one. Names starting with `$` are reserved: listed by neither, refused by both
+  (`ArgumentException`). A row whose status or position the library cannot read makes `ListAsync` throw
+  `InvalidOperationException` naming it.
 
 ### Snapshots
 
@@ -428,10 +458,13 @@ An aggregate implementing `IOriginator` (`System.States`) is snapshotted by `Agg
 crosses a multiple of `SnapshotOptions.SnapshotFrequency` events (default 50); `SnapshotOptions.IsSnapshotEnabled =
 false`, or a frequency of `0` or less, disables snapshots. The snapshot is written in the append's transaction,
 under a savepoint: a snapshot that fails (a memento the JSON context does not know, a database error) is logged
-(Warning) and undone alone — the append is stored. In an ambient `System.Transactions` transaction, which takes no
-savepoint, only a memento that cannot be written is logged; a database error fails the append. After a snapshot is
-written, the aggregate's older snapshots are deleted down to `SnapshotOptions.Keep` (default 2; 0 or less keeps them all;
-`IEventStore.PruneSnapshotsAsync`).
+(Warning) and undone alone — the append is stored — unless the database ended the whole transaction with it (a
+deadlock victim, `XACT_ABORT`, a SQLite I/O error): the append then fails with that error. A cancelled append fails
+whatever its snapshot reports. In an ambient `System.Transactions` transaction, which takes no savepoint, only a memento
+that cannot be written is logged; a database error fails the append. After a snapshot is written, the aggregate's older
+snapshots are deleted down to `SnapshotOptions.Keep` (default 2; 0 or less keeps them all;
+`IEventStore.PruneSnapshotsAsync`), under a savepoint of their own: a prune that fails is logged (Warning) and keeps
+the snapshot.
 
 ```csharp
 services.Configure<SnapshotOptions>(options => options.SnapshotFrequency = 100);
@@ -456,11 +489,14 @@ public sealed record OrderMemento(string? OrderNumber, decimal TotalAmount) : IM
 ```
 
 `IEventStore.AppendSnapshotAsync` and `GetLatestSnapshotAsync` (the newest visible snapshot of a stream, or `null`) are
-available for custom stores. `ReadFromLatestSnapshotAsync(streamId)` returns the latest snapshot and the events after
-its stream version (the whole stream without one) as a `StreamFromSnapshot`: the data store reads both queries at once —
-one round trip where the provider batches commands — when its snapshot rows store their stream version, and the
-aggregate store reads a snapshotted aggregate through it. Its default implementation, for a store of your own, reads the
-snapshot then the events.
+available for custom stores. Reads use the latest snapshot by stream version only: a snapshot appended at a stream's
+head with `BusinessVersion` 0 (unknown) hides the restorable one before it, and on a truncated stream it makes the
+aggregate unreadable (see **Truncating**). `ReadFromLatestSnapshotAsync(streamId)` returns the latest snapshot and the
+events after its stream version (the whole stream without one) as a `StreamFromSnapshot`: the data store reads both
+queries at once — one round trip where the provider batches commands — when its snapshot rows store their stream
+version, and the aggregate store reads a snapshotted aggregate through it; when a newer snapshot was committed between
+the two queries, the events after the snapshot read are read again. Its default implementation, for a store of your
+own, reads the snapshot then the events.
 
 ---
 
@@ -947,7 +983,8 @@ Every event table has an `EventVersion` column (default 1). `EventSubscriptions`
 lease, status and last error) and `EventSubscriptionDeadLetters` (indexed on `CreatedOn`) are created with these fixed
 names in schema `Event` whatever the schema given to the script (the script creates the schema when missing; SQLite has
 no schemas): their records are the library's own and map `Event`, while the four event tables follow the given schema
-and names.
+and names. The drop script drops them too, whatever its schema: dropping the event tables of one schema also drops the
+subscriptions of every event store in the database.
 
 The scripts create the unique `(StreamId, StreamVersion)` index the concurrency check relies on, the inbox's
 `(KeyId, Consumer)` key, the claim and retry indexes of the outbox and inbox, and index the snapshot table on

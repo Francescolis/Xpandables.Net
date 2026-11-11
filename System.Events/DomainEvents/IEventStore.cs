@@ -89,7 +89,15 @@ public interface IEventStore
 	/// <see cref="EventStreamConcurrencyException"/>), then hides the earlier events and the snapshots; the stream's id stays
 	/// taken: a later append throws <see cref="EventStreamDeletedException"/>. A hard delete removes the events and the
 	/// snapshots, and frees the id. <see cref="DeleteStreamRequest.ExpectedVersion"/> is enforced by both:
-	/// a hard delete at an expected version first claims the next version as a soft delete does.</remarks>
+	/// a hard delete at an expected version first claims the next version as a soft delete does.
+	/// <para>Inside a caller's transaction a delete joins it, and a delete that fails (a stale expected version included)
+	/// marks it rollback-only: the caller's commit then fails too. Of two soft deletes without an expected version, the
+	/// one that finds the other's tombstone does nothing. A hard delete at <c>-1</c> of a missing stream leaves everything
+	/// as it is, its leftover snapshots included. An append blocked by a hard delete's claim goes on once the delete
+	/// commits: the stream then restarts at that version with no events below it, and reading its aggregate throws
+	/// <see cref="EventStreamCorruptedException"/>. The tombstone and the claim copy the head row: a custom record with a
+	/// unique constraint on another copied column makes both deletes fail with the database's own exception.</para>
+	/// </remarks>
 	/// <param name="request">The request containing the details of the stream to delete. Cannot be null.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the delete operation.</param>
 	/// <returns>A task that represents the asynchronous delete operation.</returns>
@@ -105,7 +113,10 @@ public interface IEventStore
 	/// (its <see cref="ISnapshotEvent.StreamVersion"/> below 0 or its <see cref="ISnapshotEvent.BusinessVersion"/> below 1:
 	/// the aggregate store would replay the stream in full) is refused (<see cref="InvalidOperationException"/>).
 	/// The stream's last event is always kept: it carries the stream's version.
-	/// Truncating a missing or soft-deleted stream does nothing.</remarks>
+	/// Truncating a missing or soft-deleted stream, or before version 0 or less, does nothing.
+	/// <para>A truncated stream is read back only through its latest snapshot: an aggregate store with snapshots disabled,
+	/// or a latest snapshot that cannot be restored (one appended with <see cref="ISnapshotEvent.BusinessVersion"/> 0, for
+	/// instance), replays it from its first event and throws <see cref="EventStreamCorruptedException"/>.</para></remarks>
 	/// <param name="request">The request containing the stream identifier and the position at which to truncate. Cannot be null.</param>
 	/// <param name="cancellationToken">A token to monitor for cancellation requests. The default value is None.</param>
 	/// <returns>A task that represents the asynchronous truncate operation.</returns>
@@ -130,7 +141,7 @@ public interface IEventStore
 	/// delivers, the holder of a lease taken on database time; a failing event follows
 	/// <see cref="SubscriptionOptions.OnError"/>. See <see cref="SubscribeToAllStreamsRequest"/>.</remarks>
 	/// <param name="request">The name, the start position, the options and the callback.</param>
-	/// <param name="cancellationToken">Ends the subscription.</param>
+	/// <param name="cancellationToken">Ends the subscription, which then releases its lease.</param>
 	/// <returns>The subscription: disposing it ends it and releases its lease.</returns>
 	IAsyncDisposable SubscribeToAllStreams(SubscribeToAllStreamsRequest request, CancellationToken cancellationToken = default);
 
@@ -170,6 +181,9 @@ public interface IEventStore
 	/// <summary>
 	/// Asynchronously appends a snapshot event to the store.
 	/// </summary>
+	/// <remarks>Reads use the latest snapshot by stream version only. A snapshot whose
+	/// <see cref="ISnapshotEvent.BusinessVersion"/> is 0 (unknown) is never restored: appended at or above the version of
+	/// a restorable one, it hides it, and on a truncated stream it makes the aggregate unreadable.</remarks>
 	/// <param name="event">The snapshot event to be saved. Cannot be null.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous save operation.</param>
 	/// <returns>A task that represents the asynchronous save operation.</returns>
