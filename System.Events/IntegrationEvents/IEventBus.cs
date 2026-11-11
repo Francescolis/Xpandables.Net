@@ -17,14 +17,19 @@
 namespace System.Events.IntegrationEvents;
 
 /// <summary>
-/// Defines a transport abstraction for publishing <see cref="IIntegrationEvent"/> to an external bus.
+/// Defines a transport that publishes integration events to an external bus. When one is registered
+/// (<c>AddXEventBus</c>), the outbox relay publishes every claimed event to it, and to nothing else; the consuming process
+/// hands the messages it receives to <see cref="IIntegrationEventReceiver"/>.
 /// </summary>
 public interface IEventBus
 {
 	/// <summary>
 	/// Publishes an integration event to the external messaging infrastructure.
 	/// </summary>
-	/// <param name="event">The integration event to publish.</param>
+	/// <param name="envelope">The event as the outbox stores it: its identity, name, version, partition key, correlation and
+	/// trace context, and its UTF-8 JSON payload.</param>
 	/// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
-	Task PublishAsync(IIntegrationEvent @event, CancellationToken cancellationToken = default);
+	/// <returns>A task completed once the broker accepted the message; a failure (or a timeout) makes the relay retry the
+	/// event.</returns>
+	Task PublishAsync(IntegrationEventEnvelope envelope, CancellationToken cancellationToken = default);
 }

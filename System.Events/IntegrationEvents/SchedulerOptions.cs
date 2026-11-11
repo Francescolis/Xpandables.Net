@@ -40,13 +40,19 @@ public sealed record SchedulerOptions
 	public uint MaxSchedulerRetries { get; set; } = 5;
 
 	/// <summary>
+	/// Gets or sets whether a parked event lets the later events of its partition key pass. By default it holds them back
+	/// until it is requeued or purged, so that the key's order is kept.
+	/// </summary>
+	public bool SkipParkedInOrdering { get; set; }
+
+	/// <summary>
 	/// Gets the frequency of the scheduler execution in milliseconds.
 	/// </summary>
 	[Range(1000, 300000)]
 	public uint SchedulerFrequency { get; set; } = 15000;
 
 	/// <summary>
-	/// The most events one claim returns: the claim passes one query parameter per claimed event id.
+	/// The most events one claim returns, a bound on the claim's batch and on the run's memory.
 	/// </summary>
 	public const int MaxBatchSize = 1000;
 
@@ -79,9 +85,38 @@ public sealed record SchedulerOptions
 	public TimeSpan EventRetryBaseDelay { get; set; } = TimeSpan.FromSeconds(20);
 
 	/// <summary>
-	/// Gets or sets the longest delay between two retries of a failed event. The default is 10 minutes.
+	/// Gets or sets the longest delay between two retries of a failed event, before the ±20 % of
+	/// <see cref="UseBackoffJitter"/> (a retry may come up to 20 % later). The default is 10 minutes.
 	/// </summary>
 	public TimeSpan EventRetryMaxDelay { get; set; } = TimeSpan.FromMinutes(10);
+
+	/// <summary>
+	/// Gets or sets how many times a consumer may defer an event before the deferrals count: an event a consumer defers
+	/// (<see cref="InboxEventDeferredException"/>: another receiver holds it, it waits for its retry, or it is suspended for
+	/// that consumer) is rescheduled at its
+	/// <see cref="InboxEventDeferredException.RetryAfter"/> without counting the attempt, up to this many times; then each
+	/// deferral counts as an attempt. The default is 100.
+	/// </summary>
+	[Range(1, 10_000)]
+	public int MaxDeferrals { get; set; } = 100;
+
+	/// <summary>
+	/// Gets or sets how long stopping the hosted scheduler waits for the events in flight before it cancels them. Once stopping
+	/// begins no event starts; the events not started, and those cancelled, are released without counting an attempt. The
+	/// host's shutdown timeout cancels them sooner. Zero cancels at once; <see cref="Timeout.InfiniteTimeSpan"/> waits for the
+	/// host's shutdown timeout only. The default is 20 seconds: about 10 seconds under the usual 30-second host and
+	/// orchestrator kill, to release what was cut.
+	/// </summary>
+	/// <exception cref="ArgumentOutOfRangeException">The value is negative (other than <see cref="Timeout.InfiniteTimeSpan"/>)
+	/// or longer than 4,294,967,294 milliseconds (the longest <see cref="CancellationTokenSource.CancelAfter(TimeSpan)"/>
+	/// accepts).</exception>
+	public TimeSpan DrainTimeout
+	{
+		get;
+		set => field = value == Timeout.InfiniteTimeSpan || (value >= TimeSpan.Zero && value.TotalMilliseconds <= uint.MaxValue - 1)
+			? value
+			: throw new ArgumentOutOfRangeException(nameof(value), value, "The drain timeout must be zero or positive, at most 4,294,967,294 ms, or Timeout.InfiniteTimeSpan.");
+	} = TimeSpan.FromSeconds(20);
 
 	/// <summary>
 	/// Gets the maximum number of concurrent processors for parallel event processing.
@@ -131,7 +166,8 @@ public sealed record SchedulerOptions
 	/// </summary>
 	/// <remarks>When enabled, the delay is spread uniformly between the base delay
 	/// and the computed ceiling. Disable it only when reproducible timing matters more than avoiding
-	/// synchronized retries across workers.</remarks>
+	/// synchronized retries across workers.
+	/// The retry delay of a failed event (outbox and inbox) is spread over ±20 % as well.</remarks>
 	public bool UseBackoffJitter { get; set; } = true;
 
 	/// <summary>

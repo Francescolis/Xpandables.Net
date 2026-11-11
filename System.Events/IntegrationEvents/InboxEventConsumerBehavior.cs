@@ -15,6 +15,8 @@
  *
 ********************************************************************************/
 using System.Data;
+using System.Security.Cryptography;
+using System.Text;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -22,25 +24,38 @@ using Microsoft.Extensions.Logging;
 namespace System.Events.IntegrationEvents;
 
 /// <summary>
-/// Decorates integration event handlers with inbox idempotency checks.
+/// Decorates the consumers of integration events with inbox idempotency checks.
 /// </summary>
-/// <typeparam name="TEvent">Integration event type.</typeparam>
-/// <typeparam name="TEventConsumer">Consumer type that implements both <see cref="IEventConsumer{TEvent}"/> and <see cref="IInboxConsumer"/>.</typeparam>
+/// <typeparam name="TEvent">The event type the consumer consumes: an integration event, or a type every event it receives
+/// implements, such as <see cref="IIntegrationEvent"/>; an event that is not an <see cref="IIntegrationEvent"/> throws
+/// <see cref="InvalidOperationException"/>.</typeparam>
+/// <typeparam name="TEventConsumer">The consumer type. Its inbox name is <see cref="IInboxConsumer.Consumer"/> when it
+/// implements <see cref="IInboxConsumer"/> (a blank one falls back), else <c>"{TEventConsumer} -&gt; {TEvent}"</c>, both
+/// written by <see cref="Type.ToString"/> (no assembly qualification); a default name longer than 500 characters keeps its
+/// first 435, a <c>#</c> and the lowercase hex SHA-256 of the whole name.</typeparam>
 /// <remarks>An event already processed by the consumer returns without running it. An event another receiver is
 /// processing, one that failed and waits for its retry, and one suspended after <see cref="InboxOptions.MaxAttempts"/>
 /// throw <see cref="InboxEventDeferredException"/>: the message must not be acknowledged.
 /// <para>With the events unit of work (<see cref="EventStoreServiceKeys.UnitOfWork"/>), the receipt, the consumer and the
 /// completion run in one transaction, committed once: the consumer's writes through that unit of work and the inbox row
 /// are kept or lost together. A failing consumer is rolled back to a savepoint and its failure recorded in the same
-/// transaction; a failing completion or commit throws, and the event is delivered again.</para></remarks>
+/// transaction; a consumer cancelled through its token (a host stopping) is rolled back the same way and its receipt
+/// released instead: the attempt is not counted and the event is received again at once; a failing completion or commit throws, and the event is delivered again.</para></remarks>
 public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 	TEventConsumer inner,
 	IInboxStore inbox,
 	ILogger<InboxEventConsumerBehavior<TEvent, TEventConsumer>> logger,
 	[FromKeyedServices(EventStoreServiceKeys.UnitOfWork)] IDataUnitOfWork? unitOfWork = null) : IEventConsumer<TEvent>
-	where TEvent : class, IIntegrationEvent
-	where TEventConsumer : class, IEventConsumer<TEvent>, IInboxConsumer
+	where TEvent : class, IEvent
+	where TEventConsumer : class, IEventConsumer<TEvent>
 {
+	// The inbox's Consumer column (DataEventInbox.Consumer, VARCHAR(500) in the scripts).
+	private const int MaxConsumerLength = 500;
+
+	// The consumer and its contract without assembly qualification (Type.ToString() writes no Version=): the same across
+	// deployments, and one name per contract, so a consumer of an event and of its base type runs for both.
+	private static readonly string DefaultConsumer = Fit($"{typeof(TEventConsumer)} -> {typeof(TEvent)}");
+
 	private readonly TEventConsumer _inner = inner ?? throw new ArgumentNullException(nameof(inner));
 	private readonly IInboxStore _inbox = inbox ?? throw new ArgumentNullException(nameof(inbox));
 	private readonly ILogger<InboxEventConsumerBehavior<TEvent, TEventConsumer>> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -50,12 +65,9 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 	{
 		ArgumentNullException.ThrowIfNull(@event);
 
-		string consumer = _inner.Consumer;
-
-		if (string.IsNullOrWhiteSpace(consumer))
-		{
-			consumer = _inner.GetType().FullName ?? _inner.GetType().Name;
-		}
+		string consumer = _inner is IInboxConsumer { Consumer: { } name } && !string.IsNullOrWhiteSpace(name)
+			? name
+			: DefaultConsumer;
 
 		if (unitOfWork is null)
 		{
@@ -95,7 +107,7 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 					}
 					catch (Exception exception)
 					{
-						await RecordFailureAsync(@event, consumer, receiveResult, exception, savepoint, transaction).ConfigureAwait(false);
+						await RecordFailureAsync(@event, consumer, receiveResult, exception, savepoint, transaction, cancellationToken).ConfigureAwait(false);
 						throw;
 					}
 
@@ -112,8 +124,8 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 		}
 	}
 
-	// The consumer's writes are rolled back to the savepoint, its failure recorded and committed; a failing recording is
-	// logged, the consumer's failure is the one rethrown.
+	// The consumer's writes are rolled back to the savepoint, its failure recorded (or its receipt released, when its caller
+	// cancelled it) and committed; a failing recording is logged, the consumer's exception is the one rethrown.
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Logged: the consumer's failure is the one rethrown.")]
 	private async Task RecordFailureAsync(
 		TEvent @event,
@@ -121,14 +133,13 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 		InboxReceiveResult receiveResult,
 		Exception exception,
 		IDataTransaction savepoint,
-		IDataTransaction transaction)
+		IDataTransaction transaction,
+		CancellationToken cancellationToken)
 	{
 		try
 		{
 			await savepoint.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
-			await _inbox.FailAsync(
-				CancellationToken.None,
-				new FailedInboxEvent(@event.EventId, consumer, exception.ToString()) { ClaimId = receiveResult.ClaimId }).ConfigureAwait(false);
+			await SettleAsync(@event, consumer, receiveResult, exception, cancellationToken).ConfigureAwait(false);
 			await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
 		}
 		catch (Exception failException)
@@ -136,6 +147,18 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 			LogInboxFailError(_logger, failException, @event.EventId, consumer);
 		}
 	}
+
+	// The consumer threw. Cancelled through its caller's token (a host stopping), its receipt is released: the attempt is
+	// taken back and the event is received again at once, as the outbox releases an event cancelled in flight. Any other
+	// exception is a failed attempt. CancellationToken.None: the caller's token may be the cancelled one.
+	private Task SettleAsync(TEvent @event, string consumer, InboxReceiveResult receiveResult, Exception exception, CancellationToken cancellationToken) =>
+		exception is OperationCanceledException && cancellationToken.IsCancellationRequested
+			? _inbox.ReleaseAsync(
+				CancellationToken.None,
+				new ReleasedInboxEvent(@event.EventId, consumer, receiveResult.ClaimId ?? Guid.Empty))
+			: _inbox.FailAsync(
+				CancellationToken.None,
+				new FailedInboxEvent(@event.EventId, consumer, EventErrors.Describe(exception)) { ClaimId = receiveResult.ClaimId });
 
 	// Without the events unit of work: the receipt, the consumer's writes and the completion commit one by one.
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A consumer failure is recorded before it is rethrown; a failing recording or completion is logged, the claim expires.")]
@@ -157,11 +180,7 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 		{
 			try
 			{
-				// CancellationToken.None: when the failure is the cancellation, the caller's token would fail the
-				// recording too, leaving the row in PROCESSING until its lease expires.
-				await _inbox.FailAsync(
-					CancellationToken.None,
-					new FailedInboxEvent(@event.EventId, consumer, exception.ToString()) { ClaimId = receiveResult.ClaimId }).ConfigureAwait(false);
+				await SettleAsync(@event, consumer, receiveResult, exception, cancellationToken).ConfigureAwait(false);
 			}
 			catch (Exception failException)
 			{
@@ -185,8 +204,25 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 		}
 	}
 
+	// A name longer than the column keeps a readable prefix and the SHA-256 of the whole name: stable, and distinct.
+	private static string Fit(string name)
+	{
+		if (name.Length <= MaxConsumerLength)
+		{
+			return name;
+		}
+
+		string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(name)));
+		return string.Concat(name.AsSpan(0, MaxConsumerLength - hash.Length - 1), "#", hash);
+	}
+
 	private Task<InboxReceiveResult> ReceiveAsync(TEvent @event, string consumer, CancellationToken cancellationToken) =>
-		_inbox.ReceiveAsync(@event, consumer, visibilityTimeout: null, cancellationToken);
+		_inbox.ReceiveAsync(
+			@event as IIntegrationEvent ?? throw new InvalidOperationException(
+				$"The inbox receives integration events only: '{@event.GetType()}' (consumer '{consumer}') is not an {nameof(IIntegrationEvent)}."),
+			consumer,
+			visibilityTimeout: null,
+			cancellationToken);
 
 	// A duplicate returns; any other status is not processed now: returning would acknowledge the message and lose it.
 	// The exception lets the broker (or the caller) deliver it again later.

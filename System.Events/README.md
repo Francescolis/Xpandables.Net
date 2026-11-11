@@ -21,7 +21,8 @@
 - aggregates with event handlers, business versioning, snapshots (memento) and an optional state machine, persisted
   atomically with their integration events;
 - a transactional outbox and an idempotent inbox for integration events, with leases, fenced claims, retries and parking;
-- a background scheduler that delivers the outbox in parallel, with a circuit breaker, backoff and a health check;
+- a background scheduler that delivers the outbox in parallel, the events of one partition key in order, with a
+  circuit breaker, backoff and a health check;
 - ADO.NET stores over Xpandables.Data, and SQL DDL scripts for SQL Server, PostgreSQL and SQLite.
 
 Everything is Native AOT compatible: consumers, event names and data records are generated at compile time.
@@ -237,7 +238,9 @@ services.AddXEventConsumer<OrderSubmittedEvent, OrderSubmittedHandler>(
 
 Consumers are transient. A consumer type is registered once per event, so that it runs once: a registration without a
 factory adds nothing when the consumer is already registered, and one with a factory replaces the consumer's other
-registration (generated or not, in any order). A factory typed as an abstract class or an interface is always added.
+registration (generated or not, in any order). A factory typed as an abstract class or an interface is always added. A
+consumer of an integration event is registered through the inbox (see
+[Integration event consumers](#integration-event-consumers)), and must then be a concrete type.
 
 Consumers are resolved from the ambient request scope when there is one. Without it (a background service, a broker
 callback), the consumers of one publish get a new scope, shared by the consumers of the event's type, base types and
@@ -247,7 +250,7 @@ interfaces, and disposed after the publish.
 
 `AddXEventPublisher(EventRegistryMode registryMode = Default)` chooses where DI consumers come from (the publisher is a
 singleton: one instance holds the subscriptions publishing reads). The registry is resolved by the mode recorded, so
-`AddXEventSubscriber()` and `AddXCompositeEventPublisher()` work alone (static registry) and in any order with it:
+`AddXEventSubscriber()` and `AddXIntegrationEventReceiver()` work alone (static registry) and in any order with it:
 
 | Mode | Registry | Consumers |
 |---|---|---|
@@ -263,26 +266,46 @@ dynamicRegistry.Register<PluginEvent>([new PluginEventHandler()]);   // replaces
 dynamicRegistry.Unregister<PluginEvent>();                             // false when none was registered
 ```
 
-### External bus and composite publisher
+### External bus
 
 ```csharp
 public sealed class RabbitBus : IEventBus
 {
-    public Task PublishAsync(IIntegrationEvent @event, CancellationToken cancellationToken = default) => ...;
+    public Task PublishAsync(IntegrationEventEnvelope envelope, CancellationToken cancellationToken = default) => ...;
 }
 
-services.AddXEventPublisher();             // in-process consumers (EventPublisherSubscriber)
-services.AddXEventBus<RabbitBus>();        // IEventBus, and EventBusPublisher
-services.AddXCompositeEventPublisher();    // IEventPublisher publishes to both
+services.AddXEventPublisher();             // in-process consumers: domain events, notifications
+services.AddXEventBus<RabbitBus>();        // the outbox relay publishes the integration events to the bus
 ```
 
-`EventBusPublisher` sends integration events to the `IEventBus` and throws `InvalidOperationException` for any other
-event. `AddXEventBus<T>()` registers the bus (replacing an earlier one) and `EventBusPublisher` under its own type, never
-as `IEventPublisher`: the aggregate store publishes domain events to `IEventPublisher`, which the bus publisher would
-refuse. `AddXCompositeEventPublisher()` replaces `IEventPublisher` with a `CompositeEventPublisher` over the in-process
-publisher, a publisher of your own registered before it, and, when an `IEventBus` is registered, the bus publisher: they
-publish concurrently, and domain events never reach the bus. It registers the in-process publisher and its consumer
-registry itself. A `CompositeEventPublisher` built by hand ignores nested composites.
+`IEventPublisher` publishes in process: domain events, notifications, and an integration event you publish yourself.
+Integration events reach other processes through the outbox: the relay delivers each claimed event to exactly one
+target, the registered `IEventBus` when there is one, else the in-process `IIntegrationEventReceiver`.
+`AddXEventBus<T>()` registers the bus (replacing an earlier one) for the relay only: it is not an `IEventPublisher`.
+
+`IntegrationEventEnvelope` is the wire contract of a bus adapter: the event's id, name and version, its partition key
+(map it to the broker's ordering key), its correlation and causation ids, the W3C trace context, the UTF-8 JSON payload
+and the time it was written to the outbox. The consuming process hands each message it receives to the receiver
+(`AddXIntegrationEventReceiver()`):
+
+```csharp
+try
+{
+    await receiver.ReceiveAsync(envelope, ct);
+    await message.AckAsync();
+}
+catch (InboxEventDeferredException deferred)
+{
+    await message.NackAsync(requeue: true);   // not processed now: redeliver after deferred.RetryAfter when known
+}
+```
+
+The receiver resolves the event by its name and version (the upcasters of an older version run first), then runs every
+consumer of its type, base types and interfaces in one scope (the ambient request scope, else one of its own), each one
+even when another failed. Every consumer of an integration event (registered with `AddXIntegrationEventConsumer`,
+`AddXEventConsumer` or the generated registration) runs through the inbox, so a redelivered event runs only the
+consumers that have not completed it. One failure is rethrown as it is; several are an `AggregateException`; when every
+consumer that did not complete deferred the event, the deferral with the latest `RetryAfter` is thrown.
 
 ---
 
@@ -694,15 +717,35 @@ Integration events are usually enqueued by the aggregate store, in the append's 
 `IIntegrationEventEnricher`), and delivered by the [scheduler](#-background-scheduler). `EnqueueAsync`,
 `CompleteAsync` and `FailAsync` throw `ArgumentOutOfRangeException` for an empty list.
 
-- `ClaimAsync` takes, in insertion order, pending events whose `NotBefore` is reached, failed events whose retry is
-  due, and events whose last claim's lease expired (the worker died or hung). It returns at most 1000 events, with their attempt counts
-  (`OutboxClaim.AttemptCounts`). An event that cannot be read back (an `InvalidOperationException` or
-  `ValidationException` from its converter) is failed at once, so it is retried and eventually parked.
-- `FailAsync` schedules the retry after `SchedulerOptions.EventRetryBaseDelay` (20 s), doubled per attempt up to
+- `ClaimAsync` takes, in enqueue order and on the database's clock, pending events whose `NotBefore` is reached, failed
+  events whose retry is due, and events whose last claim's lease expired (the worker died or hung). It is one statement
+  (SQL Server, PostgreSQL, SQLite) that reads its candidates without waiting for the rows another worker's claim holds
+  (`UPDLOCK, READPAST`; `FOR UPDATE SKIP LOCKED`) and marks them claimed at once: two workers never take the same row,
+  and neither waits for another's claim (on SQL Server under locking `READ COMMITTED` a claim may wait on a row another
+  statement writes, and a deadlock is retried in a new transaction: `DataRetryOptions`). On SQL Server the claim seeks
+  the rows it holds by `KeyId` (`FORCESEEK`): a table of your own needs that index, and its `PartitionKey` must be
+  `VARCHAR(100)` as in the scripts. An event with a `PartitionKey` is claimed only when no earlier event of its key is
+  unfinished (pending, failing, claimed or parked) outside the claim. It returns at most 1000 events as
+  `IntegrationEventEnvelope`s (the stored JSON, name and version), with their attempt counts (`OutboxClaim.AttemptCounts`);
+  `OutboxClaim.Contended` says it returned fewer than asked while claimable events remain.
+- A parked event holds the later events of its key back until it is requeued or purged;
+  `SchedulerOptions.SkipParkedInOrdering` lets them pass it.
+- `FailAsync` schedules the retry, on the database's clock, after `SchedulerOptions.EventRetryBaseDelay` (20 s), doubled per attempt up to
   `EventRetryMaxDelay` (10 min), and returns the ids of the rows it updated. An event that failed `maxAttempts` times
   is not claimed again: it is *parked* (`CountParkedAsync(maxAttempts)` counts them).
 - `ReleaseAsync(claimId, eventIds)` returns claimed events that were never attempted: they are pending again and the
   attempt is not counted.
+
+### Ordering
+
+An integration event carries a `PartitionKey` (at most 100 characters; `WithPartitionKey(key)`, or `PartitionKey = …`
+on an `IntegrationEvent`): the events of one key are delivered one after another, in the order they were enqueued, and
+an event waits while an earlier event of its key is not delivered. The aggregate store gives an event without a key the
+stream id of the aggregate it appends, so the events of one aggregate arrive in order; a scheduled event (`NotBefore`)
+keeps no key, so that it does not hold back the stream's later events until its time. An event without a key is
+delivered without order. `EnqueueAsync` throws `ArgumentException` for a longer key, before writing anything (inside an
+aggregate's append, its transaction rolls back). Keys are compared as SQL Server's default collation does, ignoring case
+and trailing spaces: `Order-1` and `order-1 ` are one key; give keys that differ in more than that.
 
 ### Scheduled events
 
@@ -719,7 +762,7 @@ await orders.AppendAsync(order, [new ShipmentDue(order.Id) { NotBefore = order.S
 ```
 
 - **Storage.** `EnqueueAsync` stores `NotBefore` in UTC in the row's `NextAttemptOn`, and `ClaimAsync` takes a pending
-  row only once that time is reached; the existing `(Status, NextAttemptOn, Sequence)` index serves both. A waiting
+  row only once the database's clock reached that time; the existing `(Status, NextAttemptOn, Sequence)` index serves both. A waiting
   event takes no place in a batch, and the events after it are not held up. `null`, `default` or a time already past
   is delivered on the next run. Once claimed, the event follows the usual lease, retries and parking.
 - **On time.** After a run that did not fill its batch, the scheduler reads the next due time
@@ -731,11 +774,55 @@ await orders.AppendAsync(order, [new ShipmentDue(order.Id) { NotBefore = order.S
   when the work is no longer due (the order was cancelled, the date moved).
 - **Repeating.** The consumer writes the next occurrence itself (`NotBefore = previous + period`), with the aggregate
   it appends or with `IOutboxStore.EnqueueAsync`, both through the events unit of work. Register it with
-  `AddXInboxEventConsumer` (an `IInboxConsumer`) and the events unit of work: delivery is at least once, and an
+  `AddXIntegrationEventConsumer` and the events unit of work: delivery is at least once, and an
   occurrence delivered again — its completion was lost, its lease expired — would otherwise write a second next
   occurrence, and the series would then run twice. The inbox records the receipt, the consumer's writes (the next
   occurrence included) and the completion in one transaction, so the event delivered again is a `DUPLICATE` and
   writes nothing.
+
+### Dead letters
+
+An outbox event that failed `MaxSchedulerRetries` times is *parked*; an inbox receipt that failed
+`InboxOptions.MaxAttempts` times is *suspended*. Neither is retried until it is requeued:
+
+```csharp
+IReadOnlyList<ParkedOutboxEvent> parked = await outbox.ListParkedAsync(skip: 0, take: 50, ct);
+await outbox.RequeueAsync(parked[0].EventId, ct);                        // pending again; attempts, error, due time reset
+await outbox.RequeueAllParkedAsync(ct);
+await outbox.PurgeParkedAsync(DateTimeOffset.UtcNow.AddDays(-30), ct);   // never delivered
+
+IReadOnlyList<SuspendedInboxEvent> suspended = await inbox.ListSuspendedAsync("OrderHandler", 0, 50, ct);
+await inbox.RequeueAsync(suspended[0].EventId, "OrderHandler", ct);      // the event's next delivery runs the consumer
+await inbox.RequeueAllSuspendedAsync(consumer: null, ct);
+await inbox.PurgeSuspendedAsync(DateTimeOffset.UtcNow.AddDays(-30), consumer: null, ct);
+```
+
+The stored error (`ErrorMessage`) is the exception's type and message, then the first 4 000 characters of its
+`ToString()`. An event held under a live lease (claimed again) is not parked: it is neither listed, requeued nor
+purged. A requeued event keeps its place in its partition key's order, and a parked event holds the later events of its
+key back until it is requeued or purged. An inbox receipt suspended for a consumer makes the relay's deliveries of that
+event deferrals, which count once `MaxDeferrals` is passed: requeue the receipt, then the parked outbox event. A store of
+your own throws `NotSupportedException` for these members unless it implements them.
+
+### Retention
+
+```csharp
+services.AddXEventRetention(options =>
+{
+    options.OutboxProcessed = TimeSpan.FromDays(7);          // delivered outbox events; null keeps them
+    options.InboxProcessed = TimeSpan.FromDays(30);          // processed inbox receipts
+    options.SubscriptionDeadLetters = TimeSpan.FromDays(30); // dead letters of the all-streams subscriptions
+});
+```
+
+`EventRetentionService` (hosted) deletes, every `Interval` (1 hour), the delivered outbox events, the processed inbox
+receipts and the subscription dead letters older than their retention, compared with the database's clock, by
+batches of `BatchSize` (1 000) with a `Pause` (1 s) between two. The command idempotency entries of
+Xpandables.AspNetCore.Net are purged on the same schedule once expired (`IdempotencyEntries`). One instance purges at a
+time: it holds the lease row `$retention:Event.EventOutbox` of `Event.EventSubscriptions` (named after the outbox table it purges; stopping releases it). A purge of your own registers as a
+scoped `IRetentionPurge`. Parked and suspended rows are not purged here: see [Dead letters](#dead-letters). An inbox
+receipt is the inbox's memory of a delivery: once it is purged, a redelivery of that event runs the consumer again, so
+keep `InboxProcessed` above the longest time a broker may redeliver.
 
 ### Inbox
 
@@ -767,8 +854,8 @@ if (result.Status == EventStatus.ACCEPTED)
 |---|---|
 | `ACCEPTED` | Process it, then `CompleteAsync` (or `FailAsync`). |
 | `DUPLICATE` | Already processed by this consumer (a row with an unknown status is reported the same way). |
-| `PROCESSING` | Another receiver holds it; `RetryAfter` is its lease expiry. An expired lease is reclaimed. |
-| `ONERROR` | It failed and waits for its retry at `RetryAfter`. |
+| `PROCESSING` | Another receiver holds it; `RetryAfter` is its lease expiry (on the database's clock). An expired lease is reclaimed. |
+| `ONERROR` | It failed and waits for its retry at `RetryAfter` (on the database's clock). |
 | `SUSPENDED` | It failed `InboxOptions.MaxAttempts` times (default 10); a warning is logged and it is not processed again. |
 
 A blank consumer name throws `ArgumentException`; `CompleteAsync` and `FailAsync` with no event throw
@@ -783,32 +870,57 @@ a `RetryAfter`, and the transaction scope must be disposed without completing it
 An `ACCEPTED` result carries a `ClaimId`: pass it to `CompletedInboxEvent`/`FailedInboxEvent` so that a receiver whose
 lease expired cannot overwrite the row another receiver now owns. The lease is the visibility timeout, else
 `InboxOptions.Lease` (default 5 minutes): set it above the longest time a consumer takes. A failure retries after the
-scheduler's `EventRetryBaseDelay`, doubled per attempt up to `EventRetryMaxDelay`. Every receive that reclaims an
-event counts as an attempt, so an event whose receivers keep dying is suspended too.
+scheduler's `EventRetryBaseDelay`, doubled per attempt up to `EventRetryMaxDelay` ±20 % (`UseBackoffJitter`). Leases and
+retry times are written and compared on the database's clock, as the outbox's are (a lease is capped at about 24.8
+days). Every receive that reclaims an event counts as an attempt, so an event whose receivers keep dying is suspended
+too. `ReleaseAsync` gives back the receipt of a consumer that was cancelled (pass its `ClaimId` in a
+`ReleasedInboxEvent`): the attempt is not counted and the event can be received again at once.
 
 ```csharp
 services.Configure<InboxOptions>(options => { options.MaxAttempts = 5; options.Lease = TimeSpan.FromMinutes(2); });
 ```
 
-### Inbox consumer decorator
+### Integration event consumers
 
 ```csharp
-public sealed class OrderSubmittedHandler :
-    IEventConsumer<OrderSubmittedIntegrationEvent>, IInboxConsumer
+public sealed class OrderSubmittedHandler : IEventConsumer<OrderSubmittedIntegrationEvent>, IInboxConsumer
 {
-    public string Consumer => "OrderHandler";
+    public string Consumer => "OrderHandler";   // optional: the inbox name; without IInboxConsumer, see below
     public Task ConsumeAsync(OrderSubmittedIntegrationEvent @event, CancellationToken ct) => Task.CompletedTask;
 }
 
-// Register with inbox idempotency: the consumer is wrapped in InboxEventConsumerBehavior
-services.AddXInboxEventConsumer<OrderSubmittedIntegrationEvent, OrderSubmittedHandler>();
+services.AddXIntegrationEventConsumer<OrderSubmittedIntegrationEvent, OrderSubmittedHandler>();
 ```
 
-The generated `AddX{Assembly}EventConsumers()` does this for every consumer of an integration event that implements
-`IInboxConsumer`. A blank `Consumer` falls back to the consumer's full type name.
+Every consumer of an integration event runs through the inbox: the generated `AddX{Assembly}EventConsumers()` registers
+each one with `AddXIntegrationEventConsumer`, which wraps it in `InboxEventConsumerBehavior` and registers the
+`IIntegrationEventReceiver`; register an `IInboxStore` (`AddXInboxStore()`). A redelivered event runs only the consumers
+that have not completed it.
+
+The inbox name is `IInboxConsumer.Consumer` when the consumer implements it (a blank one falls back), else
+`"{consumer type} -> {event type}"`, both written by `Type.ToString()` (``Shop.Audit`1[Shop.Paid] -> Shop.Paid``): no
+assembly qualification, so the name does not change with the assembly version, and one name per event type, so a
+consumer of an event and of its base type or interface runs for both. A default name longer than the `Consumer` column
+(500) keeps its first 435 characters, a `#` and the lowercase hex SHA-256 of the whole name. Renaming the class, its
+namespace or the event changes the default name and so its inbox rows: give a consumer a stable `Consumer` when events
+may be redelivered across such a deployment. An explicit `Consumer` is the same for every event type the class consumes,
+so one event delivered to two of its contracts runs the first only: give such a class no `IInboxConsumer`. On SQL Server
+the `Consumer` column has the database's default collation, which usually ignores case: names that differ only in case
+share a key there. A consumer of a contract that domain and integration events share (`IEventConsumer<IEvent>`) is
+registered as a domain consumer and runs outside the inbox, also for integration events; consume the integration
+event type to get the inbox. `IEventSubscriber.Subscribe<T>` delegates run for events published in process; the relay
+delivers integration events through the receiver, which runs the registered consumers only.
+
+`AddXEventConsumer` registers a consumer of an integration event (`TEvent` is an `IIntegrationEvent`) the same way as
+`AddXIntegrationEventConsumer`: through the inbox, the factory building the consumer the behavior wraps. The consumer is
+registered once whichever of the two registers it, in whatever order. Its type must be concrete (the inbox names it by
+its type): an abstract or interface consumer type throws `InvalidOperationException`. A consumer of a domain event is
+registered directly.
 
 The behavior receives the event with the inbox's lease, runs the consumer on `ACCEPTED` and completes it, or records the
-failure (with `CancellationToken.None`, so a cancellation is recorded too) and rethrows. It returns for a `DUPLICATE`
+failure (with `CancellationToken.None`) and rethrows. A consumer cancelled through its token (the host stopping, or the
+relay's `EventProcessingTimeout`) releases its receipt instead: the inbox counts no attempt and the event is received
+again (the relay still counts a timeout as an outbox attempt). It returns for a `DUPLICATE`
 and throws `InboxEventDeferredException` (`EventId`, `Consumer`, `Status`, `RetryAfter`) for `PROCESSING`, `ONERROR`
 and `SUSPENDED`: the event was not processed, so the message must not be acknowledged.
 
@@ -819,25 +931,13 @@ kept or lost together. A failing consumer is rolled back to a savepoint, its fai
 committed; a failing completion or commit throws, nothing is kept, and the event is delivered again. A consumer writing
 to another database commits on its own, as without the unit of work.
 
-```csharp
-try
-{
-    await publisher.PublishAsync(message.Event, ct);
-    await message.AckAsync();
-}
-catch (InboxEventDeferredException deferred)
-{
-    // Not processed now: let the broker redeliver it (after deferred.RetryAfter when known).
-    await message.NackAsync(requeue: true);
-}
-```
-
 ---
 
 ## ⏰ Background Scheduler
 
-`Scheduler` (`AddXScheduler()`, singleton `IScheduler`) claims outbox events and publishes them through
-`IEventPublisher`; `HostedScheduler` (`AddXHostedScheduler()`) runs it as a background service.
+`Scheduler` (`AddXScheduler()`, singleton `IScheduler`) claims outbox events and delivers each one to exactly one
+target: the registered `IEventBus`, else the in-process `IIntegrationEventReceiver`; `HostedScheduler`
+(`AddXHostedScheduler()`) runs it as a background service.
 
 ```csharp
 builder.Services.Configure<SchedulerOptions>(options =>
@@ -857,15 +957,18 @@ builder.Services.Configure<SchedulerOptions>(options =>
 | `IsEventSchedulerEnabled` | `true` | When false, runs do nothing |
 | `SchedulerFrequency` | `15000` ms | Polling period (1000–300000); a change restarts the timer |
 | `BatchSize` | `100` | Events claimed per run (1–1000) |
-| `MaxConcurrentProcessors` | processor count | Events published in parallel (1–50) |
+| `MaxConcurrentProcessors` | processor count | Events delivered in parallel (1–50); one partition key's events one after another |
 | `EventProcessingTimeout` | `30000` ms | Bound of one event's publication |
 | `ClaimLease` | `null` | Claim lease; `null` computes one (below); zero or negative throws |
 | `MaxSchedulerRetries` | `5` | Attempts after which an event is parked (1–100) |
+| `SkipParkedInOrdering` | `false` | A parked event lets the later events of its partition key pass |
 | `EventRetryBaseDelay` / `EventRetryMaxDelay` | `20 s` / `10 min` | Retry delay of a failed event, doubled per attempt (outbox and inbox) |
+| `MaxDeferrals` | `100` | Deferrals of an event that do not count as attempts (1–10000) |
+| `DrainTimeout` | `20 s` | How long stopping waits for the events in flight (no new event starts) |
 | `CircuitBreakerFailureThreshold` | `10` | Failed runs that open the breaker |
 | `CircuitBreakerTimeoutMs` | `60000` ms | Time the breaker stays open before a half-open probe |
 | `BackoffBaseDelayMs` / `BackoffMaxDelayMs` | `1000` / `300000` ms | Host loop backoff after failed runs |
-| `UseBackoffJitter` | `true` | Jitter on the backoff (uniform between the base delay and the ceiling) |
+| `UseBackoffJitter` | `true` | Jitter on the backoff (uniform between the base delay and the ceiling) and ±20 % on the retry delay of a failed event |
 | `EnableMetrics` | `true` | Collects run counts and durations (logged when the scheduler is disposed) |
 | `EnableHealthChecks` | `true` | When false, the health check always reports healthy |
 | `UnhealthyAfterConsecutiveFailures` | `3` | Failed runs after which the health check reports unhealthy |
@@ -878,19 +981,32 @@ The ranges are `[Range]` annotations: they are checked only when you validate th
   `max(5 min, (ceil(BatchSize / MaxConcurrentProcessors) + 1) × EventProcessingTimeout)`, long enough to publish the
   batch and complete it at the end of the run. A `ClaimLease` set by hand must leave that time too.
   The claim runs in its own scope, released before publishing.
-- **Publishing.** Events are published in parallel (`MaxConcurrentProcessors`), each in its own DI scope (the ambient
-  scope of its consumers), and each bounded by `EventProcessingTimeout` even when its consumer ignores the cancellation
-  token; a timeout is a failure.
+- **Delivery.** Events are delivered in parallel up to `MaxConcurrentProcessors`, one partition key's in order (below),
+  each in its own DI scope (the ambient scope of its consumers), to the `IEventBus` when one is registered, else to the
+  `IIntegrationEventReceiver`; each delivery is bounded by `EventProcessingTimeout` even when its consumer or bus
+  ignores the cancellation token. A timeout is a failure, and an event the receiver cannot read (an unknown name, a
+  missing upcaster) fails like any other: it is retried and eventually parked.
+- **Order.** The events of one partition key run one after another, in their order, in one worker; keys, and events
+  without a key, run in parallel up to `MaxConcurrentProcessors`. An event that fails holds its key back: the key's
+  later events of the run are released (pending again, attempt not counted) and wait for its retry; other keys go on. A
+  key's later events also stop starting once they could outlast the claim's lease (after lease − 2 ×
+  `EventProcessingTimeout`): they are released for the next run.
 - **Completion.** The events a run published are completed in one call after the run, in their own scope, even if
   shutdown starts meanwhile. A process that stops between publishing and completing leaves them claimed: when the lease
-  expires they are published again, and a consumer registered with `AddXInboxEventConsumer` receives each of them as a
+  expires they are published again, and a consumer registered with `AddXIntegrationEventConsumer` receives each of them as a
   `DUPLICATE` and does not run again. A completion that fails is logged, and the lease expiry recovers the events the
   same way.
 - **Retries and parking.** A failed event is retried after `EventRetryBaseDelay`, doubled per attempt up to
   `EventRetryMaxDelay`. After `MaxSchedulerRetries` attempts it is parked: a warning is logged, `Scheduler.ParkedEvents`
   counts it, and the health check reports `Degraded` while the outbox holds parked events. The failures of a run are
   recorded in one call, and an event is parked only when its failure matched its row (a worker whose lease expired does
-  not hold it any more).
+  not hold it any more). The retry delay is spread over ±20 % (`UseBackoffJitter`), so events that failed together are
+  not retried together.
+- **Deferral.** When the receiver reports `InboxEventDeferredException` (a consumer's inbox row is held by another
+  receiver, waits for its retry, or is suspended), the event is not failed: it is rescheduled at the exception's
+  `RetryAfter` (else after `EventRetryBaseDelay`), the claim's attempt is taken back, and the row's `DeferralCount`
+  grows. Past `MaxDeferrals` deferrals each one counts as an attempt, so an event deferred for ever is parked. A
+  deferral holds back its partition key like a failure, and counts neither for health nor for the circuit breaker.
 - **Health.** Runs are judged on the events claimed for their first attempt: a run fails when more than half of them
   failed; `ConsecutiveFailures` then grows (health goes `Degraded`, then `Unhealthy` after
   `UnhealthyAfterConsecutiveFailures`), and it is reset by a run that published without failing (or by an empty poll
@@ -900,24 +1016,38 @@ once the failed events' retries are due). A run that throws also counts. Retries
 - **Circuit breaker.** A run that throws, or in which every first attempt failed and nothing published, counts toward
   the breaker; at `CircuitBreakerFailureThreshold` it opens and runs are skipped for `CircuitBreakerTimeoutMs`. Then one
   run probes (half-open): it closes the breaker when anything published (or when it finds nothing to publish and no
-  retry is pending), and reopens it when it throws or publishes none of the events it claimed.
+  retry is pending), and reopens it when it throws or publishes none of the events it claimed while one failed; a probe
+  whose events were all deferred settles nothing, and the next run probes again. An event whose stored name or version
+  cannot be read fails like any delivery, so a batch made only of such events (an event type removed) counts as a
+  failed run until they wait for their retry.
 - **Backoff.** After a failed run the hosted loop waits `SchedulerBackoff.GetDelay(ConsecutiveFailures, options)`:
   `BackoffBaseDelayMs` doubled per consecutive failure, capped at `BackoffMaxDelayMs`, with jitter between the base delay and that ceiling.
-- **Shutdown.** Claimed events not yet attempted are released (pending again, attempt not counted); an event cancelled
-  in flight is recorded as a failed attempt.
+- **Shutdown.** Once the hosted scheduler starts stopping, no new claim and no event start (a claim already running
+  completes, and its events are released): not a new partition key, not a
+  key's next event. The events in flight end within `DrainTimeout` (default 20 s) or the host's shutdown timeout,
+  whichever comes first, and are then cancelled. Stopping waits for the run to complete what it delivered and to release
+  the rest: events not started and events cancelled in flight are pending again, attempt not counted. Keep `DrainTimeout`
+  below the host's `ShutdownTimeout` and the orchestrator's grace period. The default leaves about 10 s under the usual
+  30 s, so that the release runs before the process is killed. `IScheduler.ScheduleAsync(cancellationToken,
+  stoppingToken)` carries both signals for a host of your own.
 - **Wake-up.** `IEventSchedulerTrigger.Signal()` (called by the aggregate store once an append's outbox rows are
   committed) wakes the loop at once, also during a backoff; signals raised before the loop observes them collapse into
   one. The periodic poll still runs, so a missed signal only delays delivery.
-- **Backlog.** `IScheduler.ScheduleAsync` returns `true` when the run claimed a full batch: more events may be waiting,
-  and the host runs again at once instead of waiting for a signal or the next tick (a backoff still applies first).
+- **Backlog.** `IScheduler.ScheduleAsync` returns `true` when the run claimed a full batch, or when another worker's
+  claim cut its claim short (`OutboxClaim.Contended`): more events may be waiting,
+  and the host runs again at once instead of waiting for a signal or the next tick (a backoff still applies first). A
+  claim that finds nothing while it stays contended runs again at once three times in a row at most, then waits for the
+  next tick.
 - **Scheduled events.** `IScheduler.NextDueOn` is the time the last run read, after publishing, for the next
   [scheduled event](#scheduled-events); when it comes before the next tick, the host runs at that time (a signal still
   wakes it sooner). A failing read is logged and leaves the events to the next tick.
 - **Options.** Both the scheduler and the host read the options monitor: a configuration change applies from the next
   run.
-- **Clock.** A registered `TimeProvider` drives leases, retry times, timeouts, the breaker, the polling timer and the
-  backoff wait. The stores stamp `CreatedOn`, `UpdatedOn` and `DeletedOn` with it too. Times read back are UTC, whatever
-  kind the provider returns.
+- **Clock.** Leases, retry times and due times of the outbox and the inbox are written and compared on the database's
+  clock (SQL Server `SYSUTCDATETIME()`, PostgreSQL `statement_timestamp()`, SQLite `strftime('now')`), so instances
+  whose clocks differ agree on them. A registered `TimeProvider` drives the timeouts, the breaker, the polling timer, the
+  backoff wait and the `CreatedOn`, `UpdatedOn` and `DeletedOn` stamps. Times read back are UTC, whatever kind the provider
+  returns.
 
 ### Health check
 
@@ -925,11 +1055,15 @@ once the failed events' retries are due). A run that throws also counts. Retries
 builder.Services.AddXSchedulerHealthCheck(name: "scheduler", failureStatus: HealthStatus.Unhealthy, "ready");
 ```
 
-`SchedulerHealthCheck` reports `Healthy` while runs succeed, `Degraded` after a failed run or while the outbox holds
-parked events (`parkedEvents` in its data; also when they cannot be counted), and `Unhealthy` after
-`UnhealthyAfterConsecutiveFailures` consecutive failed runs (`consecutiveFailures`, `unhealthyAfter` in its data). With
-`EnableHealthChecks` or `IsEventSchedulerEnabled` false it reports healthy, so it can stay registered. The check
-returns its own statuses; `failureStatus` is what the health-check system reports if the check throws.
+`SchedulerHealthCheck` reports `Healthy` while runs succeed; `Degraded` after a failed run, while the outbox holds
+parked events (`parkedEvents`), while its oldest deliverable event has waited longer than
+`SchedulerHealthOptions.MaxPendingAge` (5 minutes; `oldestPendingAgeSeconds`: the relay is behind, or a partition key is
+held back), or while an all-streams subscription is faulted (`faultedSubscriptions`), and also when the outbox or the
+subscriptions cannot be read; `Unhealthy` after `UnhealthyAfterConsecutiveFailures` consecutive failed runs
+(`consecutiveFailures`, `unhealthyAfter`). With `EnableHealthChecks` or `IsEventSchedulerEnabled` false it reports
+healthy, so it can stay registered. The check returns its own statuses; `failureStatus` is what the health-check system
+reports if the check throws. `services.Configure<SchedulerHealthOptions>(o => o.MaxPendingAge = TimeSpan.FromMinutes(15));`
+sets the threshold.
 
 ---
 
@@ -1041,12 +1175,12 @@ All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtension
 | `AddXEventPublisher(registryMode)` | The `EventPublisherSubscriber` singleton as itself, `IEventSubscriber` and (when none is registered) `IEventPublisher`, and the consumer registry |
 | `AddXEventPublisher<T>(lifetime)` | Your `IEventPublisher`, replacing any |
 | `AddXEventSubscriber()` / `<T>(lifetime)` | `IEventSubscriber`: the `EventPublisherSubscriber` singleton with its consumer registry, or yours (replacing any) |
-| `AddXEventConsumer<TEvent, TConsumer>(factory)` | One consumer (transient) and its wrapper |
-| `AddXInboxEventConsumer<TEvent, TConsumer>(factory)` | One consumer wrapped in `InboxEventConsumerBehavior`; a factory replaces the consumer's registration (`AddXEventConsumer` with a factory refuses an inbox consumer) |
+| `AddXEventConsumer<TEvent, TConsumer>(factory)` | One consumer (transient) and its wrapper; for an integration event, as `AddXIntegrationEventConsumer` |
+| `AddXIntegrationEventConsumer<TEvent, TConsumer>(factory)` | One consumer of an integration event wrapped in `InboxEventConsumerBehavior`, and the receiver; a factory replaces the consumer's registration |
 | `AddXEventConsumerWrapper<TEvent>()` | The `EventConsumerWrapper<TEvent>` the static registry dispatches through |
 | `AddX{Assembly}EventConsumers()` (generated) | Every consumer of the assembly, closed |
-| `AddXEventBus<TEventBus>()` | `IEventBus` (singleton, replacing any) and `EventBusPublisher` under its own type |
-| `AddXCompositeEventPublisher()` | Replaces `IEventPublisher` with the composite of the in-process publisher, a publisher of your own and the bus |
+| `AddXEventBus<TEventBus>()` | `IEventBus` (singleton, replacing any): the relay publishes the integration events to it |
+| `AddXIntegrationEventReceiver()` | `IIntegrationEventReceiver` (singleton) and the consumer registry |
 | `AddXEventConverterProvider()` / `<T>()` | `IEventConverterProvider` (singleton) |
 | `AddXEventConverters()` | The four built-in converters, except where a pair has one, and the `EventSerializer` (singleton) |
 | `AddXEventUpcaster<TUpcaster>()` | One `IEventUpcaster` (singleton, once per type) |
@@ -1059,9 +1193,10 @@ All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtension
 | `AddXPendingIntegrationEvents()` | `IPendingIntegrationEvents` (scoped buffer drained by the aggregate store) |
 | `AddXAggregateStore<TAggregate>()` | `IAggregateStore<TAggregate>` (scoped), the events unit of work and the scheduler trigger |
 | `AddXAggregateStore()` / `(Type)` | The open generic `IAggregateStore<>` (scoped), the events unit of work and the scheduler trigger |
-| `AddXScheduler()` / `<T>()` | `IScheduler` (singleton; `Scheduler` by default) |
+| `AddXScheduler()` / `<T>()` | `IScheduler` (singleton; `Scheduler` by default) and the `IIntegrationEventReceiver` (it needs the `EventSerializer` of `AddXEventConverters()`) |
 | `AddXHostedScheduler()` / `<T>()` | `IHostedScheduler` as a hosted service, and the scheduler trigger |
 | `AddXSchedulerHealthCheck(name, failureStatus, tags)` | The `SchedulerHealthCheck` singleton, checked under `name` once (a second call with the name adds nothing) |
+| `AddXEventRetention(configure)` | `EventRetentionService` (hosted), the built-in `IRetentionPurge`s and the validated `EventRetentionOptions` |
 
 The stores also need Xpandables.Data (`AddXData`), an `IJsonSerializerContext` and an `ICacheTypeResolver`
 (Xpandables.Net), and an `EventTypeRegistry`: the generated `AddXCacheTypesGenerated()` registers both. `SnapshotOptions`,
@@ -1090,7 +1225,7 @@ For an assembly that declares event consumers, Xpandables.Generators emits
 `{Assembly}` is the assembly name without its dots and other characters invalid in an identifier, each segment
 capitalized (`My.App` and `my.app` give `AddXMyAppEventConsumers`). Each accessible,
 non-abstract class implementing `IEventConsumer<TEvent>` is registered once per implemented interface: through
-`AddXInboxEventConsumer` when `TEvent` is an integration event and the class implements `IInboxConsumer`, else through
+`AddXIntegrationEventConsumer` when `TEvent` is an integration event, else through
 `AddXEventConsumer`. A generic consumer whose only type parameter is the event (`AuditConsumer<TEvent> :
 IEventConsumer<TEvent>`) is closed over every concrete, accessible event type of the assembly that satisfies its
 constraints.
@@ -1113,10 +1248,10 @@ constraints.
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameAliasAttribute`, `EventTypeInfo`, `EventTypeRegistry`, `UnknownEventTypeException`, `EventSerializer`, `SerializedEvent`, `IEventUpcaster`, `EventUpcastException`, `EventStatus`, `IEventPublisher`, `IEventPublisherExtensions`, `IEventSubscriber`, `IEventConsumer<T>`, `EventPublisherSubscriber`, `CompositeEventPublisher`, `EventBusPublisher`, `EventRegistryMode`, `IEventConsumerRegistry`, `StaticEventConsumerRegistry`, `DynamicEventConsumerRegistry`, `CompositeEventConsumerRegistry`, `IEventConsumerWrapper`, `EventConsumerWrapper<T>`, `HostedScheduler`, `EventStoreServiceKeys` |
+| `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameAliasAttribute`, `EventTypeInfo`, `EventTypeRegistry`, `UnknownEventTypeException`, `EventSerializer`, `SerializedEvent`, `IEventUpcaster`, `EventUpcastException`, `EventStatus`, `IEventPublisher`, `IEventPublisherExtensions`, `IEventSubscriber`, `IEventConsumer<T>`, `EventPublisherSubscriber`, `EventRegistryMode`, `IEventConsumerRegistry`, `StaticEventConsumerRegistry`, `DynamicEventConsumerRegistry`, `CompositeEventConsumerRegistry`, `IEventConsumerWrapper`, `EventConsumerWrapper<T>`, `HostedScheduler`, `EventStoreServiceKeys` |
 | `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `IEventSourcingExtensions`, `IDomainEventEnricher`, `DefaultDomainEventEnricher`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `EventPosition`, `EventPositionJsonConverter`, `ReadStreamRequest`, `ReadAllStreamsRequest`, `SubscribeToStreamRequest`, `SubscribeToAllStreamsRequest`, `SubscriptionStartFrom`, `SubscriptionOptions`, `SubscriptionErrorPolicy`, `EventEnvelope`, `IEventSubscriptionStore`, `EventSubscriptionInfo`, `EventSubscriptionStatus`, `DeleteStreamRequest`, `TruncateStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `EventStreamCorruptedException`, `DomainEventMetaDataJsonStringConverter` |
 | `System.Events.Domain` | `IAggregate`, `Aggregate`, `IAggregateFactory`, `IAggregateFactory<T>`, `CreateArgs`, `IAggregateStore`, `IAggregateStore<T>`, `AggregateStore<TAggregate>`, `AggregateStateContext<TState>`, `SnapshotOptions` |
-| `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IIntegrationEvent<T>`, `IntegrationEvent`, `IntegrationEvent<T>`, `IIntegrationEventEnricher`, `IntegrationEventEnricher`, `IEventBus`, `IOutboxStore`, `OutboxClaim`, `CompletedOutboxEvent`, `FailedOutboxEvent`, `IInboxStore`, `IInboxConsumer`, `InboxReceiveResult`, `CompletedInboxEvent`, `FailedInboxEvent`, `InboxOptions`, `InboxEventConsumerBehavior<TEvent, TConsumer>`, `InboxEventDeferredException`, `IPendingIntegrationEvents`, `PendingIntegrationEvents`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `EventSchedulerTrigger`, `SchedulerOptions`, `SchedulerBackoff`, `SchedulerHealthCheck` |
+| `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IIntegrationEvent<T>`, `IntegrationEvent`, `IntegrationEvent<T>`, `IIntegrationEventEnricher`, `IntegrationEventEnricher`, `IEventBus`, `IntegrationEventEnvelope`, `IIntegrationEventReceiver`, `IntegrationEventReceiver`, `IOutboxStore`, `OutboxClaim`, `CompletedOutboxEvent`, `FailedOutboxEvent`, `DeferredOutboxEvent`, `ParkedOutboxEvent`, `IInboxStore`, `IInboxConsumer`, `InboxReceiveResult`, `SuspendedInboxEvent`, `CompletedInboxEvent`, `FailedInboxEvent`, `ReleasedInboxEvent`, `InboxOptions`, `InboxEventConsumerBehavior<TEvent, TConsumer>`, `InboxEventDeferredException`, `IPendingIntegrationEvents`, `PendingIntegrationEvents`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `EventSchedulerTrigger`, `SchedulerOptions`, `SchedulerBackoff`, `SchedulerHealthCheck`, `SchedulerHealthOptions`, `EventRetentionOptions`, `EventRetentionService`, `IRetentionPurge` |
 | `System.Events.Integration` | `Scheduler` |
 | `System.Events.Data` | `EventStore<TDomain, TSnapshot>`, `OutboxStore<T>`, `InboxStore<T>`, `IDataEvent`, `IDataEventDomain`, `IDataEventSnapshot`, `IDataEventOutbox`, `IDataEventInbox`, `DataEvent`, `DataEventDomain`, `DataEventSnapshot`, `DataEventOutbox`, `DataEventInbox`, `IEventConverter`, `IEventConverter<TDataEvent, TEvent>`, `JsonEventConverter<TDataEvent, TEvent>`, `EventConverterDomain`, `EventConverterSnapshot`, `EventConverterOutbox`, `EventConverterInbox`, `IEventConverterProvider`, `EventConverterProvider`, `EventConverterFactoryExtensions` |
 | `System.Events.Data.Scripts` | `IEventTableScriptProvider`, `EventTableScriptProviders`, `SqlServerEventTableScripts`, `PostgreSqlEventTableScripts`, `SqliteEventTableScripts`, `EventTableScriptExporter` |

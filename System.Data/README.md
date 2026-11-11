@@ -299,8 +299,9 @@ holds: several workers claiming rows at once never take the same row. It runs in
 | SQLite | nothing: one writer at a time |
 
 `DataFunctions.UtcNow()` is the database's UTC clock, in predicates and in updater values, so every instance compares
-times on one clock. On PostgreSQL it is `now()`, a `timestamptz`: the columns compared with it must be `timestamptz`
-(the event tables are); a `timestamp` column would be compared through the session's time zone.
+times on one clock. On PostgreSQL it is `statement_timestamp()` (the statement's start, not the transaction's: a lease
+written late in a long transaction is not already expired), a `timestamptz`: the columns compared with it must be
+`timestamptz` (the event tables are); a `timestamp` column would be compared through the session's time zone.
 
 ```csharp
 await using IDataTransaction transaction = await unitOfWork.BeginTransactionAsync();

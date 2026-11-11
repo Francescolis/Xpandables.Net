@@ -235,12 +235,14 @@ public class PostgreSqlDialect : SqlDialectDefinition
 	}
 
 	/// <inheritdoc/>
-	/// <remarks><c>now()</c> is a <c>timestamptz</c>, an absolute instant: compared with a <c>timestamptz</c> column it needs no
-	/// time zone. A <c>timestamp</c> (without time zone) column would be compared through the session's <c>TimeZone</c>.</remarks>
+	/// <remarks><c>statement_timestamp()</c> is the time the statement started, not the transaction's start (<c>now()</c>):
+	/// a lease written late in a long transaction is not already expired. It is a <c>timestamptz</c>, an absolute instant:
+	/// compared with a <c>timestamptz</c> column it needs no time zone. A <c>timestamp</c> (without time zone) column would be
+	/// compared through the session's <c>TimeZone</c>.</remarks>
 	public override void WriteUtcNow(SqlWriter writer)
 	{
 		ArgumentNullException.ThrowIfNull(writer);
-		writer.Write("now()");
+		writer.Write("statement_timestamp()");
 	}
 
 	/// <inheritdoc/>

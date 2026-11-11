@@ -37,12 +37,15 @@ public sealed class DataEventOutbox : DataEvent, IDataEventOutbox
 
 	/// <inheritdoc/>
 	[Column("ErrorMessage")]
-	[StringLength(4000)]
 	public string? ErrorMessage { get; set; }
 
 	/// <inheritdoc/>
 	[Column("AttemptCount")]
 	public int AttemptCount { get; set; }
+
+	/// <inheritdoc/>
+	[Column("DeferralCount")]
+	public int DeferralCount { get; set; }
 
 	/// <inheritdoc/>
 	[Column("NextAttemptOn")]
@@ -51,6 +54,11 @@ public sealed class DataEventOutbox : DataEvent, IDataEventOutbox
 	/// <inheritdoc/>
 	[Column("ClaimId")]
 	public Guid? ClaimId { get; set; }
+
+	/// <inheritdoc/>
+	[Column("PartitionKey", TypeName = "varchar(100)")]
+	[StringLength(100)]
+	public string? PartitionKey { get; init; }
 
 	/// <inheritdoc />
 	[Column("EventData")]

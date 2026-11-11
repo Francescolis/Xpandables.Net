@@ -31,6 +31,15 @@ public sealed class SchedulerBackoffTests
     private static SchedulerOptions Options(uint baseMs = 1000, uint maxMs = 300000, bool jitter = false) =>
         new() { BackoffBaseDelayMs = baseMs, BackoffMaxDelayMs = maxMs, UseBackoffJitter = jitter };
 
+    [Fact] // G7: a retry delay is spread over ±20 %
+    public void Jitter_StaysWithinTwentyPercent()
+    {
+        TimeSpan[] delays = [.. Enumerable.Range(0, 200).Select(_ => SchedulerBackoff.Jitter(TimeSpan.FromSeconds(20)))];
+
+        Assert.All(delays, delay => Assert.InRange(delay, TimeSpan.FromSeconds(16), TimeSpan.FromSeconds(24)));
+        Assert.True(delays.Distinct().Count() > 1);
+    }
+
     [Fact]
     public void NoFailures_MeansNoDelay() =>
         Assert.Equal(TimeSpan.Zero, SchedulerBackoff.GetDelay(0, Options()));

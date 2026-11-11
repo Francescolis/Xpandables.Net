@@ -35,3 +35,38 @@ internal sealed class HookInterceptor(CommandHook hook) : IDataCommandIntercepto
 
 	public ValueTask CommandFailedAsync(DataCommandContext context, TimeSpan duration, Exception exception, CancellationToken cancellationToken = default) => default;
 }
+
+/// <summary>Records the commands executed, for assertions on their text and parameters.</summary>
+internal sealed class CommandRecorder
+{
+	private readonly List<DataCommandContext> _seen = [];
+
+	public void Record(DataCommandContext context)
+	{
+		lock (_seen)
+		{
+			_seen.Add(context);
+		}
+	}
+
+	public List<DataCommandContext> Where(Func<DataCommandContext, bool> match)
+	{
+		lock (_seen)
+		{
+			return [.. _seen.Where(match)];
+		}
+	}
+}
+
+internal sealed class RecordingInterceptor(CommandRecorder recorder) : IDataCommandInterceptor
+{
+	public ValueTask CommandExecutingAsync(DataCommandContext context, CancellationToken cancellationToken = default)
+	{
+		recorder.Record(context);
+		return default;
+	}
+
+	public ValueTask CommandExecutedAsync(DataCommandContext context, TimeSpan duration, int? rowsAffected, CancellationToken cancellationToken = default) => default;
+
+	public ValueTask CommandFailedAsync(DataCommandContext context, TimeSpan duration, Exception exception, CancellationToken cancellationToken = default) => default;
+}

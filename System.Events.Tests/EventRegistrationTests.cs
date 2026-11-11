@@ -51,31 +51,6 @@ public sealed class EventRegistrationTests
 	}
 
 	[Fact]
-	public void Composite_WithoutAPublisher_Resolves()
-	{
-		var services = new ServiceCollection();
-		services.AddXEventBus<StubBus>();
-		services.AddXCompositeEventPublisher();
-		using ServiceProvider provider = services.BuildServiceProvider(Strict);
-
-		Assert.IsType<CompositeEventPublisher>(provider.GetRequiredService<IEventPublisher>());
-	}
-
-	[Fact]
-	public async Task Composite_KeepsACustomPublisher()
-	{
-		var custom = new RecordingPublisher();
-		var services = new ServiceCollection();
-		services.AddSingleton<IEventPublisher>(custom);
-		services.AddXCompositeEventPublisher();
-		await using ServiceProvider provider = services.BuildServiceProvider(Strict);
-
-		await provider.GetRequiredService<IEventPublisher>().PublishAsync(new Counted { StreamId = Guid.CreateVersion7() });
-
-		Assert.Single(custom.Published);
-	}
-
-	[Fact]
 	public void ExplicitPublisher_WinsOverTheDefault()
 	{
 		var services = new ServiceCollection();
@@ -89,21 +64,28 @@ public sealed class EventRegistrationTests
 	}
 
 	[Fact]
-	public void InboxConsumer_AFactory_ReplacesTheConsumer_TheBehaviorStaysSingle()
+	public void IntegrationConsumer_AFactory_ReplacesTheConsumer_TheBehaviorStaysSingle()
 	{
 		var services = new ServiceCollection();
-		services.AddXInboxEventConsumer<Shipped, ShippedConsumer>();
-		services.AddXInboxEventConsumer<Shipped, ShippedConsumer>(_ => new ShippedConsumer("factory"));
+		services.AddXIntegrationEventConsumer<Shipped, ShippedConsumer>();
+		services.AddXIntegrationEventConsumer<Shipped, ShippedConsumer>(_ => new ShippedConsumer("factory"));
 		using ServiceProvider provider = services.BuildServiceProvider(Strict);
 
 		Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IEventConsumer<Shipped>));
 		Assert.Equal("factory", provider.GetRequiredService<ShippedConsumer>().Source);
 	}
 
-	[Fact]
-	public void InboxConsumer_AFactoryThroughTheDirectRegistration_Throws() =>
-		Assert.Throws<InvalidOperationException>(() =>
-			new ServiceCollection().AddXEventConsumer<Shipped, ShippedConsumer>(_ => new ShippedConsumer("factory")));
+	[Fact] // AddXEventConsumer of an integration event registers through the inbox; its factory builds the wrapped consumer
+	public void IntegrationConsumer_AFactoryThroughAddXEventConsumer_GoesThroughTheInbox()
+	{
+		var services = new ServiceCollection();
+		services.AddXEventConsumer<Shipped, ShippedConsumer>(_ => new ShippedConsumer("factory"));
+		using ServiceProvider provider = services.BuildServiceProvider(Strict);
+
+		ServiceDescriptor consumer = Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IEventConsumer<Shipped>));
+		Assert.Equal(typeof(InboxEventConsumerBehavior<Shipped, ShippedConsumer>), consumer.ImplementationType);
+		Assert.Equal("factory", provider.GetRequiredService<ShippedConsumer>().Source);
+	}
 
 	[Fact]
 	public void ConsumerFactory_ForABaseConsumer_KeepsADerivedOne()
@@ -183,7 +165,7 @@ public sealed class EventRegistrationTests
 
 	private sealed class StubBus : IEventBus
 	{
-		public Task PublishAsync(IIntegrationEvent @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+		public Task PublishAsync(IntegrationEventEnvelope envelope, CancellationToken cancellationToken = default) => Task.CompletedTask;
 	}
 
 	private sealed class RecordingPublisher : IEventPublisher

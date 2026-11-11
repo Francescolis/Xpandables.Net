@@ -101,7 +101,7 @@ public sealed partial class Scheduler
     [LoggerMessage(
         EventId = 1020,
         Level = LogLevel.Warning,
-        Message = "Event {EventId} cancelled, marked as error before propagating cancellation")]
+        Message = "Event {EventId} cancelled in flight; it is released without counting an attempt")]
     private static partial void LogEventCancelled(ILogger logger, Guid eventId);
 
     [LoggerMessage(
@@ -119,7 +119,7 @@ public sealed partial class Scheduler
     [LoggerMessage(
         EventId = 1024,
         Level = LogLevel.Error,
-        Message = "Failed to release {Count} unattempted events at shutdown; they are reclaimed when their lease expires")]
+        Message = "Failed to release {Count} unattempted events; they are reclaimed when their lease expires")]
     private static partial void LogReleaseFailed(ILogger logger, Exception exception, int count);
 
     [LoggerMessage(
@@ -139,4 +139,22 @@ public sealed partial class Scheduler
         Level = LogLevel.Warning,
         Message = "Failed to read the next due time of the scheduled events; they are claimed at the next tick")]
     private static partial void LogNextDueOnNotRead(ILogger logger, Exception exception);
+
+    [LoggerMessage(
+        EventId = 1028,
+        Level = LogLevel.Error,
+        Message = "Failed to record {Count} deferred events in the outbox; they are reclaimed when their lease expires")]
+    private static partial void LogDeferralsNotRecorded(ILogger logger, Exception exception, int count);
+
+    [LoggerMessage(
+        EventId = 1029,
+        Level = LogLevel.Debug,
+        Message = "Integration event {EventId} ({EventType}) deferred by a consumer ({Status}); it is delivered again later")]
+    private static partial void LogEventDeferred(ILogger logger, Guid eventId, string eventType, EventStatus status);
+
+    [LoggerMessage(
+        EventId = 1030,
+        Level = LogLevel.Information,
+        Message = "{Count} events of a partition key were not started: they could outlast the claim's lease (ClaimLease below twice EventProcessingTimeout limits a key to one event per run); they wait for the next run")]
+    private static partial void LogKeyTailReleasedAtLeaseMargin(ILogger logger, int count);
 }

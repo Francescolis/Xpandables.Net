@@ -23,87 +23,8 @@ namespace System.Events.Tests;
 /// <summary>
 /// Covers the dependency-injection wiring of the event publishers.
 /// </summary>
-/// <remarks>
-/// A composite whose implementation factory enumerated <c>IEnumerable&lt;IEventPublisher&gt;</c> while registered as
-/// <c>IEventPublisher</c> would overflow the stack on resolve (MS.DI does not detect cycles through an implementation
-/// factory): such a failure crashes the test host rather than failing an assertion.
-/// </remarks>
 public sealed class EventPublisherRegistrationTests
 {
-    private sealed class StubEventBus : IEventBus
-    {
-        public List<IIntegrationEvent> Published { get; } = [];
-
-        public Task PublishAsync(IIntegrationEvent @event, CancellationToken cancellationToken = default)
-        {
-            Published.Add(@event);
-            return Task.CompletedTask;
-        }
-    }
-
-    [Fact]
-    public void AddXCompositeEventPublisher_ResolvesWithoutRecursion()
-    {
-        var services = new ServiceCollection();
-        services.AddXEventPublisher();
-        services.AddXCompositeEventPublisher();
-
-        using ServiceProvider provider = services.BuildServiceProvider();
-
-        IEventPublisher publisher = provider.GetRequiredService<IEventPublisher>();
-
-        Assert.IsType<CompositeEventPublisher>(publisher);
-    }
-
-    [Fact]
-    public void AddXCompositeEventPublisher_WithoutEventBus_OmitsBusPublisher()
-    {
-        var services = new ServiceCollection();
-        services.AddXEventPublisher();
-        services.AddXCompositeEventPublisher();
-
-        using ServiceProvider provider = services.BuildServiceProvider();
-
-        // EventBusPublisher cannot be constructed without an IEventBus. Including it unconditionally
-        // would make the whole IEventPublisher resolution throw.
-        IEventPublisher publisher = provider.GetRequiredService<IEventPublisher>();
-
-        Assert.IsType<CompositeEventPublisher>(publisher);
-    }
-
-    [Fact]
-    public async Task AddXCompositeEventPublisher_WithEventBus_FansOutToTheBus()
-    {
-        var bus = new StubEventBus();
-
-        var services = new ServiceCollection();
-        services.AddXEventPublisher();
-        services.AddSingleton<IEventBus>(bus);
-        services.AddXCompositeEventPublisher();
-
-        using ServiceProvider provider = services.BuildServiceProvider();
-
-        IEventPublisher publisher = provider.GetRequiredService<IEventPublisher>();
-        await publisher.PublishAsync(new TestIntegrationEvent());
-
-        Assert.Single(bus.Published);
-    }
-
-    [Fact]
-    public void AddXEventPublisher_ResolvesSubscriberEvenWhenACompositeIsRegistered()
-    {
-        var services = new ServiceCollection();
-        services.AddXEventPublisher();
-        services.AddXCompositeEventPublisher();
-
-        using ServiceProvider provider = services.BuildServiceProvider();
-
-        // Casting IEventPublisher to EventPublisherSubscriber would throw InvalidCastException once the composite wins.
-        IEventSubscriber subscriber = provider.GetRequiredService<IEventSubscriber>();
-
-        Assert.IsType<EventPublisherSubscriber>(subscriber);
-    }
-
     [Fact]
     public void AddXEventPublisher_PublisherAndSubscriberAreTheSameInstance()
     {
@@ -169,7 +90,7 @@ public sealed class EventPublisherRegistrationTests
     {
         public int ConsecutiveFailures => 0;
 
-        public Task<bool> ScheduleAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> ScheduleAsync(CancellationToken cancellationToken = default, CancellationToken stoppingToken = default) => Task.FromResult(false);
 
         public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -179,6 +100,4 @@ public sealed class EventPublisherRegistrationTests
         {
         }
     }
-
-    private sealed record TestIntegrationEvent : IntegrationEvent;
 }

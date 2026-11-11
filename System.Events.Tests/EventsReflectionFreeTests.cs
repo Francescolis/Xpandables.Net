@@ -27,13 +27,13 @@ public sealed class EventsReflectionFreeTests
 	}
 
 	[Fact]
-	public void AddXInboxEventConsumer_ResolvesTheInboxBehaviorOverTheConsumer()
+	public void AddXIntegrationEventConsumer_ResolvesTheInboxBehaviorOverTheConsumer()
 	{
 		var services = new ServiceCollection();
 		services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
 		services.AddSingleton(typeof(ILogger<>), typeof(Logger<>));
 		services.AddSingleton<IInboxStore>(new NoInboxStore());
-		services.AddXInboxEventConsumer<InboxProbeEvent, InboxProbeConsumer>();
+		services.AddXIntegrationEventConsumer<InboxProbeEvent, InboxProbeConsumer>();
 		using ServiceProvider provider = services.BuildServiceProvider();
 
 		IEventConsumer<InboxProbeEvent> consumer = provider.GetRequiredService<IEventConsumer<InboxProbeEvent>>();
@@ -76,6 +76,8 @@ public sealed class EventsReflectionFreeTests
 		public Task CompleteAsync(CancellationToken cancellationToken, params CompletedInboxEvent[] events) => throw new NotSupportedException();
 
 		public Task FailAsync(CancellationToken cancellationToken, params FailedInboxEvent[] failures) => throw new NotSupportedException();
+
+		public Task ReleaseAsync(CancellationToken cancellationToken, params ReleasedInboxEvent[] events) => throw new NotSupportedException();
 	}
 }
 

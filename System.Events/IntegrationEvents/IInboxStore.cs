@@ -47,6 +47,15 @@ public readonly record struct CompletedInboxEvent(Guid EventId, string Consumer)
 }
 
 /// <summary>
+/// Represents an inbox event whose receipt is given back without processing it, because its consumer was cancelled.
+/// </summary>
+/// <param name="EventId">The unique identifier of the released event.</param>
+/// <param name="Consumer">The name of the consumer that received it.</param>
+/// <param name="ClaimId">The claim it was received under (<see cref="InboxReceiveResult.ClaimId"/>): only a row still
+/// holding that claim is released; <see cref="Guid.Empty"/> releases nothing.</param>
+public readonly record struct ReleasedInboxEvent(Guid EventId, string Consumer, Guid ClaimId);
+
+/// <summary>
 /// Represents the result of an inbox event, including its unique identifier and current processing state.
 /// </summary>
 /// <param name="EventId">The unique identifier of the event associated with this status.</param>
@@ -54,7 +63,7 @@ public readonly record struct CompletedInboxEvent(Guid EventId, string Consumer)
 public readonly record struct InboxReceiveResult(Guid EventId, EventStatus Status)
 {
 	/// <summary>
-	/// Gets when the event can be received again: the lease expiry for <see cref="EventStatus.PROCESSING"/>, the retry
+	/// Gets when the event can be received again (UTC, on the database's clock): the lease expiry for <see cref="EventStatus.PROCESSING"/>, the retry
 	/// time for <see cref="EventStatus.ONERROR"/>; <see langword="null"/> otherwise or when unknown.
 	/// </summary>
 	public DateTime? RetryAfter { get; init; }
@@ -65,6 +74,26 @@ public readonly record struct InboxReceiveResult(Guid EventId, EventStatus Statu
 	/// </summary>
 	public Guid? ClaimId { get; init; }
 }
+
+/// <summary>
+/// An inbox receipt suspended after <see cref="InboxOptions.MaxAttempts"/> failed attempts of its consumer.
+/// </summary>
+/// <param name="EventId">The event's id.</param>
+/// <param name="Consumer">The consumer the event is suspended for.</param>
+/// <param name="EventName">The event's stored name.</param>
+/// <param name="AttemptCount">The attempts made.</param>
+/// <param name="ErrorMessage">The last failure: the exception's type and message, then the first 4 000 characters of its
+/// details.</param>
+/// <param name="CreatedOn">When the event was first received (UTC).</param>
+/// <param name="UpdatedOn">When it last failed (UTC).</param>
+public sealed record SuspendedInboxEvent(
+	Guid EventId,
+	string Consumer,
+	string EventName,
+	int AttemptCount,
+	string? ErrorMessage,
+	DateTime CreatedOn,
+	DateTime? UpdatedOn);
 
 /// <summary>
 /// Represents a contract for storing and retrieving inbox messages.
@@ -106,4 +135,59 @@ public interface IInboxStore
 	/// <param name="failures">An array of failed inbox events to be marked as failed. Cannot be null or empty.</param>
 	/// <returns>A task that represents the asynchronous operation.</returns>
 	Task FailAsync(CancellationToken cancellationToken, params FailedInboxEvent[] failures);
+
+	/// <summary>
+	/// Gives back the receipts of events whose consumers were cancelled before they ended, without counting the attempt:
+	/// each event can be received again at once.
+	/// </summary>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <param name="events">The released events. Cannot be null or empty.</param>
+	/// <returns>A task that represents the asynchronous operation.</returns>
+	Task ReleaseAsync(CancellationToken cancellationToken, params ReleasedInboxEvent[] events);
+
+	/// <summary>
+	/// Lists the suspended receipts, of one consumer or of all, in receipt order.
+	/// </summary>
+	/// <param name="consumer">The consumer; <see langword="null"/> for every consumer.</param>
+	/// <param name="skip">The receipts to skip.</param>
+	/// <param name="take">The most receipts to return. Must be greater than zero.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns>The suspended receipts.</returns>
+	/// <exception cref="NotSupportedException">The store does not support it (the default of a store of your own).</exception>
+	Task<IReadOnlyList<SuspendedInboxEvent>> ListSuspendedAsync(string? consumer, int skip, int take, CancellationToken cancellationToken = default) =>
+		Task.FromException<IReadOnlyList<SuspendedInboxEvent>>(new NotSupportedException($"{GetType().Name} does not list suspended events."));
+
+	/// <summary>
+	/// Requeues a suspended receipt: its attempts, error and due time reset, so that the event's next delivery runs the
+	/// consumer again.
+	/// </summary>
+	/// <param name="eventId">The event.</param>
+	/// <param name="consumer">The consumer it is suspended for.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns><see langword="true"/> when the receipt was suspended and is requeued.</returns>
+	/// <exception cref="NotSupportedException">The store does not support it (the default of a store of your own).</exception>
+	Task<bool> RequeueAsync(Guid eventId, string consumer, CancellationToken cancellationToken = default) =>
+		Task.FromException<bool>(new NotSupportedException($"{GetType().Name} does not requeue suspended events."));
+
+	/// <summary>
+	/// Requeues every suspended receipt, of one consumer or of all (see <see cref="RequeueAsync"/>).
+	/// </summary>
+	/// <param name="consumer">The consumer; <see langword="null"/> for every consumer.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns>The number of receipts requeued.</returns>
+	/// <exception cref="NotSupportedException">The store does not support it (the default of a store of your own).</exception>
+	Task<int> RequeueAllSuspendedAsync(string? consumer, CancellationToken cancellationToken = default) =>
+		Task.FromException<int>(new NotSupportedException($"{GetType().Name} does not requeue suspended events."));
+
+	/// <summary>
+	/// Deletes the suspended receipts, of one consumer or of all, that last failed before <paramref name="olderThan"/>: a
+	/// later delivery of the event runs the consumer as a first receipt.
+	/// </summary>
+	/// <param name="olderThan">The cutoff.</param>
+	/// <param name="consumer">The consumer; <see langword="null"/> for every consumer.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns>The number of receipts deleted.</returns>
+	/// <exception cref="NotSupportedException">The store does not support it (the default of a store of your own).</exception>
+	Task<int> PurgeSuspendedAsync(DateTimeOffset olderThan, string? consumer, CancellationToken cancellationToken = default) =>
+		Task.FromException<int>(new NotSupportedException($"{GetType().Name} does not purge suspended events."));
 }

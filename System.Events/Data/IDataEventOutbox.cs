@@ -34,6 +34,13 @@ public interface IDataEventOutbox : IDataEvent
     int AttemptCount { get; set; }
 
     /// <summary>
+    /// Gets the number of times a consumer deferred the event (another receiver held it, it waited for its retry, or it is
+    /// suspended for that consumer): a
+    /// deferral does not count as an attempt until <c>SchedulerOptions.MaxDeferrals</c>.
+    /// </summary>
+    int DeferralCount { get; set; }
+
+    /// <summary>
     /// When the next attempt should be made to process the event.
     /// </summary>
     DateTime? NextAttemptOn { get; set; }
@@ -43,6 +50,12 @@ public interface IDataEventOutbox : IDataEvent
     /// when no claim holds it.
     /// </summary>
     Guid? ClaimId { get; set; }
+
+    /// <summary>
+    /// Gets the key that orders the delivery of the event (<c>IIntegrationEvent.PartitionKey</c>); <see langword="null"/>
+    /// for an event delivered without order.
+    /// </summary>
+    string? PartitionKey { get; }
 
     /// <summary>
     /// Gets the JSON data associated with this instance.

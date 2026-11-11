@@ -75,6 +75,7 @@ internal static class Program
 			await StageAsync("idempotency-sqlite", ExerciseIdempotencySqliteAsync).ConfigureAwait(false);
 			await StageAsync("data-sqlite", ExerciseDataSqliteAsync).ConfigureAwait(false);
 			await StageAsync("events-sqlite", ExerciseEventStoreSqliteAsync).ConfigureAwait(false);
+			await StageAsync("events-relay-sqlite", ExerciseRelaySqliteAsync).ConfigureAwait(false);
 
 			Console.WriteLine("AOT probe: all exercises completed.");
 			return 0;
@@ -910,6 +911,10 @@ internal static class Program
 		services.AddXEventConverterProvider();
 		services.AddXEventConverters();
 		services.AddXEventStore();
+		services.AddXInboxStore();   // the consumer of an integration event runs through the inbox
+		services.AddSingleton<ProbeShippedLog>();
+		services.AddXEventConsumer<ProbeShipped, ProbeShippedConsumer>(factory: null);
+		services.AddXIntegrationEventReceiver();
 
 		await using ServiceProvider provider = services.BuildServiceProvider();
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
@@ -937,6 +942,19 @@ internal static class Program
 		var upcast = (ProbeRenamed)provider.GetRequiredService<System.Events.EventSerializer>()
 			.Deserialize("Probe.Renamed.Old", 1, """{"StreamId":"0199b0a4-7c3e-7d2a-9f10-1a2b3c4d5e6f","Value":5}"""u8);
 		Require(upcast.Amount == 5m, "event upcast through an alias");
+
+		// An integration event handed over as a broker adapter does: read by its name, consumed in a scope of its own.
+		var shipped = new ProbeShipped { Reference = "probe" };
+		await provider.GetRequiredService<System.Events.IntegrationEvents.IIntegrationEventReceiver>()
+			.ReceiveAsync(new System.Events.IntegrationEvents.IntegrationEventEnvelope
+			{
+				EventId = shipped.EventId,
+				EventName = nameof(ProbeShipped),
+				Payload = JsonSerializer.SerializeToUtf8Bytes(shipped, ProbeEventsJsonContext.Default.ProbeShipped),
+				OccurredOn = shipped.OccurredOn,
+			})
+			.ConfigureAwait(false);
+		Require(provider.GetRequiredService<ProbeShippedLog>().Received == "probe", "integration event received");
 
 		// The global read: every committed event after a position, in commit order.
 		List<System.Events.DomainEvents.EnvelopeResult> global = [];
@@ -1013,6 +1031,90 @@ internal static class Program
 
 		Require(refused, "a soft-deleted stream refuses appends");
 	}
+
+	/// <summary>
+	/// The outbox relay on SQLite: an integration event enqueued with a partition key, claimed by the one-statement claim,
+	/// delivered to the in-process receiver through the inbox (a second delivery is a duplicate, under the default inbox
+	/// name), then the parked listing and one retention purge (the idempotency entries' purge of AspNetCore.Net included).
+	/// </summary>
+	private static async Task ExerciseRelaySqliteAsync()
+	{
+		const string ConnectionString = "Data Source=aotprobe-relay;Mode=Memory;Cache=Shared";
+
+		await using SqliteConnection keepAlive = new(ConnectionString);
+		await keepAlive.OpenAsync().ConfigureAwait(false);
+		await using (SqliteCommand create = keepAlive.CreateCommand())
+		{
+			create.CommandText = new System.Events.Data.Scripts.SqliteEventTableScripts().GetCreateAllTablesScript()
+				+ Environment.NewLine + IdempotencyTableScripts.GetCreateTableScript(SqlDialect.SQLite);
+			await create.ExecuteNonQueryAsync().ConfigureAwait(false);
+		}
+
+		ServiceCollection services = new();
+		services.AddOptions();
+		services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
+		services.AddSingleton<ProbeShippedLog>();
+		services.AddXData(data => data.UseDataSource(SqliteFactory.Instance.CreateDataSource(ConnectionString), SqlDialect.SQLite));
+		services.AddXCacheTypesGenerated();
+		services.AddXDataIdempotencyStore();   // registers the idempotency entries' retention purge
+		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
+			new JsonSerializerOptions { TypeInfoResolver = ProbeEventsJsonContext.Default }));
+		services.AddXEventContextAccessor();
+		services.AddXIntegrationEventEnricher();
+		services.AddXEventConverterProvider();
+		services.AddXEventConverters();
+		services.AddXOutboxStore();
+		services.AddXInboxStore();
+		services.AddXEventPublisher();
+		services.AddXIntegrationEventConsumer<ProbeShipped, ProbeShippedConsumer>();
+		services.AddXScheduler();
+		services.AddXEventRetention();
+
+		await using ServiceProvider provider = services.BuildServiceProvider();
+		var shipped = new ProbeShipped { Reference = "relayed", PartitionKey = "probe" };
+		await using (AsyncServiceScope scope = provider.CreateAsyncScope())
+		{
+			await scope.ServiceProvider.GetRequiredService<System.Events.IntegrationEvents.IOutboxStore>()
+				.EnqueueAsync([shipped])
+				.ConfigureAwait(false);
+		}
+
+		await provider.GetRequiredService<System.Events.IntegrationEvents.IScheduler>().ScheduleAsync().ConfigureAwait(false);
+		ProbeShippedLog log = provider.GetRequiredService<ProbeShippedLog>();
+		Require(log.Received == "relayed" && log.Count == 1, "relay delivery through the inbox");
+
+		// The same event delivered again (a broker redelivery): the inbox answers DUPLICATE, the consumer does not run.
+		await provider.GetRequiredService<System.Events.IntegrationEvents.IIntegrationEventReceiver>()
+			.ReceiveAsync(new System.Events.IntegrationEvents.IntegrationEventEnvelope
+			{
+				EventId = shipped.EventId,
+				EventName = nameof(ProbeShipped),
+				Payload = JsonSerializer.SerializeToUtf8Bytes(shipped, ProbeEventsJsonContext.Default.ProbeShipped),
+				OccurredOn = shipped.OccurredOn,
+			})
+			.ConfigureAwait(false);
+		Require(log.Count == 1, "redelivery is a duplicate");
+
+		await using (SqliteCommand consumer = keepAlive.CreateCommand())
+		{
+			consumer.CommandText = """SELECT "Consumer" FROM "EventInbox" """;
+			Require((string?)await consumer.ExecuteScalarAsync().ConfigureAwait(false) == $"{typeof(ProbeShippedConsumer)} -> {typeof(ProbeShipped)}",
+				"default inbox name");
+		}
+
+		await using (AsyncServiceScope scope = provider.CreateAsyncScope())
+		{
+			IReadOnlyList<System.Events.IntegrationEvents.ParkedOutboxEvent> parked = await scope.ServiceProvider
+				.GetRequiredService<System.Events.IntegrationEvents.IOutboxStore>()
+				.ListParkedAsync(0, 10)
+				.ConfigureAwait(false);
+			Require(parked.Count == 0, "parked listing");
+		}
+
+		Require(await provider.GetRequiredService<System.Events.IntegrationEvents.EventRetentionService>().PurgeOnceAsync().ConfigureAwait(false),
+			"retention purge");
+	}
+
 
 	private static async Task ExerciseDataSqliteAsync()
 	{
@@ -1393,6 +1495,28 @@ internal sealed record ProbeDeposited : System.Events.DomainEvents.DomainEvent
 	public decimal Amount { get; init; }
 }
 
+internal sealed record ProbeShipped : System.Events.IntegrationEvents.IntegrationEvent
+{
+	public required string Reference { get; init; }
+}
+
+internal sealed class ProbeShippedLog
+{
+	public string? Received { get; set; }
+
+	public int Count { get; set; }
+}
+
+internal sealed class ProbeShippedConsumer(ProbeShippedLog log) : System.Events.IEventConsumer<ProbeShipped>
+{
+	public Task ConsumeAsync(ProbeShipped @event, CancellationToken cancellationToken = default)
+	{
+		log.Received = @event.Reference;
+		log.Count++;
+		return Task.CompletedTask;
+	}
+}
+
 [System.Events.EventName("Probe.Renamed", Version = 2)]
 [System.Events.EventNameAlias("Probe.Renamed.Old")]
 internal sealed record ProbeRenamed : System.Events.DomainEvents.DomainEvent
@@ -1423,6 +1547,7 @@ internal sealed class ProbeRenamedFromVersionOne : System.Events.IEventUpcaster
 internal sealed record ProbeMemento(int Count) : System.States.IMemento;
 
 [JsonSerializable(typeof(ProbeDeposited))]
+[JsonSerializable(typeof(ProbeShipped))]
 [JsonSerializable(typeof(ProbeRenamed))]
 [JsonSerializable(typeof(ProbeMemento))]
 [JsonSerializable(typeof(System.Events.DomainEvents.EventPosition))]

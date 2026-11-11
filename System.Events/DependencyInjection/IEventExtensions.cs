@@ -25,7 +25,9 @@ using System.Events.IntegrationEvents;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 namespace Microsoft.Extensions.DependencyInjection;
@@ -204,8 +206,7 @@ public static class IEventExtensions
 
 	/// <summary>
 	/// Registers <see cref="IEventSubscriber"/> as the <see cref="EventPublisherSubscriber"/> singleton that
-	/// <see cref="AddXEventPublisher(IServiceCollection, EventRegistryMode)"/> and
-	/// <see cref="AddXCompositeEventPublisher(IServiceCollection)"/> publish through, so that subscriptions are seen by
+	/// <see cref="AddXEventPublisher(IServiceCollection, EventRegistryMode)"/> publishes through, so that subscriptions are seen by
 	/// every publish, with the consumer registry it needs (static unless <c>AddXEventPublisher</c> chooses another).
 	/// </summary>
 	/// <param name="services">The service collection.</param>
@@ -240,12 +241,15 @@ public static class IEventExtensions
 	}
 
 	/// <summary>
-	/// Adds the default Scheduler implementation to the service collection for dependency injection.
+	/// Adds the default Scheduler implementation, and the <see cref="IIntegrationEventReceiver"/> it delivers to when no
+	/// <see cref="IEventBus"/> is registered (the receiver needs the <see cref="EventSerializer"/> of
+	/// <c>AddXEventConverters()</c>).
 	/// </summary>
 	/// <returns>The updated <see cref="IServiceCollection"/> instance with Scheduler services registered.</returns>
 	public static IServiceCollection AddXScheduler(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		services.AddXIntegrationEventReceiver();
 		return services.AddXScheduler<Scheduler>();
 	}
 
@@ -325,85 +329,72 @@ public static class IEventExtensions
 	}
 
 	/// <summary>
-	/// Registers the specified event bus implementation and related services with the dependency injection
-	/// container.
+	/// Registers the retention purge: the hosted <see cref="EventRetentionService"/> and the built-in purges of delivered
+	/// outbox events, processed inbox receipts and subscription dead letters (<see cref="IRetentionPurge"/>), over the events
+	/// unit of work. The subscriptions table holds its lease.
 	/// </summary>
-	/// <remarks>This method adds the specified event bus as a singleton service for IEventBus and registers
-	/// EventBusPublisher as the singleton IEventPublisher when no IEventPublisher is registered yet. Call this method
-	/// during application startup to enable event bus functionality.</remarks>
-	/// <typeparam name="TEventBus">The type of the event bus to register. Must implement the IEventBus interface and have a public constructor.</typeparam>
-	/// <returns>The IServiceCollection instance for chaining additional service registrations.</returns>
-	public static IServiceCollection AddXEventBus<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventBus>(this IServiceCollection services)
-		 where TEventBus : class, IEventBus
+	/// <param name="services">The service collection.</param>
+	/// <param name="configure">Configures the <see cref="EventRetentionOptions"/>.</param>
+	/// <returns>The service collection for chaining.</returns>
+	/// <remarks>The options are validated when the host starts: a positive <see cref="EventRetentionOptions.Interval"/>, a
+	/// <see cref="EventRetentionOptions.Pause"/> not negative and a <see cref="EventRetentionOptions.BatchSize"/> from 1 to
+	/// 10 000.</remarks>
+	public static IServiceCollection AddXEventRetention(this IServiceCollection services, Action<EventRetentionOptions>? configure = null)
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		// The bus publisher only publishes integration events: it is not the IEventPublisher, which the aggregate store
-		// publishes domain events to. AddXCompositeEventPublisher (or AddXEventPublisher<EventBusPublisher>) uses it.
-		services.RemoveAll<IEventBus>();
-		services.AddSingleton<IEventBus, TEventBus>();
-		services.TryAddSingleton<EventBusPublisher>();
+		services.AddXEventUnitOfWork();
+		OptionsBuilder<EventRetentionOptions> options = services.AddOptions<EventRetentionOptions>();
+		if (configure is not null)
+		{
+			_ = options.Configure(configure);
+		}
 
+		_ = options
+			.Validate(
+				static value => value.Interval > TimeSpan.Zero && value.Pause >= TimeSpan.Zero && value.BatchSize is >= 1 and <= 10_000,
+				"EventRetentionOptions: Interval must be positive, Pause not negative and BatchSize from 1 to 10 000.")
+			.ValidateOnStart();
+
+		services.XTryAddEnumerable(ServiceDescriptor.Scoped<IRetentionPurge, ProcessedOutboxPurge>());
+		services.XTryAddEnumerable(ServiceDescriptor.Scoped<IRetentionPurge, ProcessedInboxPurge>());
+		services.XTryAddEnumerable(ServiceDescriptor.Scoped<IRetentionPurge, SubscriptionDeadLetterPurge>());
+		services.TryAddSingleton<EventRetentionService>();
+		services.XTryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, EventRetentionService>(
+			static provider => provider.GetRequiredService<EventRetentionService>()));
 		return services;
 	}
 
 	/// <summary>
-	/// Replaces <see cref="IEventPublisher"/> with a singleton <see cref="CompositeEventPublisher"/> over the
-	/// <see cref="EventPublisherSubscriber"/> and, when an <see cref="IEventBus"/> is registered, the
-	/// <see cref="EventBusPublisher"/>.
-	/// <code>
-	/// In-process subscribers + external bus
-	///     services.AddXEventPublisher();     // in-process handler dispatch (EventPublisherSubscriber)
-	///     services.AddXEventBus&lt;MyBus&gt;();    // external bus publisher (EventBusPublisher)
-	///     services.AddXCompositeEventPublisher();
-	/// </code>
+	/// Registers <typeparamref name="TEventBus"/> as the singleton <see cref="IEventBus"/>, replacing an earlier one: the
+	/// outbox relay then publishes every integration event to the bus, and to nothing else (the in-process consumers of the
+	/// publishing process do not run). The bus is not an <see cref="IEventPublisher"/>: domain events stay in process.
 	/// </summary>
-	/// <remarks>
-	/// This is intended for scenarios where the same event must be published to multiple targets
-	/// (e.g. in-process subscribers + external bus).
-	/// </remarks>
-	public static IServiceCollection AddXCompositeEventPublisher(this IServiceCollection services)
+	/// <typeparam name="TEventBus">The type of the event bus to register.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXEventBus<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventBus>(this IServiceCollection services)
+		where TEventBus : class, IEventBus
 	{
 		ArgumentNullException.ThrowIfNull(services);
-
-		// The members are registered under their concrete types, and the composite resolves those
-		// types explicitly. It must never enumerate IEnumerable<IEventPublisher>: the composite is
-		// itself registered as IEventPublisher, so the enumeration would re-enter this very factory.
-		// MS.DI does not detect cycles through an implementation factory, which makes that a
-		// StackOverflowException on first resolve rather than a diagnosable error.
-		services.TryAddSingleton<EventPublisherSubscriber>();
-		services.TryAddSingleton<EventBusPublisher>();
-		services.AddConsumerRegistry();
-
-		// A publisher of your own registered before is kept, under a key, and published to with the others.
-		ServiceDescriptor? custom = services.LastOrDefault(static descriptor =>
-			descriptor.ServiceType == typeof(IEventPublisher) && !descriptor.IsKeyedService && IsCustomPublisher(descriptor));
-		if (custom is not null)
-		{
-			services.Remove(custom);
-			services.Add(WithKey(custom, CustomPublisherKey));
-		}
-
-		services.RemoveAll<IEventPublisher>();
-		services.Add(ServiceDescriptor.Singleton<IEventPublisher>(static sp =>
-		{
-			List<IEventPublisher> publishers = [sp.GetRequiredService<EventPublisherSubscriber>()];
-			if (sp.GetKeyedService<IEventPublisher>(CustomPublisherKey) is { } customPublisher)
-			{
-				publishers.Add(customPublisher);
-			}
-
-			// EventBusPublisher is only constructible once an IEventBus has been registered
-			// via AddXEventBus; including it unconditionally would fail the whole resolution.
-			if (sp.GetService<IEventBus>() is not null)
-			{
-				publishers.Add(sp.GetRequiredService<EventBusPublisher>());
-			}
-
-			return new CompositeEventPublisher(publishers);
-		}));
-
+		services.RemoveAll<IEventBus>();
+		services.AddSingleton<IEventBus, TEventBus>();
 		return services;
+	}
+
+	/// <summary>
+	/// Registers the singleton <see cref="IIntegrationEventReceiver"/> (<see cref="IntegrationEventReceiver"/>) and the consumer
+	/// registry it reads; an earlier receiver is kept. A broker adapter resolves it to deliver the messages it receives. It
+	/// reads the payloads with the <see cref="EventSerializer"/> of <see cref="AddXEventConverters"/> (and the generated
+	/// <c>AddXCacheTypesGenerated()</c> registry).
+	/// </summary>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXIntegrationEventReceiver(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.TryAddSingleton<IIntegrationEventReceiver, IntegrationEventReceiver>();
+		return services.AddConsumerRegistry();
 	}
 
 	/// <summary>
@@ -484,7 +475,7 @@ public static class IEventExtensions
 	}
 
 	// The consumer registry, chosen when it is resolved by the mode an AddXEventPublisher call recorded (static without
-	// one), so that the order of AddXEventSubscriber, AddXCompositeEventPublisher and AddXEventPublisher does not matter.
+	// one), so that the order of AddXEventSubscriber, AddXIntegrationEventReceiver and AddXEventPublisher does not matter.
 	// A registry of your own registered before is kept.
 	private static IServiceCollection AddConsumerRegistry(this IServiceCollection services)
 	{
@@ -500,34 +491,9 @@ public static class IEventExtensions
 		return services;
 	}
 
-	// Typed by what it returns, so that a registration can tell this forwarding from a publisher of your own.
+	// Forwards IEventPublisher and IEventSubscriber to the one EventPublisherSubscriber singleton.
 	private static EventPublisherSubscriber ForwardToPublisherSubscriber(IServiceProvider provider) =>
 		provider.GetRequiredService<EventPublisherSubscriber>();
-
-	private static readonly object CustomPublisherKey = new();
-
-	// A publisher registration that is not one of the library's: the in-process publisher, the bus publisher, a composite.
-	private static bool IsCustomPublisher(ServiceDescriptor descriptor)
-	{
-		Type? implementation = descriptor.ImplementationType
-			?? descriptor.ImplementationInstance?.GetType()
-			?? (descriptor.ImplementationFactory?.GetType().GenericTypeArguments is { Length: 2 } arguments ? arguments[1] : null);
-		return implementation is not null
-			&& implementation != typeof(IEventPublisher)
-			&& implementation != typeof(object)
-			&& implementation != typeof(EventPublisherSubscriber)
-			&& implementation != typeof(EventBusPublisher)
-			&& implementation != typeof(CompositeEventPublisher);
-	}
-
-	private static ServiceDescriptor WithKey(ServiceDescriptor descriptor, object key) =>
-		descriptor switch
-		{
-			{ ImplementationInstance: { } instance } => new ServiceDescriptor(descriptor.ServiceType, key, instance),
-			{ ImplementationType: { } type } => new ServiceDescriptor(descriptor.ServiceType, key, type, descriptor.Lifetime),
-			{ ImplementationFactory: { } factory } => new ServiceDescriptor(descriptor.ServiceType, key, (provider, _) => factory(provider), descriptor.Lifetime),
-			_ => descriptor,
-		};
 
 	/// <summary>
 	/// Registers a specific event consumer for the specified event type.
@@ -544,24 +510,30 @@ public static class IEventExtensions
 	/// registration without a factory adds nothing when the consumer is already registered, and one with a factory
 	/// replaces the consumer's earlier registration — generated or not, in whatever order — so the factory is used. A
 	/// factory typed as an abstract class or an interface cannot name its consumer: it is always added.
+	/// <para>When <typeparamref name="TEvent"/> is an integration event (an <see cref="IIntegrationEvent"/>), the consumer
+	/// is registered as <see cref="AddXIntegrationEventConsumer{TEvent, TEventConsumer}"/> registers it: wrapped in the
+	/// inbox, the factory building the wrapped consumer, so it runs once per event whichever of the two methods registers
+	/// it, in whatever order. Its type must then be concrete: the inbox names a consumer by its type.</para>
 	/// </remarks>
+	/// <exception cref="InvalidOperationException"><typeparamref name="TEvent"/> is an integration event and
+	/// <typeparamref name="TEventConsumer"/> is abstract or an interface.</exception>
 	public static IServiceCollection AddXEventConsumer<TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventConsumer>(this IServiceCollection services, Func<IServiceProvider, TEventConsumer>? factory)
 		where TEvent : class, IEvent
 		where TEventConsumer : class, IEventConsumer<TEvent>
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
+		// G6: every consumer of an integration event goes through the inbox (a plain type test, AOT safe).
+		if (typeof(IIntegrationEvent).IsAssignableFrom(typeof(TEvent)))
+		{
+			return AddInboxConsumer<TEvent, TEventConsumer>(services, factory);
+		}
+
 		// The same consumer registered twice would run twice. A factory's own type (Func<IServiceProvider, TEventConsumer>)
 		// names its consumer, which TryAddEnumerable compares like a type registration.
 		if (factory is null)
 		{
 			services.XTryAddEnumerable(ServiceDescriptor.Transient<IEventConsumer<TEvent>, TEventConsumer>());
-		}
-		else if (typeof(IInboxConsumer).IsAssignableFrom(typeof(TEventConsumer)))
-		{
-			// An inbox consumer is wrapped in the inbox behavior: registering it directly would run it outside the inbox.
-			throw new InvalidOperationException(
-				$"'{typeof(TEventConsumer).Name}' is an inbox consumer: register its factory with AddXInboxEventConsumer, which keeps it in the inbox.");
 		}
 		else if (typeof(TEventConsumer).IsAbstract || typeof(TEventConsumer).IsInterface)
 		{
@@ -589,9 +561,13 @@ public static class IEventExtensions
 	}
 
 	/// <summary>
-	/// Registers <typeparamref name="TEventConsumer"/> as the consumer of <typeparamref name="TEvent"/>, wrapped in
-	/// <see cref="InboxEventConsumerBehavior{TEvent, TEventConsumer}"/> so that each event is handled once per consumer
-	/// through the <see cref="IInboxStore"/> (Native AOT safe).
+	/// Registers <typeparamref name="TEventConsumer"/> as a consumer of the integration event <typeparamref name="TEvent"/>,
+	/// wrapped in <see cref="InboxEventConsumerBehavior{TEvent, TEventConsumer}"/>: each event is handled once per consumer
+	/// through the <see cref="IInboxStore"/>, so a redelivery runs only the consumers that have not completed it. The inbox
+	/// name is <see cref="IInboxConsumer.Consumer"/> when the consumer implements it, else
+	/// <c>"{TEventConsumer} -&gt; {TEvent}"</c> without assembly qualification (see
+	/// <see cref="InboxEventConsumerBehavior{TEvent, TEventConsumer}"/>). Also registers the
+	/// <see cref="IIntegrationEventReceiver"/> (Native AOT safe).
 	/// </summary>
 	/// <typeparam name="TEvent">The integration event type.</typeparam>
 	/// <typeparam name="TEventConsumer">The consumer type.</typeparam>
@@ -599,12 +575,32 @@ public static class IEventExtensions
 	/// <param name="factory">Builds the consumer the behavior wraps; it replaces an earlier registration of the consumer
 	/// (the generated one, say). Without it, the container builds the consumer unless it is registered already.</param>
 	/// <returns>The service collection for chaining.</returns>
-	public static IServiceCollection AddXInboxEventConsumer<TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventConsumer>(this IServiceCollection services,
+	/// <remarks><see cref="AddXEventConsumer{TEvent, TEventConsumer}"/> registers a consumer of an integration event the same
+	/// way: the consumer is registered once, whichever of the two methods registers it, in whatever order.</remarks>
+	/// <exception cref="InvalidOperationException"><typeparamref name="TEventConsumer"/> is abstract or an interface: the
+	/// inbox names a consumer by its type.</exception>
+	public static IServiceCollection AddXIntegrationEventConsumer<TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventConsumer>(this IServiceCollection services,
 		Func<IServiceProvider, TEventConsumer>? factory = null)
 		where TEvent : class, IIntegrationEvent
-		where TEventConsumer : class, IEventConsumer<TEvent>, IInboxConsumer
+		where TEventConsumer : class, IEventConsumer<TEvent>
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		return AddInboxConsumer<TEvent, TEventConsumer>(services, factory);
+	}
+
+	// The one inbox registration of AddXIntegrationEventConsumer and of AddXEventConsumer for an integration event. TEvent is
+	// only an IEvent here: the behavior checks each event it receives.
+	private static IServiceCollection AddInboxConsumer<TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventConsumer>(IServiceCollection services,
+		Func<IServiceProvider, TEventConsumer>? factory)
+		where TEvent : class, IEvent
+		where TEventConsumer : class, IEventConsumer<TEvent>
+	{
+		if (typeof(TEventConsumer).IsAbstract || typeof(TEventConsumer).IsInterface)
+		{
+			throw new InvalidOperationException(
+				$"'{typeof(TEventConsumer)}' is abstract or an interface: a consumer of the integration event '{typeof(TEvent)}' runs through the inbox, which names it by its type. Register its concrete type.");
+		}
+
 		if (factory is null)
 		{
 			services.TryAddTransient<TEventConsumer>();
@@ -616,6 +612,7 @@ public static class IEventExtensions
 		}
 
 		services.XTryAddEnumerable(ServiceDescriptor.Transient<IEventConsumer<TEvent>, InboxEventConsumerBehavior<TEvent, TEventConsumer>>());
+		services.AddXIntegrationEventReceiver();
 		return services.AddXEventConsumerWrapper<TEvent>();
 	}
 

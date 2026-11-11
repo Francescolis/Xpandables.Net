@@ -5,6 +5,7 @@ using System.Events.Data;
 using System.Events.Data.Scripts;
 using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -76,8 +77,44 @@ internal sealed class SqliteEventsDatabase : IDisposable
 		services.AddXEventStore();
 		services.AddXOutboxStore();
 		services.AddXInboxStore();
+		services.AddLogging();   // the inbox behavior every consumer of an integration event runs through logs
 		configure?.Invoke(services);
 		return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+	}
+
+	/// <summary>
+	/// Moves the inbox's due times (<c>NextAttemptOn</c>) back by <paramref name="by"/>: a lease expires or a retry falls
+	/// due this way, whichever clock wrote them (the inbox compares them with the database's clock from G.7b on, which a
+	/// test cannot advance).
+	/// </summary>
+	public Task ShiftInboxAsync(TimeSpan by) => ShiftAsync("EventInbox", by);
+
+	/// <summary>
+	/// Moves the outbox's due times (<c>NextAttemptOn</c>) back by <paramref name="by"/>: the claim compares them with the
+	/// database's clock, which a test cannot advance, so a lease expires or a retry falls due this way.
+	/// </summary>
+	public Task ShiftOutboxAsync(TimeSpan by) => ShiftAsync("EventOutbox", by);
+
+	/// <summary>SQLite's clock, as <c>DataFunctions.UtcNow()</c> reads it, to the millisecond (UTC).</summary>
+	public DateTime DatabaseNow()
+	{
+		using SqliteConnection connection = OpenEventDatabase();
+		using SqliteCommand now = connection.CreateCommand();
+		now.CommandText = "SELECT strftime('%Y-%m-%d %H:%M:%f', 'now')";
+		return DateTime.SpecifyKind(
+			DateTime.ParseExact((string)now.ExecuteScalar()!, "yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture),
+			DateTimeKind.Utc);
+	}
+
+	// Rewrites the due times in the text Microsoft.Data.Sqlite writes for a DateTime (milliseconds, no trailing fractional
+	// zeros), the text DataFunctions.UtcNow() and its date arithmetic produce on SQLite, so they still compare as dates.
+	private async Task ShiftAsync(string table, TimeSpan by)
+	{
+		await using SqliteConnection connection = OpenEventDatabase();
+		await using SqliteCommand shift = connection.CreateCommand();
+		shift.CommandText = $"""UPDATE "{table}" SET "NextAttemptOn" = rtrim(rtrim(strftime('%Y-%m-%d %H:%M:%f', "NextAttemptOn", @by), '0'), '.') WHERE "NextAttemptOn" IS NOT NULL""";
+		shift.Parameters.AddWithValue("@by", $"-{by.TotalSeconds.ToString(CultureInfo.InvariantCulture)} seconds");
+		await shift.ExecuteNonQueryAsync();
 	}
 
 	/// <summary>Appends <paramref name="count"/> <see cref="SqliteDeposited"/> of 1 to <paramref name="id"/>, in a scope of
@@ -136,9 +173,42 @@ internal sealed class SqliteEventsDatabase : IDisposable
 	public static Task WaitUntilAsync(Func<bool> condition, int seconds = 10) =>
 		WaitUntilAsync(() => Task.FromResult(condition()), seconds);
 
+	/// <summary>Runs <paramref name="sql"/> on <paramref name="connectionString"/> and returns its scalar.</summary>
+	public static async Task<object?> ExecuteAsync(string connectionString, string sql)
+	{
+		await using var connection = new SqliteConnection(connectionString);
+		await connection.OpenAsync();
+		await using SqliteCommand command = connection.CreateCommand();
+		command.CommandText = sql;
+		return await command.ExecuteScalarAsync();
+	}
+
 	public void Dispose()
 	{
 		SqliteConnection.ClearAllPools();
 		File.Delete(_main);
+	}
+}
+
+/// <summary>Connections to <paramref name="connectionString"/> with the database file <paramref name="attached"/>
+/// attached as <c>Event</c> on every open.</summary>
+internal sealed class AttachingDataSource(string connectionString, string attached) : DbDataSource
+{
+	public override string ConnectionString => connectionString;
+
+	protected override DbConnection CreateDbConnection()
+	{
+		var connection = new SqliteConnection(connectionString);
+		connection.StateChange += (_, change) =>
+		{
+			if (change.CurrentState is ConnectionState.Open)
+			{
+				using SqliteCommand attach = connection.CreateCommand();
+				attach.CommandText = "ATTACH DATABASE $file AS \"Event\"";
+				_ = attach.Parameters.AddWithValue("$file", attached);
+				_ = attach.ExecuteNonQuery();
+			}
+		};
+		return connection;
 	}
 }

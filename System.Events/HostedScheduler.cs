@@ -33,7 +33,7 @@ namespace System.Events;
 /// - Delegates core scheduling logic to the injected <see cref="IScheduler"/> dependency
 /// - Exponential backoff retry strategy with secure random jitter for error handling
 /// - High-performance logging with LoggerMessage delegates
-/// - Graceful shutdown handling with proper resource management
+/// - Graceful shutdown: no new event starts; the events in flight end within SchedulerOptions.DrainTimeout, then are cancelled
 /// </remarks>
 public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 {
@@ -45,6 +45,12 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	private readonly IDisposable? _optionsMonitor;
 	private volatile SchedulerOptions _options;
 	private readonly TimeProvider _clock;
+
+	// Cancels the run in flight: at the drain timeout or the host's shutdown timeout, whichever comes first (StopAsync).
+	private CancellationTokenSource _runCancellation;
+
+	// Set by StopAsync: the run token's cancellation is scheduled (at the drain timeout), fired or not.
+	private bool _stopped;
 
 	#endregion
 
@@ -124,6 +130,7 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 		TimeProvider? timeProvider = null)
 	{
 		_clock = timeProvider ?? TimeProvider.System;
+		_runCancellation = new CancellationTokenSource(Timeout.InfiniteTimeSpan, _clock);
 		_scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
 		_schedulerTrigger = schedulerTrigger ?? throw new ArgumentNullException(nameof(schedulerTrigger));
 		_logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -140,8 +147,8 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	#region Public Interface Implementation
 
 	/// <inheritdoc />
-	public Task<bool> ScheduleAsync(CancellationToken cancellationToken = default) =>
-		_scheduler.ScheduleAsync(cancellationToken);
+	public Task<bool> ScheduleAsync(CancellationToken cancellationToken = default, CancellationToken stoppingToken = default) =>
+		_scheduler.ScheduleAsync(cancellationToken, stoppingToken);
 
 	/// <inheritdoc />
 	public int ConsecutiveFailures => _scheduler.ConsecutiveFailures;
@@ -233,8 +240,17 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 							s_logWokenByTimer(_logger, null);
 						}
 
-						// A full batch leaves more waiting: the next run starts at once instead of at the next tick.
-						runNow = await _scheduler.ScheduleAsync(stoppingToken).ConfigureAwait(false);
+						// Stopping started while the loop waited for this run: no new claim.
+						if (stoppingToken.IsCancellationRequested)
+						{
+							break;
+						}
+
+						// A full batch leaves more waiting, or a contended claim left rows to other claims: the next run starts
+						// at once instead of at the next tick.
+						// Stopping (stoppingToken) starts no further event; the events in flight end, until the drain timeout
+						// cancels the run (StopAsync).
+						runNow = await _scheduler.ScheduleAsync(_runCancellation.Token, stoppingToken).ConfigureAwait(false);
 
 						// A run can fail without throwing: if most of the batch errored, the
 						// scheduler records it but returns normally. Pacing on exceptions alone would
@@ -259,7 +275,7 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 							runNow = true;
 						}
 					}
-					catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+					catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested || _runCancellation.IsCancellationRequested)
 					{
 						break;
 					}
@@ -314,6 +330,47 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 		}
 	}
 
+	/// <summary>
+	/// Starts the loop. A scheduler started again after <see cref="StopAsync"/> runs with a new run token: the stop scheduled
+	/// the cancellation of the old one at the drain timeout, which would end a run of the new start, at once or later.
+	/// </summary>
+	/// <param name="cancellationToken">Signals that the start is aborted.</param>
+	/// <returns>A task completed when the loop started.</returns>
+	public override Task StartAsync(CancellationToken cancellationToken)
+	{
+		if (_stopped)
+		{
+			_stopped = false;
+			CancellationTokenSource stopped = _runCancellation;
+			_runCancellation = new CancellationTokenSource(Timeout.InfiniteTimeSpan, _clock);
+			stopped.Dispose();   // drops its pending cancellation too
+		}
+
+		return base.StartAsync(cancellationToken);
+	}
+
+	/// <summary>
+	/// Stops the loop: a run in flight starts no further event and lets its events in flight end, for up to
+	/// <see cref="SchedulerOptions.DrainTimeout"/> (or until the host's shutdown timeout), then is cancelled; the events it did
+	/// not start, and those it cancels, are released without counting an attempt.
+	/// </summary>
+	/// <param name="cancellationToken">Signals that the host's shutdown timeout passed: the run is cancelled at once.</param>
+	/// <returns>A task completed when the loop stopped, after the run recorded what it delivered and released what it
+	/// cancelled.</returns>
+	public override async Task StopAsync(CancellationToken cancellationToken)
+	{
+		_stopped = true;
+		_runCancellation.CancelAfter(_options.DrainTimeout);
+		using CancellationTokenRegistration onHostTimeout = cancellationToken.Register(
+			static state => ((CancellationTokenSource)state!).Cancel(),
+			_runCancellation);
+
+		// Not the host's token: past its timeout the run is cancelled (above), and the end of the run, which completes what it
+		// delivered and releases what it cancelled (store calls made with CancellationToken.None), is still awaited; returning
+		// at the host's token would let the host dispose the services under it, and the events would wait for their lease.
+		await base.StopAsync(CancellationToken.None).ConfigureAwait(false);
+	}
+
 	#endregion
 
 	#region Disposal
@@ -326,6 +383,10 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	public sealed override void Dispose()
 	{
 		_optionsMonitor?.Dispose();
+
+		// Disposed without a stop: the run in flight is cancelled, not left to run on disposed services.
+		_runCancellation.Cancel();
+		_runCancellation.Dispose();
 		base.Dispose();
 
 		s_logSchedulerDisposed(_logger, null);

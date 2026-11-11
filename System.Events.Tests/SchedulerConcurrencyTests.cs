@@ -16,6 +16,7 @@
 ********************************************************************************/
 using System.Events.Integration;
 using System.Events.IntegrationEvents;
+using System.Events.Tests.Support;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -37,11 +38,11 @@ public sealed class SchedulerConcurrencyTests
     [Fact]
     public async Task MaxConcurrentProcessors_BoundsTheFanOut()
     {
-        var publisher = new ConcurrencyTrackingPublisher();
+        var receiver = new ConcurrencyTrackingReceiver();
         var outbox = new SeededOutboxStore(eventCount: 64);
 
         using Scheduler scheduler = CreateScheduler(
-            publisher,
+            receiver,
             outbox,
             options =>
             {
@@ -52,18 +53,18 @@ public sealed class SchedulerConcurrencyTests
         await scheduler.ScheduleAsync();
 
         Assert.True(
-            publisher.PeakConcurrency <= 2,
-            $"Peak concurrency was {publisher.PeakConcurrency}, expected at most 2.");
+            receiver.PeakConcurrency <= 2,
+            $"Peak concurrency was {receiver.PeakConcurrency}, expected at most 2.");
     }
 
     [Fact]
     public async Task MaxConcurrentProcessors_HigherLimitAllowsMoreParallelism()
     {
-        var publisher = new ConcurrencyTrackingPublisher();
+        var receiver = new ConcurrencyTrackingReceiver();
         var outbox = new SeededOutboxStore(eventCount: 64);
 
         using Scheduler scheduler = CreateScheduler(
-            publisher,
+            receiver,
             outbox,
             options =>
             {
@@ -75,18 +76,18 @@ public sealed class SchedulerConcurrencyTests
 
         // Pins that the limiter bounds rather than serialises: a limit of 8 must not behave like 1.
         Assert.True(
-            publisher.PeakConcurrency > 1,
-            $"Peak concurrency was {publisher.PeakConcurrency}, expected more than 1.");
+            receiver.PeakConcurrency > 1,
+            $"Peak concurrency was {receiver.PeakConcurrency}, expected more than 1.");
     }
 
     [Fact]
     public async Task MaxSchedulerRetries_IsPassedToTheOutbox()
     {
-        var publisher = new ConcurrencyTrackingPublisher();
+        var receiver = new ConcurrencyTrackingReceiver();
         var outbox = new SeededOutboxStore(eventCount: 1);
 
         using Scheduler scheduler = CreateScheduler(
-            publisher,
+            receiver,
             outbox,
             options => options.MaxSchedulerRetries = 7);
 
@@ -99,11 +100,11 @@ public sealed class SchedulerConcurrencyTests
     [Fact]
     public async Task DisabledScheduler_DoesNotDequeue()
     {
-        var publisher = new ConcurrencyTrackingPublisher();
+        var receiver = new ConcurrencyTrackingReceiver();
         var outbox = new SeededOutboxStore(eventCount: 4);
 
         using Scheduler scheduler = CreateScheduler(
-            publisher,
+            receiver,
             outbox,
             options => options.IsEventSchedulerEnabled = false);
 
@@ -113,12 +114,12 @@ public sealed class SchedulerConcurrencyTests
     }
 
     private static Scheduler CreateScheduler(
-        IEventPublisher publisher,
+        IIntegrationEventReceiver receiver,
         IOutboxStore outbox,
         Action<SchedulerOptions> configure)
     {
         ServiceCollection services = new();
-        services.AddSingleton(publisher);
+        services.AddSingleton(receiver);
         services.AddSingleton(outbox);
 
         ServiceProvider provider = services.BuildServiceProvider();
@@ -139,15 +140,14 @@ public sealed class SchedulerConcurrencyTests
         public IDisposable? OnChange(Action<SchedulerOptions, string?> listener) => null;
     }
 
-    private sealed class ConcurrencyTrackingPublisher : IEventPublisher
+    private sealed class ConcurrencyTrackingReceiver : IIntegrationEventReceiver
     {
         private int _current;
         private int _peak;
 
         public int PeakConcurrency => Volatile.Read(ref _peak);
 
-        public async Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
-            where TEvent : class, IEvent
+        public async Task ReceiveAsync(IntegrationEventEnvelope envelope, CancellationToken cancellationToken = default)
         {
             int now = Interlocked.Increment(ref _current);
 
@@ -171,8 +171,8 @@ public sealed class SchedulerConcurrencyTests
 
     private sealed class SeededOutboxStore(int eventCount) : IOutboxStore
     {
-        private readonly List<IIntegrationEvent> _pending =
-            [.. Enumerable.Range(0, eventCount).Select(_ => (IIntegrationEvent)new SchedulerTestEvent())];
+        private readonly List<IntegrationEventEnvelope> _pending =
+            [.. Enumerable.Range(0, eventCount).Select(_ => TestEnvelopes.Of(new SchedulerTestEvent()))];
 
         public int DequeueCallCount { get; private set; }
         public int? LastMaxAttempts { get; private set; }
@@ -195,7 +195,7 @@ public sealed class SchedulerConcurrencyTests
             DequeueCallCount++;
             LastMaxAttempts = maxAttempts;
 
-            IIntegrationEvent[] claimed = [.. _pending.Take(maxEvents)];
+            IntegrationEventEnvelope[] claimed = [.. _pending.Take(maxEvents)];
             _pending.RemoveRange(0, claimed.Length);
 
             return Task.FromResult(new OutboxClaim(Guid.NewGuid(), claimed));

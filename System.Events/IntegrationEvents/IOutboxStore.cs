@@ -45,18 +45,64 @@ public readonly record struct CompletedOutboxEvent(Guid EventId)
 }
 
 /// <summary>
+/// Represents an outbox event a consumer deferred (<see cref="InboxEventDeferredException"/>): it is delivered again later,
+/// without counting the attempt until <see cref="SchedulerOptions.MaxDeferrals"/>.
+/// </summary>
+/// <param name="EventId">The deferred event.</param>
+/// <param name="RetryAfter">When to deliver it again (UTC); <see langword="null"/> waits
+/// <see cref="SchedulerOptions.EventRetryBaseDelay"/>.</param>
+/// <param name="Reason">Why it was deferred, stored as the row's error.</param>
+public readonly record struct DeferredOutboxEvent(Guid EventId, DateTime? RetryAfter, string Reason)
+{
+	/// <summary>
+	/// Gets the claim the event was processed under; only a row still holding it is updated.
+	/// </summary>
+	public Guid? ClaimId { get; init; }
+}
+
+/// <summary>
 /// Represents a batch of outbox events claimed by one worker.
 /// </summary>
 /// <param name="ClaimId">The claim id, carried to <see cref="IOutboxStore.CompleteAsync"/> and
 /// <see cref="IOutboxStore.FailAsync"/>.</param>
-/// <param name="Events">The claimed events, in enqueue order.</param>
-public sealed record OutboxClaim(Guid ClaimId, IReadOnlyList<IIntegrationEvent> Events)
+/// <param name="Events">The claimed events as the relay delivers them (their stored JSON, name and version), in enqueue
+/// order.</param>
+public sealed record OutboxClaim(Guid ClaimId, IReadOnlyList<IntegrationEventEnvelope> Events)
 {
 	/// <summary>
 	/// Gets the attempt count of each claimed event, this claim included.
 	/// </summary>
 	public IReadOnlyDictionary<Guid, int> AttemptCounts { get; init; } = new Dictionary<Guid, int>();
+
+	/// <summary>
+	/// Gets whether the claim returned fewer events than asked while claimable events remain, held by another worker's claim
+	/// in progress or waiting behind an event of their key that one holds: the scheduler claims again at once instead of
+	/// waiting for its next tick.
+	/// </summary>
+	public bool Contended { get; init; }
 }
+
+/// <summary>
+/// An outbox event that failed the scheduler's attempt limit (<see cref="SchedulerOptions.MaxSchedulerRetries"/>) and is
+/// no longer retried.
+/// </summary>
+/// <param name="EventId">The event's id.</param>
+/// <param name="EventName">The event's stored name.</param>
+/// <param name="PartitionKey">The event's partition key: a parked event holds its key back
+/// (<see cref="SchedulerOptions.SkipParkedInOrdering"/>).</param>
+/// <param name="AttemptCount">The attempts made.</param>
+/// <param name="ErrorMessage">The last failure: the exception's type and message, then the first 4 000 characters of its
+/// details.</param>
+/// <param name="CreatedOn">When the event was enqueued (UTC).</param>
+/// <param name="UpdatedOn">When it last failed (UTC).</param>
+public sealed record ParkedOutboxEvent(
+	Guid EventId,
+	string EventName,
+	string? PartitionKey,
+	int AttemptCount,
+	string? ErrorMessage,
+	DateTime CreatedOn,
+	DateTime? UpdatedOn);
 
 /// <summary>
 /// Defines a contract for an outbox store that manages the reliable enqueueing, retrieval, and state tracking of
@@ -97,16 +143,34 @@ public interface IOutboxStore
 	Task<IReadOnlyCollection<Guid>> FailAsync(IEnumerable<FailedOutboxEvent> failures, CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Claims up to <paramref name="maxEvents"/> events for <paramref name="lease"/>: pending events whose
-	/// <see cref="IIntegrationEvent.NotBefore"/> is reached, failed events whose retry is due, and events whose previous
-	/// claim's lease expired. The claim counts as an attempt.
+	/// Reschedules deferred events at their <see cref="DeferredOutboxEvent.RetryAfter"/> (else after the retry delay of their
+	/// deferral count, on the database's clock): the claim's attempt is taken back while the event was deferred fewer than
+	/// <see cref="SchedulerOptions.MaxDeferrals"/> times, then each deferral counts.
+	/// </summary>
+	/// <param name="deferrals">The deferred events. Must not be empty.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns>The ids of the events whose deferral counted as an attempt: once one of them reaches
+	/// <see cref="SchedulerOptions.MaxSchedulerRetries"/> attempts it is parked.</returns>
+	/// <remarks>A store of your own that does not implement it records the deferrals as failures
+	/// (<see cref="FailAsync"/>): each counts as an attempt.</remarks>
+	Task<IReadOnlyCollection<Guid>> DeferAsync(IEnumerable<DeferredOutboxEvent> deferrals, CancellationToken cancellationToken = default) =>
+		FailAsync(
+			[.. deferrals.Select(static deferral => new FailedOutboxEvent(deferral.EventId, deferral.Reason) { ClaimId = deferral.ClaimId })],
+			cancellationToken);
+
+	/// <summary>
+	/// Claims up to <paramref name="maxEvents"/> events for <paramref name="lease"/>, in enqueue order and on the database's
+	/// clock: pending events whose <see cref="IIntegrationEvent.NotBefore"/> is reached, failed events whose retry is due, and
+	/// events whose previous claim's lease expired. An event with a <see cref="IIntegrationEvent.PartitionKey"/> is claimed
+	/// only when no earlier event of its key is unfinished (pending, failing, claimed or parked) outside this claim. Rows
+	/// another worker's claim holds are skipped, not waited for. The claim counts as an attempt.
 	/// </summary>
 	/// <param name="maxEvents">The maximum number of events to claim. Must be greater than zero.</param>
 	/// <param name="lease">How long the claimed events stay owned by the caller before another worker may reclaim them.</param>
 	/// <param name="maxAttempts">The number of attempts after which an event is no longer claimed; <see langword="null"/>
 	/// for no limit.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
-	/// <returns>The claim: its id, the claimed events and their attempt counts.</returns>
+	/// <returns>The claim: its id, the claimed events as envelopes and their attempt counts.</returns>
 	Task<OutboxClaim> ClaimAsync(
 		int maxEvents,
 		TimeSpan lease,
@@ -132,6 +196,47 @@ public interface IOutboxStore
 	Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default);
 
 	/// <summary>
+	/// Lists the parked events (<see cref="SchedulerOptions.MaxSchedulerRetries"/> attempts reached), in enqueue order.
+	/// </summary>
+	/// <param name="skip">The parked events to skip.</param>
+	/// <param name="take">The most events to return. Must be greater than zero.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns>The parked events.</returns>
+	/// <exception cref="NotSupportedException">The store does not support it (the default of a store of your own).</exception>
+	Task<IReadOnlyList<ParkedOutboxEvent>> ListParkedAsync(int skip, int take, CancellationToken cancellationToken = default) =>
+		Task.FromException<IReadOnlyList<ParkedOutboxEvent>>(new NotSupportedException($"{GetType().Name} does not list parked events."));
+
+	/// <summary>
+	/// Requeues a parked event: pending again, its attempts, deferrals, error and due time reset. An event held under a
+	/// live lease is not parked and is not requeued.
+	/// </summary>
+	/// <param name="eventId">The parked event.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns><see langword="true"/> when the event was parked and is requeued.</returns>
+	/// <exception cref="NotSupportedException">The store does not support it (the default of a store of your own).</exception>
+	Task<bool> RequeueAsync(Guid eventId, CancellationToken cancellationToken = default) =>
+		Task.FromException<bool>(new NotSupportedException($"{GetType().Name} does not requeue parked events."));
+
+	/// <summary>
+	/// Requeues every parked event (see <see cref="RequeueAsync"/>).
+	/// </summary>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns>The number of events requeued.</returns>
+	/// <exception cref="NotSupportedException">The store does not support it (the default of a store of your own).</exception>
+	Task<int> RequeueAllParkedAsync(CancellationToken cancellationToken = default) =>
+		Task.FromException<int>(new NotSupportedException($"{GetType().Name} does not requeue parked events."));
+
+	/// <summary>
+	/// Deletes the parked events that last failed before <paramref name="olderThan"/>; they are never delivered.
+	/// </summary>
+	/// <param name="olderThan">The cutoff.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns>The number of events deleted.</returns>
+	/// <exception cref="NotSupportedException">The store does not support it (the default of a store of your own).</exception>
+	Task<int> PurgeParkedAsync(DateTimeOffset olderThan, CancellationToken cancellationToken = default) =>
+		Task.FromException<int>(new NotSupportedException($"{GetType().Name} does not purge parked events."));
+
+	/// <summary>
 	/// Gets the earliest time a pending event waiting for its <see cref="IIntegrationEvent.NotBefore"/> becomes claimable:
 	/// the scheduler runs then instead of at its next tick.
 	/// </summary>
@@ -140,6 +245,16 @@ public interface IOutboxStore
 	/// <returns>The time, or <see langword="null"/> when no event waits; a store that does not tell returns
 	/// <see langword="null"/>, and its scheduled events are claimed at the scheduler's ticks.</returns>
 	Task<DateTimeOffset?> GetNextDueOnAsync(int? maxAttempts = null, CancellationToken cancellationToken = default) =>
+		Task.FromResult<DateTimeOffset?>(null);
+
+	/// <summary>
+	/// Gets the time since which the oldest deliverable pending event waits: its due time
+	/// (<see cref="IIntegrationEvent.NotBefore"/> or retry time), else its enqueue time.
+	/// </summary>
+	/// <param name="maxAttempts">The attempt limit: a parked event is not counted.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns>The time, or <see langword="null"/> when no event waits, or when the store does not tell.</returns>
+	Task<DateTimeOffset?> GetOldestPendingDueOnAsync(int maxAttempts, CancellationToken cancellationToken = default) =>
 		Task.FromResult<DateTimeOffset?>(null);
 
 }

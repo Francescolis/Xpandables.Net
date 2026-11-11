@@ -2,6 +2,7 @@
 using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
 using System.Events.Tests.Support;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -52,11 +53,11 @@ public sealed class EventStoresSqliteTests : IDisposable
 		var shipped = new SqliteShipped { Reference = "A-1" };
 
 		await outbox.EnqueueAsync([shipped]);
-		IReadOnlyList<IIntegrationEvent> dequeued = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
+		IReadOnlyList<IntegrationEventEnvelope> dequeued = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
 		await outbox.CompleteAsync([new CompletedOutboxEvent(shipped.EventId)]);
-		IReadOnlyList<IIntegrationEvent> empty = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
+		IReadOnlyList<IntegrationEventEnvelope> empty = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
 
-		Assert.Equal("A-1", Assert.IsType<SqliteShipped>(Assert.Single(dequeued)).Reference);
+		Assert.Equal("A-1", JsonSerializer.Deserialize(Assert.Single(dequeued).Payload.Span, SqliteEventsJsonContext.Default.SqliteShipped)!.Reference);
 		Assert.Empty(empty);
 	}
 
@@ -87,6 +88,15 @@ public sealed record SqliteShipped : IntegrationEvent
 	public required string Reference { get; init; }
 }
 
+/// <summary>An abstract integration contract: its consumers receive every derived event.</summary>
+public abstract record SqliteParcelEvent : IntegrationEvent
+{
+	public required string Reference { get; init; }
+}
+
+public sealed record SqliteParcelLost : SqliteParcelEvent;
+
 [JsonSerializable(typeof(SqliteDeposited))]
 [JsonSerializable(typeof(SqliteShipped))]
+[JsonSerializable(typeof(SqliteParcelLost))]
 internal sealed partial class SqliteEventsJsonContext : JsonSerializerContext;

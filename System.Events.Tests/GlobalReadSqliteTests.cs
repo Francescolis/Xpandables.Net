@@ -15,7 +15,6 @@
  *
 ********************************************************************************/
 using System.Data;
-using System.Data.Common;
 using System.Events.Data.Scripts;
 using System.Events.DomainEvents;
 using System.Events.Tests.Support;
@@ -120,7 +119,7 @@ public sealed class GlobalReadSqliteTests : IDisposable
 
 		try
 		{
-			_ = await ExecuteAsync($"Data Source={attached};Pooling=False", new SqliteEventTableScripts().GetCreateAllTablesScript());
+			_ = await SqliteEventsDatabase.ExecuteAsync($"Data Source={attached};Pooling=False", new SqliteEventTableScripts().GetCreateAllTablesScript());
 			await using var source = new AttachingDataSource(main, attached);
 			await using ServiceProvider provider = _database.CreateProvider(
 				configureData: data => data.UseSqlDialect(new SqliteDialect { SchemaAsAttachedDatabase = true }),
@@ -137,9 +136,9 @@ public sealed class GlobalReadSqliteTests : IDisposable
 
 			Assert.Equal([kept], all.Select(envelope => envelope.StreamId!.Value));
 			// The two events and the soft delete's tombstone, all in the attached database.
-			Assert.Equal(3L, await ExecuteAsync(
+			Assert.Equal(3L, await SqliteEventsDatabase.ExecuteAsync(
 				$"Data Source={attached};Pooling=False", "SELECT COUNT(*) FROM \"EventDomain\" WHERE \"Status\" = 'DELETED'"));
-			Assert.Equal(0L, await ExecuteAsync(main, "SELECT COUNT(*) FROM \"EventDomain\""));
+			Assert.Equal(0L, await SqliteEventsDatabase.ExecuteAsync(main, "SELECT COUNT(*) FROM \"EventDomain\""));
 		}
 		finally
 		{
@@ -183,39 +182,6 @@ public sealed class GlobalReadSqliteTests : IDisposable
 	[InlineData(SqlDialect.Oracle)]
 	public void ReadAll_OnMySqlOrOracle_IsNotSupported(SqlDialect dialect) =>
 		Assert.Throws<NotSupportedException>(() => DialectFor(null, dialect));
-
-	/// <summary>Runs <paramref name="sql"/> on <paramref name="connectionString"/> and returns its scalar.</summary>
-	private static async Task<object?> ExecuteAsync(string connectionString, string sql)
-	{
-		await using var connection = new SqliteConnection(connectionString);
-		await connection.OpenAsync();
-		await using SqliteCommand command = connection.CreateCommand();
-		command.CommandText = sql;
-		return await command.ExecuteScalarAsync();
-	}
-
-	/// <summary>Connections to <paramref name="connectionString"/> with the database file <paramref name="attached"/>
-	/// attached as <c>Event</c> on every open.</summary>
-	private sealed class AttachingDataSource(string connectionString, string attached) : DbDataSource
-	{
-		public override string ConnectionString => connectionString;
-
-		protected override DbConnection CreateDbConnection()
-		{
-			var connection = new SqliteConnection(connectionString);
-			connection.StateChange += (_, change) =>
-			{
-				if (change.CurrentState is ConnectionState.Open)
-				{
-					using SqliteCommand attach = connection.CreateCommand();
-					attach.CommandText = "ATTACH DATABASE $file AS \"Event\"";
-					_ = attach.Parameters.AddWithValue("$file", attached);
-					_ = attach.ExecuteNonQuery();
-				}
-			};
-			return connection;
-		}
-	}
 
 	[UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "For")]
 	[return: UnsafeAccessorType("System.Events.Data.IEventStoreDialect, Xpandables.Events")]

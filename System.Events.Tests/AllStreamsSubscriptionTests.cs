@@ -262,7 +262,7 @@ public sealed class AllStreamsSubscriptionTests : IDisposable
 			await WaitUntilAsync(async () => (await InfoAsync("warm"))?.LeaseUntil is not null);
 		}
 
-		DateTime before = DatabaseNow();
+		DateTime before = _database.DatabaseNow();
 		await using IAsyncDisposable subscription = Subscribe(_provider, "leased", (_, _) => ValueTask.CompletedTask, TimeSpan.FromHours(1));
 		await WaitUntilAsync(async () => (await InfoAsync("leased"))?.LeaseUntil is not null);
 
@@ -449,17 +449,6 @@ public sealed class AllStreamsSubscriptionTests : IDisposable
 		read.CommandText = "SELECT \"LeaseUntil\" FROM \"EventSubscriptions\" WHERE \"Name\" = $name";
 		read.Parameters.AddWithValue("$name", name);
 		return (string)read.ExecuteScalar()!;
-	}
-
-	// SQLite's clock, as DataFunctions.UtcNow() reads it.
-	private DateTime DatabaseNow()
-	{
-		using SqliteConnection connection = _database.OpenEventDatabase();
-		using SqliteCommand now = connection.CreateCommand();
-		now.CommandText = "SELECT strftime('%Y-%m-%d %H:%M:%f', 'now')";
-		return DateTime.SpecifyKind(
-			DateTime.ParseExact((string)now.ExecuteScalar()!, "yyyy-MM-dd HH:mm:ss.fff", Globalization.CultureInfo.InvariantCulture),
-			DateTimeKind.Utc);
 	}
 
 	// A subscription of `provider` with a 10-second lease, delivering through `onEvent`.

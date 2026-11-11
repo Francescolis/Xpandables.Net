@@ -225,6 +225,27 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 		Assert.Equal(notBefore, await outbox.GetNextDueOnAsync());
 	}
 
+	[Fact] // G1: without a key of their own, the aggregate's integration events are ordered by its stream
+	public async Task Append_IntegrationEvents_TakeTheStreamIdAsPartitionKey_UnlessKeyedOrScheduled()
+	{
+		await using ServiceProvider provider = Build(new FailureSwitch(0));
+		Guid id = Guid.CreateVersion7();
+		var counter = new SnapshotCounter();
+		counter.Increment(id);
+
+		await using (Session session = new(provider))
+		{
+			await session.Store.AppendAsync(counter,
+			[
+				new InboxProbeEvent(),
+				new InboxProbeEvent { PartitionKey = "customer-7" },
+				new InboxProbeEvent { NotBefore = DateTimeOffset.UtcNow.AddHours(1) },
+			]);
+		}
+
+		Assert.Equal([id.ToString(), "customer-7", null], await PartitionKeysAsync(provider));
+	}
+
 	[Fact]
 	public async Task Append_ConsumerAddsPendingIntegrationEvent_LandsInThisOutbox()
 	{
@@ -489,7 +510,20 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 				extra?.Invoke(services);
 			});
 
-	private static async Task<IReadOnlyList<IIntegrationEvent>> DequeueAsync(ServiceProvider provider)
+	private static async Task<List<string?>> PartitionKeysAsync(ServiceProvider provider)
+	{
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IDataRepository<DataEventOutbox> outbox = scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>().GetRepository<DataEventOutbox>();
+		var keys = new List<string?>();
+		await foreach (string? key in outbox.QueryAsync(DataQuery.For<DataEventOutbox>().OrderBy(e => e.Sequence).Select(e => e.PartitionKey)))
+		{
+			keys.Add(key);
+		}
+
+		return keys;
+	}
+
+	private static async Task<IReadOnlyList<IntegrationEventEnvelope>> DequeueAsync(ServiceProvider provider)
 	{
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 		return (await scope.ServiceProvider.GetRequiredService<IOutboxStore>().ClaimAsync(100, TimeSpan.FromMinutes(5))).Events;
