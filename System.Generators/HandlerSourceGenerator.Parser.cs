@@ -283,9 +283,11 @@ public sealed partial class HandlerSourceGenerator
 		/// </summary>
 		public static BuiltInAvailability Availability(Compilation compilation, CancellationToken cancellationToken)
 		{
+			bool application = compilation.Options.OutputKind != OutputKind.DynamicallyLinkedLibrary;
+
 			if (compilation.GetTypeByMetadataName(AspNetCoreRegistrations) is null)
 			{
-				return new BuiltInAvailability(false, default);
+				return new BuiltInAvailability(false, default, application);
 			}
 
 			// ponytail: walks the types of those libraries on every compilation (cached downstream by equality); emit an
@@ -301,7 +303,7 @@ public sealed partial class HandlerSourceGenerator
 				}
 			}
 
-			return new BuiltInAvailability(true, new EquatableArray<RequestModel>(imported.ToImmutable()));
+			return new BuiltInAvailability(true, new EquatableArray<RequestModel>(imported.ToImmutable()), application);
 		}
 
 		private static bool NeedsTheApplication(IAssemblySymbol assembly)

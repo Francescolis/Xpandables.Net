@@ -21,7 +21,8 @@ XPG004 | Usage | Error | Operator claimed twice
 XHG001 | Usage | Warning | Handler type cannot be referenced by generated code
 XHG002 | Usage | Warning | Open-generic behavior matches no request
 XHG003 | Usage | Info | Request has no handler in this assembly
-XHG004 | Usage | Warning | Request marker that no behavior serves
+XHG004 | Usage | Error | Request marker that no behavior serves
+XHG005 | Usage | Error | Request marker whose behavior is not referenced
 XSR002 | Usage | Warning | Endpoint route cannot be registered
 XVA001 | Usage | Warning | Validator or validated type not accessible from generated code
 XVA002 | Usage | Warning | Generic validator or validated type

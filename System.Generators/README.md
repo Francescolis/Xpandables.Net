@@ -173,7 +173,8 @@ namespace System.Handlers.Generated
 | `XHG001` | Warning | A handler or behavior cannot be referenced by the generated code (private or protected nested, file-local, nested in a generic type, `[Obsolete]` as an error, or its request or response type cannot be referenced) and is not registered; the message says which. |
 | `XHG002` | Warning | A generic behavior matches no request of the assembly (shape and constraints) and is not registered. |
 | `XHG003` | Info | A request has behaviors but no handler in the assembly; the behaviors are registered here, the handler must be registered by the assembly that declares it. |
-| `XHG004` | Warning | A request carries a marker no built-in behavior serves (`IRequiresDataUnitOfWork` on a stream or paged request, a marker on a value-type request); it is not applied. |
+| `XHG004` | Error | A request carries a marker no built-in behavior serves (`IRequiresDataUnitOfWork` on a stream or paged request, a marker on a value-type request); it is not applied. |
+| `XHG005` | Error | An application handles a request carrying a marker whose behavior is in Xpandables.AspNetCore.Net without referencing it. |
 
 ---
 
@@ -510,7 +511,8 @@ All diagnostics are in the `Usage` category and enabled by default.
 | `XHG001` | Warning | Handler type cannot be referenced by generated code | `HandlerSourceGenerator` |
 | `XHG002` | Warning | Open-generic behavior matches no request | `HandlerSourceGenerator` |
 | `XHG003` | Info | Request has no handler in this assembly | `HandlerSourceGenerator` |
-| `XHG004` | Warning | Request marker that no behavior serves | `HandlerSourceGenerator` |
+| `XHG004` | Error | Request marker that no behavior serves | `HandlerSourceGenerator` |
+| `XHG005` | Error | Request marker whose behavior is not referenced | `HandlerSourceGenerator` |
 | `XEC001` | Warning | Event consumer cannot be referenced by generated code | `EventConsumerRegistrationGenerator` |
 | `XEC002` | Warning | Open-generic event consumer matches no event | `EventConsumerRegistrationGenerator` |
 | `XVA001` | Warning | Validator or validated type not accessible from generated code | `ValidatorGenerator` |

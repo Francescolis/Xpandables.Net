@@ -416,10 +416,9 @@ builder.Services
     .AddXWebHostHandlers();    // the web host
 ```
 
-The validation and unit-of-work behaviors are closed by the generated registration of an assembly that references
-Xpandables.AspNetCore.Net: for its own requests, and for the public requests of the referenced libraries that do not
-reference it — the usual application layer. Call the web host's `AddX{Host}Handlers()` (it is generated
-as soon as the host has a handler or a referenced library has a marked request). The closed registrations
+The validation and unit-of-work behaviors are closed by the generated registration of the assembly that references this
+package: for its own marked requests and for those of the class libraries it references that do not reference it. An
+application that handles a marked request without this package is error `XHG005`. The closed registrations
 (`TryAddEnumerable`, scoped) can also be called directly:
 
 | Method | Request shape |
@@ -443,7 +442,7 @@ as soon as the host has a handler or a referenced library has a marked request).
   replaced by a rollback exception. Nested units join the active transaction, and an inner rollback vetoes the outer
   commit. The behavior requires a registered `IDataUnitOfWork`: without one, resolving it throws
   `InvalidOperationException`, so a request that requires a unit of work never runs outside one. A stream request gets none —
-  a transaction cannot span a lazily enumerated stream — and warning `XHG004` says so.
+  a transaction cannot span a lazily enumerated stream — and error `XHG004` says so.
 - **Authorization** (Xpandables.Handlers):
   - `AddXHttpContextPrincipalAccessor()` registers `HttpContextPrincipalAccessor` (singleton, TryAdd, with
     `AddHttpContextAccessor()`): the request's `HttpContext.User`. Outside an HTTP request — a background service
@@ -509,7 +508,8 @@ first read of `Lazy<T>.Value`, which must happen while the resolving scope is al
 |----|----------|--------------|
 | `XSR001` | Warning | an `IAddService` / `IUseService` the generated code cannot instantiate (nested in a generic type, `[Obsolete]`, no accessible parameterless constructor, required members without `[SetsRequiredMembers]`) |
 | `XSR002` | Warning | an `IMinimalEndpointRoute` that cannot be registered (private or file-local, nested in a generic type, a struct, `[Obsolete]`, no public constructor) |
-| `XHG004` | Warning | a request marker no built-in behavior applies to that request shape (`IRequiresDataUnitOfWork` on a stream request) |
+| `XHG004` | Error | a request marker no built-in behavior applies to that request shape (`IRequiresDataUnitOfWork` on a stream request) |
+| `XHG005` | Error | an application handling a request carrying `IRequiresValidation` or `IRequiresDataUnitOfWork` without this package |
 
 ---
 

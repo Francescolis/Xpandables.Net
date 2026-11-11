@@ -34,7 +34,10 @@ namespace System.Handlers;
 /// when the assembly references Xpandables.AspNetCore.Net — validation for the reference-type requests implementing
 /// <c>IRequiresValidation</c> and unit of work for the void and response reference-type requests implementing
 /// <c>IRequiresDataUnitOfWork</c>, including those of the referenced libraries that do not reference
-/// Xpandables.AspNetCore.Net themselves (the usual application layer).</para>
+/// Xpandables.AspNetCore.Net themselves (the usual application layer). An application (not a class library) that
+/// handles a request carrying one of these markers without referencing Xpandables.AspNetCore.Net is an error
+/// (XHG005); a class library may, and the application that references the package closes the behaviors of its
+/// requests.</para>
 /// <para>The class and method names carry the assembly name, so two assemblies using the generator can be referenced
 /// by one application.</para>
 /// </remarks>

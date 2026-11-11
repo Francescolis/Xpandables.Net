@@ -48,7 +48,15 @@ public sealed partial class HandlerSourceGenerator
 		"Request marker that no behavior serves",
 		"'{0}' implements {1}, which no built-in behavior applies to a {2} request: it is not applied",
 		"Usage",
-		DiagnosticSeverity.Warning,
+		DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
+
+	private static readonly DiagnosticDescriptor MissingBehaviorPackage = new(
+		"XHG005",
+		"Request marker whose behavior is not referenced",
+		"'{0}' implements {1}, whose behavior is in Xpandables.AspNetCore.Net, which this application does not reference: add a reference to Xpandables.AspNetCore.Net",
+		"Usage",
+		DiagnosticSeverity.Error,
 		isEnabledByDefault: true);
 
 	private static readonly DiagnosticDescriptor NoLocalHandler = new(
@@ -103,14 +111,31 @@ public sealed partial class HandlerSourceGenerator
 
 			foreach (RequestModel request in requests.Values.OrderBy(request => request.Key, StringComparer.Ordinal))
 			{
+				string display = request.Request.Name.Replace("global::", string.Empty);
+
 				if (request.Declaration is { } declaration && Unserved(request) is { } marker)
 				{
 					context.ReportDiagnostic(Diagnostic.Create(
 						UnservedMarker,
 						declaration.ToLocation(),
-						request.Request.Name.Replace("global::", string.Empty),
+						display,
 						marker,
 						request.Request.IsValueType ? "value-type" : request.Shape == RequestShape.Paged ? "paged" : "stream"));
+					continue;
+				}
+
+				// An application that handles a marked request without Xpandables.AspNetCore.Net would run it unprotected. A
+				// library may: the application that references the package closes the behaviors of its requests.
+				if (availability.Application
+					&& !availability.AspNetCore
+					&& services.FirstOrDefault(service => service.Kind == ServiceKind.Handler && service.Request.Key == request.Key) is { } handler)
+				{
+					// A request declared elsewhere is reported where this application handles it.
+					Location location = (request.Declaration ?? handler.Location)?.ToLocation() ?? Location.None;
+					foreach (string missing in AspNetCoreMarkers(request))
+					{
+						context.ReportDiagnostic(Diagnostic.Create(MissingBehaviorPackage, location, display, missing));
+					}
 				}
 			}
 
@@ -335,6 +360,20 @@ public sealed partial class HandlerSourceGenerator
 				static request => request.IsTransactional && !request.Request.IsValueType && request.Shape is RequestShape.Void or RequestShape.Response,
 				static _ => "AddXDataUnitOfWorkBehavior",
 				AspNetCoreExtensions);
+		}
+
+		/// <summary>The markers of <paramref name="request"/> whose behaviors are in Xpandables.AspNetCore.Net.</summary>
+		private static IEnumerable<string> AspNetCoreMarkers(RequestModel request)
+		{
+			if (request.IsValidated)
+			{
+				yield return "IRequiresValidation";
+			}
+
+			if (request.IsTransactional)
+			{
+				yield return "IRequiresDataUnitOfWork";
+			}
 		}
 
 		/// <summary>The marker of <paramref name="request"/> that no built-in behavior serves, if any.</summary>

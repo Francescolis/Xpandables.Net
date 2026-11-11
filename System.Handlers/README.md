@@ -412,9 +412,10 @@ registered for each request that asks for them — the markers are the contract:
 | implements `IRequiresValidation` | the validation behavior of [Xpandables.AspNetCore.Net](../AspNetCore.Net/README.md) |
 | implements `IRequiresDataUnitOfWork` (void and response) | the unit-of-work behavior of Xpandables.AspNetCore.Net |
 
-The validation and unit-of-work behaviors are written in an assembly that references Xpandables.AspNetCore.Net
-(usually the web host). There they cover the host's requests and those of the referenced libraries that do not
-reference it, so the application layer gets them from the host's `AddX{Host}Handlers()` call.
+The validation and unit-of-work behaviors live in Xpandables.AspNetCore.Net. An application that handles a request
+carrying their markers references it (error `XHG005` otherwise); a class library may declare and handle such requests
+without it, and the application that references Xpandables.AspNetCore.Net closes their behaviors in its own
+`AddX{Assembly}Handlers()`.
 
 ### Explicit
 
@@ -586,7 +587,8 @@ What it collects:
 | `XHG001` | Warning | A handler or behavior cannot be referenced by the generated code (private or protected nested, file-local, nested in a generic type, `[Obsolete]` as an error, or its request or response type is not accessible) and is not registered. |
 | `XHG002` | Warning | A generic behavior matches no request of the assembly (shape or constraints) and is not registered. |
 | `XHG003` | Info | A request has behaviors but no handler in the assembly; the behaviors are registered, the handler must be registered by its own assembly. |
-| `XHG004` | Warning | A request implements a marker that no built-in behavior applies to its shape (`IRequiresDataUnitOfWork` on a stream or paged request, or either marker on a value type): it is not applied. |
+| `XHG004` | Error | A request implements a marker that no built-in behavior applies to its shape (`IRequiresDataUnitOfWork` on a stream or paged request, or either marker on a value type): the build fails. |
+| `XHG005` | Error | An application handles a request carrying `IRequiresValidation` or `IRequiresDataUnitOfWork` without referencing Xpandables.AspNetCore.Net, where their behaviors live: reference it. |
 | `XGN001` | Warning | The generated class has the same name as one generated in a referenced assembly whose name maps to the same identifier (`My.App` and `MyApp`): rename one of the assemblies. |
 
 ---

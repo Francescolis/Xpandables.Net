@@ -465,11 +465,98 @@ public sealed class HandlerSourceGeneratorTests
 
 		GeneratorRun run = Run(source, "Marked5", DataReference());
 
-		Assert.Empty(run.Errors);
+		Assert.Equal(["XHG004"], run.Errors.Select(error => error.Id));
 		Diagnostic diagnostic = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG004");
-		Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
+		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
 		Assert.Contains("Marked5.Numbers", diagnostic.GetMessage(), StringComparison.Ordinal);
 		Assert.DoesNotContain("AddXDataUnitOfWorkBehavior<global::Marked5.Numbers", run.Output);
+	}
+
+	[Fact] // A1: an application that handles a marked request needs the package of its behavior
+	public void MarkersOfAspNetCoreNet_InAnApplicationWithoutTheReference_ReportXHG005()
+	{
+		const string source = Usings + """
+			namespace NoWeb
+			{
+				public static class Program { public static void Main() { } }
+				public sealed record CreateOrder : IRequest<int>, System.ComponentModel.DataAnnotations.IRequiresValidation, System.Data.IRequiresDataUnitOfWork;
+				public sealed class CreateOrderHandler : IRequestHandler<CreateOrder, int> { public ValueTask<int> HandleAsync(CreateOrder request, CancellationToken cancellationToken = default) => new(1); }
+			}
+			""";
+
+		GeneratorRun run = RunApplication(source, "NoWeb", DataReference(), ValidationsReference());
+
+		Diagnostic[] missing = [.. run.Diagnostics.Where(diagnostic => diagnostic.Id == "XHG005")];
+		Assert.Equal(2, missing.Length);
+		Assert.All(missing, diagnostic =>
+		{
+			Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+			Assert.Contains("NoWeb.CreateOrder", diagnostic.GetMessage(), StringComparison.Ordinal);
+			Assert.Contains("Xpandables.AspNetCore.Net", diagnostic.GetMessage(), StringComparison.Ordinal);
+		});
+		Assert.Contains(missing, diagnostic => diagnostic.GetMessage().Contains("IRequiresValidation", StringComparison.Ordinal));
+		Assert.Contains(missing, diagnostic => diagnostic.GetMessage().Contains("IRequiresDataUnitOfWork", StringComparison.Ordinal));
+		Assert.DoesNotContain("AddXValidationBehavior", run.Output);
+	}
+
+	[Fact] // A1: a marked request of a library handled in the application is reported at its handler
+	public void MarkedRequestOfALibrary_HandledInAnApplicationWithoutTheReference_ReportsXHG005AtTheHandler()
+	{
+		const string library = Usings + """
+			namespace AppContracts
+			{
+				public sealed record Ship : IRequest, System.Data.IRequiresDataUnitOfWork;
+			}
+			""";
+		const string consumer = Usings + """
+			namespace AppHandlers
+			{
+				public static class Program { public static void Main() { } }
+				public sealed class ShipHandler : IRequestHandler<AppContracts.Ship> { public ValueTask HandleAsync(AppContracts.Ship request, CancellationToken cancellationToken = default) => default; }
+			}
+			""";
+
+		MetadataReference contracts = Run(library, "AppContracts", DataReference()).Reference;
+		GeneratorRun run = RunApplication(consumer, "AppHandlers", DataReference(), contracts);
+
+		Diagnostic missing = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG005");
+		Assert.True(missing.Location.IsInSource);
+		Assert.Contains("ShipHandler", missing.Location.SourceTree!.GetText().ToString(missing.Location.SourceSpan), StringComparison.Ordinal);
+	}
+
+	[Fact] // A1: a library declares and handles marked requests without the package; its host closes their behaviors
+	public void MarkedRequests_InALibraryWithoutTheReference_ReportNothing()
+	{
+		const string source = Usings + """
+			namespace LibOnly
+			{
+				public sealed record CreateOrder : IRequest<int>, System.ComponentModel.DataAnnotations.IRequiresValidation, System.Data.IRequiresDataUnitOfWork;
+				public sealed class CreateOrderHandler : IRequestHandler<CreateOrder, int> { public ValueTask<int> HandleAsync(CreateOrder request, CancellationToken cancellationToken = default) => new(1); }
+			}
+			""";
+
+		GeneratorRun run = Run(source, "LibOnly", DataReference(), ValidationsReference());
+
+		Assert.Empty(run.Errors);
+		Assert.DoesNotContain(run.Diagnostics, diagnostic => diagnostic.Id == "XHG005");
+	}
+
+	[Fact] // A1: an application that only declares a marked request (no handler here) is not reported
+	public void MarkedRequest_DeclaredButNotHandledInAnApplication_ReportsNothing()
+	{
+		const string source = Usings + """
+			namespace Declared
+			{
+				public static class Program { public static void Main() { } }
+				public sealed record Ship : IRequest, System.Data.IRequiresDataUnitOfWork;
+				public sealed record Ping : IRequest<int>;
+				public sealed class PingHandler : IRequestHandler<Ping, int> { public ValueTask<int> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new(1); }
+			}
+			""";
+
+		GeneratorRun run = RunApplication(source, "Declared", DataReference());
+
+		Assert.DoesNotContain(run.Diagnostics, diagnostic => diagnostic.Id == "XHG005");
 	}
 
 	[Fact] // handlers in a library without ASP.NET Core get their behaviors from the application that references AspNetCore.Net
@@ -1222,6 +1309,18 @@ public sealed class HandlerSourceGeneratorTests
 	private static GeneratorRun Run(string source, string assemblyName, params MetadataReference[] references)
 	{
 		CSharpCompilation compilation = Compile(source, assemblyName, references);
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(new HandlerSourceGenerator())
+			.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
+		return new GeneratorRun(output, driver.GetRunResult());
+	}
+
+	private static GeneratorRun RunApplication(string source, string assemblyName, params MetadataReference[] references)
+	{
+		CSharpCompilation compilation = CSharpCompilation.Create(
+			assemblyName,
+			[CSharpSyntaxTree.ParseText(source)],
+			[.. GetReferences(), .. references],
+			new CSharpCompilationOptions(OutputKind.ConsoleApplication, nullableContextOptions: NullableContextOptions.Enable));
 		GeneratorDriver driver = CSharpGeneratorDriver.Create(new HandlerSourceGenerator())
 			.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
 		return new GeneratorRun(output, driver.GetRunResult());
