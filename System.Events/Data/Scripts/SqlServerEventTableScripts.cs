@@ -18,7 +18,8 @@ namespace System.Events.Data.Scripts;
 
 /// <summary>
 /// SQL Server event table scripts: the schema and the EventDomain, EventInbox, EventOutbox and EventSnapshot tables
-/// with their indexes, created only when missing.
+/// with their indexes, then the EventSubscriptions and EventSubscriptionDeadLetters tables in schema Event, created only
+/// when missing.
 /// </summary>
 public sealed class SqlServerEventTableScripts : IEventTableScriptProvider
 {

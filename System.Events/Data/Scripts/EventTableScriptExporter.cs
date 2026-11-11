@@ -24,7 +24,8 @@ namespace System.Events.Data.Scripts;
 public static class EventTableScriptExporter
 {
 	/// <summary>
-	/// Exports the given scripts to a target directory.
+	/// Writes the provider's create and drop scripts (every table, the subscription tables included) to
+	/// <c>CreateEventTables.sql</c> and <c>DropEventTables.sql</c> in a target directory.
 	/// </summary>
 	/// <param name="provider">Script provider.</param>
 	/// <param name="directory">Target directory.</param>

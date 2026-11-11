@@ -934,14 +934,20 @@ your own mapped to them.
 
 | Database | Script Provider | Tables |
 |----------|----------------|--------|
-| SQL Server | `SqlServerEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
-| PostgreSQL | `PostgreSqlEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
-| SQLite | `SqliteEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
+| SQL Server | `SqlServerEventTableScripts` | EventDomain (with `CommitToken ROWVERSION`), EventInbox, EventOutbox, EventSnapshot, EventSubscriptions, EventSubscriptionDeadLetters |
+| PostgreSQL | `PostgreSqlEventTableScripts` | EventDomain (with `CommitToken XID8`), EventInbox, EventOutbox, EventSnapshot, EventSubscriptions, EventSubscriptionDeadLetters |
+| SQLite | `SqliteEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot, EventSubscriptions, EventSubscriptionDeadLetters |
 
 `IEventTableScriptProvider` gives `GetCreateAllTablesScript(schema, eventDomain, eventInbox, eventOutbox,
 eventSnapshot)` and `GetDropAllTablesScript(...)`; every argument defaults to the built-in names (`Event`,
 `EventDomain`, ...). `EventTableScriptProviders.SqlServer`, `.PostgreSql` and `.Sqlite` hold the built-in providers.
 The scripts create only missing objects.
+
+Every event table has an `EventVersion` column (default 1). `EventSubscriptions` (a named subscription's checkpoint,
+lease, status and last error) and `EventSubscriptionDeadLetters` (indexed on `CreatedOn`) are created with these fixed
+names in schema `Event` whatever the schema given to the script (the script creates the schema when missing; SQLite has
+no schemas): their records are the library's own and map `Event`, while the four event tables follow the given schema
+and names.
 
 The scripts create the unique `(StreamId, StreamVersion)` index the concurrency check relies on, the inbox's
 `(KeyId, Consumer)` key, the claim and retry indexes of the outbox and inbox, and index the snapshot table on

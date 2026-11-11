@@ -30,6 +30,33 @@ public abstract class SchemaTests(EventsFixture fixture)
 		Assert.Equal(0, await store.GetStreamVersionAsync(id));
 	}
 
+	[Fact]
+	public async Task Script_CreatesTheCommitToken_TheEventVersions_AndTheSubscriptionTables()
+	{
+		var columns = new List<(string Table, string Column, string Type)>();
+		await using DbDataSource dataSource = Fixture.OpenDataSource();
+		await using DbConnection connection = await dataSource.OpenConnectionAsync();
+		await using DbCommand query = connection.CreateCommand();
+		query.CommandText = "SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'Event'";
+		await using (DbDataReader reader = await query.ExecuteReaderAsync())
+		{
+			while (await reader.ReadAsync())
+			{
+				columns.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2)));
+			}
+		}
+
+		string commitToken = Fixture.DatabaseDialect == SqlDialect.SqlServer ? "timestamp" : "xid8";
+		Assert.Contains(("EventDomain", "CommitToken", commitToken), columns);
+		foreach (string table in new[] { "EventDomain", "EventInbox", "EventOutbox", "EventSnapshot" })
+		{
+			Assert.Contains(columns, column => column.Table == table && column.Column == "EventVersion");
+		}
+
+		Assert.Contains(columns, column => column.Table == "EventSubscriptions" && column.Column == "LeaseUntil");
+		Assert.Contains(columns, column => column.Table == "EventSubscriptionDeadLetters" && column.Column == "CreatedOn");
+	}
+
 	/// <summary>The MIGRATION document's cheap block (default schema and table names).</summary>
 	internal static string CheapMigration(SqlDialect dialect) => dialect == SqlDialect.SqlServer
 		? """
