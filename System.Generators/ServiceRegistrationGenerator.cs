@@ -38,6 +38,8 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 	private const string CacheTypeAttributeMetadataName = "System.CacheTypeAttribute";
 	private const string EventMetadataName = "System.Events.IEvent";
 	private const string EventNameAttributeMetadataName = "System.Events.EventNameAttribute";
+	private const string EventNameAliasAttributeMetadataName = "System.Events.EventNameAliasAttribute";
+	private const string EventTypeRegistryMetadataName = "System.Events.EventTypeRegistry";
 
 	private static readonly DiagnosticDescriptor _unregistrableService = new(
 		"XSR001",
@@ -67,6 +69,22 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		"XCT002",
 		"Cache type name is empty",
 		"'{0}' declares an empty or whitespace cache type name",
+		"Usage",
+		DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
+
+	private static readonly DiagnosticDescriptor _duplicateEventAlias = new(
+		"XCT003",
+		"Duplicate event name or alias",
+		"'{1}' and '{2}' both resolve the event name '{0}'; an [EventNameAlias] must not repeat the name or an alias of another event",
+		"Usage",
+		DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
+
+	private static readonly DiagnosticDescriptor _invalidEventVersion = new(
+		"XCT004",
+		"Event version is not positive",
+		"'{0}' declares the event version {1}; versions start at 1",
 		"Usage",
 		DiagnosticSeverity.Error,
 		isEnabledByDefault: true);
@@ -230,10 +248,11 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			return;
 		}
 
-		// Events are read back by their persisted name (IEvent.GetEventName(): [EventName] else type.Name), so
-		// [CacheType("name")] must never override it; [CacheType] only names non-event cache entries.
+		// Events are read back by their persisted name ([EventName] else type.Name), so [CacheType("name")] must never
+		// override it; [CacheType] only names non-event cache entries.
+		AttributeData? eventName = isEvent ? FindAttribute(type, known.EventNameAttribute) : null;
 		string name = isEvent
-			? Symbols.FirstStringArgument(FindAttribute(type, known.EventNameAttribute)) ?? type.Name
+			? Symbols.FirstStringArgument(eventName) ?? type.Name
 			: Symbols.FirstStringArgument(cacheType) ?? type.Name;
 
 		if (string.IsNullOrWhiteSpace(name))
@@ -242,7 +261,45 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			return;
 		}
 
-		types.Add(new ServiceTypeInfo(fullName, name, ServiceKind.CacheType, suppressed));
+		if (!isEvent)
+		{
+			types.Add(new ServiceTypeInfo(fullName, name, ServiceKind.CacheType, suppressed));
+			return;
+		}
+
+		// [EventName(..., Version = n)]: the version the type's events are written at; 1 without it.
+		int version = eventName?.NamedArguments.FirstOrDefault(static argument => argument.Key == "Version").Value.Value is int declared
+			? declared
+			: 1;
+		if (version < 1)
+		{
+			diagnostics.Add(DiagnosticInfo.Create(_invalidEventVersion, location, fullName, version.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+			return;
+		}
+
+		var aliases = new List<string>();
+		foreach (AttributeData attribute in type.GetAttributes())
+		{
+			if (known.EventNameAliasAttribute is null
+				|| !SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, known.EventNameAliasAttribute))
+			{
+				continue;
+			}
+
+			string? alias = Symbols.FirstStringArgument(attribute);
+			if (string.IsNullOrWhiteSpace(alias))
+			{
+				diagnostics.Add(DiagnosticInfo.Create(_emptyCacheName, location, fullName));
+				return;
+			}
+
+			if (!string.Equals(alias, name, StringComparison.Ordinal) && !aliases.Contains(alias!))
+			{
+				aliases.Add(alias!);
+			}
+		}
+
+		types.Add(new ServiceTypeInfo(fullName, name, ServiceKind.CacheType, suppressed, version, aliases.ToEquatableArray()));
 	}
 
 	private const string NestedInGeneric = "it is nested in a generic type; move it out";
@@ -375,7 +432,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 
 		if (known.CacheTypeAttribute is not null && (executable || all.Any(static t => t.Kind == ServiceKind.CacheType)))
 		{
-			context.AddSource("Services.CacheTypes.g.cs", EmitCacheTypes(SelectCacheTypes(all, context)));
+			context.AddSource("Services.CacheTypes.g.cs", EmitCacheTypes(SelectCacheTypes(all, context), known.EventTypeRegistry is not null));
 		}
 	}
 
@@ -639,10 +696,42 @@ internal static class GeneratedApplicationServiceExtensions
 			}
 		}
 
+		// An alias resolves one event only: it repeats neither the name nor an alias of another event. A second claim is
+		// reported and left out, so that the emitted registry stays valid.
+		var claims = new Dictionary<string, string>(StringComparer.Ordinal);
+		foreach (ServiceTypeInfo entry in selected.Where(static t => t.EventVersion > 0))
+		{
+			claims[entry.Name] = entry.FullyQualifiedName;
+		}
+
+		for (int index = 0; index < selected.Count; index++)
+		{
+			ServiceTypeInfo entry = selected[index];
+			if (entry.Aliases.Length == 0)
+			{
+				continue;
+			}
+
+			var kept = new List<string>();
+			foreach (string alias in entry.Aliases)
+			{
+				if (claims.TryGetValue(alias, out string? owner) && !string.Equals(owner, entry.FullyQualifiedName, StringComparison.Ordinal))
+				{
+					context.ReportDiagnostic(Diagnostic.Create(_duplicateEventAlias, Location.None, alias, owner, entry.FullyQualifiedName));
+					continue;
+				}
+
+				claims[alias] = entry.FullyQualifiedName;
+				kept.Add(alias);
+			}
+
+			selected[index] = entry with { Aliases = kept.ToEquatableArray() };
+		}
+
 		return selected;
 	}
 
-	private static string EmitCacheTypes(List<ServiceTypeInfo> cacheTypes)
+	private static string EmitCacheTypes(List<ServiceTypeInfo> cacheTypes, bool eventRegistry)
 	{
 		StringBuilder sb = Header(cacheTypes);
 
@@ -653,7 +742,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// <summary>Registers the cache types discovered at compile time.</summary>
 internal static class GeneratedCacheTypeExtensions
 {
-    /// <summary>Registers a singleton <c>ICacheTypeResolver</c> mapping every discovered cache type name to its type, unless one is already registered.</summary>
+    /// <summary>Registers a singleton <c>ICacheTypeResolver</c> mapping every discovered cache type name to its type, and the <c>EventTypeRegistry</c> of the discovered events, unless they are already registered.</summary>
     public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddXCacheTypesGenerated(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)
     {
         global::System.ArgumentNullException.ThrowIfNull(services);
@@ -675,6 +764,38 @@ internal static class GeneratedCacheTypeExtensions
         };
 
         global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<global::System.ICacheTypeResolver>(services, new global::System.CacheTypeResolver(types));
+
+""");
+
+		if (eventRegistry)
+		{
+			sb.Append("""
+        global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<global::System.Events.EventTypeRegistry>(services, new global::System.Events.EventTypeRegistry(new global::System.Events.EventTypeInfo[]
+        {
+
+""");
+			foreach (ServiceTypeInfo entry in cacheTypes.Where(static t => t.EventVersion > 0))
+			{
+				sb.Append("            new global::System.Events.EventTypeInfo(typeof(")
+					.Append(entry.FullyQualifiedName)
+					.Append("), ")
+					.Append(SymbolDisplay.FormatLiteral(entry.Name, quote: true))
+					.Append(", ")
+					.Append(entry.EventVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))
+					.Append(", ")
+					.Append(entry.Aliases.Length == 0
+						? "global::System.Array.Empty<string>()"
+						: "new string[] { " + string.Join(", ", entry.Aliases.Items.Select(static alias => SymbolDisplay.FormatLiteral(alias, quote: true))) + " }")
+					.AppendLine("),");
+			}
+
+			sb.Append("""
+        }));
+
+""");
+		}
+
+		sb.Append("""
         return services;
     }
 }
@@ -694,6 +815,8 @@ internal static class GeneratedCacheTypeExtensions
 			CacheTypeAttribute = compilation.GetTypeByMetadataName(CacheTypeAttributeMetadataName);
 			Event = compilation.GetTypeByMetadataName(EventMetadataName);
 			EventNameAttribute = compilation.GetTypeByMetadataName(EventNameAttributeMetadataName);
+			EventNameAliasAttribute = compilation.GetTypeByMetadataName(EventNameAliasAttributeMetadataName);
+			EventTypeRegistry = compilation.GetTypeByMetadataName(EventTypeRegistryMetadataName);
 			Services = [(AddService, ServiceKind.AddService), (UseService, ServiceKind.UseService)];
 		}
 
@@ -708,6 +831,10 @@ internal static class GeneratedCacheTypeExtensions
 		public INamedTypeSymbol? Event { get; }
 
 		public INamedTypeSymbol? EventNameAttribute { get; }
+
+		public INamedTypeSymbol? EventNameAliasAttribute { get; }
+
+		public INamedTypeSymbol? EventTypeRegistry { get; }
 
 		/// <summary>Whether any contract is referenced by the compilation.</summary>
 		public bool Any => AddService is not null || UseService is not null || EndpointRoute is not null || CacheTypeAttribute is not null || Event is not null || EventNameAttribute is not null;
@@ -729,7 +856,15 @@ internal static class GeneratedCacheTypeExtensions
 	/// type name otherwise; <see cref="DiagnosticIds"/> lists the ids a reference to the type raises (see
 	/// <c>Usage.SuppressedIds</c>). Strings only, so the model compares by value and holds no symbol alive.
 	/// </summary>
-	private sealed record ServiceTypeInfo(string FullyQualifiedName, string Name, ServiceKind Kind, EquatableArray<string> DiagnosticIds);
+	/// <remarks><see cref="EventVersion"/> is 0 for anything but an event; <see cref="Aliases"/> are an event's
+	/// <c>[EventNameAlias]</c> names.</remarks>
+	private sealed record ServiceTypeInfo(
+		string FullyQualifiedName,
+		string Name,
+		ServiceKind Kind,
+		EquatableArray<string> DiagnosticIds,
+		int EventVersion = 0,
+		EquatableArray<string> Aliases = default);
 
 	/// <summary>What one declaration contributes; compares by value, so the per-declaration step stays cached.</summary>
 	private sealed record Discovery(EquatableArray<ServiceTypeInfo> Types, EquatableArray<DiagnosticInfo> Diagnostics)

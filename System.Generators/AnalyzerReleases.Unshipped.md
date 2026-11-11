@@ -14,6 +14,8 @@ XDQ006 | Usage | Warning | A compiled statement fixes a changing value
 XSR001 | Usage | Warning | Service type cannot be registered
 XCT001 | Usage | Error | Duplicate cache type name
 XCT002 | Usage | Error | Cache type name is empty
+XCT003 | Usage | Error | Duplicate event name or alias
+XCT004 | Usage | Error | Event version is not positive
 XPG001 | Usage | Error | Paged counterpart missing
 XPG002 | Usage | Error | Owning class must be partial
 XPG003 | Usage | Error | Required type not found

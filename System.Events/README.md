@@ -902,7 +902,7 @@ All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtension
 | `AddXSchedulerHealthCheck(name, failureStatus, tags)` | The `SchedulerHealthCheck` singleton, checked under `name` once (a second call with the name adds nothing) |
 
 The stores also need Xpandables.Data (`AddXData`), an `IJsonSerializerContext` and an `ICacheTypeResolver`
-(Xpandables.Net; `AddXCacheTypesGenerated()` registers the generated event-name registry). `SnapshotOptions`,
+(Xpandables.Net), and an `EventTypeRegistry`: the generated `AddXCacheTypesGenerated()` registers both. `SnapshotOptions`,
 `SchedulerOptions` and `InboxOptions` are bound with `services.Configure<T>(...)`.
 
 ---
