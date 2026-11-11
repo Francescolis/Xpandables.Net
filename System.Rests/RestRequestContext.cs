@@ -29,7 +29,9 @@ public sealed class RestRequestContext
 	public required IRestRequest Request { get; init; }
 
 	/// <summary>The HTTP request message being built.</summary>
-	public required HttpRequestMessage Message { get; set; }
+	/// <remarks>Composers and request interceptors write into this message; it is never replaced. It carries what the
+	/// client set on it (version, authorization flag, idempotency key, replay flag of its body).</remarks>
+	public required HttpRequestMessage Message { get; init; }
 
 	/// <summary>
 	/// Gets the options of the client that sends the request, which <see cref="RestClient"/> sets; <see langword="null"/>

@@ -104,8 +104,7 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 			RestResponse? response = await ExecuteRequestInterceptorsAsync(context, services, cancellationToken)
 				.ConfigureAwait(false);
 
-			// Owned by the returned request, which the caller disposes; never a shared instance. The context's message, which
-			// an interceptor may have replaced.
+			// Owned by the returned request, which the caller disposes; never a shared instance.
 			return new RestRequest { HttpRequestMessage = context.Message, Response = response };
 		}
 		catch

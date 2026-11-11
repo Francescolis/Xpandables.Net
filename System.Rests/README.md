@@ -480,9 +480,9 @@ builder.Services.AddXRestResponseInterceptor<AuditInterceptor>();
 ```
 
 - **Request interceptors** run after the composers, in ascending `Order` (registration order among equals): they see
-  the message as it is sent (final URI, headers, content, the authorization flag) and write into it. Returning a
-  `RestResponse` short-circuits the send: no later interceptor runs, nothing is sent, and `SendAsync` returns that
-  response.
+  the message as it is sent (final URI, headers, content, the authorization flag) and write into it; the message
+  itself is never replaced (`RestRequestContext.Message` is init-only). Returning a `RestResponse` short-circuits the
+  send: no later interceptor runs, nothing is sent, and `SendAsync` returns that response.
 - **Response interceptors** run after the response composer, in ascending `Order`; each receives the response the
   previous one returned. They run for every response received from the server, not for a response a request
   interceptor returned nor for a failure the client raises itself (a timeout, a transport exception).

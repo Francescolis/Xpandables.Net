@@ -21,9 +21,10 @@ namespace System.Rests;
 /// </summary>
 /// <remarks>
 /// An interceptor runs after the request composers and after the request is flagged for authorization: it sees the
-/// message as it is sent (URI, headers, content). Interceptors run in ascending <see cref="Order"/> (registration order
-/// among equals). Returning a <see cref="RestResponse"/> short-circuits the send: no later interceptor runs, nothing is
-/// sent, and the client returns that response. Returning <see langword="null"/> lets the request go on.
+/// message as it is sent (URI, headers, content) and changes it in place: <see cref="RestRequestContext.Message"/> is
+/// never replaced. Interceptors run in ascending <see cref="Order"/> (registration order among equals). Returning a
+/// <see cref="RestResponse"/> short-circuits the send: no later interceptor runs, nothing is sent, and the client
+/// returns that response. Returning <see langword="null"/> lets the request go on.
 /// </remarks>
 public interface IRestRequestInterceptor
 {
