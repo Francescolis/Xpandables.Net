@@ -54,8 +54,26 @@ internal sealed class NpgsqlLog : ILoggerFactory, ILogger
 
 	public void Clear() => _messages.Clear();
 
-	// Every operation Npgsql sends is one user action: a command, a savepoint, a release, a commit.
-	public int RoundTrips => _messages.Count(message => message.StartsWith("StartUserAction", StringComparison.Ordinal));
+	// Every operation Npgsql sends is one user action: a command, a savepoint, a release, a commit. Returning the connection
+	// to the pool is an empty user action (nothing between its start and its end): it sends nothing.
+	public int RoundTrips
+	{
+		get
+		{
+			string[] messages = [.. _messages];
+			int count = 0;
+			for (int i = 0; i < messages.Length - 1; i++)
+			{
+				if (messages[i].StartsWith("StartUserAction", StringComparison.Ordinal)
+					&& !messages[i + 1].StartsWith("EndUserAction", StringComparison.Ordinal))
+				{
+					count++;
+				}
+			}
+
+			return count;
+		}
+	}
 
 	public ILogger CreateLogger(string categoryName) => this;
 

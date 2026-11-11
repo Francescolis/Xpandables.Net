@@ -169,7 +169,7 @@ public sealed class SqlServerProcedureTests(SqlServerFixture db) : ProcedureTest
 	[Fact]
 	public async Task SqlServer_Procedure_Telemetry_NamesTheProcedure_NotItsText()
 	{
-		const string span = "NonQuery dbo.XpCustomer";
+		const string span = "EXECUTE dbo.XpCustomer";
 		var stopped = new ConcurrentBag<Activity>();
 		using var listener = new ActivityListener
 		{
@@ -194,7 +194,7 @@ public sealed class SqlServerProcedureTests(SqlServerFixture db) : ProcedureTest
 
 		Activity activity = Assert.Single(stopped);
 		Assert.Equal("dbo.XpCustomer", activity.GetTagItem("db.stored_procedure.name"));
-		Assert.Equal("NonQuery", activity.GetTagItem("db.operation.name"));
+		Assert.Equal("EXECUTE", activity.GetTagItem("db.operation.name"));
 		Assert.Null(activity.GetTagItem("db.query.text"));
 	}
 }
