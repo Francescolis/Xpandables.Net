@@ -690,6 +690,10 @@ using IDisposable _ = accessor.BeginScope(new CorrelationContext
 - `AddXDomainEventEnricher<T>()` and `AddXIntegrationEventEnricher<T>()` register your own (scoped; the first
   registration wins).
 
+While a consumer run by the integration event receiver runs, and while a subscription callback runs, the ambient
+context is the event's correlation id with the event's id as the causation id: the events it appends or enqueues carry
+them, and so do the HTTP calls it makes through Xpandables.Rests (`X-Correlation-Id`, `X-Causation-Id`).
+
 ---
 
 ## 📨 Outbox/Inbox Pattern
@@ -1134,7 +1138,8 @@ eventSnapshot)` and `GetDropAllTablesScript(...)`; every argument defaults to th
 `EventDomain`, ...). `EventTableScriptProviders.SqlServer`, `.PostgreSql` and `.Sqlite` hold the built-in providers.
 The scripts create only missing objects.
 
-Every event table has an `EventVersion` column (default 1). `EventSubscriptions` (a named subscription's checkpoint,
+Every event table has an `EventVersion` column (default 1); EventDomain and EventOutbox also have
+`TraceParent VARCHAR(55)` and `TraceState VARCHAR(256)` (see Telemetry). `EventSubscriptions` (a named subscription's checkpoint,
 lease, status and last error) and `EventSubscriptionDeadLetters` (indexed on `CreatedOn`) are created with these fixed
 names in schema `Event` whatever the schema given to the script (the script creates the schema when missing; SQLite has
 no schemas): their records are the library's own and map `Event`, while the four event tables follow the given schema
@@ -1201,6 +1206,47 @@ All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtension
 The stores also need Xpandables.Data (`AddXData`), an `IJsonSerializerContext` and an `ICacheTypeResolver`
 (Xpandables.Net), and an `EventTypeRegistry`: the generated `AddXCacheTypesGenerated()` registers both. `SnapshotOptions`,
 `SchedulerOptions` and `InboxOptions` are bound with `services.Configure<T>(...)`.
+
+---
+
+## 📈 Telemetry
+
+Xpandables.Events traces and measures through the `ActivitySource` and the `Meter` named `Xpandables.Events`. Nothing
+is created or recorded unless something listens.
+
+| Span | Kind | Emitted for |
+|------|------|-------------|
+| `append {StreamName}` | Internal | each `AppendToStreamAsync` (the first event's stream name) |
+| `relay batch` | Internal | a relay run that claimed integration events (an empty claim is none) |
+| `publish {EventName}` | Producer | each delivery; its parent is the trace the event was enqueued under, linked to its `relay batch` |
+| `consume {EventName} {Consumer}` | Consumer | each inbox consumer the receiver runs; its parent is the envelope's trace context |
+| `subscription {Name} poll` | Internal | a named subscription's poll that read events (an empty poll is none) |
+
+| Instrument | Type | Tags |
+|------------|------|------|
+| `xpandables.events.outbox.delivered`, `xpandables.events.outbox.failed`, `xpandables.events.outbox.parked` | counter (`{event}`) | `xpandables.event.name` |
+| `xpandables.events.inbox.completed`, `xpandables.events.inbox.duplicates`, `xpandables.events.inbox.suspended` | counter (`{event}`) | `xpandables.event.consumer` |
+| `xpandables.events.outbox.lag` | histogram (`s`), enqueue to delivery (a scheduled event's includes its wait) | `xpandables.event.name` |
+| `xpandables.events.outbox.rows` | observable gauge (`{event}`), counted by the relay at most every 30 s while observed | `xpandables.events.status` = `pending`, `parked` |
+
+A deferred delivery (a consumer whose inbox receipt is held elsewhere) is neither delivered nor failed: its spans end
+without error and no outbox counter moves. A consumer registered with `AddXEventConsumer` (no inbox) has no consume
+span.
+
+The event and outbox tables keep the W3C `traceparent` and `tracestate` (columns `TraceParent`, `TraceState`) of the
+activity current when the event was appended or enqueued; a `tracestate` wider than 256 characters is not kept (the
+`traceparent` is). The relay hands the envelope on with its publish span's context, and the receiver parents its
+consume spans with the envelope's: the request, the events it stored and the consumers that ran them later are one
+trace, also across a broker that carries the envelope.
+
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing.AddSource("Xpandables.Events"))
+    .WithMetrics(metrics => metrics.AddMeter("Xpandables.Events"));
+```
+
+The failures of the relay, of the inbox consumers and of the subscriptions are logged in a scope carrying
+`CorrelationId`, `EventId` and `EventName`.
 
 ---
 

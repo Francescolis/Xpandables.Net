@@ -124,8 +124,24 @@ internal static class Program
 		using ServiceProvider provider = services.BuildServiceProvider();
 		IMediator mediator = provider.GetRequiredService<IMediator>();
 
+		int handlerSpans = 0;
+		using ActivityListener handlerListener = new()
+		{
+			ShouldListenTo = static source => source.Name == "Xpandables.Handlers",
+			Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+			ActivityStopped = activity =>
+			{
+				if (activity.OperationName == "handle ProbeRequest")
+				{
+					Interlocked.Increment(ref handlerSpans);
+				}
+			},
+		};
+		ActivitySource.AddActivityListener(handlerListener);
+
 		string response = await mediator.SendAsync<ProbeRequest, string>(new ProbeRequest()).ConfigureAwait(false);
 		Require(response == "probe", "mediator typed dispatch");
+		Require(handlerSpans == 1, $"Xpandables.Handlers span ({handlerSpans})");
 
 		int streamed = 0;
 		await foreach (int _ in mediator.CreateStreamAsync<ProbeStreamRequest, int>(new ProbeStreamRequest())
@@ -920,6 +936,20 @@ internal static class Program
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 		System.Events.DomainEvents.IEventStore events = scope.ServiceProvider.GetRequiredService<System.Events.DomainEvents.IEventStore>();
 		Guid id = Guid.CreateVersion7();
+		int appendSpans = 0;
+		using ActivityListener eventsListener = new()
+		{
+			ShouldListenTo = static source => source.Name == "Xpandables.Events",
+			Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+			ActivityStopped = activity =>
+			{
+				if (activity.OperationName.StartsWith("append ", StringComparison.Ordinal))
+				{
+					Interlocked.Increment(ref appendSpans);
+				}
+			},
+		};
+		ActivitySource.AddActivityListener(eventsListener);
 
 		await events.AppendToStreamAsync(new System.Events.DomainEvents.AppendRequest
 		{
@@ -927,6 +957,14 @@ internal static class Program
 			Events = [new ProbeDeposited { StreamId = id, Amount = 1m }, new ProbeDeposited { StreamId = id, Amount = 2m }],
 		}).ConfigureAwait(false);
 		Require(await events.GetStreamVersionAsync(id).ConfigureAwait(false) == 1, "event stream head");
+		Require(appendSpans == 1, $"Xpandables.Events append span ({appendSpans})");
+		await using (SqliteCommand traced = keepAlive.CreateCommand())
+		{
+			// The append span was current while the rows were written: both keep its traceparent.
+			traced.CommandText = "SELECT COUNT(*) FROM \"EventDomain\" WHERE \"TraceParent\" IS NOT NULL";
+			long stored = (long)(await traced.ExecuteScalarAsync().ConfigureAwait(false))!;
+			Require(stored == 2, $"Xpandables.Events trace context stored ({stored})");
+		}
 
 		decimal total = 0;
 		await foreach (System.Events.DomainEvents.EnvelopeResult envelope in events

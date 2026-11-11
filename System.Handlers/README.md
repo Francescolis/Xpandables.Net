@@ -659,6 +659,23 @@ What it collects:
 
 ---
 
+## 📈 Telemetry
+
+The mediator traces and measures each request it sends (the three `SendAsync` overloads): an internal span
+`handle {RequestName}` (`ActivitySource` `Xpandables.Handlers`, tag `xpandables.request.name`) and one
+`xpandables.handlers.duration` measurement in seconds (`Meter` `Xpandables.Handlers`). A request that throws, or that
+returns a failed `Result`, ends its span with the error status and `error.type` (the exception's type, or the result's
+status code). Streams are not traced. Nothing is created or recorded, and nothing is allocated, unless something
+listens:
+
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing.AddSource("Xpandables.Handlers"))
+    .WithMetrics(metrics => metrics.AddMeter("Xpandables.Handlers"));
+```
+
+---
+
 ## 📦 Package Contents
 
 | Namespace | Types |

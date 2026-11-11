@@ -59,6 +59,8 @@ None of these libraries falls back to reflection.
   (`ICacheableRequest`) behaviors.
 - Closed-type registration methods (`AddXMediator`, `AddXRequestHandler`, `AddXPipelineBehavior`, …) and the generated
   `AddX{Assembly}Handlers(HandlerBehaviors)` that registers every handler and behavior of an assembly.
+- Traces and metrics: a `handle {RequestName}` span (`Xpandables.Handlers`) and the `xpandables.handlers.duration`
+  histogram for each sent request; nothing is recorded or allocated unless something listens.
 
 ### Xpandables.Validations
 
@@ -118,6 +120,11 @@ None of these libraries falls back to reflection.
   once that time is reached; the hosted scheduler runs at the next due time, read after each run, instead of waiting
   for its tick.
 - SQL scripts for the event tables on SQL Server, PostgreSQL and SQLite.
+- Traces and metrics (`Xpandables.Events`): append, relay, publish, consume and subscription spans; outbox and inbox
+  counters, the outbox lag and the outbox rows. Event and outbox rows keep the W3C trace context they were written
+  under, so a delivery continues the request's trace; consumers and subscription callbacks run under the event's
+  correlation, with the event as the cause; per-event failures are logged with `CorrelationId`, `EventId` and
+  `EventName`.
 
 ### Xpandables.EntityFramework
 
@@ -157,6 +164,8 @@ None of these libraries falls back to reflection.
 - Handler pipeline pieces for ASP.NET Core: the validation and data unit-of-work behaviors
   (`HandlerBehaviors.Validation`, `HandlerBehaviors.DataUnitOfWork`), an `HttpContext` principal accessor and an
   `IAuthorizationService` policy evaluator.
+- Failures written by `ResultMiddleware`, `ResultEndpointFilter` and the MVC result filter are logged in a scope
+  carrying the request's `CorrelationId`.
 
 ### Xpandables.AspNetCore.AsyncPaged
 
