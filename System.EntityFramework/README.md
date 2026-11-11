@@ -187,7 +187,7 @@ pagination request. The extensions are in the `Microsoft.EntityFrameworkCore` na
 leave the total uncounted (`SkipTotal`) or sign the continuation token (`Protector`). A null cursor with a strategy is
 passed by name, `(cursorOptions: null, strategy)`, or as a typed variable: a bare `null` is ambiguous with
 `(paginationFactory, strategy)`. Pass the cursor by name and the strategy by position, `(cursorOptions: cursor, strategy)`:
-naming both is ambiguous with the `(strategy, cursorOptions)` overload of `System.Collections.Generic`.
+naming both is ambiguous with `(strategy = Manual, cursorOptions = null)` of `System.Collections.Generic`.
 
 ```csharp
 IAsyncPagedEnumerable<Order> page = context.Orders.OrderBy(order => order.KeyId).Skip(40).Take(20).ToAsyncPagedEnumerable();

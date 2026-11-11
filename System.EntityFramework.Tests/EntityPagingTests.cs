@@ -64,9 +64,8 @@ public sealed class EntityPagingTests
 			.ToAsyncPagedEnumerable(cursor, PaginationStrategy.Manual).GetPaginationAsync();
 		Pagination byNamedCursorAndStrategy = await context.Orders.OrderBy(order => order.KeyId).Take(2)
 			.ToAsyncPagedEnumerable(cursorOptions: cursor, PaginationStrategy.Manual).GetPaginationAsync();
-#if false // CS0121: both arguments named also match (strategy = Manual, cursorOptions = null) of System.Collections.Generic
-		_ = context.Orders.Take(2).ToAsyncPagedEnumerable(cursorOptions: cursor, strategy: PaginationStrategy.Manual);
-#endif
+		// Naming both arguments, (cursorOptions: cursor, strategy: Manual), is CS0121 against
+		// (strategy = Manual, cursorOptions = null) of System.Collections.Generic.
 
 		Assert.Equal(
 			(3, 3, 3, 3),
