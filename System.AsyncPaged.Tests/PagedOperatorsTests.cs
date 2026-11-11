@@ -20,9 +20,7 @@ using System.Reflection;
 namespace System.AsyncPaged.Tests;
 
 /// <summary>
-/// Covers <c>System.Linq.PagedOperators.Wrap</c>, the helper every derived paged sequence is built with: it
-/// forwards the source's pagination unchanged, owns (disposes) the source but not the operator's result, and returns the source itself when the
-/// operator did (<c>Skip(0)</c>).
+/// Covers <c>System.Linq.PagedOperators.Wrap</c>, the helper every reshaping paged sequence is built with: it reports the source's page size and current page without total or token, owns (disposes) the source but not the operator's result, and returns the source itself when the operator did (<c>Skip(0)</c>).
 /// </summary>
 /// <remarks>
 /// The helper is internal and the library is strong-name signed, so it is reached through reflection.
@@ -385,14 +383,14 @@ public sealed class PagedOperatorsTests
 	}
 
 	[Fact]
-	public async Task Wrap_ForwardsTheSourcePaginationUnchanged()
+	public async Task Wrap_DropsTheTotalAndTheToken()
 	{
 		var source = new TrackingPagedSource<int>([1, 2, 3]);
 		IAsyncPagedEnumerable<int> wrapped = Wrap(source, AsyncEnumerable.Where(source, x => x == 2));
 
 		Pagination pagination = await wrapped.GetPaginationAsync();
 
-		Assert.Equal(3, pagination.TotalCount);
+		Assert.Equal(Pagination.Create(0, 0), pagination);
 	}
 
 	[Fact]

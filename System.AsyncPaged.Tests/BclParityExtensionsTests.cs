@@ -19,9 +19,8 @@ public sealed class BclParityExtensionsTests
 	[Fact]
 	public async Task CommonOperators_StayPaged()
 	{
-		// The point of the whole exercise: these all bind to the paged overloads, so the
-		// assignment to IAsyncPagedEnumerable compiles and pagination survives the chain.
-		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(1, 6).ToAsyncPagedEnumerable();
+		// The point of the whole exercise: these all bind to the paged overloads, so the assignment to IAsyncPagedEnumerable compiles; the chain filters, so its total is unknown.
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(1, 6).ToAsyncPagedEnumerable(6);
 
 		IAsyncPagedEnumerable<string> chained = source
 			.Where(x => x % 2 == 0)
@@ -31,7 +30,7 @@ public sealed class BclParityExtensionsTests
 			.Select(x => x.ToString());
 
 		Assert.Equal(["20", "40"], await chained.ToListAsync());
-		Assert.Equal(6, (await chained.GetPaginationAsync()).TotalCount);
+		Assert.Equal(Pagination.Create(0, 0), await chained.GetPaginationAsync());
 	}
 
 	#endregion
@@ -86,14 +85,14 @@ public sealed class BclParityExtensionsTests
 	}
 
 	[Fact]
-	public async Task KeyedSetOperators_PreservePagination()
+	public async Task KeyedSetOperators_DropTheTotal()
 	{
-		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 5).ToAsyncPagedEnumerable();
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 5).ToAsyncPagedEnumerable(5);
 		IAsyncEnumerable<int> other = AsyncEnumerable.Empty<int>();
 
 		Pagination pagination = await source.ExceptBy(other, x => x).GetPaginationAsync();
 
-		Assert.Equal(5, pagination.TotalCount);
+		Assert.Null(pagination.TotalCount);
 	}
 
 	#endregion

@@ -62,7 +62,7 @@ internal static class Program
 			await StageAsync("events", ExerciseEventsAsync).ConfigureAwait(false);
 			await StageAsync("async-paged", ExerciseAsyncPagedAsync).ConfigureAwait(false);
 			await StageAsync("paged-json", ExercisePagedJsonRoundTripAsync).ConfigureAwait(false);
-			await StageAsync("cursor", () => { ExerciseCursor(); return Task.CompletedTask; }).ConfigureAwait(false);
+			await StageAsync("cursor", ExerciseCursorAsync).ConfigureAwait(false);
 			await StageAsync("data", () => { ExerciseData(); return Task.CompletedTask; }).ConfigureAwait(false);
 			await StageAsync("rests", ExerciseRestsAsync).ConfigureAwait(false);
 			await StageAsync("optional-json", () => { ExerciseOptionalJson(); return Task.CompletedTask; }).ConfigureAwait(false);
@@ -193,7 +193,7 @@ internal static class Program
 		Require(ordered.Count == 2 && ordered[0] == "n3" && ordered[1] == "n2", "paged linq chain");
 
 		Pagination projectedPagination = await projected.GetPaginationAsync().ConfigureAwait(false);
-		Require(projectedPagination.TotalCount == 3, "paged linq pagination flow");
+		Require(projectedPagination.TotalCount is null && projectedPagination.ContinuationToken is null, "paged linq pagination flow (a filter drops the total)");
 
 		await paged.DisposeAsync().ConfigureAwait(false);
 
@@ -242,6 +242,24 @@ internal static class Program
 
 		await deserialized.DisposeAsync().ConfigureAwait(false);
 
+		// The header is bounded; the items are read once.
+		IAsyncPagedEnumerable<ProbeItem?> capped = JsonDeserializerExtensions.DeserializeAsyncPagedEnumerable(
+			new MemoryStream("{\"meta\":\"0123456789012345678901234567890123456789\",\"items\":[]}"u8.ToArray()),
+			ProbeJsonContext.Default.ProbeItem,
+			readerOptions: new PagedJsonReaderOptions { MaxHeaderBytes = 16 });
+		bool refused = false;
+		try
+		{
+			_ = await capped.GetPaginationAsync().ConfigureAwait(false);
+		}
+		catch (JsonException)
+		{
+			refused = true;
+		}
+
+		Require(refused, "paged JSON header limit");
+		await capped.DisposeAsync().ConfigureAwait(false);
+
 		static async IAsyncEnumerable<ProbeItem> Source()
 		{
 			await Task.Yield();
@@ -250,45 +268,109 @@ internal static class Program
 		}
 	}
 
-	private static void ExerciseCursor()
+	private static async Task ExerciseCursorAsync()
 	{
-		// The cursor path is the deepest AOT hazard in the solution: token formatting and parsing used
-		// to run through a reflection conversion engine (MakeGenericType, Activator.CreateInstance,
-		// TypeDescriptor, reflection-based JsonSerializer) behind unconditional IL2026/IL3050
-		// suppressions.
-		CursorOptions<ProbeItem> byId = CursorOptions.For<ProbeItem>()
-			.WithKey<int>(item => item.Id)
-			.Forward()
+		// A cursor reads a row's key with the delegate it carries (never compiling an expression), formats it invariantly
+		// through the CursorTokenConverter<T> chosen for the key type (no reflection), and checks the key of a token it reads.
+		ProbeItem row = new() { Id = 42, Name = "abc" };
+
+		CursorOptions<ProbeItem> byId = CursorOptions.For<ProbeItem>().WithKey(item => item.Id, item => item.Id).Unique().Build();
+		Require(byId.ParseToken(byId.FormatToken(row))?.Key == "42", "int cursor round trip");
+
+		CursorOptions<ProbeItem> byNameThenId = CursorOptions.For<ProbeItem>()
+			.WithKey(item => item.Name!, item => item.Name!)
+			.ThenBy(item => item.Id, item => item.Id)
 			.Build();
+		Require(byNameThenId.ParseToken(byNameThenId.FormatToken(row)) is { Key: "abc", TieBreaker: "42" }, "composite cursor round trip");
 
-		Require(byId.ParseToken(byId.FormatToken(42)) is int and 42, "int cursor round trip");
-
-		CursorOptions<ProbeItem> byName = CursorOptions.Create<ProbeItem, string>(item => item.Name!);
-		Require((string?)byName.ParseToken(byName.FormatToken("abc")) == "abc", "string cursor round trip");
-
-		// Each closed CursorTokenConverter<T> builds its parser from a switch over the statically known
-		// type argument. A published binary is where a reflective fallback would have surfaced, so the
-		// non-trivial scalars are exercised here rather than only in the unit tests.
 		Guid guid = Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e");
-		CursorOptions<ProbeItem> byGuid = CursorOptions.Create<ProbeItem, Guid>(_ => Guid.Empty);
-		Require(byGuid.ParseToken(byGuid.FormatToken(guid)) is Guid parsedGuid && parsedGuid == guid, "guid cursor");
+		CursorOptions<ProbeItem> byGuid = CursorOptions.Create<ProbeItem, Guid>(_ => Guid.Empty, _ => guid);
+		Require(byGuid.ParseToken(byGuid.FormatToken(row))?.Key == "0f8fad5b-d9cb-469f-a165-70867728950e", "guid cursor");
 
-		CursorOptions<ProbeItem> byRank = CursorOptions.Create<ProbeItem, ProbeRank>(_ => ProbeRank.Bronze);
-		Require(byRank.ParseToken(byRank.FormatToken(ProbeRank.Gold)) is ProbeRank.Gold, "enum cursor");
+		CursorOptions<ProbeItem> byRank = CursorOptions.Create<ProbeItem, ProbeRank>(_ => ProbeRank.Bronze, _ => ProbeRank.Gold);
+		Require(byRank.ParseToken(byRank.FormatToken(row))?.Key == "Gold", "enum cursor");
 
 		DateTimeOffset stamp = new(2026, 8, 9, 13, 45, 30, TimeSpan.Zero);
-		CursorOptions<ProbeItem> byStamp = CursorOptions.Create<ProbeItem, DateTimeOffset>(_ => DateTimeOffset.MinValue);
-		Require(byStamp.ParseToken(byStamp.FormatToken(stamp)) is DateTimeOffset back && back == stamp, "date cursor");
+		CursorOptions<ProbeItem> byStamp = CursorOptions.Create<ProbeItem, DateTimeOffset>(_ => DateTimeOffset.MinValue, _ => stamp);
+		Require(byStamp.ParseToken(byStamp.FormatToken(row))?.Key == "2026-08-09T13:45:30.0000000+00:00", "date cursor");
 
-		CursorOptions<ProbeItem> byOptionalId = CursorOptions.Create<ProbeItem, int?>(item => item.Id);
-		Require(byOptionalId.ParseToken(null) is null, "nullable cursor null token");
-		Require(byOptionalId.ParseToken("7") is int and 7, "nullable cursor value token");
+		// Continuation tokens: the binary format read back, signed with HMAC-SHA256, a forged one refused.
+		var protector = new HmacCursorTokenProtector(new byte[32]);
+		Require(ContinuationToken.Parse(ContinuationToken.ForOffset(40).Format()).Offset == 40, "offset token round trip");
+		Require(ContinuationToken.Parse(ContinuationToken.ForOffset(40).Format(protector), protector).Offset == 40, "signed offset token");
+		Require(Throws<CursorTokenException>(() => ContinuationToken.Parse(ContinuationToken.ForOffset(40).Format(), protector)), "unsigned token refused");
+		Require(byNameThenId.ParseToken(byNameThenId.FormatToken(row, protector), protector) is { Key: "abc", TieBreaker: "42" }, "signed cursor");
+
+		string signedToken = ContinuationToken.ForOffset(40).Format(protector);
+		string tamperedToken = (signedToken[0] == 'A' ? 'B' : 'A') + signedToken[1..];
+		Require(Throws<CursorTokenException>(() => ContinuationToken.Parse(tamperedToken, protector)), "tampered token refused");
+		Require(Throws<CursorTokenException>(() => byNameThenId.ParseToken(byNameThenId.FormatToken(row), protector)), "unsigned cursor refused");
+
+		// Page requests: the size clamped to the limits, the token read, zero refused.
+		PageRequest page = Pagination.FromRequest(5000, ContinuationToken.ForOffset(40).Format(), new PaginationLimits());
+		Require(page.PageSize == 1000 && page.GetOffset() == 40, "page request");
+		Require(Throws<PageSizeOutOfRangeException>(() => Pagination.FromRequest(0, null, new PaginationLimits())), "page size refused");
+
+		// An in-memory query: the total left unknown on request, the next-page token signed and read back by the same protector.
+		List<ProbeItem> rows =
+		[
+			new() { Id = 3, Name = "b" },
+			new() { Id = 2, Name = "a" },
+			new() { Id = 1, Name = "b" },
+			new() { Id = 4, Name = "a" },
+			new() { Id = 5, Name = "c" }
+		];
+
+		Pagination unknownTotal = await Query(rows).Take(2)
+			.ToAsyncPagedEnumerable(cursorOptions: null, new PaginationOptions { SkipTotal = true }).GetPaginationAsync().ConfigureAwait(false);
+		Require(unknownTotal.TotalCount is null && unknownTotal.ContinuationToken is not null
+			&& ContinuationToken.Parse(unknownTotal.ContinuationToken).Offset == 2, "skipped total, next page proven by the look-ahead row");
+
+		// The last page of an unknown total: no row follows it, so no token; its rows are read once, with the pagination.
+		IAsyncPagedEnumerable<ProbeItem> lastPage = Query(rows).Skip(4).Take(2)
+			.ToAsyncPagedEnumerable(cursorOptions: null, new PaginationOptions { SkipTotal = true });
+		int lastRows = 0;
+		await foreach (ProbeItem _ in lastPage.ConfigureAwait(false))
+		{
+			lastRows++;
+		}
+
+		Require(lastRows == 1 && (await lastPage.GetPaginationAsync().ConfigureAwait(false)).ContinuationToken is null,
+			"skipped total, last page without a token");
+
+		Pagination signedPage = await Query(rows).Take(2)
+			.ToAsyncPagedEnumerable(cursorOptions: null, new PaginationOptions { Protector = protector }).GetPaginationAsync().ConfigureAwait(false);
+		Require(signedPage.TotalCount == 5 && signedPage.ContinuationToken is not null
+			&& ContinuationToken.Parse(signedPage.ContinuationToken, protector).Offset == 2, "signed offset page token");
+
+		// A keyset page in memory: three pages of two rows in key order, each read through the token of the one before;
+		// the last page has no token.
+		PaginationOptions signed = new() { Protector = protector };
+		List<int> ids = [];
+		ContinuationToken? applied = null;
+		string? lastToken = "start";
+		for (int pageNumber = 0; pageNumber < 3; pageNumber++)
+		{
+			IAsyncPagedEnumerable<ProbeItem> keyset = Query(rows).Take(2)
+				.ToAsyncPagedEnumerable(byNameThenId.WithAppliedToken(applied), signed);
+			await foreach (ProbeItem item in keyset.WithCancellation(CancellationToken.None).ConfigureAwait(false))
+			{
+				ids.Add(item.Id);
+			}
+
+			lastToken = (await keyset.GetPaginationAsync().ConfigureAwait(false)).ContinuationToken;
+			applied = byNameThenId.ParseToken(lastToken, protector);
+			Require(pageNumber == 2 || applied is not null, "keyset token");
+		}
+
+		Require(ids is [2, 4, 1, 3, 5], $"keyset order ({string.Join(", ", ids)})");
+		Require(lastToken is null, "last keyset page has no token");
 	}
 
 	private static void ExerciseData()
 	{
-		// Scalar mapping is the part of DataSqlMapper that is now reflection-free. Exercising it here is
-		// what makes its fix verifiable: the trimmer removes what the probe never calls, so an
+		// Scalar mapping is the reflection-free part of DataSqlMapper. Exercising it here is
+		// what makes it verifiable: the trimmer removes what the probe never calls, so an
 		// un-exercised path produces no warnings and no confidence.
 		using (System.Data.Common.DbDataReader reader = SingleValueReader(typeof(long), 42L))
 		{
@@ -381,11 +463,10 @@ internal static class Program
 	/// Round-trips <c>Optional&lt;T&gt;</c> over value types through the converter factory.
 	/// </summary>
 	/// <remarks>
-	/// This is the exercise that gives the factory's fix meaning. Constructing a converter for
-	/// <c>Optional&lt;T&gt;</c> used to go through <c>MakeGenericType</c> behind an unconditional IL3050
-	/// suppression, which is safe for reference types — they share one canonical instantiation — but
-	/// throws under AOT for a value type that was never statically reachable. Value types are therefore
-	/// the whole point of this stage; a reference-type-only exercise would pass either way.
+	/// Constructing a converter for <c>Optional&lt;T&gt;</c> with <c>MakeGenericType</c> would be safe
+	/// for reference types — they share one canonical instantiation — but would throw under AOT for a
+	/// value type that was never statically reachable. Value types are therefore the whole point of this
+	/// stage; a reference-type-only exercise would pass either way.
 	/// </remarks>
 	private static void ExerciseOptionalJson()
 	{
@@ -469,8 +550,8 @@ internal static class Program
 		RestClientOptions options = new();
 		Require(options.Logging.MaxLoggedBodyLength > 0, "rest client options defaults");
 
-		// Both composers previously reached reflection-based serialization behind unconditional
-		// IL2026/IL3050 suppressions, so this is the exercise that makes their fix meaningful.
+		// Both composers serialize through JSON metadata, not reflection-based serialization behind unconditional
+		// IL2026/IL3050 suppressions; this is the exercise that proves it under AOT.
 		RestRequestContext stringContext = new()
 		{
 			Request = new ProbeStringRequest(),
@@ -1040,6 +1121,25 @@ internal static class Program
 		if (!condition)
 		{
 			throw new InvalidOperationException($"AOT probe check failed: {what}.");
+		}
+	}
+
+	// The warning is the BCL's, not the library's: Queryable.AsQueryable is annotated in .NET. An in-memory IQueryable is how a collection is paged in memory.
+	[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Queryable.AsQueryable is annotated RequiresDynamicCode/RequiresUnreferencedCode in the BCL; EnumerableQuery runs through the expression interpreter; the probe proves it works under Native AOT because the exercise runs in the published binary.")]
+	[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Queryable.AsQueryable is annotated RequiresDynamicCode/RequiresUnreferencedCode in the BCL; EnumerableQuery runs through the expression interpreter; the probe proves it works under Native AOT because the exercise runs in the published binary.")]
+	private static IQueryable<ProbeItem> Query(List<ProbeItem> rows) => rows.AsQueryable();
+
+	private static bool Throws<TException>(Action action)
+		where TException : Exception
+	{
+		try
+		{
+			action();
+			return false;
+		}
+		catch (TException)
+		{
+			return true;
 		}
 	}
 }

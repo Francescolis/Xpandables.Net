@@ -1,8 +1,11 @@
-﻿using System.IO.Pipelines;
+﻿using System.Globalization;
+using System.IO.Pipelines;
+using System.Linq.Expressions;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace System.AsyncPaged.Tests;
 
@@ -28,44 +31,104 @@ public sealed class PagedEdgeCaseTests
 		Assert.Equal(int.MaxValue, pagination.Skip);
 	}
 
-	[Fact] // keyset paging over a timestamp needs the fractional seconds and the offset
-	public void Cursor_DateTimeOffset_KeepsFractionalSecondsAndOffset()
+	[Theory] // keyset paging over timestamps a tick apart: the token keeps every fraction and the offset
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task Cursor_DateTimeOffset_PagesRowsATickApart(bool inMemory)
 	{
-		DateTimeOffset value = new DateTimeOffset(2026, 8, 9, 13, 45, 30, TimeSpan.FromHours(2)).AddTicks(1234567);
-		CursorOptions<Row> options = CursorOptions.Create<Row, DateTimeOffset>(row => row.At);
+		DateTimeOffset start = new DateTimeOffset(2026, 8, 9, 13, 45, 30, TimeSpan.FromHours(2)).AddTicks(1234567);
+		Row[] rows = [.. Enumerable.Range(0, 5).Select(i => new Row(start.AddTicks(4 - i), default, default))];
 
-		Assert.Equal(value, options.ParseToken(options.FormatToken(value)));
+		(List<DateTimeOffset> read, List<(DateTimeOffset Last, string Key)> tokens) = await PageOneByOneAsync(inMemory, rows, r => r.At, r => r.At);
+
+		Assert.Equal(rows.Select(r => r.At).Order(), read);
+		Assert.Equal(4, tokens.Count);
+		Assert.All(tokens, token => Assert.Equal(token.Last.ToString("O", CultureInfo.InvariantCulture), token.Key));
 	}
 
-	[Fact]
-	public void Cursor_DateTime_KeepsTicksAndKind()
+	[Theory] // ticks and kind
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task Cursor_DateTime_PagesRowsATickApart(bool inMemory)
 	{
-		DateTime value = new DateTime(2026, 8, 9, 13, 45, 30, DateTimeKind.Utc).AddTicks(1234567);
-		CursorOptions<Row> options = CursorOptions.Create<Row, DateTime>(row => row.When);
+		DateTime start = new DateTime(2026, 8, 9, 13, 45, 30, DateTimeKind.Utc).AddTicks(1234567);
+		Row[] rows = [.. Enumerable.Range(0, 5).Select(i => new Row(default, start.AddTicks(4 - i), default))];
 
-		DateTime read = Assert.IsType<DateTime>(options.ParseToken(options.FormatToken(value)));
-		Assert.Equal((value.Ticks, DateTimeKind.Utc), (read.Ticks, read.Kind));
+		(List<DateTime> read, List<(DateTime Last, string Key)> tokens) = await PageOneByOneAsync(inMemory, rows, r => r.When, r => r.When);
+
+		Assert.Equal(rows.Select(r => r.When).Order(), read);
+		Assert.All(read, value => Assert.Equal(DateTimeKind.Utc, value.Kind));
+		Assert.Equal(4, tokens.Count);
+		Assert.All(tokens, token => Assert.Equal(token.Last.ToString("O", CultureInfo.InvariantCulture), token.Key));
 	}
 
-	[Fact]
-	public void Cursor_TimeOnly_KeepsSecondsAndFractions()
+	[Theory] // seconds and fractions
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task Cursor_TimeOnly_PagesRowsATickApart(bool inMemory)
 	{
-		TimeOnly value = new(13, 45, 30, 123);
-		CursorOptions<Row> options = CursorOptions.Create<Row, TimeOnly>(row => row.Time);
+		TimeOnly start = new(13, 45, 30, 123);
+		Row[] rows = [.. Enumerable.Range(0, 5).Select(i => new Row(default, default, start.Add(TimeSpan.FromTicks(4 - i))))];
 
-		Assert.Equal(value, options.ParseToken(options.FormatToken(value)));
+		(List<TimeOnly> read, _) = await PageOneByOneAsync(inMemory, rows, r => r.Time, r => r.Time);
+
+		Assert.Equal(rows.Select(r => r.Time).Order(), read);
 	}
 
-	[Fact] // a failure that is not a JsonException is recorded too: the next consumer sees it, not a pipe error
-	public async Task NonJsonFailure_IsReportedToTheNextConsumer()
+	[Theory] // the D format, compared as a Guid
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task Cursor_Guid_PagesRowsInOrder(bool inMemory)
+	{
+		Row[] rows = [.. Enumerable.Range(0, 5).Select(i => new Row(default, default, default, new Guid(4 - i, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)))];
+
+		(List<Guid> read, List<(Guid Last, string Key)> tokens) = await PageOneByOneAsync(inMemory, rows, r => r.Uid, r => r.Uid);
+
+		Assert.Equal(rows.Select(r => r.Uid).Order(), read);
+		Assert.All(tokens, token => Assert.Equal(token.Last.ToString("D", CultureInfo.InvariantCulture), token.Key));
+	}
+
+	// One row per page, in memory or through a provider that is not; each token is read back with its page's last key.
+	private static async Task<(List<TKey> Read, List<(TKey Last, string Key)> Tokens)> PageOneByOneAsync<TKey>(
+		bool inMemory,
+		Row[] rows,
+		Expression<Func<Row, TKey>> selector,
+		Func<Row, TKey> keyOf)
+	{
+		CursorOptions<Row> cursor = CursorOptions.Create(selector, keyOf);
+		List<TKey> read = [];
+		List<(TKey Last, string Key)> tokens = [];
+		ContinuationToken? applied = null;
+		do
+		{
+			IQueryable<Row> query = inMemory ? rows.AsQueryable() : new ForeignQueryable<Row>(rows.AsQueryable());
+			IAsyncPagedEnumerable<Row> page = query.Take(1)
+				.ToAsyncPagedEnumerable(cursor.WithAppliedToken(applied), new PaginationOptions { SkipTotal = !inMemory });
+			List<TKey> keys = [.. (await page.ToListAsync()).Select(keyOf)];
+			read.AddRange(keys);
+			string? token = (await page.GetPaginationAsync()).ContinuationToken;
+			if (token is not null)
+			{
+				tokens.Add((keys[^1], ContinuationToken.Parse(token).Key!));
+			}
+
+			applied = cursor.ParseToken(token);
+		}
+		while (applied is not null);
+
+		return (read, tokens);
+	}
+
+	[Fact] // a failure of the header is recorded: the next consumer sees it, not a pipe error
+	public async Task NegativeCount_IsAJsonException_ReportedToTheNextConsumer()
 	{
 		var pipe = new Pipe();
 		await pipe.Writer.WriteAsync("""{"pagination":{"pageSize":-1,"currentPage":1,"continuationToken":null,"totalCount":null},"items":[1]}"""u8.ToArray());
 		await pipe.Writer.CompleteAsync();
 		IAsyncPagedEnumerable<int> paged = JsonSerializer.DeserializeAsyncPagedEnumerable(pipe.Reader, TestItemJsonContext.Default.Int32);
 
-		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => paged.GetPaginationAsync());
-		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+		await Assert.ThrowsAsync<JsonException>(() => paged.GetPaginationAsync());
+		await Assert.ThrowsAsync<JsonException>(async () =>
 		{
 			await foreach (int _ in paged)
 			{
@@ -87,7 +150,7 @@ public sealed class PagedEdgeCaseTests
 			Assert.True(await enumerator.MoveNextAsync());
 		}
 
-		Assert.Equal((2, 2, (int?)10), (enumerator.Pagination.PageSize, enumerator.Pagination.CurrentPage, enumerator.Pagination.TotalCount));
+		Assert.Equal((2, 2, (int?)null), (enumerator.Pagination.PageSize, enumerator.Pagination.CurrentPage, enumerator.Pagination.TotalCount));
 	}
 
 	[Fact] // a Take inside a predicate is not the page: only the query's own chain is read and stripped
@@ -125,8 +188,8 @@ public sealed class PagedEdgeCaseTests
 	{
 		IQueryable<int> source = Enumerable.Range(1, 50).AsQueryable();
 
-		Assert.Equal("offset:20", (await source.Take(20).ToAsyncPagedEnumerable().GetPaginationAsync()).ContinuationToken);
-		Assert.Equal("offset:40", (await source.Skip(20).Take(20).ToAsyncPagedEnumerable().GetPaginationAsync()).ContinuationToken);
+		Assert.Equal(ContinuationToken.ForOffset(20).Format(), (await source.Take(20).ToAsyncPagedEnumerable().GetPaginationAsync()).ContinuationToken);
+		Assert.Equal(ContinuationToken.ForOffset(40).Format(), (await source.Skip(20).Take(20).ToAsyncPagedEnumerable().GetPaginationAsync()).ContinuationToken);
 		Assert.Null((await source.Skip(40).Take(20).ToAsyncPagedEnumerable().GetPaginationAsync()).ContinuationToken);
 	}
 
@@ -210,7 +273,7 @@ public sealed class PagedEdgeCaseTests
 	{
 		Pagination pagination = await Enumerable.Range(1, 50).AsQueryable().Skip(-5).Take(20).ToAsyncPagedEnumerable().GetPaginationAsync();
 
-		Assert.Equal(("offset:20", 1), (pagination.ContinuationToken, pagination.CurrentPage));
+		Assert.Equal((ContinuationToken.ForOffset(20).Format(), 1), (pagination.ContinuationToken, pagination.CurrentPage));
 	}
 
 	[Fact] // a ThenBy view starts from the pagination its parent computed
@@ -223,25 +286,55 @@ public sealed class PagedEdgeCaseTests
 
 		await using IAsyncPagedEnumerator<int> enumerator = ordered.ThenBy(x => -x).GetAsyncEnumerator();
 
-		Assert.Equal((2, 1, (int?)10), (enumerator.Pagination.PageSize, enumerator.Pagination.CurrentPage, enumerator.Pagination.TotalCount));
+		Assert.Equal((2, 1, (int?)null), (enumerator.Pagination.PageSize, enumerator.Pagination.CurrentPage, enumerator.Pagination.TotalCount));
 	}
 
 	[Fact] // the failure the enumeration meets first is reported to a later pagination read
-	public async Task NonJsonFailure_SeenByTheEnumeration_IsReportedToALaterPaginationRead()
+	public async Task NegativeCount_SeenByTheEnumeration_IsReportedToALaterPaginationRead()
 	{
 		var pipe = new Pipe();
 		await pipe.Writer.WriteAsync("""{"pagination":{"pageSize":-1,"currentPage":1,"continuationToken":null,"totalCount":null},"items":[1]}"""u8.ToArray());
 		await pipe.Writer.CompleteAsync();
 		IAsyncPagedEnumerable<int> paged = JsonSerializer.DeserializeAsyncPagedEnumerable(pipe.Reader, TestItemJsonContext.Default.Int32);
 
-		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+		await Assert.ThrowsAsync<JsonException>(async () =>
 		{
 			await foreach (int _ in paged)
 			{
 			}
 		});
-		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => paged.GetPaginationAsync());
+		await Assert.ThrowsAsync<JsonException>(() => paged.GetPaginationAsync());
 	}
 
-	private sealed record Row(DateTimeOffset At, DateTime When, TimeOnly Time);
+	[Fact] // a failure that is not a JsonException (an item's own constructor) is kept and reported to the next consumer
+	public async Task NonJsonFailure_IsKeptAndReportedToALaterEnumeration()
+	{
+		IAsyncPagedEnumerable<ThrowingItem?> paged = JsonSerializer.DeserializeAsyncPagedEnumerable(
+			new MemoryStream("""{"items":[{}]}"""u8.ToArray()), ThrowingItemJsonContext.Default.ThrowingItem);
+
+		await Assert.ThrowsAsync<FormatException>(async () =>
+		{
+			await foreach (ThrowingItem? _ in paged)
+			{
+			}
+		});
+		await Assert.ThrowsAsync<FormatException>(async () =>
+		{
+			await foreach (ThrowingItem? _ in paged)
+			{
+			}
+		});
+	}
+
+	internal sealed class ThrowingItem
+	{
+		public ThrowingItem() => throw new FormatException("The item refuses to be built.");
+	}
+
+	private sealed record Row(DateTimeOffset At, DateTime When, TimeOnly Time, Guid Uid = default);
+}
+
+[JsonSerializable(typeof(PagedEdgeCaseTests.ThrowingItem))]
+internal sealed partial class ThrowingItemJsonContext : JsonSerializerContext
+{
 }

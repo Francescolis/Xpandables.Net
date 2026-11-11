@@ -101,8 +101,8 @@ public sealed class WindowingExtensionsTests
 	[Fact]
 	public async Task WindowedMinMax_NullValues_UseTheDefaultComparer()
 	{
-		// The constrained overload used to call CompareTo on the stored value: a null threw
-		// NullReferenceException. Comparer<string>.Default orders null first.
+		// The constrained overload compares with the default comparer, never CompareTo on the stored value, so a null
+		// value does not throw NullReferenceException. Comparer<string>.Default orders null first.
 		IAsyncPagedEnumerable<string?> source = Paged<string?>("b", null, "a");
 
 		Assert.Equal<string?>([null, null], await source.WindowedMin(2, s => s!).ToListAsync());
@@ -223,12 +223,12 @@ public sealed class WindowingExtensionsTests
 	}
 
 	[Fact]
-	public async Task Operators_ForwardTheSourcePaginationUnchanged()
+	public async Task Operators_DropTheTotal()
 	{
-		IAsyncPagedEnumerable<int> sums = Paged(1, 2, 3, 4, 5).WindowedSum(2, x => x);
+		IAsyncPagedEnumerable<int> sums = new[] { 1, 2, 3, 4, 5 }.ToAsyncEnumerable().ToAsyncPagedEnumerable(5).WindowedSum(2, x => x);
 
 		Assert.Equal([3, 5, 7, 9], await sums.ToListAsync());
-		Assert.Equal(5, (await sums.GetPaginationAsync()).TotalCount);
+		Assert.Null((await sums.GetPaginationAsync()).TotalCount);
 	}
 
 	private sealed record Box(int Value);
