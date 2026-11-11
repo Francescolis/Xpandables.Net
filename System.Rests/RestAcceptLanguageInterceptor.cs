@@ -29,7 +29,7 @@ namespace System.Rests;
 public sealed class RestAcceptLanguageInterceptor : IRestRequestInterceptor
 {
 	/// <inheritdoc/>
-	public ValueTask InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default)
+	public ValueTask<RestResponse?> InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 
@@ -39,6 +39,6 @@ public sealed class RestAcceptLanguageInterceptor : IRestRequestInterceptor
 			context.Message.Headers.AcceptLanguage.Add(new StringWithQualityHeaderValue(cultureName));
 		}
 
-		return ValueTask.CompletedTask;
+		return default;
 	}
 }

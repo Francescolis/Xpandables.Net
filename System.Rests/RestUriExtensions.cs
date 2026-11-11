@@ -26,12 +26,21 @@ public static class RestUriExtensions
 {
 	/// <summary>Replaces each <c>{key}</c> placeholder of <paramref name="path"/> (ordinal, case-insensitive) with its
 	/// percent-encoded value.</summary>
-	/// <remarks>Values are percent-encoded: substituted raw, a value containing '/', '?', '#' or ".." would rewrite
-	/// the route rather than fill a segment of it.</remarks>
+	/// <remarks>Values are percent-encoded: substituted raw, a value containing '/', '?' or '#' would rewrite the route
+	/// rather than fill a segment of it. A value fills one segment: an empty one would join its neighbours, and "." or
+	/// ".." (which percent-encoding leaves as they are) would be removed by URI normalization, sending the request to
+	/// another resource.</remarks>
 	/// <param name="path">The path holding the placeholders.</param>
 	/// <param name="pathString">The values, by placeholder name.</param>
 	/// <returns>The path with its placeholders replaced.</returns>
-	public static string AddPathString(this string path, IDictionary<string, string> pathString)
+	/// <exception cref="ArgumentException">A value whose placeholder is in <paramref name="path"/> is null, empty, "."
+	/// or "..".</exception>
+	public static string AddPathString(this string path, IDictionary<string, string> pathString) =>
+		AddPathString(path, pathString, requestName: null);
+
+	/// <summary>As <see cref="AddPathString(string, IDictionary{string, string})"/>, naming
+	/// <paramref name="requestName"/> in the exception.</summary>
+	internal static string AddPathString(string path, IDictionary<string, string> pathString, string? requestName)
 	{
 		ArgumentNullException.ThrowIfNull(path);
 		ArgumentNullException.ThrowIfNull(pathString);
@@ -41,14 +50,14 @@ public static class RestUriExtensions
 		{
 			foreach (KeyValuePair<string, string> parameter in values)
 			{
-				path = ReplacePlaceholder(path, parameter.Key, parameter.Value);
+				path = ReplacePlaceholder(path, parameter.Key, parameter.Value, requestName, pathString);
 			}
 		}
 		else
 		{
 			foreach (KeyValuePair<string, string> parameter in pathString)
 			{
-				path = ReplacePlaceholder(path, parameter.Key, parameter.Value);
+				path = ReplacePlaceholder(path, parameter.Key, parameter.Value, requestName, pathString);
 			}
 		}
 
@@ -57,7 +66,10 @@ public static class RestUriExtensions
 
 	/// <summary>Replaces every <c>{key}</c> of <paramref name="path"/> with the encoded value, without building the
 	/// placeholder; the path itself when it has none.</summary>
-	private static string ReplacePlaceholder(string path, string key, string? value)
+	/// <exception cref="ArgumentException">The placeholder is in the path and <paramref name="value"/> is null, empty,
+	/// "." or "..".</exception>
+	// pathString is the caller's argument, named by the exception; the values come from key and value.
+	private static string ReplacePlaceholder(string path, string key, string? value, string? requestName, IDictionary<string, string> pathString)
 	{
 		int index = IndexOfPlaceholder(path, key, 0);
 		if (index < 0)
@@ -65,7 +77,16 @@ public static class RestUriExtensions
 			return path;
 		}
 
-		string encoded = Uri.EscapeDataString(value ?? string.Empty);
+		if (string.IsNullOrEmpty(value) || value is "." or "..")
+		{
+			string what = value is null ? "null" : value.Length == 0 ? "empty" : $"'{value}'";
+			string of = requestName is null ? string.Empty : $" of the request '{requestName}'";
+			throw new ArgumentException(
+				$"The path value '{key}'{of} is {what}: a path segment cannot be empty, '.' or '..'.",
+				nameof(pathString));
+		}
+
+		string encoded = Uri.EscapeDataString(value);
 		var result = new DefaultInterpolatedStringHandler(0, 0, CultureInfo.InvariantCulture, stackalloc char[256]);
 		int copied = 0;
 		while (index >= 0)

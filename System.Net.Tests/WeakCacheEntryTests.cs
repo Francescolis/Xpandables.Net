@@ -2,11 +2,13 @@
 
 public sealed class WeakCacheEntryTests
 {
+	private static readonly DateTime Created = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
 	[Fact]
 	public void TryGetValue_WithAliveTarget_ReturnsTrue()
 	{
 		var obj = new object();
-		var entry = new WeakCacheEntry<object>(obj);
+		var entry = new WeakCacheEntry<object>(obj, Created);
 
 		var result = entry.TryGetValue(out var value);
 
@@ -18,7 +20,7 @@ public sealed class WeakCacheEntryTests
 	public void GetHashCode_AliveTarget_ReturnsTargetHashCode()
 	{
 		var obj = new object();
-		var entry = new WeakCacheEntry<object>(obj);
+		var entry = new WeakCacheEntry<object>(obj, Created);
 
 		Assert.Equal(obj.GetHashCode(), entry.GetHashCode());
 	}
@@ -27,27 +29,27 @@ public sealed class WeakCacheEntryTests
 	public void IsExpired_ZeroMaxAge_ReturnsFalse()
 	{
 		var obj = new object();
-		var entry = new WeakCacheEntry<object>(obj);
+		var entry = new WeakCacheEntry<object>(obj, Created);
 
-		Assert.False(entry.IsExpired(TimeSpan.Zero));
+		Assert.False(entry.IsExpired(TimeSpan.Zero, Created));
 	}
 
 	[Fact]
 	public void IsExpired_NegativeMaxAge_ReturnsFalse()
 	{
 		var obj = new object();
-		var entry = new WeakCacheEntry<object>(obj);
+		var entry = new WeakCacheEntry<object>(obj, Created);
 
-		Assert.False(entry.IsExpired(TimeSpan.FromDays(-1)));
+		Assert.False(entry.IsExpired(TimeSpan.FromDays(-1), Created));
 	}
 
 	[Fact]
 	public void IsExpired_PositiveMaxAge_ImmediateAccess_ReturnsFalse()
 	{
 		var obj = new object();
-		var entry = new WeakCacheEntry<object>(obj);
+		var entry = new WeakCacheEntry<object>(obj, Created);
 
-		Assert.False(entry.IsExpired(TimeSpan.FromHours(1)));
+		Assert.False(entry.IsExpired(TimeSpan.FromHours(1), Created));
 	}
 
 	[Fact]
@@ -68,25 +70,26 @@ public sealed class WeakCacheEntryTests
 	}
 
 	[Runtime.CompilerServices.MethodImpl(Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-	private static WeakCacheEntry<object> CreateAndDrop() => new(new object());
+	private static WeakCacheEntry<object> CreateAndDrop() => new(new object(), Created);
 
 	[Fact]
-	public void CreatedAt_ReturnsCreationTime()
-	{
-		DateTime before = DateTime.UtcNow.AddSeconds(-1);
-		var obj = new object();
-		var entry = new WeakCacheEntry<object>(obj);
+	public void CreatedAt_IsTheGivenTime() => Assert.Equal(Created, new WeakCacheEntry<object>(new object(), Created).CreatedAt);
 
-		Assert.True(entry.CreatedAt >= before);
-		Assert.True(entry.CreatedAt <= DateTime.UtcNow.AddSeconds(1));
+	[Fact] // the age is measured against the time the caller passes: the cache's clock
+	public void IsExpired_PastMaxAge_ReturnsTrue()
+	{
+		var entry = new WeakCacheEntry<object>(new object(), Created);
+
+		Assert.False(entry.IsExpired(TimeSpan.FromMinutes(5), Created.AddMinutes(5)));
+		Assert.True(entry.IsExpired(TimeSpan.FromMinutes(5), Created.AddMinutes(5).AddTicks(1)));
 	}
 
 	[Fact]
 	public void Equals_SameTarget_ReturnsTrue()
 	{
 		var obj = new object();
-		var entry1 = new WeakCacheEntry<object>(obj);
-		var entry2 = new WeakCacheEntry<object>(obj);
+		var entry1 = new WeakCacheEntry<object>(obj, Created);
+		var entry2 = new WeakCacheEntry<object>(obj, Created);
 
 		Assert.True(entry1.Equals(entry2));
 	}
@@ -94,8 +97,8 @@ public sealed class WeakCacheEntryTests
 	[Fact]
 	public void Equals_DifferentTargets_ReturnsFalse()
 	{
-		var entry1 = new WeakCacheEntry<object>(new object());
-		var entry2 = new WeakCacheEntry<object>(new object());
+		var entry1 = new WeakCacheEntry<object>(new object(), Created);
+		var entry2 = new WeakCacheEntry<object>(new object(), Created);
 
 		Assert.False(entry1.Equals(entry2));
 	}
@@ -104,7 +107,7 @@ public sealed class WeakCacheEntryTests
 	public void Equals_WithTargetObject_ReturnsTrue()
 	{
 		var obj = new object();
-		var entry = new WeakCacheEntry<object>(obj);
+		var entry = new WeakCacheEntry<object>(obj, Created);
 
 		Assert.True(entry.Equals(obj));
 	}
@@ -112,7 +115,7 @@ public sealed class WeakCacheEntryTests
 	[Fact]
 	public void Equals_WithNullTargetObject_ReturnsFalse()
 	{
-		var entry = new WeakCacheEntry<object>(new object());
+		var entry = new WeakCacheEntry<object>(new object(), Created);
 
 		Assert.False(entry.Equals((object?)null));
 	}
@@ -120,7 +123,7 @@ public sealed class WeakCacheEntryTests
 	[Fact]
 	public void Equals_DifferentTypeObject_ReturnsFalse()
 	{
-		var entry = new WeakCacheEntry<object>(new object());
+		var entry = new WeakCacheEntry<object>(new object(), Created);
 
 		Assert.False(entry.Equals("string"));
 	}
@@ -129,7 +132,7 @@ public sealed class WeakCacheEntryTests
 	public void GetHashCode_ReturnsTargetHashCode()
 	{
 		var obj = new object();
-		var entry = new WeakCacheEntry<object>(obj);
+		var entry = new WeakCacheEntry<object>(obj, Created);
 
 		Assert.Equal(obj.GetHashCode(), entry.GetHashCode());
 	}
@@ -137,8 +140,8 @@ public sealed class WeakCacheEntryTests
 	[Fact]
 	public void GetHashCode_DifferentEntries_MayDiffer()
 	{
-		var entry1 = new WeakCacheEntry<object>(new object());
-		var entry2 = new WeakCacheEntry<object>(new object());
+		var entry1 = new WeakCacheEntry<object>(new object(), Created);
+		var entry2 = new WeakCacheEntry<object>(new object(), Created);
 
 		Assert.NotEqual(entry1.GetHashCode(), entry2.GetHashCode());
 	}
@@ -147,8 +150,8 @@ public sealed class WeakCacheEntryTests
 	public void OperatorEquals_SameTarget_ReturnsTrue()
 	{
 		var obj = new object();
-		var entry1 = new WeakCacheEntry<object>(obj);
-		var entry2 = new WeakCacheEntry<object>(obj);
+		var entry1 = new WeakCacheEntry<object>(obj, Created);
+		var entry2 = new WeakCacheEntry<object>(obj, Created);
 
 		Assert.True(entry1 == entry2);
 	}
@@ -156,8 +159,8 @@ public sealed class WeakCacheEntryTests
 	[Fact]
 	public void OperatorNotEquals_DifferentTargets_ReturnsTrue()
 	{
-		var entry1 = new WeakCacheEntry<object>(new object());
-		var entry2 = new WeakCacheEntry<object>(new object());
+		var entry1 = new WeakCacheEntry<object>(new object(), Created);
+		var entry2 = new WeakCacheEntry<object>(new object(), Created);
 
 		Assert.True(entry1 != entry2);
 	}
@@ -166,7 +169,7 @@ public sealed class WeakCacheEntryTests
 	public void Equals_GenericT_WithSameTarget_ReturnsTrue()
 	{
 		var obj = "hello";
-		var entry = new WeakCacheEntry<string>(obj);
+		var entry = new WeakCacheEntry<string>(obj, Created);
 
 		Assert.True(entry.Equals((string?)obj));
 	}
@@ -174,7 +177,7 @@ public sealed class WeakCacheEntryTests
 	[Fact]
 	public void Equals_GenericT_WithNull_ReturnsFalse()
 	{
-		var entry = new WeakCacheEntry<string>("hello");
+		var entry = new WeakCacheEntry<string>("hello", Created);
 
 		Assert.False(entry.Equals((string?)null));
 	}

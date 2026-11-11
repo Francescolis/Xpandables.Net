@@ -26,12 +26,12 @@ namespace System.Rests.ResponseBuilders;
 /// Composes a failure RestResponse asynchronously using the provided RestResponseContext.
 /// </summary>
 /// <remarks>The body becomes the failure result (problem details are read); the exception message carries at most
-/// <see cref="RestClientOptions.MaxLoggedBodyLength"/> characters of it.</remarks>
-/// <param name="options">The client options; <see cref="RestClientOptions.MaxLoggedBodyLength"/> caps the body copied
+/// <see cref="RestLoggingOptions.MaxLoggedBodyLength"/> characters of it.</remarks>
+/// <param name="options">The client options; <see cref="RestLoggingOptions.MaxLoggedBodyLength"/> caps the body copied
 /// into the exception message.</param>
 public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? options = null) : IRestResponseComposer
 {
-	private readonly int _maxBodyLength = RestClientOptions.From(options).MaxLoggedBodyLength;
+	private readonly int _maxBodyLength = RestClientOptions.From(options).Logging.MaxLoggedBodyLength;
 
 	/// <inheritdoc/>
 	public bool CanCompose(RestResponseContext context)
@@ -70,7 +70,7 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 				}
 			}
 
-			return Compose(response, buffer.AsSpan(0, length), CharsetOf(response.Content));
+			return Compose(context, buffer.AsSpan(0, length), RestResponses.Charset(response.Content));
 		}
 		finally
 		{
@@ -84,31 +84,12 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 		}
 	}
 
-	// The charset of the content when it is not UTF-8 (the built-in encodings and those the application registered with
-	// Encoding.RegisterProvider; an unknown or unsupported one is read as UTF-8), or null.
-	private static Encoding? CharsetOf(HttpContent? content)
-	{
-		string? charset = content?.Headers.ContentType?.CharSet?.Trim('"');
-		if (string.IsNullOrEmpty(charset) || string.Equals(charset, "utf-8", StringComparison.OrdinalIgnoreCase))
-		{
-			return null;
-		}
-
-		try
-		{
-			Encoding encoding = Encoding.GetEncoding(charset);
-			return encoding.CodePage == Encoding.UTF8.CodePage ? null : encoding;
-		}
-		catch (Exception e) when (e is ArgumentException or NotSupportedException)
-		{
-			return null;
-		}
-	}
-
 	// A JSON body is parsed as UTF-8 and only the part the message shows is decoded; any other body is decoded once, and
 	// that text is both the failure message and the source of the excerpt. A body in another charset is decoded with it.
-	private RestResponse Compose(HttpResponseMessage response, ReadOnlySpan<byte> body, Encoding? charset)
+	private RestResponse Compose(RestResponseContext context, ReadOnlySpan<byte> body, Encoding? charset)
 	{
+		HttpResponseMessage response = context.Message;
+
 		// Without a charset, a UTF-16 or UTF-32 byte order mark names the encoding (UTF-32 LE starts like UTF-16 LE).
 		charset ??= body.StartsWith(Encoding.UTF32.Preamble) ? Encoding.UTF32
 			: body.StartsWith(Encoding.Unicode.Preamble) ? Encoding.Unicode
@@ -122,7 +103,7 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 
 		if (body.Length == 0)
 		{
-			return RestResponses.Create(response, Result.Failure(response.StatusCode).WithException(Failure(response, [], truncated: false)));
+			return RestResponses.Create(context, Result.Failure(response.StatusCode).WithException(Failure(response, [], truncated: false)));
 		}
 
 		Result result;
@@ -153,7 +134,7 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 			exception = Failure(response, text.AsSpan(0, Math.Min(text.Length, _maxBodyLength)), text.Length > _maxBodyLength);
 		}
 
-		return RestResponses.Create(response, result.WithException(exception));
+		return RestResponses.Create(context, result.WithException(exception));
 	}
 
 	private static HttpRequestException Failure(HttpResponseMessage response, ReadOnlySpan<char> excerpt, bool truncated) =>

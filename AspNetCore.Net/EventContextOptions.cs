@@ -26,10 +26,25 @@ namespace Microsoft.AspNetCore;
 public sealed record EventContextOptions
 {
 	/// <summary>
-	/// Gets or sets the name of the HTTP header used to transmit the correlation ID for request tracing.
-	/// The default value is "traceparent".
+	/// Gets or sets the name of the HTTP header that carries the correlation identifier. The default value is
+	/// <c>X-Correlation-Id</c>.
 	/// </summary>
-	public string CorrelationIdHeaderName { get; set; } = "traceparent";
+	/// <remarks><c>traceparent</c> is refused: it carries the W3C trace context, which is the trace's, never a correlation
+	/// identifier.</remarks>
+	/// <exception cref="ArgumentException">The value is <see langword="null"/>, white space or <c>traceparent</c>.</exception>
+	public string CorrelationIdHeaderName
+	{
+		get;
+		set
+		{
+			ArgumentException.ThrowIfNullOrWhiteSpace(value);
+			field = string.Equals(value, TraceParentHeaderName, StringComparison.OrdinalIgnoreCase)
+				? throw new ArgumentException("The traceparent header carries the trace context, not a correlation identifier.", nameof(value))
+				: value;
+		}
+	} = "X-Correlation-Id";
+
+	private const string TraceParentHeaderName = "traceparent";
 
 	/// <summary>
 	/// Gets or sets the name of the HTTP header used to carry the causation identifier for distributed tracing or correlation

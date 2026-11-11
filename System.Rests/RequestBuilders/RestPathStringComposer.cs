@@ -53,7 +53,7 @@ public sealed class RestPathStringComposer : IRestRequestComposer
             // earlier composer had already applied.
             string basePath = RestComposition.RunningPath(context);
 
-            string path = basePath.AddPathString(pathString);
+            string path = RestUriExtensions.AddPathString(basePath, pathString, context.Request.GetType().Name);
 
             context.Message.RequestUri = new Uri(path, UriKind.RelativeOrAbsolute);
         }

@@ -62,7 +62,6 @@ public sealed partial class RestClientEdgeCaseTests
 			Attribute = new RestGetAttribute("/health"),
 			Message = new HttpRequestMessage(),
 			Request = new HealthRequest(),
-			IsAborted = false,
 		};
 
 		await Assert.ThrowsAsync<ArgumentException>(() => new RestRequestFactory().CreateRequestAsync(context).AsTask());
@@ -100,7 +99,6 @@ public sealed partial class RestClientEdgeCaseTests
 			Attribute = new RestGetAttribute("/health"),
 			Message = message,
 			Request = new HealthRequest(),
-			IsAborted = false,
 			Services = new ServiceCollection().BuildServiceProvider(),
 		};
 

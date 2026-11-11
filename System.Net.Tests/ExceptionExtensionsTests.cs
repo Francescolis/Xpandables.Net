@@ -1,6 +1,7 @@
 ﻿using System.Collections;
 using System.ComponentModel.DataAnnotations;
 using System.Net;
+using System.Results;
 using System.Security;
 using System.Security.Authentication;
 
@@ -165,28 +166,35 @@ public sealed class ExceptionExtensionsTests
 
 	public static TheoryData<Exception, HttpStatusCode> ExceptionToStatusCode => new()
 	{
-		{ new HttpRequestException("m", null, HttpStatusCode.Conflict), HttpStatusCode.Conflict },
-		{ new HttpRequestException("m", null, HttpStatusCode.BadGateway), HttpStatusCode.BadGateway },
-		{ new HttpRequestException("m"), HttpStatusCode.InternalServerError },
-		{ new ArgumentException("bad arg"), HttpStatusCode.BadRequest },
-		{ new ArgumentNullException("param"), HttpStatusCode.BadRequest },
-		{ new ArgumentOutOfRangeException("param"), HttpStatusCode.BadRequest },
+		{ new ResultException(Result.Failure(HttpStatusCode.Conflict)), HttpStatusCode.Conflict },
 		{ new ValidationException("invalid"), HttpStatusCode.BadRequest },
-		{ new FormatException(), HttpStatusCode.BadRequest },
+		{ new MultipleValidationException([new ValidationResult("invalid")]), HttpStatusCode.BadRequest },
 		{ new AuthenticationException(), HttpStatusCode.Unauthorized },
 		{ new UnauthorizedAccessException(), HttpStatusCode.Forbidden },
 		{ new SecurityException(), HttpStatusCode.Forbidden },
-		{ new KeyNotFoundException(), HttpStatusCode.NotFound },
-		{ new FileNotFoundException("file missing"), HttpStatusCode.NotFound },
-		{ new DirectoryNotFoundException(), HttpStatusCode.NotFound },
-		{ new NotSupportedException(), HttpStatusCode.MethodNotAllowed },
-		{ new TimeoutException(), HttpStatusCode.RequestTimeout },
-		{ new InvalidDataException(), HttpStatusCode.UnprocessableContent },
-		{ new NotImplementedException(), HttpStatusCode.NotImplemented },
+		{ new System.Data.DBConcurrencyException(), HttpStatusCode.Conflict },
+		{ new TimeoutException(), HttpStatusCode.GatewayTimeout },
+		{ new HttpRequestException("m"), HttpStatusCode.BadGateway },
+		{ new HttpRequestException("m", null, HttpStatusCode.NotFound), HttpStatusCode.BadGateway },
+		{ new HttpRequestException("m", null, HttpStatusCode.Conflict), HttpStatusCode.BadGateway },
+		{ new HttpRequestException("m", null, HttpStatusCode.RequestTimeout), HttpStatusCode.GatewayTimeout },
+		{ new HttpRequestException("m", null, HttpStatusCode.GatewayTimeout), HttpStatusCode.GatewayTimeout },
+		{ new HttpRequestException("m", new TimeoutException()), HttpStatusCode.GatewayTimeout },
 		{ new OperationCanceledException("m", new TimeoutException()), HttpStatusCode.GatewayTimeout },
 		{ new TaskCanceledException("m", new TimeoutException()), HttpStatusCode.GatewayTimeout },
 		{ new OperationCanceledException(), (HttpStatusCode)499 },
 		{ new TaskCanceledException(), (HttpStatusCode)499 },
+		// defect: these answered 400, 404, 405, 422 or 501: a bug of the server reported as the client's fault
+		{ new ArgumentException("bad arg"), HttpStatusCode.InternalServerError },
+		{ new ArgumentNullException("param"), HttpStatusCode.InternalServerError },
+		{ new ArgumentOutOfRangeException("param"), HttpStatusCode.InternalServerError },
+		{ new FormatException(), HttpStatusCode.InternalServerError },
+		{ new KeyNotFoundException(), HttpStatusCode.InternalServerError },
+		{ new FileNotFoundException("file missing"), HttpStatusCode.InternalServerError },
+		{ new DirectoryNotFoundException(), HttpStatusCode.InternalServerError },
+		{ new NotSupportedException(), HttpStatusCode.InternalServerError },
+		{ new InvalidDataException(), HttpStatusCode.InternalServerError },
+		{ new NotImplementedException(), HttpStatusCode.InternalServerError },
 		{ new InvalidOperationException(), HttpStatusCode.InternalServerError },
 		{ new IOException(), HttpStatusCode.InternalServerError },
 		{ new SynchronizationLockException(), HttpStatusCode.InternalServerError },
@@ -194,8 +202,7 @@ public sealed class ExceptionExtensionsTests
 		{ new System.Net.WebException(), HttpStatusCode.InternalServerError },
 		{ new System.Data.DuplicateNameException(), HttpStatusCode.InternalServerError },
 		{ new Exception(), HttpStatusCode.InternalServerError },
-		// Review Focus 4: a domain subclass maps through its BCL base type.
-		{ new OrderNotFoundException(), HttpStatusCode.NotFound },
+		{ new OrderNotFoundException(), HttpStatusCode.InternalServerError },
 	};
 
 	private sealed class OrderNotFoundException : KeyNotFoundException;

@@ -79,13 +79,13 @@ public sealed class ResultMethodsTests
 	}
 
 	[Fact]
-	public void NoContent_Typed_ReturnsNoContentWithDefault()
+	public void NoContent_Typed_ReturnsNoContentWithoutAValue()
 	{
 		var result = Result.NoContent<int>();
 
 		Assert.True(result.IsSuccess);
 		Assert.Equal(HttpStatusCode.NoContent, result.StatusCode);
-		Assert.Equal(0, result.Value);
+		Assert.Null(result.GetObjectValue());
 	}
 
 	[Fact]

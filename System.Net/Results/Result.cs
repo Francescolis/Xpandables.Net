@@ -76,7 +76,7 @@ public partial class Result : IEquatable<Result>
 	public bool IsInformational => StatusCode.IsInformational;
 
 	/// <summary>
-	/// Indicates whether the operation failed based on the HTTP status code.
+	/// Indicates whether the operation failed: a client error (4xx) or a server error (5xx). A redirect (3xx) is not a failure.
 	/// </summary>
 	/// <remarks>Derived from <see cref="StatusCode"/>: not serialized.</remarks>
 	[JsonIgnore]
@@ -217,8 +217,11 @@ public partial class Result : IEquatable<Result>
 	/// Creates a new Result that combines the details of the current instance with those of the specified
 	/// Result.
 	/// </summary>
-	/// <remarks>If the specified Result provides non-empty Title or Detail values, they replace those in the
-	/// result. Errors, headers, extensions, and exception information from both Results are combined.</remarks>
+	/// <remarks>The status kept is the receiver's, unless <paramref name="other"/> is a failure (a 4xx or 5xx status) and
+	/// the receiver is not, or both fail and <paramref name="other"/> has the greater status: the failure wins, then the
+	/// higher failure. The title and detail come with the status kept (when both results have it, the non-empty ones of
+	/// <paramref name="other"/> first). Errors, headers, extensions, and exception information from both Results are
+	/// combined; the location and value are the receiver's.</remarks>
 	/// <param name="other">The Result whose properties and error information are combined. Cannot be null.</param>
 	/// <returns>A new Result containing merged properties from both instances.</returns>
 	public Result Merge(Result other) => Merge(other, MergeStrategy.Concat);
@@ -233,9 +236,8 @@ public partial class Result : IEquatable<Result>
 	/// are handled during the merge operation.
 	/// </para>
 	/// <para>
-	/// If the specified Result provides non-empty Title or Detail values, they replace those in the result.
-	/// Exception information from both Results is combined. The merge strategy applies only to errors, headers,
-	/// and extensions collections.
+	/// The status, title and detail are chosen as by <see cref="Merge(Result)"/>. Exception information from both
+	/// Results is combined. The merge strategy applies only to errors, headers, and extensions collections.
 	/// </para>
 	/// </remarks>
 	/// <param name="other">The Result whose properties and error information are combined. Cannot be null.</param>
@@ -248,11 +250,17 @@ public partial class Result : IEquatable<Result>
 	{
 		ArgumentNullException.ThrowIfNull(other);
 
+		// The failure wins, then the higher failure; on equal footing the receiver's status is kept. The title and detail
+		// come with the status kept: from the result that holds it, the other's non-empty ones first when both hold it.
+		bool otherWins = other.IsFailure && (!IsFailure || other.StatusCode > StatusCode);
+		bool sameStatus = other.StatusCode == StatusCode;
+		Result owner = otherWins ? other : this;
+
 		Result result = new()
 		{
-			StatusCode = StatusCode,
-			Title = !string.IsNullOrEmpty(other.Title) ? other.Title : Title,
-			Detail = !string.IsNullOrEmpty(other.Detail) ? other.Detail : Detail,
+			StatusCode = owner.StatusCode,
+			Title = sameStatus && !string.IsNullOrEmpty(other.Title) ? other.Title : owner.Title,
+			Detail = sameStatus && !string.IsNullOrEmpty(other.Detail) ? other.Detail : owner.Detail,
 			Location = Location,
 			Value = Value,
 			Exception = Exception,
@@ -372,10 +380,11 @@ public class Result<TValue> : Result, IEquatable<Result<TValue>>
 		init => base.Value = value;
 	}
 
-	/// <summary>Implicitly wraps a value into a successful Result.</summary>
-	[SuppressMessage("Design", "CA2225", Justification = "Use Result.Success(value) as the named alternative.")]
+	/// <summary>Implicitly wraps a value into a result: a success (200) carrying it, or, for <see langword="null"/>, a
+	/// not-found failure (404, <see cref="Result.NotFound{TValue}()"/>).</summary>
+	[SuppressMessage("Design", "CA2225", Justification = "Use Result.Success(value) or Result.NotFound<TValue>() as the named alternatives.")]
 	public static implicit operator Result<TValue>(TValue? value) =>
-		Result.Success(value);
+		value is null ? Result.NotFound<TValue>() : Result.Success(value);
 
 	/// <summary>Determines whether the specified Result{TValue} is equal to the current Result{TValue} (IEquatable implementation).</summary>
 	/// <remarks>As <see cref="Result.Equals(Result?)"/>: the same type, and the values compared with
@@ -673,7 +682,8 @@ public static partial class ResultExtensions
 
 	/// <summary>Evaluates the result and returns one of two values based on success or failure.</summary>
 	/// <remarks>A success may carry no value (<see cref="Result.NoContent{TValue}"/>, <see cref="Result.Accepted{TValue}"/>):
-	/// <paramref name="ok"/> then receives the default value.</remarks>
+	/// <paramref name="ok"/> then receives the default value. <paramref name="fail"/> receives every result that is not
+	/// a success (2xx): a failure, and also a redirect (3xx) or an informational result.</remarks>
 	public static TResult Match<TValue, TResult>(
 		this Result<TValue> @this,
 		Func<TValue?, TResult> ok,
@@ -687,7 +697,9 @@ public static partial class ResultExtensions
 	}
 
 	/// <summary>Executes one of two actions based on result success or failure.</summary>
-	/// <remarks>A success may carry no value: <paramref name="ok"/> then receives the default value.</remarks>
+	/// <remarks>A success may carry no value: <paramref name="ok"/> then receives the default value.
+	/// <paramref name="fail"/> receives every result that is not a success (2xx): a failure, and also a redirect (3xx) or
+	/// an informational result.</remarks>
 	public static void Switch<TValue>(
 		this Result<TValue> @this,
 		Action<TValue?> ok,
@@ -710,7 +722,8 @@ public static partial class ResultExtensions
 	/// <summary>Transforms the value of a successful result using the specified mapper.</summary>
 	/// <remarks>The mapped result keeps everything else the result carries: its status, title, detail, location, errors,
 	/// headers, extensions (copies) and exception. A failure is converted as it is. A success may carry no value:
-	/// <paramref name="mapper"/> then receives the default value.</remarks>
+	/// <paramref name="mapper"/> then receives the default value. A result that is not a success (2xx) is carried over
+	/// unchanged: a failure, and also a redirect (3xx) or an informational result.</remarks>
 	public static Result<TResult> Map<TValue, TResult>(
 		this Result<TValue> @this,
 		Func<TValue?, TResult> mapper)
@@ -724,7 +737,9 @@ public static partial class ResultExtensions
 	}
 
 	/// <summary>Chains a result-returning operation onto a successful result.</summary>
-	/// <remarks>A success may carry no value: <paramref name="binder"/> then receives the default value.</remarks>
+	/// <remarks>A success may carry no value: <paramref name="binder"/> then receives the default value. A result that is
+	/// not a success (2xx) is carried over unchanged: a failure, and also a redirect (3xx) or an informational
+	/// result.</remarks>
 	public static Result<TResult> Bind<TValue, TResult>(
 		this Result<TValue> @this,
 		Func<TValue?, Result<TResult>> binder)
@@ -738,12 +753,16 @@ public static partial class ResultExtensions
 	}
 
 	/// <summary>LINQ Select — transforms the value of a successful result.</summary>
+	/// <remarks>A result that is not a success (2xx) is carried over unchanged: a failure, and also a redirect (3xx) or
+	/// an informational result.</remarks>
 	public static Result<TResult> Select<TValue, TResult>(
 		this Result<TValue> @this,
 		Func<TValue?, TResult> selector) =>
 		@this.Map(selector);
 
 	/// <summary>LINQ SelectMany — projects a result into another result and flattens the result.</summary>
+	/// <remarks>A result that is not a success (2xx) is carried over unchanged: a failure, and also a redirect (3xx) or
+	/// an informational result.</remarks>
 	public static Result<TResult> SelectMany<TValue, TIntermediate, TResult>(
 		this Result<TValue> @this,
 		Func<TValue?, Result<TIntermediate>> binder,

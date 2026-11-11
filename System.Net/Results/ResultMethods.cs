@@ -33,7 +33,8 @@ public partial class Result
 	/// <summary>
 	/// Creates a successful <see cref="Result{TValue}"/> with the specified value and an HTTP status code of OK (200).
 	/// </summary>
-	/// <param name="value">The value to include in the successful result.</param>
+	/// <param name="value">The value to include in the successful result. A <see langword="null"/> value gives a success
+	/// without a value (a <see langword="null"/> converted implicitly to a result is <see cref="NotFound{TValue}()"/>).</param>
 	/// <param name="statusCode">The HTTP status code to associate with the successful result. Defaults to OK (200) if not specified.</param>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <typeparam name="TValue">The type of the value to include in the result.</typeparam>
@@ -70,9 +71,9 @@ public partial class Result
 	/// completed successfully but does not return any content.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
-	/// <typeparam name="TValue">The type of the result associated with the operation. No content will be returned for this type.</typeparam>
-	/// <returns>An <see cref="Result{TValue}"/> representing a successful result with no content.</returns>
-	public static Result<TValue> NoContent<TValue>() => new() { StatusCode = HttpStatusCode.NoContent, Value = default };
+	/// <typeparam name="TValue">The type of the result associated with the operation. The result carries no value.</typeparam>
+	/// <returns>An <see cref="Result{TValue}"/> representing a successful result with no content and no value.</returns>
+	public static Result<TValue> NoContent<TValue>() => new() { StatusCode = HttpStatusCode.NoContent };
 
 	/// <summary>
 	/// Creates a result that represents a successful operation with an HTTP 202 Accepted status.
@@ -139,6 +140,15 @@ public partial class Result
 
 		return Failure<TValue>(HttpStatusCode.NotFound).WithError(key, message);
 	}
+
+	/// <summary>
+	/// Creates a failure result indicating that the requested resource was not found, without an error entry.
+	/// </summary>
+	/// <remarks>What a <see langword="null"/> value converts to implicitly (see <see cref="Result{TValue}"/>). You can
+	/// further customize the result using the builder methods.</remarks>
+	/// <typeparam name="TValue">The type of the result value associated with the result.</typeparam>
+	/// <returns>An <see cref="Result{TValue}"/> with the 404 status code and no value.</returns>
+	public static Result<TValue> NotFound<TValue>() => new() { StatusCode = HttpStatusCode.NotFound };
 
 	/// <summary>
 	/// Creates a failure result that represents a conflict error with a specified key and message.

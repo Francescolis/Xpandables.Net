@@ -118,6 +118,30 @@ public sealed class DataUnitOfWorkBehaviorTests
         Assert.True(transaction.Disposed);
     }
 
+    [Fact] // a redirect is not a failure, the unit of work commits
+    public async Task HandleAsync_CommitsTransaction_OnARedirectResult()
+    {
+        var transaction = new TestTransaction();
+        var sut = new DataUnitOfWorkBehavior<ResultRequest, Result>(new TestUnitOfWork(transaction));
+
+        _ = await sut.HandleAsync(new ResultRequest(), () => new ValueTask<Result>(Result.Success(System.Net.HttpStatusCode.SeeOther)), CancellationToken.None);
+
+        Assert.True(transaction.Committed);
+    }
+
+    [Fact]
+    public async Task HandleAsync_DoesNotCommit_OnAFailureResult()
+    {
+        var transaction = new TestTransaction();
+        var sut = new DataUnitOfWorkBehavior<ResultRequest, Result>(new TestUnitOfWork(transaction));
+
+        _ = await sut.HandleAsync(new ResultRequest(), () => new ValueTask<Result>(Result.Failure()), CancellationToken.None);
+
+        Assert.False(transaction.Committed);
+    }
+
+    private sealed class ResultRequest : IRequest<Result>, IRequiresDataUnitOfWork;
+
     private sealed class TestRequest : IRequest<string>, IRequiresDataUnitOfWork;
 
     private sealed class TestUnitOfWork : IDataUnitOfWork

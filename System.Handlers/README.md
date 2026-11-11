@@ -179,7 +179,7 @@ public sealed class GetOrderExceptionHandler : IRequestHandlerException<GetOrder
     public ValueTask<Order> HandleAsync(GetOrderQuery request, Exception exception, CancellationToken cancellationToken = default) =>
         exception is TimeoutException
             ? ValueTask.FromResult(Order.Empty)                  // a fallback response
-            : throw new KeyNotFoundException("Order unavailable.", exception); // propagates as is (404)
+            : throw new KeyNotFoundException("Order unavailable.", exception); // propagates as is
 }
 ```
 
@@ -254,7 +254,7 @@ public sealed record GetProductQuery(int ProductId) : IRequest<Product>, ICachea
 
     public TimeSpan AbsoluteExpirationRelativeToNow => TimeSpan.FromMinutes(10);
 
-    // Optional: the default caches everything but a failed Result.
+    // Optional: the default caches everything but a result that is not a success (2xx).
     public bool ShouldCache(object? response) => response is Product { IsDiscontinued: false };
 }
 ```
@@ -263,7 +263,7 @@ public sealed record GetProductQuery(int ProductId) : IRequest<Product>, ICachea
 |--------|---------|---------|
 | `CacheKey` | — (required) | Identifies the result among the requests of the same type. |
 | `AbsoluteExpirationRelativeToNow` | 5 minutes | Lifetime of the entry. |
-| `ShouldCache(object? response)` | `true` except for a failed `Result` (`IsSuccess: false`) | Whether a response is stored; `null` is stored too. |
+| `ShouldCache(object? response)` | `true` except for a result that is not a success (2xx): a failure, or a redirect | Whether a response is stored; `null` is stored too. |
 
 - Entries live in `IMemoryCache` under `"{request type full name}:{CacheKey}"`, so two request types never share an
   entry. Each entry has a size of 1, so an `IMemoryCache` with a `SizeLimit` accepts it.

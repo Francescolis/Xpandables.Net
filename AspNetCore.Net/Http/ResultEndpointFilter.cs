@@ -23,9 +23,11 @@ namespace Microsoft.AspNetCore.Http;
 /// <summary>
 /// Provides an endpoint filter that writes a <see cref="Result"/> returned by a minimal API endpoint.
 /// </summary>
-/// <remarks>A success has its status, location and headers written, then its value is returned (or
-/// <see cref="Results.Empty"/> when it has none); a failure is written as problem details and <see cref="Results.Empty"/>
-/// is returned. Any other return value passes through unchanged. Added by <c>WithXResultSupport()</c>.</remarks>
+/// <remarks>A failure (4xx, 5xx) is written as problem details and <see cref="Results.Empty"/> is returned; any other
+/// result has its status, location and headers written, then its value is returned when its status carries a body (a 2xx
+/// other than 204), else <see cref="Results.Empty"/>: a redirect, a 304 and a 204 have no body. Any other return value
+/// passes through unchanged. A 499 result on a request that was not aborted is written as 500. Added by
+/// <c>WithXResultSupport()</c>.</remarks>
 public sealed class ResultEndpointFilter : IEndpointFilter
 {
 	private readonly ILogger _logger;
@@ -79,9 +81,16 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 			return new ValueTask<object?>(objectResult);
 		}
 
-		if (!result.IsSuccess)
+		// A 499 the request did not cause (an application token cancelled the work) is a server failure, as the result
+		// middleware answers it; to an aborted request it is kept, though no one reads it.
+		if (result.StatusCode == HttpResultContext.ClientClosedRequest && !httpContext.RequestAborted.IsCancellationRequested)
 		{
-			ResultLog.Failure(_logger, httpContext, result);
+			result = HttpResultContext.AsServerFailure(result, httpContext);
+		}
+
+		if (result.IsFailure)
+		{
+			ResultLog.Failure(_logger, httpContext, result, result.Exception);
 
 			Task writing = ResultFailureWriter.WriteAsync(httpContext, result, result.Exception, _problemDetailsService);
 			return writing.IsCompletedSuccessfully
@@ -108,7 +117,7 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 				result.StatusCode);
 		}
 
-		return result.GetObjectValue() ?? Results.Empty;
+		return ResultHeaderWriter.CarriesBody(result) && result.GetObjectValue() is { } value ? value : Results.Empty;
 	}
 
 	private async ValueTask<object?> AwaitSuccessAsync(Task headers, HttpContext httpContext, Result result)

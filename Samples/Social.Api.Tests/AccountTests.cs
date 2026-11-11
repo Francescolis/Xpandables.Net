@@ -53,7 +53,7 @@ public sealed class AccountTests(ApiFixture api)
 		Assert.Equal(HttpStatusCode.Created, adult.StatusCode);
 		Assert.Equal(HttpStatusCode.BadRequest, minor.StatusCode);
 		using JsonDocument problem = JsonDocument.Parse(await minor.Content.ReadAsStringAsync());
-		Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("BirthDate", out _));
+		Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("birthDate", out _));
 	}
 
 	[Theory]

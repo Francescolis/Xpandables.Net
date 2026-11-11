@@ -48,7 +48,7 @@ public sealed class ExceptionRecoveryTests
 		KeyNotFoundException exception = await Assert.ThrowsAsync<KeyNotFoundException>(() =>
 			behavior.HandleAsync(new RecoveryQuery(), () => throw new InvalidOperationException("original")).AsTask());
 
-		Assert.Equal(HttpStatusCode.NotFound, exception.GetHttpStatusCode());
+		Assert.Equal("translated", exception.Message);
 	}
 
 	[Fact]

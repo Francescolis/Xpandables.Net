@@ -56,6 +56,6 @@ public sealed class RestResponseStreamComposer(
 
 		object sequence = deserializer.DeserializeAsAsyncEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken);
 
-		return new(RestResponses.Create(response, Result.Success(sequence, response.StatusCode)));
+		return new(RestResponses.Create(context, Result.Success(sequence, response.StatusCode)));
 	}
 }
