@@ -90,8 +90,8 @@ public sealed partial class HandlerSourceGenerator
 
 				if (open)
 				{
-					// The AspNetCore.Net behaviors are built-ins: an application closes them per request through the
-					// HandlerBehaviors flags, never as its own open behaviors.
+					// The AspNetCore.Net behaviors are built-ins: the generated registration closes them per marked
+					// request, never as application open behaviors.
 					if (IsBuiltInBehavior(type))
 					{
 						continue;

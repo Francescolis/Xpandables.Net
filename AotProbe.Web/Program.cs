@@ -29,7 +29,7 @@ builder.Services
 	.AddSingleton<IExceptionStatusMapper, ProbeStatusMapper>()
 	.AddScoped<IDataUnitOfWork, ProbeUnitOfWork>()
 	.AddXMediator()
-	.AddXAotProbeWebHandlers(HandlerBehaviors.Validation | HandlerBehaviors.DataUnitOfWork)
+	.AddXAotProbeWebHandlers()
 	.AddXMinimalEndpointRoutesGenerated();
 
 WebApplication app = builder.Build();

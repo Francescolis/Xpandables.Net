@@ -20,7 +20,7 @@ libraries a project does not use. No generator references the libraries it serve
 
 | Component | Library served | Triggered by | Emits |
 |-----------|----------------|--------------|-------|
-| `HandlerSourceGenerator` | Xpandables.Handlers | classes and records implementing a handler, behavior or exception-handler interface | `AddX{Assembly}Handlers(HandlerBehaviors)` |
+| `HandlerSourceGenerator` | Xpandables.Handlers | classes and records implementing a handler, behavior or exception-handler interface | `AddX{Assembly}Handlers()` |
 | `EventConsumerRegistrationGenerator` | Xpandables.Events | classes and records implementing `IEventConsumer<TEvent>` | `AddX{Assembly}EventConsumers()` |
 | `ValidatorGenerator` | Xpandables.Validations | `IRequiresValidation` types with DataAnnotations rules, `IValidator<T>` classes | one validator per validated type, `AddX{Assembly}Validators()` |
 | `ServiceRegistrationGenerator` | Xpandables.Net, Xpandables.AspNetCore.Net | `IAddService`, `IUseService`, `IMinimalEndpointRoute`, `[CacheType]`, `IEvent` types | `AddXServicesGenerated`, `UseXServicesGenerated(Async)`, `AddXMinimalEndpointRoutesGenerated`, `AddXCacheTypesGenerated` |
@@ -115,7 +115,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 // The method generated for the assembly "Shop.Orders":
 builder.Services.AddXMediator();
-builder.Services.AddXShopOrdersHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authorization);
+builder.Services.AddXShopOrdersHandlers();
 ```
 
 Given (members elided):
@@ -133,18 +133,15 @@ namespace System.Handlers.Generated
 {
     public static class ShopOrdersHandlerRegistrations
     {
-        public static IServiceCollection AddXShopOrdersHandlers(
-            this IServiceCollection services, HandlerBehaviors behaviors = HandlerBehaviors.None)
+        public static IServiceCollection AddXShopOrdersHandlers(this IServiceCollection services)
         {
             ArgumentNullException.ThrowIfNull(services);
 
             HandlerServiceCollectionExtensions.AddXRequestHandler<GetOrderQuery, Order, GetOrderHandler>(services);
             HandlerServiceCollectionExtensions.AddXPipelineBehavior<GetOrderQuery, Order, LoggingBehavior<GetOrderQuery, Order>>(services);
 
-            if ((behaviors & HandlerBehaviors.Exception) != 0)
-            {
-                HandlerServiceCollectionExtensions.AddXExceptionBehavior<GetOrderQuery, Order>(services);
-            }
+            // Authorization: every request carrying the marker
+            HandlerServiceCollectionExtensions.AddXAuthorizationBehavior<GetOrderQuery, Order>(services);
 
             return services;
         }
@@ -159,14 +156,12 @@ namespace System.Handlers.Generated
 - A generic behavior whose type parameters are those of its pipeline interface is closed over every request of the
   assembly whose shape and type arguments satisfy its constraints. `struct`, `notnull` and non-nullable `class`
   constraints skip nullable type arguments; a `new()` constraint follows the required-members rule above.
-- `HandlerBehaviors` selects the built-in behaviors, registered closed per request:
-  - `Exception` for every request;
-  - `Authorization` for `IAuthorizedRequest`;
-  - `Caching` for void and response `ICacheableRequest`;
-  - in an assembly that references Xpandables.AspNetCore.Net: `Validation` for `IRequiresValidation` (every shape) and
-    `DataUnitOfWork` for void and response `IRequiresDataUnitOfWork`. Such an assembly (the web host) also closes these
-    two for the public marked requests of the referenced libraries that reference Xpandables.Handlers but not
-    Xpandables.AspNetCore.Net: call the host's `AddX{Host}Handlers(HandlerBehaviors.Validation | HandlerBehaviors.DataUnitOfWork)`.
+- The built-in behaviors are registered per request by its markers: `Authorization` for `IAuthorizedRequest`;
+  `Caching` for void and response `ICacheableRequest`; in an assembly that references Xpandables.AspNetCore.Net,
+  validation for `IRequiresValidation` (every shape) and unit of work for void and response `IRequiresDataUnitOfWork`.
+  The exception behavior is registered with each exception handler. Such an assembly (the web host) also closes the
+  validation and unit-of-work behaviors for the public marked requests of the referenced libraries that reference
+  Xpandables.Handlers but not Xpandables.AspNetCore.Net: call the host's `AddX{Host}Handlers()`.
 - Behaviors and exception handlers are registered even when the request's handler lives in another assembly (`XHG003`).
 - The registrations go through `TryAdd`/`TryAddEnumerable`: calling the method again registers nothing more, and a
   handler already registered for a request keeps its registration.

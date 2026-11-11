@@ -25,7 +25,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 
 /// <summary>
 /// Closed, Native AOT safe registrations of the AspNetCore.Net pipeline behaviors. The generated
-/// <c>AddX{Assembly}Handlers(services, HandlerBehaviors.Validation | HandlerBehaviors.DataUnitOfWork)</c> calls them for
+/// <c>AddX{Assembly}Handlers()</c> calls them for
 /// each request implementing <see cref="IRequiresValidation"/> / <see cref="IRequiresDataUnitOfWork"/>; they can also be
 /// called directly.
 /// </summary>

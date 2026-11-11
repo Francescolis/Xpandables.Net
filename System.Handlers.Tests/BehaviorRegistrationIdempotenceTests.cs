@@ -36,11 +36,10 @@ public sealed class BehaviorRegistrationIdempotenceTests
 	public void GeneratedRegistration_CalledTwice_RegistersNothingMore()
 	{
 		var services = new ServiceCollection();
-		HandlerBehaviors behaviors = HandlerBehaviors.Exception | HandlerBehaviors.Authorization | HandlerBehaviors.Caching;
 
-		services.AddXSystemHandlersTestsHandlers(behaviors);
+		services.AddXSystemHandlersTestsHandlers();
 		int registered = services.Count;
-		services.AddXSystemHandlersTestsHandlers(behaviors);
+		services.AddXSystemHandlersTestsHandlers();
 
 		Assert.Equal(registered, services.Count);
 	}

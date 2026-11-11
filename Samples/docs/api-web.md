@@ -26,7 +26,7 @@ Handlers, Validations, Data, Events, AsyncPaged transitively), `Xpandables.AspNe
 | Namespace | What you use from it |
 |---|---|
 | `System.Results` | `Result`, `Result<TValue>`, `MergeStrategy`, `ResultException`, `ResultExtensions` (With*, Map, Bind…) |
-| `System.Handlers` | `IMediator`, `IRequest`, `IRequest<T>`, `IRequestHandler<,>`, `IStreamPagedRequest<T>`, `HandlerBehaviors` |
+| `System.Handlers` | `IMediator`, `IRequest`, `IRequest<T>`, `IRequestHandler<,>`, `IStreamPagedRequest<T>` |
 | `System.Handlers.Generated` | generated `AddX{Assembly}Handlers(...)` (**must be imported**) |
 | `System.ComponentModel.DataAnnotations` | `IRequiresValidation`, `Validator<T>`, `IValidator<T>`, `MultipleValidationException` |
 | `System.Data` | `IRequiresDataUnitOfWork`, `IDataUnitOfWork` |
@@ -66,7 +66,7 @@ builder.Services
     .AddXResultEndpointValidator()            // IResultEndpointValidator (+ validator provider, header writer)
     .AddXSocialApiValidators()                // GENERATED for assembly "Social.Api"
     .AddXMediator()                           // IMediator (scoped), IRequestProvider, HandlerOptions.Default
-    .AddXSocialApiHandlers(HandlerBehaviors.Validation | HandlerBehaviors.DataUnitOfWork) // GENERATED
+    .AddXSocialApiHandlers()                  // GENERATED
     .AddXMinimalEndpointRoutesGenerated()     // GENERATED: every IMinimalEndpointRoute, transient
     .AddXEventContextAccessor()               // ICorrelationContextAccessor (Xpandables.Events, transitive)
     .AddXEventContextMiddleware()             // EventContextMiddleware (singleton)
@@ -129,7 +129,7 @@ runs your callback, then registers `JsonSerializerOptions` and `IJsonSerializerC
 
 | Generated | Class / namespace | Name depends on |
 |---|---|---|
-| `AddX{Assembly}Handlers(this IServiceCollection services, HandlerBehaviors behaviors = HandlerBehaviors.None)` | `{Assembly}HandlerRegistrations`, `System.Handlers.Generated` (public) | assembly name |
+| `AddX{Assembly}Handlers(this IServiceCollection services)` | `{Assembly}HandlerRegistrations`, `System.Handlers.Generated` (public) | assembly name |
 | `AddX{Assembly}Validators(this IServiceCollection services)` | `{Assembly}ValidatorRegistrations`, `Microsoft.Extensions.DependencyInjection` (public) | assembly name |
 | `AddXMinimalEndpointRoutesGenerated(this IServiceCollection)` | `GeneratedEndpointRouteExtensions`, `Microsoft.Extensions.DependencyInjection` (internal) | fixed |
 | `AddXServicesGenerated()` / `UseXServicesGenerated(Async)()` | IAddService / IUseService runners (internal) | fixed |
@@ -140,10 +140,8 @@ runs your callback, then registers `JsonSerializerOptions` and `IJsonSerializerC
 `AddX{Assembly}Handlers` is emitted only when the assembly has a handler/behavior (or, in the web host, a referenced
 library has a marked request); `AddX{Assembly}Validators` always in an executable.
 
-`HandlerBehaviors` (`[Flags]`, `System.Handlers`): `None = 0, Exception = 1, Authorization = 2, Caching = 4,
-Validation = 8, DataUnitOfWork = 16`. `Validation`/`DataUnitOfWork` are only honoured in an assembly that references
-Xpandables.AspNetCore.Net (the web host); the host's call also closes them for the public marked requests of
-referenced libraries.
+Built-in behaviors follow the markers: a request implementing `IRequiresValidation` gets the validation behavior,
+`IRequiresDataUnitOfWork` the unit-of-work behavior (in an assembly that references Xpandables.AspNetCore.Net).
 
 ---
 
@@ -223,7 +221,7 @@ Result<AccountDto> r = await mediator.SendAsync<RegisterAccount, Result<AccountD
 await mediator.SendAsync(new DeleteAccount(id), ct).ConfigureAwait(false);   // void: TRequest inferred
 ```
 
-Behaviors (closed per request by `AddX{Assembly}Handlers(HandlerBehaviors.Validation | HandlerBehaviors.DataUnitOfWork)`;
+Behaviors (closed per request by `AddX{Assembly}Handlers()` from the request's markers;
 default order: Exception 0, Authorization 10, Validation 20, Caching 30, DataUnitOfWork 40 — outermost first):
 
 - **Validation** (`ValidationBehavior<TRequest,TResponse>`, `ValidationBehavior<TRequest>`, `PagedValidationBehavior`…
@@ -335,7 +333,7 @@ Both run (composite, in `Order`); errors are merged. Manual registration if need
 1. Endpoint argument: `.WithXValidationSupport()` → `ResultEndpointValidationFilter` validates every
    `IRequiresValidation` argument (runtime-type lookup, scoped validators, `HttpContext.RequestAborted`) before the
    handler; failure written as problem details, handler not run. Status: first non-400 status of any failure, else 400.
-2. Mediator: `HandlerBehaviors.Validation` → `MultipleValidationException` → `ResultMiddleware` → 400.
+2. Mediator: `IRequiresValidation` → `ValidationBehavior` → `MultipleValidationException` → `ResultMiddleware` → 400.
 
 Use one, not both, for a body that is also the mediator request (otherwise it validates twice).
 
@@ -712,7 +710,7 @@ response (500).
   called, when `XVA004` is suppressed, and for generic or inaccessible validated types.
 - Record positional attributes: `[property: Required]`.
 - Endpoint validation needs `AddXResultEndpointValidator()` + `.WithXValidationSupport()`; mediator validation needs
-  `HandlerBehaviors.Validation` + `UseXResultMiddleware()` (exception → 400).
+  `IRequiresValidation` on the request + `UseXResultMiddleware()` (exception → 400).
 - `DataUnitOfWork` needs an `IDataUnitOfWork` registration; a failed `Result` is not committed.
 - Route class ctor: singletons only. Scoped services → handler lambda parameters.
 - `WithHeader`/`WithExtension`/`WithLocation`/`WithTitle` return `Result` — don't return their value from a lambda

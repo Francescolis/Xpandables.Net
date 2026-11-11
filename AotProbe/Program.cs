@@ -658,7 +658,7 @@ internal static class Program
 		await ExerciseBehaviorsAsync(closed, "closed overloads").ConfigureAwait(false);
 
 		ServiceCollection generated = new();
-		generated.AddXAotProbeHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authorization | HandlerBehaviors.Caching);
+		generated.AddXAotProbeHandlers();
 		await ExerciseBehaviorsAsync(generated, "generated registration").ConfigureAwait(false);
 
 		static async Task ExerciseBehaviorsAsync(ServiceCollection services, string how)

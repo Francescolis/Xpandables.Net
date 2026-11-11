@@ -228,7 +228,7 @@ public sealed class HandlerSourceGeneratorTests
 				public static void Configure(Microsoft.Extensions.DependencyInjection.IServiceCollection services)
 				{
 					System.Handlers.Generated.LibAHandlerRegistrations.AddXLibAHandlers(services);
-					System.Handlers.Generated.LibBHandlerRegistrations.AddXLibBHandlers(services, System.Handlers.HandlerBehaviors.Exception);
+					System.Handlers.Generated.LibBHandlerRegistrations.AddXLibBHandlers(services);
 				}
 			}
 			""";
@@ -353,7 +353,7 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains("Unused", unused.GetMessage(), StringComparison.Ordinal);
 	}
 
-	[Fact] // the AspNetCore.Net behaviors are built-ins closed by HandlerBehaviors flags, never application open behaviors
+	[Fact] // the AspNetCore.Net behaviors are built-ins closed per marked request, never application open behaviors
 	public void BuiltInAspNetCoreBehaviors_DeclaredInALibrary_AreNotClosedNorReported()
 	{
 		const string source = Usings + """
@@ -438,7 +438,7 @@ public sealed class HandlerSourceGeneratorTests
 		GeneratorRun run = Run(source, "Marked2", DataReference());
 
 		Assert.Empty(run.Errors);
-		Assert.Contains("if ((behaviors & global::System.Handlers.HandlerBehaviors.Validation) != 0)", run.Output);
+		Assert.DoesNotContain("HandlerBehaviors", run.Output);
 		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXValidationBehavior<global::Marked2.Both, int>(services)", run.Output);
 		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXDataUnitOfWorkBehavior<global::Marked2.Both, int>(services)", run.Output);
 		Assert.DoesNotContain("AddXValidationBehavior<global::Marked2.Plain", run.Output);
@@ -472,7 +472,7 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.DoesNotContain("AddXDataUnitOfWorkBehavior<global::Marked5.Numbers", run.Output);
 	}
 
-	[Fact] // handlers in a library without ASP.NET Core get their behaviors from the application's flags
+	[Fact] // handlers in a library without ASP.NET Core get their behaviors from the application that references AspNetCore.Net
 	public void Host_ClosesTheBehaviors_OfAReferencedLibrary()
 	{
 		// The real IRequiresValidation (Xpandables.Validations is referenced): a stub in the library would clash with it in
@@ -602,10 +602,6 @@ public sealed class HandlerSourceGeneratorTests
 		GeneratorRun run = Run(source, "Marked");
 
 		Assert.Empty(run.Errors);
-		Assert.Contains("AddXExceptionBehavior<global::Marked.Plain, string>(services)", run.Output);
-		Assert.Contains("AddXExceptionBehavior<global::Marked.Command>(services)", run.Output);
-		Assert.Contains("AddXStreamExceptionBehavior<global::Marked.Numbers, int>(services)", run.Output);
-		Assert.Contains("AddXStreamPagedExceptionBehavior<global::Marked.Pages, int>(services)", run.Output);
 		Assert.Contains("AddXAuthorizationBehavior<global::Marked.Secured, string>(services)", run.Output);
 		Assert.Contains("AddXAuthorizationBehavior<global::Marked.Command>(services)", run.Output);
 		Assert.Contains("AddXStreamAuthorizationBehavior<global::Marked.Numbers, int>(services)", run.Output);
@@ -613,7 +609,7 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains("AddXCachingBehavior<global::Marked.Cached, int>(services)", run.Output);
 		Assert.Contains("AddXCachingBehavior<global::Marked.Command>(services)", run.Output);
 		Assert.DoesNotContain("AddXCachingBehavior<global::Marked.Plain", run.Output);
-		Assert.DoesNotContain("AddXExceptionBehavior()", run.Output);
+		Assert.DoesNotContain("ExceptionBehavior", run.Output); // registered with each exception handler
 	}
 
 	[Fact]
@@ -960,7 +956,7 @@ public sealed class HandlerSourceGeneratorTests
 
 		Assert.Empty(run.Errors);
 		Assert.DoesNotContain("Tests.Ping", run.Output);
-		Assert.Contains("AddXExceptionBehavior<global::Nested.Visible, string>(services)", run.Output);
+		Assert.Contains("AddXRequestHandler<global::Nested.Visible, string, global::Nested.VisibleHandler>(services)", run.Output);
 		Diagnostic skipped = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG001");
 		Assert.Contains("PingHandler", skipped.GetMessage(), StringComparison.Ordinal);
 		Assert.Contains("make it internal or public", skipped.GetMessage(), StringComparison.Ordinal);
@@ -1091,7 +1087,7 @@ public sealed class HandlerSourceGeneratorTests
 		var generated = new ServiceCollection();
 		assembly.GetType("System.Handlers.Generated.ParityHandlerRegistrations", throwOnError: true)!
 			.GetMethod("AddXParityHandlers")!
-			.Invoke(null, [generated, HandlerBehaviors.None]);
+			.Invoke(null, [generated]);
 
 		(Type Service, Type Implementation)[] expected =
 		[

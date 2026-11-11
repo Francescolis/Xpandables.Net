@@ -124,16 +124,6 @@ namespace System.Handlers
         public ExceptionBehavior(System.Handlers.IRequestHandlerException<TRequest, TResponse>? exceptionHandler = null) { }
         public System.Threading.Tasks.ValueTask<TResponse> HandleAsync(TRequest request, System.Handlers.RequestHandler<TResponse> nextHandler, System.Threading.CancellationToken cancellationToken = default) { }
     }
-    [System.Flags]
-    public enum HandlerBehaviors
-    {
-        None = 0,
-        Exception = 1,
-        Authorization = 2,
-        Caching = 4,
-        Validation = 8,
-        DataUnitOfWork = 16,
-    }
     public sealed class HandlerOptions : System.IEquatable<System.Handlers.HandlerOptions>
     {
         public HandlerOptions() { }

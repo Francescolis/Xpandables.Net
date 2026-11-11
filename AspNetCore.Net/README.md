@@ -408,20 +408,17 @@ middleware is not registered. Register the middleware early in the pipeline, so 
 The generated handler registration closes the behaviors for each request that asks for them:
 
 ```csharp
-using System.Handlers;
 using System.Handlers.Generated;
 
 builder.Services
     .AddXMediator()
-    .AddXApplicationHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authorization) // the handlers' library
-    .AddXWebHostHandlers(                                                                  // the web host
-        HandlerBehaviors.Validation        // ValidationBehavior for each request implementing IRequiresValidation
-        | HandlerBehaviors.DataUnitOfWork); // DataUnitOfWorkBehavior for each request implementing IRequiresDataUnitOfWork
+    .AddXApplicationHandlers() // the handlers' library
+    .AddXWebHostHandlers();    // the web host
 ```
 
-`Validation` and `DataUnitOfWork` are closed by the generated registration of an assembly that references
+The validation and unit-of-work behaviors are closed by the generated registration of an assembly that references
 Xpandables.AspNetCore.Net: for its own requests, and for the public requests of the referenced libraries that do not
-reference it — the usual application layer. Call the web host's `AddX{Host}Handlers` with these flags (it is generated
+reference it — the usual application layer. Call the web host's `AddX{Host}Handlers()` (it is generated
 as soon as the host has a handler or a referenced library has a marked request). The closed registrations
 (`TryAddEnumerable`, scoped) can also be called directly:
 

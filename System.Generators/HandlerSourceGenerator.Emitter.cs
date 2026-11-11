@@ -64,7 +64,6 @@ public sealed partial class HandlerSourceGenerator
 	{
 		private const string Extensions = "global::Microsoft.Extensions.DependencyInjection.HandlerServiceCollectionExtensions";
 		private const string ServiceCollection = "global::Microsoft.Extensions.DependencyInjection.IServiceCollection";
-		private const string Behaviors = "global::System.Handlers.HandlerBehaviors";
 		private const string AspNetCoreExtensions = "global::Microsoft.Extensions.DependencyInjection.AspNetCoreBehaviorServiceCollectionExtensions";
 
 		internal static string MetadataName(string assemblyName) =>
@@ -292,13 +291,6 @@ public sealed partial class HandlerSourceGenerator
 		{
 			RequestModel[] all = [.. requests];
 
-			WriteBuiltIn(source, "Exception", all, static _ => true, static shape => shape switch
-			{
-				RequestShape.Stream => "AddXStreamExceptionBehavior",
-				RequestShape.Paged => "AddXStreamPagedExceptionBehavior",
-				_ => "AddXExceptionBehavior",
-			});
-
 			WriteBuiltIn(source, "Authorization", all, static request => request.IsAuthorized, static shape => shape switch
 			{
 				RequestShape.Stream => "AddXStreamAuthorizationBehavior",
@@ -338,7 +330,7 @@ public sealed partial class HandlerSourceGenerator
 
 			WriteBuiltIn(
 				source,
-				"DataUnitOfWork",
+				"Unit of work",
 				marked,
 				static request => request.IsTransactional && !request.Request.IsValueType && request.Shape is RequestShape.Void or RequestShape.Response,
 				static _ => "AddXDataUnitOfWorkBehavior",
@@ -357,7 +349,7 @@ public sealed partial class HandlerSourceGenerator
 
 		private static void WriteBuiltIn(
 			Source source,
-			string flag,
+			string name,
 			RequestModel[] requests,
 			Func<RequestModel, bool> applies,
 			Func<RequestShape, string> method,
@@ -371,17 +363,12 @@ public sealed partial class HandlerSourceGenerator
 			}
 
 			source.Line();
-			source.Line($"if ((behaviors & {Behaviors}.{flag}) != 0)");
-			source.Line("{");
-			source.Indent++;
+			source.Line($"// {name}: every request carrying the marker");
 
 			foreach (RequestModel request in selected)
 			{
 				source.Line(Call(method(request.Shape), request, implementation: null, extensions));
 			}
-
-			source.Indent--;
-			source.Line("}");
 		}
 
 		private static void WriteHeader(Source source, string name, string assemblyName, IEnumerable<string> suppressed)
@@ -400,16 +387,11 @@ public sealed partial class HandlerSourceGenerator
 			source.Indent++;
 			source.Line("/// <summary>");
 			source.Line($"/// Registers the request handlers, pipeline behaviors and exception handlers of the {SecurityElement.Escape(assemblyName)} assembly with");
-			source.Line("/// closed types, and the selected built-in behaviors for each of its requests. Calling it again registers nothing more.");
+			source.Line("/// closed types, and for each of its requests the built-in behaviors its markers ask for. Calling it again registers nothing more.");
 			source.Line("/// </summary>");
 			source.Line("/// <param name=\"services\">The service collection.</param>");
-			source.Line("/// <param name=\"behaviors\">The built-in behaviors to register for each request of the assembly.</param>");
 			source.Line("/// <returns>The service collection.</returns>");
-			source.Line($"public static {ServiceCollection} AddX{name}Handlers(");
-			source.Indent++;
-			source.Line($"this {ServiceCollection} services,");
-			source.Line($"{Behaviors} behaviors = {Behaviors}.None)");
-			source.Indent--;
+			source.Line($"public static {ServiceCollection} AddX{name}Handlers(this {ServiceCollection} services)");
 			source.Line("{");
 			source.Indent++;
 			source.Line("global::System.ArgumentNullException.ThrowIfNull(services);");

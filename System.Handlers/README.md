@@ -44,10 +44,10 @@ using System.Handlers.Generated;
 
 using Microsoft.Extensions.DependencyInjection;
 
-// The mediator, then every handler and behavior of the assembly "Shop.Orders", with the built-in
-// behaviors registered per request, closed: nothing is discovered at run time.
+// The mediator, then every handler and behavior of the assembly "Shop.Orders", with the built-in behaviors each
+// request's markers ask for, closed: nothing is discovered at run time.
 services.AddXMediator();
-services.AddXShopOrdersHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authorization | HandlerBehaviors.Caching);
+services.AddXShopOrdersHandlers();
 
 // Required by the authorization behavior: where the current user comes from.
 services.AddScoped<IPipelinePrincipalAccessor, HttpContextPrincipalAccessor>();
@@ -167,12 +167,13 @@ public sealed class MaskingPostBehavior : IPipelinePostBehavior<GetOrderQuery, O
 
 | Behavior | Applies to | What it does |
 |----------|------------|--------------|
-| `ExceptionBehavior<>`, `ExceptionBehavior<,>`, `StreamExceptionBehavior<,>`, `PagedExceptionBehavior<,>` | every request | Hands a failure to the request's `IRequestHandlerException<…>`, whose result becomes the response (streams end with that one item). |
+| `ExceptionBehavior<>`, `ExceptionBehavior<,>`, `StreamExceptionBehavior<,>`, `PagedExceptionBehavior<,>` | a request with an exception handler | Hands a failure to the request's `IRequestHandlerException<…>`, whose result becomes the response (streams end with that one item). |
 | `AuthorizationBehavior<>`, `AuthorizationBehavior<,>`, `StreamAuthorizationBehavior<,>`, `PagedAuthorizationBehavior<,>` | `IAuthorizedRequest` | Checks authentication, roles and policy before the handler runs. |
 | `CachingBehavior<>`, `CachingBehavior<,>` | `ICacheableRequest` (void and response) | Caches the response in `IMemoryCache`; de-duplicates a void request. |
 
-Each is registered per request with closed types: by the generated method's `HandlerBehaviors` flags, or with the
-`AddX…Behavior` methods listed under [Registration](#-registration).
+Each is registered per request with closed types: by the generated method for every request carrying its marker (the
+exception behavior with the request's exception handler), or with the `AddX…Behavior` methods listed under
+[Registration](#-registration).
 
 ### Exception handling
 
@@ -401,23 +402,22 @@ replaces the registered options, before or after `AddXMediator`, which does not 
 
 ### Generated (Native AOT)
 
-`services.AddX{Assembly}Handlers(HandlerBehaviors behaviors = HandlerBehaviors.None)` registers every handler,
-behavior, pre- and post-behavior and exception handler of the assembly, for every shape, with closed types. A generic
-behavior such as `LoggingBehavior<TRequest, TResponse>` is registered for each request of the assembly that satisfies
-its shape and constraints. The `behaviors` flags add the built-in behaviors, closed, per request of the assembly:
+`services.AddX{Assembly}Handlers()` registers every handler, behavior, pre- and post-behavior and exception handler of
+the assembly, for every shape, with closed types. A generic behavior such as `LoggingBehavior<TRequest, TResponse>` is
+registered for each request of the assembly that satisfies its shape and constraints. The built-in behaviors are
+registered for each request that asks for them — the markers are the contract:
 
-| `HandlerBehaviors` | Registers |
-|--------------------|-----------|
-| `None` | no built-in behavior |
-| `Exception` | the exception behavior, for every request |
-| `Authorization` | the authorization behavior, for the requests implementing `IAuthorizedRequest` |
-| `Caching` | the caching behavior, for the void and response requests implementing `ICacheableRequest` |
-| `Validation` | the validation behavior of [Xpandables.AspNetCore.Net](../AspNetCore.Net/README.md), for the requests of every shape implementing `IRequiresValidation` |
-| `DataUnitOfWork` | the unit-of-work behavior of Xpandables.AspNetCore.Net, for the void and response requests implementing `IRequiresDataUnitOfWork` |
+| The request | Gets |
+|-------------|------|
+| has an exception handler (`IRequestHandlerException<…>`) | the exception behavior, registered with the exception handler |
+| implements `IAuthorizedRequest` | the authorization behavior |
+| implements `ICacheableRequest` (void and response) | the caching behavior |
+| implements `IRequiresValidation` | the validation behavior of [Xpandables.AspNetCore.Net](../AspNetCore.Net/README.md) |
+| implements `IRequiresDataUnitOfWork` (void and response) | the unit-of-work behavior of Xpandables.AspNetCore.Net |
 
-`Validation` and `DataUnitOfWork` are written only in an assembly that references Xpandables.AspNetCore.Net (usually
-the web host). There they cover the host's requests and those of the referenced libraries that do not reference it,
-so the application layer gets them from the host's `AddX{Host}Handlers` call with these flags.
+The validation and unit-of-work behaviors are written in an assembly that references Xpandables.AspNetCore.Net
+(usually the web host). There they cover the host's requests and those of the referenced libraries that do not
+reference it, so the application layer gets them from the host's `AddX{Host}Handlers()` call.
 
 ### Explicit
 
@@ -556,8 +556,7 @@ namespace System.Handlers.Generated
 {
     public static class ShopOrdersHandlerRegistrations
     {
-        public static IServiceCollection AddXShopOrdersHandlers(
-            this IServiceCollection services, HandlerBehaviors behaviors = HandlerBehaviors.None)
+        public static IServiceCollection AddXShopOrdersHandlers(this IServiceCollection services)
         {
             ArgumentNullException.ThrowIfNull(services);
 
@@ -565,10 +564,8 @@ namespace System.Handlers.Generated
             HandlerServiceCollectionExtensions.AddXRequestHandler<GetOrderQuery, Order, GetOrderHandler>(services);
             HandlerServiceCollectionExtensions.AddXPipelineBehavior<GetOrderQuery, Order, LoggingBehavior<GetOrderQuery, Order>>(services);
 
-            if ((behaviors & HandlerBehaviors.Exception) != 0)
-            {
-                HandlerServiceCollectionExtensions.AddXExceptionBehavior<GetOrderQuery, Order>(services);
-            }
+            // Authorization: every request carrying the marker
+            HandlerServiceCollectionExtensions.AddXAuthorizationBehavior<GetOrderQuery, Order>(services);
 
             return services;
         }
@@ -583,7 +580,7 @@ What it collects:
 - Generic behaviors whose type parameters are those of their pipeline interface (`LoggingBehavior<TRequest, TResponse>
   : IPipelineBehavior<TRequest, TResponse>`): closed for every request of the assembly whose shape and type arguments
   satisfy the constraints. A generic pre-behavior with one type parameter serves every shape.
-- The requests the assembly declares or handles, for the built-in behaviors selected by `HandlerBehaviors`.
+- The requests the assembly declares or handles, for the built-in behaviors their markers ask for.
 - A request with behaviors but no handler in the assembly keeps its behaviors; its handler is registered by the
   assembly that declares it.
 
@@ -601,7 +598,7 @@ What it collects:
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Handlers` | `IMediator`; `IRequestBase`, `IRequest`, `IRequest<T>`, `IStreamRequest<T>`, `IStreamPagedRequest<T>`; the handler, behavior and exception-handler interfaces; `RequestHandler`, `RequestHandler<T>`, `StreamRequestHandler<T>`, `StreamPagedRequestHandler<T>`; the built-in behaviors; `IAuthorizedRequest`, `IPipelinePrincipalAccessor`, `IPipelinePolicyEvaluator`; `ICacheableRequest`; `HandlerOptions`, `HandlerBehaviors`; `IRequestProvider`, `IRequestResolver`, `IRequestResolver<TRequest, TResponse>`, `IStreamRequestResolver<TRequest, TResponse>`, `IStreamPagedRequestResolver<TRequest, TResponse>` |
+| `System.Handlers` | `IMediator`; `IRequestBase`, `IRequest`, `IRequest<T>`, `IStreamRequest<T>`, `IStreamPagedRequest<T>`; the handler, behavior and exception-handler interfaces; `RequestHandler`, `RequestHandler<T>`, `StreamRequestHandler<T>`, `StreamPagedRequestHandler<T>`; the built-in behaviors; `IAuthorizedRequest`, `IPipelinePrincipalAccessor`, `IPipelinePolicyEvaluator`; `ICacheableRequest`; `HandlerOptions`; `IRequestProvider`, `IRequestResolver`, `IRequestResolver<TRequest, TResponse>`, `IStreamRequestResolver<TRequest, TResponse>`, `IStreamPagedRequestResolver<TRequest, TResponse>` |
 | `Microsoft.Extensions.DependencyInjection` | `HandlerServiceCollectionExtensions` |
 | `System.Handlers.Generated` *(generated)* | `{Assembly}HandlerRegistrations` |
 
