@@ -164,8 +164,9 @@ namespace System.Handlers.Generated
   exception handler. Such an assembly (the web host) also closes the validation, unit-of-work and idempotency
   behaviors, and the key setters, for the public marked requests of the referenced libraries that reference
   Xpandables.Handlers but not Xpandables.AspNetCore.Net: call the host's `AddX{Host}Handlers()`. An application without
-  Xpandables.AspNetCore.Net (a worker host) reports those requests instead (`XHG005`, once per request and marker,
-  naming the library).
+  Xpandables.AspNetCore.Net (a worker host) reports those of the libraries that generate a registration instead
+  (`XHG005`, once per request and marker, naming the library); a contracts-only library, or one whose handlers are
+  registered by hand, generates none and is not reported.
 - Behaviors and exception handlers are registered even when the request's handler lives in another assembly (`XHG003`).
 - The registrations go through `TryAdd`/`TryAddEnumerable`: calling the method again registers nothing more, and a
   handler already registered for a request keeps its registration.
@@ -178,7 +179,7 @@ namespace System.Handlers.Generated
 | `XHG002` | Warning | A generic behavior matches no request of the assembly (shape and constraints) and is not registered. |
 | `XHG003` | Info | A request has behaviors but no handler in the assembly; the behaviors are registered here, the handler must be registered by the assembly that declares it. |
 | `XHG004` | Error | A request carries a marker no built-in behavior serves (`IRequiresDataUnitOfWork` or `IIdempotentRequest` on a stream, paged or value-type request, `ICacheableRequest` on a stream or paged request, `IRequiresValidation` on a value-type request); it is not applied. |
-| `XHG005` | Error | An application without Xpandables.AspNetCore.Net handles a request carrying a marker whose behavior is in it (`IRequiresValidation`, `IRequiresDataUnitOfWork` or `IIdempotentRequest`), or references a library declaring such a public request; reported once per request and marker, naming the assembly that declares the request. |
+| `XHG005` | Error | An application without Xpandables.AspNetCore.Net handles a request carrying a marker whose behavior is in it (`IRequiresValidation`, `IRequiresDataUnitOfWork` or `IIdempotentRequest`), or references a library that generates a handler registration and declares such a public request; reported once per request and marker, naming the assembly that declares the request. A contracts-only library is not reported. |
 | `XHG006` | Error | Two handlers of one request in the assembly; the second is not registered. |
 | `XHG007` | Error | A request implements `IIdempotentRequest` without `IRequiresDataUnitOfWork`: its response must be stored in the handler's transaction. |
 

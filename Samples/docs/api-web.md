@@ -143,7 +143,8 @@ library has a marked request); `AddX{Assembly}Validators` always in an executabl
 Built-in behaviors follow the markers: a request implementing `IRequiresValidation` gets the validation behavior,
 `IRequiresDataUnitOfWork` the unit-of-work behavior, `IIdempotentRequest` with `IRequiresDataUnitOfWork` the
 idempotency behavior and its `Idempotency-Key` setter (in an assembly that references Xpandables.AspNetCore.Net;
-an application without it that handles or references such a request is error `XHG005`).
+an application without it that handles such a request, or references a library registering handlers for one, is
+error `XHG005`).
 
 ---
 

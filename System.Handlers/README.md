@@ -308,7 +308,9 @@ public sealed record PlaceOrder(string Sku, int Quantity)
 {
     public string IdempotencyKey { get; init; } = "";
 
-    // Optional: one key space per caller, set by the application (here, the user id the endpoint read).
+    // Optional: one key space per caller. Never bound from the body: the endpoint sets it from the authenticated
+    // user, `order with { IdempotencyScope = user.FindFirstValue(ClaimTypes.NameIdentifier) }`.
+    [JsonIgnore]
     public string? IdempotencyScope { get; init; }
 }
 ```
@@ -316,7 +318,7 @@ public sealed record PlaceOrder(string Sku, int Quantity)
 | Member | Default | Meaning |
 |--------|---------|---------|
 | `IdempotencyKey` | — (required) | Identifies one execution, chosen by the client: 1 to 200 visible ASCII characters. |
-| `IdempotencyScope` | `null` | The caller the key belongs to (a user or tenant id, 1 to 200 visible ASCII characters) when callers choose their keys independently; `null` when one key space serves every caller of the request type. |
+| `IdempotencyScope` | `null` | The caller the key belongs to (a user or tenant id, 1 to 200 visible ASCII characters) when callers choose their keys independently; `null` when one key space serves every caller of the request type. Set by the application from the authenticated user, never bound from the request: a scope the body carries lets a caller name another tenant and receive its stored response. |
 
 A command commits at most once per key and scope: a repeated key returns the stored response without running the
 handler. A concurrent duplicate — a client that times out and retries while its first request still runs — runs its
@@ -464,9 +466,12 @@ registered for each request that asks for them — the markers are the contract:
 | implements `IIdempotentRequest` and `IRequiresDataUnitOfWork` (void and response) | the idempotency behavior of Xpandables.AspNetCore.Net, and the `Idempotency-Key` setter when the key is settable (an accessible `set`, or an accessible `init` on a record) |
 
 The validation, unit-of-work and idempotency behaviors live in Xpandables.AspNetCore.Net. An application that handles
-a request carrying their markers, or references a class library declaring public ones, references it (error `XHG005`
-otherwise, once per request and marker); a class library may declare and handle such requests without it, and the
-application that references Xpandables.AspNetCore.Net closes their behaviors in its own `AddX{Assembly}Handlers()`.
+a request carrying their markers, or references a class library that has handlers to register (it generates
+`AddX{Library}Handlers()`) and declares public ones, references it (error `XHG005` otherwise, once per request and
+marker). A contracts-only library, whose requests are handled elsewhere, is not reported, nor is a library whose
+handlers are registered by hand: it generates no registration, so an application without the package registering
+them is not detected. A class library may declare and handle such requests without the package, and the application
+that references Xpandables.AspNetCore.Net closes their behaviors in its own `AddX{Assembly}Handlers()`.
 Only a public request can be closed by the application: a library's internal marked request runs without these
 behaviors unless the library references Xpandables.AspNetCore.Net itself. An `IIdempotentRequest` also implements
 `IRequiresDataUnitOfWork` (error `XHG007` otherwise): its response is stored in the transaction of the handler's
@@ -647,7 +652,7 @@ What it collects:
 | `XHG002` | Warning | A generic behavior matches no request of the assembly (shape or constraints) and is not registered. |
 | `XHG003` | Info | A request has behaviors but no handler in the assembly; the behaviors are registered, the handler must be registered by its own assembly. |
 | `XHG004` | Error | A request implements a marker that no built-in behavior applies to its shape (`IRequiresDataUnitOfWork` or `IIdempotentRequest` on a stream, paged or value-type request, `ICacheableRequest` on a stream or paged request, or `IRequiresValidation` on a value type): the build fails. |
-| `XHG005` | Error | An application without Xpandables.AspNetCore.Net, where their behaviors live, handles a request carrying `IRequiresValidation`, `IRequiresDataUnitOfWork` or `IIdempotentRequest`, or references a library declaring one (reported once per request and marker, naming the library): reference it. |
+| `XHG005` | Error | An application without Xpandables.AspNetCore.Net, where their behaviors live, handles a request carrying `IRequiresValidation`, `IRequiresDataUnitOfWork` or `IIdempotentRequest`, or references a library that generates a handler registration and declares one (reported once per request and marker, naming the library; a contracts-only library is not): reference it. |
 | `XHG006` | Error | Two handlers of one request in the assembly; the second is not registered. |
 | `XHG007` | Error | A request implements `IIdempotentRequest` without `IRequiresDataUnitOfWork`: its response must be stored in the handler's transaction. |
 | `XGN001` | Warning | The generated class has the same name as one generated in a referenced assembly whose name maps to the same identifier (`My.App` and `MyApp`): rename one of the assemblies. |

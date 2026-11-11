@@ -419,8 +419,10 @@ builder.Services
 The validation, unit-of-work and idempotency behaviors, and the `Idempotency-Key` setters, are closed by the generated
 registration of the assembly that references this package: for its own marked requests and for those of the class
 libraries it references that do not reference it. An application without this package that handles a marked request,
-or references a library declaring a public one (a worker host over the application layer), is error `XHG005`, once
-per request and marker. The closed registrations (`TryAddEnumerable`, scoped) can also be called directly:
+or references a library that generates a handler registration and declares a public one (a worker host over the
+application layer), is error `XHG005`, once per request and marker. A contracts-only library, or one whose handlers
+are registered by hand, generates no registration and is not reported. The closed registrations (`TryAddEnumerable`,
+scoped) can also be called directly:
 
 | Method | Request shape |
 |--------|---------------|
@@ -447,13 +449,13 @@ per request and marker. The closed registrations (`TryAddEnumerable`, scoped) ca
   `InvalidOperationException`, so a request that requires a unit of work never runs outside one. A stream request gets none —
   a transaction cannot span a lazily enumerated stream — and error `XHG004` says so.
 - **Idempotency** (void and response requests implementing `IIdempotentRequest` and `IRequiresDataUnitOfWork`, order
-  15): commits a command at most once per key. It opens the request's transaction (the unit-of-work behavior joins
-  it), looks the key up and returns the stored response without running the handler, or runs it and stores the
-  response — serialized with the response's `JsonTypeInfo` from the HTTP JSON options, so an AOT application declares
-  it in its `JsonSerializerContext` — in the same transaction as the handler's writes. The pre-behaviors (order 35)
-  run inside that transaction too. A failed `Result` (4xx or 5xx) or an exception stores nothing. An invalid key is
-  `ValidationException` (400). Entries expire after `IdempotencyOptions.Retention` (24 hours; a non-positive
-  retention fails when the host starts).
+  15): commits a command at most once per key and scope. It opens the request's transaction (the unit-of-work
+  behavior joins it), looks the key up and returns the stored response without running the handler, or runs it and
+  stores the response — serialized with the response's `JsonTypeInfo` from the HTTP JSON options, so an AOT
+  application declares it in its `JsonSerializerContext` — in the same transaction as the handler's writes. The
+  pre-behaviors (order 35) run inside that transaction too. A failed `Result` (4xx or 5xx) or an exception stores
+  nothing. An invalid key is `ValidationException` (400). Entries expire after `IdempotencyOptions.Retention` (24
+  hours; a non-positive retention fails when the host starts).
 
   A concurrent duplicate — a client that times out and retries while its first request still runs — is not held
   back: its handler runs too, and when its save (or a write of its own unique key) fails because the first request
@@ -464,14 +466,25 @@ per request and marker. The closed registrations (`TryAddEnumerable`, scoped) ca
   `IdempotencyKey` is chosen by the client, so two callers may choose the same one. When a key belongs to a caller,
   return the caller's identity from `IdempotencyScope` — a user id, a tenant id, 1 to 200 visible ASCII characters —
   and each caller gets its own entries: another caller's key runs the handler instead of replaying a response that is
-  not theirs. The default, `null`, shares one key space between every caller of the request type:
+  not theirs. The default, `null`, shares one key space between every caller of the request type.
+
+  The scope never comes from the request: a scope bound from the JSON body lets a caller name another tenant and
+  receive its stored response. Mark it `[JsonIgnore]` and set it in the endpoint from the authenticated user:
 
   ```csharp
   public sealed record PlaceOrder(string Item) : IRequest<Result<Guid>>, IIdempotentRequest, IRequiresDataUnitOfWork
   {
       public string IdempotencyKey { get; init; } = "";
-      public string? IdempotencyScope { get; init; } // set by the endpoint from the authenticated user
+
+      [JsonIgnore]
+      public string? IdempotencyScope { get; init; }
   }
+
+  app.MapPost("/orders", (PlaceOrder order, ClaimsPrincipal user, IMediator mediator, CancellationToken ct) =>
+          mediator.SendAsync<PlaceOrder, Result<Guid>>(
+              order with { IdempotencyScope = user.FindFirstValue(ClaimTypes.NameIdentifier) }, ct))
+      .WithXIdempotencySupport()
+      .WithXResultSupport();
   ```
 
   An invalid scope throws `InvalidOperationException` before any transaction: the application sets it, not the
@@ -590,7 +603,7 @@ first read of `Lazy<T>.Value`, which must happen while the resolving scope is al
 | `XSR001` | Warning | an `IAddService` / `IUseService` the generated code cannot instantiate (nested in a generic type, `[Obsolete]`, no accessible parameterless constructor, required members without `[SetsRequiredMembers]`) |
 | `XSR002` | Warning | an `IMinimalEndpointRoute` that cannot be registered (private or file-local, nested in a generic type, a struct, `[Obsolete]`, no public constructor) |
 | `XHG004` | Error | a request marker no built-in behavior applies to that request shape (`IRequiresDataUnitOfWork` or `IIdempotentRequest` on a stream, paged or value-type request, `ICacheableRequest` on a stream or paged request, or `IRequiresValidation` on a value type) |
-| `XHG005` | Error | an application without this package handling a request carrying `IRequiresValidation`, `IRequiresDataUnitOfWork` or `IIdempotentRequest`, or referencing a library that declares one (once per request and marker, naming the library) |
+| `XHG005` | Error | an application without this package handling a request carrying `IRequiresValidation`, `IRequiresDataUnitOfWork` or `IIdempotentRequest`, or referencing a library that generates a handler registration and declares one (once per request and marker, naming the library) |
 | `XHG007` | Error | a request implementing `IIdempotentRequest` without `IRequiresDataUnitOfWork`: its response must be stored in the handler's transaction |
 
 ---
