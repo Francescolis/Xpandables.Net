@@ -1337,6 +1337,45 @@ public sealed class ServiceRegistrationGeneratorTests
 	}
 
 	[Fact]
+	public void Referenced_Events_Should_Reach_The_Registry_With_Their_Versions_And_Aliases()
+	{
+		CSharpCompilation contracts = CreateCompilation("Xpandables.Net", [CacheStubs, EventStubs]);
+
+		const string pluginSource = """
+			using System.Events;
+
+			namespace Plugin;
+
+			[EventName("plugin.shipped", Version = 2), EventNameAlias("plugin.sent"), EventNameAlias("shared.old")]
+			public sealed record PluginShipped : IEvent { }
+			""";
+
+		(_, Compilation plugin) = Run(CreateCompilation("Plugin", [pluginSource], contracts.ToMetadataReference()));
+
+		const string appSource = """
+			using System.Events;
+
+			namespace App;
+
+			[EventName("app.placed"), EventNameAlias("shared.old")]
+			public sealed record AppPlaced : IEvent { }
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(
+			CreateCompilation("App", [appSource], contracts.ToMetadataReference(), plugin.ToMetadataReference()));
+
+		// The application's types come first: its claim on "shared.old" is kept, the referenced one is left out.
+		Diagnostic duplicate = Assert.Single(result.Diagnostics, d => d.Id == "XCT003");
+		Assert.Contains("'global::App.AppPlaced' and 'global::Plugin.PluginShipped' both resolve the event name 'shared.old'", duplicate.GetMessage(), StringComparison.Ordinal);
+		Assert.Equal(Location.None, duplicate.Location);
+
+		string generated = GetSource(result, CacheTypesHint);
+		Assert.Contains("new global::System.Events.EventTypeInfo(typeof(global::Plugin.PluginShipped), \"plugin.shipped\", 2, new string[] { \"plugin.sent\" }),", generated, StringComparison.Ordinal);
+		Assert.Contains("new global::System.Events.EventTypeInfo(typeof(global::App.AppPlaced), \"app.placed\", 1, new string[] { \"shared.old\" }),", generated, StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
+	[Fact]
 	public void Public_Types_Of_Xpandables_Dependent_References_Should_Be_Discovered()
 	{
 		// The contracts live in an assembly named like the real one; the plugin qualifies by referencing it.

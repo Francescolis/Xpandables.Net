@@ -68,7 +68,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 	private static readonly DiagnosticDescriptor _emptyCacheName = new(
 		"XCT002",
 		"Cache type name is empty",
-		"'{0}' declares an empty or whitespace cache type name",
+		"'{0}' declares an empty or whitespace cache type name or event alias",
 		"Usage",
 		DiagnosticSeverity.Error,
 		isEnabledByDefault: true);

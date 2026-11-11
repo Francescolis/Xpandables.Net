@@ -70,6 +70,32 @@ public sealed class EventTypeRegistryTests
 		Assert.Throws<ArgumentOutOfRangeException>(() => new EventTypeInfo(typeof(RegistryPlain), "Tests.Registry.Plain", 0, []));
 
 	[Fact]
+	public void ATypeGivenTwice_IsRefused() =>
+		Assert.Throws<ArgumentException>(() => new EventTypeRegistry(
+		[
+			new EventTypeInfo(typeof(RegistryPlain), "Tests.Registry.Plain", 1, []),
+			new EventTypeInfo(typeof(RegistryPlain), "Tests.Registry.Plain.Again", 1, []),
+		]));
+
+	[Fact]
+	public void TwoTypesSharingAName_AreRefused() =>
+		Assert.Throws<ArgumentException>(() => new EventTypeRegistry(
+		[
+			new EventTypeInfo(typeof(RegistryRenamed), "Tests.Registry.Shared", 1, []),
+			new EventTypeInfo(typeof(RegistryPlain), "Tests.Registry.Shared", 1, []),
+		]));
+
+	[Fact]
+	public void AnEventNameVersionBelowOne_IsRefused() =>
+		Assert.Throws<ArgumentOutOfRangeException>(() => new EventNameAttribute("Tests.Registry.Plain") { Version = 0 });
+
+	[Theory]
+	[InlineData("")]
+	[InlineData(" ")]
+	public void AnEmptyAlias_IsRefused(string alias) =>
+		Assert.Throws<ArgumentException>(() => new EventNameAliasAttribute(alias));
+
+	[Fact]
 	public void GeneratedRegistration_RegistersTheAssemblyEvents_WithTheirVersionsAndAliases()
 	{
 		var services = new ServiceCollection();
