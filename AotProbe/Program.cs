@@ -797,6 +797,8 @@ internal static class Program
 
 		Require(global.Count == 2 && global[0].Position < global[1].Position, "global read in commit order");
 		Require(System.Events.DomainEvents.EventPosition.Parse(global[1].Position!.Value.ToString()) == global[1].Position, "event position round trip");
+		string positionJson = JsonSerializer.Serialize(global[1].Position!.Value, ProbeEventsJsonContext.Default.EventPosition);
+		Require(JsonSerializer.Deserialize(positionJson, ProbeEventsJsonContext.Default.EventPosition) == global[1].Position, "event position JSON round trip");
 	}
 
 	private static async Task ExerciseDataSqliteAsync()
@@ -1187,6 +1189,7 @@ internal sealed class ProbeRenamedFromVersionOne : System.Events.IEventUpcaster
 
 [JsonSerializable(typeof(ProbeDeposited))]
 [JsonSerializable(typeof(ProbeRenamed))]
+[JsonSerializable(typeof(System.Events.DomainEvents.EventPosition))]
 internal sealed partial class ProbeEventsJsonContext : JsonSerializerContext;
 
 internal sealed class ProbeStringRequest : IRestString

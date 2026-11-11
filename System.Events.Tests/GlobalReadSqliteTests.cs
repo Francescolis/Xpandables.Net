@@ -14,8 +14,12 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Data;
 using System.Events.DomainEvents;
 using System.Events.Tests.Support;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -110,5 +114,36 @@ public sealed class GlobalReadSqliteTests : IDisposable
 		Assert.Equal(EventPosition.Start, EventPosition.Parse(EventPosition.Start.ToString()));
 		Assert.False(EventPosition.TryParse("not a position", out _));
 		Assert.Throws<FormatException>(() => EventPosition.Parse("1:x"));
+		Assert.False(EventPosition.TryParse("-1:0", out _));
+		Assert.False(EventPosition.TryParse(" 1:2", out _));
+		Assert.False(EventPosition.TryParse("1: 2", out _));
 	}
+
+	[Fact]
+	public void Position_RoundTripsThroughJson_AsItsText()
+	{
+		EventPosition position = EventPosition.Parse("12:34");
+
+		string json = JsonSerializer.Serialize(position, GlobalReadJsonContext.Default.EventPosition);
+
+		Assert.Equal("\"12:34\"", json);
+		Assert.Equal(position, JsonSerializer.Deserialize(json, GlobalReadJsonContext.Default.EventPosition));
+		Assert.Equal(position, JsonSerializer.Deserialize("\"12:34\"", GlobalReadJsonContext.Default.NullableEventPosition));
+		Assert.Null(JsonSerializer.Deserialize("null", GlobalReadJsonContext.Default.NullableEventPosition));
+		Assert.Throws<JsonException>(() => JsonSerializer.Deserialize("1234", GlobalReadJsonContext.Default.EventPosition));
+	}
+
+	[Theory]
+	[InlineData(SqlDialect.MySql)]
+	[InlineData(SqlDialect.Oracle)]
+	public void ReadAll_OnMySqlOrOracle_IsNotSupported(SqlDialect dialect) =>
+		Assert.Throws<NotSupportedException>(() => DialectFor(null, dialect));
+
+	[UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "For")]
+	[return: UnsafeAccessorType("System.Events.Data.IEventStoreDialect, Xpandables.Events")]
+	private static extern object DialectFor([UnsafeAccessorType("System.Events.Data.IEventStoreDialect, Xpandables.Events")] object? target, SqlDialect dialect);
 }
+
+[JsonSerializable(typeof(EventPosition))]
+[JsonSerializable(typeof(EventPosition?))]
+internal sealed partial class GlobalReadJsonContext : JsonSerializerContext;

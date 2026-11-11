@@ -50,12 +50,21 @@ internal interface IEventStoreDialect
 
 /// <summary>SQL Server: the <c>CommitToken</c> <c>rowversion</c> is the position, and <c>MIN_ACTIVE_ROWVERSION()</c> the
 /// lowest rowversion of an open transaction. It is read in a statement of its own before the SELECT, so that a SELECT under
-/// READ_COMMITTED_SNAPSHOT (a snapshot per statement) sees every row below it.</summary>
+/// READ_COMMITTED_SNAPSHOT (a snapshot per statement) sees every row below it. Under SNAPSHOT isolation the SELECT would
+/// see the transaction's earlier snapshot, without the rows committed since below the mark: the statements refuse it
+/// (<c>transaction_isolation_level</c> 5; a session sees its own row of <c>sys.dm_exec_sessions</c> without
+/// <c>VIEW SERVER STATE</c>).</summary>
 internal sealed class SqlServerEventStoreDialect : IEventStoreDialect
 {
 	public static SqlServerEventStoreDialect Instance { get; } = new();
 
+	private const string RefuseSnapshot = """
+		IF (SELECT transaction_isolation_level FROM sys.dm_exec_sessions WHERE session_id = @@SPID) = 5
+			THROW 50000, N'A global read of the event store cannot run under SNAPSHOT isolation: its snapshot can predate rows committed below MIN_ACTIVE_ROWVERSION(), which it would skip. Read outside the SNAPSHOT transaction.', 1;
+		""";
+
 	public string ReadAll(EventTable table) => $"""
+		{RefuseSnapshot}
 		DECLARE @lwm BINARY(8) = MIN_ACTIVE_ROWVERSION();
 		SELECT TOP (@take) {table.Columns}, CAST({table.CommitToken} AS BIGINT) AS [CommitPosition]
 		FROM {table.Table}
@@ -64,6 +73,7 @@ internal sealed class SqlServerEventStoreDialect : IEventStoreDialect
 		""";
 
 	public string Head(EventTable table) => $"""
+		{RefuseSnapshot}
 		DECLARE @lwm BINARY(8) = MIN_ACTIVE_ROWVERSION();
 		SELECT TOP (1) CAST({table.CommitToken} AS BIGINT), {table.Sequence}
 		FROM {table.Table}

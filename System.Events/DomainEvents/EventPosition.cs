@@ -16,6 +16,8 @@
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace System.Events.DomainEvents;
 
@@ -26,7 +28,9 @@ namespace System.Events.DomainEvents;
 /// <remarks>The position is opaque: its parts depend on the database (SQL Server: the row's <c>rowversion</c>; PostgreSQL:
 /// the writing transaction's id, then the sequence; SQLite: the sequence). Positions compare in commit order and
 /// round-trip through <see cref="ToString"/> and <see cref="Parse"/>, to be stored as text. <see cref="Start"/>, the
-/// default value, is before every event.</remarks>
+/// default value, is before every event. System.Text.Json writes it as that text
+/// (<see cref="EventPositionJsonConverter"/>).</remarks>
+[JsonConverter(typeof(EventPositionJsonConverter))]
 public readonly record struct EventPosition : IComparable<EventPosition>
 {
 	internal EventPosition(long commit, long sequence)
@@ -78,8 +82,8 @@ public readonly record struct EventPosition : IComparable<EventPosition>
 
 		int separator = value.IndexOf(':', StringComparison.Ordinal);
 		if (separator <= 0
-			|| !long.TryParse(value.AsSpan(0, separator), NumberStyles.Integer, CultureInfo.InvariantCulture, out long commit)
-			|| !long.TryParse(value.AsSpan(separator + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out long sequence))
+			|| !long.TryParse(value.AsSpan(0, separator), NumberStyles.None, CultureInfo.InvariantCulture, out long commit)
+			|| !long.TryParse(value.AsSpan(separator + 1), NumberStyles.None, CultureInfo.InvariantCulture, out long sequence))
 		{
 			return false;
 		}
@@ -99,4 +103,25 @@ public readonly record struct EventPosition : IComparable<EventPosition>
 
 	/// <summary>Whether <paramref name="left"/> is after or at <paramref name="right"/>.</summary>
 	public static bool operator >=(EventPosition left, EventPosition right) => left.CompareTo(right) >= 0;
+}
+
+/// <summary>
+/// Writes an <see cref="EventPosition"/> as its text (<see cref="EventPosition.ToString"/>) and reads it back with
+/// <see cref="EventPosition.Parse"/>.
+/// </summary>
+public sealed class EventPositionJsonConverter : JsonConverter<EventPosition>
+{
+	/// <inheritdoc/>
+	/// <exception cref="JsonException">The token is not a string holding a position.</exception>
+	public override EventPosition Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+		reader.TokenType == JsonTokenType.String && EventPosition.TryParse(reader.GetString(), out EventPosition position)
+			? position
+			: throw new JsonException("An event position is a string written by EventPosition.ToString().");
+
+	/// <inheritdoc/>
+	public override void Write(Utf8JsonWriter writer, EventPosition value, JsonSerializerOptions options)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.WriteStringValue(value.ToString());
+	}
 }

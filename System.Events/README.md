@@ -374,8 +374,12 @@ that continues from the last `Position` never skips a row that committed late. A
 comparable, written as text by `ToString()` and read back by `EventPosition.Parse`. SQL Server orders by the domain
 table's `CommitToken` (`rowversion`, below `MIN_ACTIVE_ROWVERSION()`), PostgreSQL by `CommitToken` (`xid8`: the writing
 transaction, below `pg_snapshot_xmin(pg_current_snapshot())`) then `Sequence`, and SQLite (one writer at a time) by
-`Sequence`; the scripts create the column and its index. A transaction left open holds back every row written after it
-began. MySQL and Oracle have no global read (`NotSupportedException`). Rows of the domain table are never updated
+`Sequence`; the scripts create the column and its index. A transaction left open anywhere holds back every row written
+after it began, not only one of the event store: on SQL Server any open transaction that wrote a `rowversion` in the
+database, on PostgreSQL any transaction holding a transaction id in the cluster, prepared transactions included. On SQL
+Server a global read refuses SNAPSHOT isolation (error 50000): its snapshot could predate rows committed below the mark,
+so run it outside a SNAPSHOT transaction. `EventPosition` serializes with System.Text.Json as its text
+(`EventPositionJsonConverter`). MySQL and Oracle have no global read (`NotSupportedException`). Rows of the domain table are never updated
 except by a delete: an update would give a SQL Server row a new `rowversion`.
 
 **Subscriptions.** Subscriptions poll, 100 events at a time; a `PollingInterval` of zero or less polls every millisecond. Each poll runs in its own DI scope and unit of work (when
@@ -1003,7 +1007,7 @@ constraints.
 | Namespace | Types |
 |-----------|-------|
 | `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameAliasAttribute`, `EventTypeInfo`, `EventTypeRegistry`, `UnknownEventTypeException`, `EventSerializer`, `SerializedEvent`, `IEventUpcaster`, `EventUpcastException`, `EventStatus`, `IEventPublisher`, `IEventPublisherExtensions`, `IEventSubscriber`, `IEventConsumer<T>`, `EventPublisherSubscriber`, `CompositeEventPublisher`, `EventBusPublisher`, `EventRegistryMode`, `IEventConsumerRegistry`, `StaticEventConsumerRegistry`, `DynamicEventConsumerRegistry`, `CompositeEventConsumerRegistry`, `IEventConsumerWrapper`, `EventConsumerWrapper<T>`, `HostedScheduler`, `EventStoreServiceKeys` |
-| `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `IEventSourcingExtensions`, `IDomainEventEnricher`, `DefaultDomainEventEnricher`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `EventPosition`, `ReadStreamRequest`, `ReadAllStreamsRequest`, `SubscribeToStreamRequest`, `SubscribeToAllStreamsRequest`, `DeleteStreamRequest`, `TruncateStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `DomainEventMetaDataJsonStringConverter` |
+| `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `IEventSourcingExtensions`, `IDomainEventEnricher`, `DefaultDomainEventEnricher`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `EventPosition`, `EventPositionJsonConverter`, `ReadStreamRequest`, `ReadAllStreamsRequest`, `SubscribeToStreamRequest`, `SubscribeToAllStreamsRequest`, `DeleteStreamRequest`, `TruncateStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `DomainEventMetaDataJsonStringConverter` |
 | `System.Events.Domain` | `IAggregate`, `Aggregate`, `IAggregateFactory`, `IAggregateFactory<T>`, `CreateArgs`, `IAggregateStore`, `IAggregateStore<T>`, `AggregateStore<TAggregate>`, `AggregateStateContext<TState>`, `SnapshotOptions` |
 | `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IIntegrationEvent<T>`, `IntegrationEvent`, `IntegrationEvent<T>`, `IIntegrationEventEnricher`, `IntegrationEventEnricher`, `IEventBus`, `IOutboxStore`, `OutboxClaim`, `CompletedOutboxEvent`, `FailedOutboxEvent`, `IInboxStore`, `IInboxConsumer`, `InboxReceiveResult`, `CompletedInboxEvent`, `FailedInboxEvent`, `InboxOptions`, `InboxEventConsumerBehavior<TEvent, TConsumer>`, `InboxEventDeferredException`, `IPendingIntegrationEvents`, `PendingIntegrationEvents`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `EventSchedulerTrigger`, `SchedulerOptions`, `SchedulerBackoff`, `SchedulerHealthCheck` |
 | `System.Events.Integration` | `Scheduler` |

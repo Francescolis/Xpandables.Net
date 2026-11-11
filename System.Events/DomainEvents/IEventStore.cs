@@ -53,8 +53,11 @@ public interface IEventStore
 	/// </summary>
 	/// <remarks>A row is returned only once no transaction that could still commit a lower position is open (the database's
 	/// low-water mark), so a reader that continues from the last <see cref="EnvelopeResult.Position"/> never skips a row that
-	/// committed late; a transaction left open holds back every row written after it began. Soft-deleted events are not
-	/// returned. The built-in store supports SQL Server, PostgreSQL and SQLite.</remarks>
+	/// committed late. A transaction left open anywhere holds back every row written after it began, not only one of the
+	/// event store: on SQL Server any open transaction that wrote a <c>rowversion</c> in the database, on PostgreSQL any
+	/// transaction that holds a transaction id in the cluster, prepared transactions included. On SQL Server the read
+	/// refuses SNAPSHOT isolation (its snapshot could predate rows below the mark): run it outside a SNAPSHOT transaction.
+	/// Soft-deleted events are not returned. The built-in store supports SQL Server, PostgreSQL and SQLite.</remarks>
 	/// <param name="request">The position to read after and the maximum count.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation.</param>
 	/// <returns>The events, each with its <see cref="EnvelopeResult.Position"/>.</returns>
