@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS "{{schema}}"."{{eventOutbox}}" (
     "NextAttemptOn" TIMESTAMPTZ NULL,
     "ClaimId" UUID NULL,
     "PartitionKey" VARCHAR(100) NULL,
+    "DeferralCount" INTEGER NOT NULL DEFAULT 0,
     "Status" VARCHAR(255) NOT NULL,
     "CausationId" VARCHAR(100) NULL,
     "CorrelationId" VARCHAR(100) NULL,

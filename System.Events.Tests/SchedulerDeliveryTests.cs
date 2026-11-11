@@ -172,7 +172,7 @@ public sealed class SchedulerDeliveryTests
 	}
 
 	[Fact]
-	public async Task Shutdown_ReleasesTheEventsNotYetAttempted()
+	public async Task Shutdown_ReleasesTheEventsNotDelivered_WithoutCountingAnAttempt()
 	{
 		using var database = new SqliteEventsDatabase();
 		using var shutdown = new CancellationTokenSource();
@@ -192,7 +192,7 @@ public sealed class SchedulerDeliveryTests
 
 		await using AsyncServiceScope check = provider.CreateAsyncScope();
 		OutboxClaim again = await check.ServiceProvider.GetRequiredService<IOutboxStore>().ClaimAsync(10, TimeSpan.FromMinutes(1));
-		Assert.Equal(2, again.Events.Count);
+		Assert.Equal(3, again.Events.Count);
 		Assert.All(again.Events, @event => Assert.Equal(1, again.AttemptCounts[@event.EventId]));
 	}
 
@@ -263,7 +263,129 @@ public sealed class SchedulerDeliveryTests
 
 		CompletedOutboxEvent completed = Assert.Single(outbox.Completions);
 		Assert.Equal(outbox.Claimed[0].EventId, completed.EventId);
-		Assert.Equal([outbox.Claimed[2].EventId], outbox.Released);
+		Assert.Empty(outbox.Failures);
+		Assert.Equal([outbox.Claimed[1].EventId, outbox.Claimed[2].EventId], outbox.Released);
+	}
+
+	[Fact] // G7: a deferral is recorded as one, not as a failure, and does not count for health
+	public async Task DeferredEvent_IsDeferred_NotFailed()
+	{
+		var outbox = new FakeOutbox(eventCount: 1);
+		DateTime retryAfter = new(2026, 11, 10, 13, 0, 0, DateTimeKind.Utc);
+		using Scheduler scheduler = Create(
+			new Receiver(onReceiveAsync: envelope => throw new InboxEventDeferredException(envelope.EventId, "billing", EventStatus.PROCESSING, retryAfter)),
+			outbox,
+			o => o.BatchSize = 10);
+
+		await scheduler.ScheduleAsync();
+
+		DeferredOutboxEvent deferred = Assert.Single(outbox.Deferrals);
+		Assert.Equal(retryAfter, deferred.RetryAfter);
+		Assert.Equal(outbox.LastClaimId, deferred.ClaimId);
+		Assert.Empty(outbox.Failures);
+		Assert.Equal(0, scheduler.ConsecutiveFailures);
+	}
+
+	[Fact] // G7: a half-open probe whose events were all deferred settles nothing: the next run probes again
+	public async Task HalfOpenProbe_OfDeferralsOnly_LeavesTheBreakerHalfOpen()
+	{
+		var clock = new FakeTimeProvider();
+		var outbox = new FakeOutbox(eventCount: 3);
+		int calls = 0;
+		using Scheduler scheduler = Create(
+			new Receiver(onReceiveAsync: envelope =>
+			{
+				if (Interlocked.Increment(ref calls) == 1)
+				{
+					throw new InvalidOperationException("publish failed");
+				}
+
+				throw new InboxEventDeferredException(envelope.EventId, "billing", EventStatus.PROCESSING, null);
+			}),
+			outbox,
+			new ChangeableOptionsMonitor(new SchedulerOptions { BatchSize = 1, CircuitBreakerFailureThreshold = 1, CircuitBreakerTimeoutMs = 5000 }),
+			clock: clock);
+
+		await scheduler.ScheduleAsync();   // a first attempt fails: the breaker opens
+		clock.Advance(TimeSpan.FromSeconds(6));
+		await scheduler.ScheduleAsync();   // half-open probe: its event is deferred
+		await scheduler.ScheduleAsync();   // still half-open: it claims
+
+		Assert.Equal(3, outbox.ClaimCallCount);
+	}
+
+	[Fact] // G7: with jitter a retry is due up to 20 % later: an empty poll before then is no recovery
+	public async Task EmptyPoll_WithinTheJitteredRetryDelay_KeepsTheFailureCount()
+	{
+		var clock = new FakeTimeProvider();
+		var outbox = new FakeOutbox(eventCount: 2);
+		using Scheduler scheduler = Create(
+			new Receiver(fail: _ => true),
+			outbox,
+			new ChangeableOptionsMonitor(new SchedulerOptions { BatchSize = 100, SchedulerFrequency = 1000, EventRetryBaseDelay = TimeSpan.FromMinutes(10) }),
+			clock: clock);
+
+		await scheduler.ScheduleAsync();
+		clock.Advance(TimeSpan.FromMinutes(11));   // past the 10-minute delay and a tick, within its +20 %
+		await scheduler.ScheduleAsync();
+
+		Assert.Equal(1, scheduler.ConsecutiveFailures);
+	}
+
+	[Fact] // G7: once stopping begins, a key's next event does not start: it is released, the one in flight completed
+	public async Task Stopping_WhileAKeysEventRuns_StartsNotItsNext_AndReleasesIt()
+	{
+		IntegrationEventEnvelope a1 = TestEnvelopes.Of(new SchedulerTestEvent(), "A");
+		IntegrationEventEnvelope a2 = TestEnvelopes.Of(new SchedulerTestEvent(), "A");
+		var outbox = new FakeOutbox([a1, a2]);
+		using var stopping = new CancellationTokenSource();
+		var receiver = new Receiver(onReceiveAsync: async _ => { await stopping.CancelAsync(); await Task.Delay(50); });
+		using Scheduler scheduler = Create(receiver, outbox, o => o.MaxConcurrentProcessors = 2);
+
+		await scheduler.ScheduleAsync(CancellationToken.None, stopping.Token);   // a drained run ends normally
+
+		Assert.Equal(1, receiver.Received);
+		Assert.Equal(a1.EventId, Assert.Single(outbox.Completions).EventId);
+		Assert.Equal([a2.EventId], outbox.Released);
+		Assert.Empty(outbox.Failures);
+	}
+
+	[Fact] // G7: once stopping begins, no new unit starts: the events not started are released, the one in flight completed
+	public async Task Stopping_StartsNoNewEvent_AndReleasesTheEventsNotStarted()
+	{
+		var outbox = new FakeOutbox(eventCount: 3);
+		using var stopping = new CancellationTokenSource();
+		var receiver = new Receiver(onReceiveAsync: async _ => { await stopping.CancelAsync(); await Task.Delay(50); });
+		using Scheduler scheduler = Create(receiver, outbox, o => o.MaxConcurrentProcessors = 1);
+
+		await scheduler.ScheduleAsync(CancellationToken.None, stopping.Token);
+
+		Assert.Equal(1, receiver.Received);
+		Assert.Equal(outbox.Claimed[0].EventId, Assert.Single(outbox.Completions).EventId);
+		Assert.Equal([outbox.Claimed[1].EventId, outbox.Claimed[2].EventId], outbox.Released);
+		Assert.Empty(outbox.Failures);
+	}
+
+	[Fact] // G7: stopping the host lets the event in flight end within the drain timeout: completed, the rest released
+	public async Task HostStop_TheEventInFlight_EndsAndIsCompleted()
+	{
+		var outbox = new FakeOutbox(eventCount: 2);
+		var inFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var receiver = new Receiver(onReceiveAsync: async _ => { inFlight.TrySetResult(); await Task.Delay(300); });
+		var monitor = new ChangeableOptionsMonitor(new SchedulerOptions { MaxConcurrentProcessors = 1, SchedulerFrequency = 300_000 });
+		using Scheduler scheduler = Create(receiver, outbox, monitor);
+		using var trigger = new EventSchedulerTrigger();
+		using var hosted = new HostedScheduler(scheduler, trigger, monitor, NullLogger<HostedScheduler>.Instance);
+
+		await hosted.StartAsync(CancellationToken.None);
+		trigger.Signal();
+		await inFlight.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		await hosted.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+
+		Assert.Equal(1, receiver.Received);
+		Assert.Equal(outbox.Claimed[0].EventId, Assert.Single(outbox.Completions).EventId);
+		Assert.Equal([outbox.Claimed[1].EventId], outbox.Released);
+		Assert.Empty(outbox.Failures);
 	}
 
 	[Fact]
@@ -828,6 +950,20 @@ public sealed class SchedulerDeliveryTests
 			}
 
 			return Task.FromResult<IReadOnlyCollection<Guid>>([.. recorded.Select(static failure => failure.EventId)]);
+		}
+
+		private readonly List<DeferredOutboxEvent> _deferrals = [];
+
+		public IReadOnlyList<DeferredOutboxEvent> Deferrals { get { lock (_deferrals) { return [.. _deferrals]; } } }
+
+		public Task DeferAsync(IEnumerable<DeferredOutboxEvent> deferrals, CancellationToken cancellationToken = default)
+		{
+			lock (_deferrals)
+			{
+				_deferrals.AddRange(deferrals);
+			}
+
+			return Task.CompletedTask;
 		}
 	}
 

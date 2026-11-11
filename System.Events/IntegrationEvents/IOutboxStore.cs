@@ -45,6 +45,22 @@ public readonly record struct CompletedOutboxEvent(Guid EventId)
 }
 
 /// <summary>
+/// Represents an outbox event a consumer deferred (<see cref="InboxEventDeferredException"/>): it is delivered again later,
+/// without counting the attempt until <see cref="SchedulerOptions.MaxDeferrals"/>.
+/// </summary>
+/// <param name="EventId">The deferred event.</param>
+/// <param name="RetryAfter">When to deliver it again (UTC); <see langword="null"/> waits
+/// <see cref="SchedulerOptions.EventRetryBaseDelay"/>.</param>
+/// <param name="Reason">Why it was deferred, stored as the row's error.</param>
+public readonly record struct DeferredOutboxEvent(Guid EventId, DateTime? RetryAfter, string Reason)
+{
+	/// <summary>
+	/// Gets the claim the event was processed under; only a row still holding it is updated.
+	/// </summary>
+	public Guid? ClaimId { get; init; }
+}
+
+/// <summary>
 /// Represents a batch of outbox events claimed by one worker.
 /// </summary>
 /// <param name="ClaimId">The claim id, carried to <see cref="IOutboxStore.CompleteAsync"/> and
@@ -103,6 +119,21 @@ public interface IOutboxStore
 	/// <returns>The ids of the events whose row was updated: a failure fenced by a claim the row no longer holds (another
 	/// worker reclaimed it) updates nothing.</returns>
 	Task<IReadOnlyCollection<Guid>> FailAsync(IEnumerable<FailedOutboxEvent> failures, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Reschedules deferred events at their <see cref="DeferredOutboxEvent.RetryAfter"/> (else after
+	/// <see cref="SchedulerOptions.EventRetryBaseDelay"/>, on the database's clock): the claim's attempt is taken back while
+	/// the event was deferred fewer than <see cref="SchedulerOptions.MaxDeferrals"/> times, then each deferral counts.
+	/// </summary>
+	/// <param name="deferrals">The deferred events. Must not be empty.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns>A task that represents the asynchronous operation.</returns>
+	/// <remarks>A store of your own that does not implement it records the deferrals as failures
+	/// (<see cref="FailAsync"/>): each counts as an attempt.</remarks>
+	Task DeferAsync(IEnumerable<DeferredOutboxEvent> deferrals, CancellationToken cancellationToken = default) =>
+		FailAsync(
+			[.. deferrals.Select(static deferral => new FailedOutboxEvent(deferral.EventId, deferral.Reason) { ClaimId = deferral.ClaimId })],
+			cancellationToken);
 
 	/// <summary>
 	/// Claims up to <paramref name="maxEvents"/> events for <paramref name="lease"/>, in enqueue order and on the database's

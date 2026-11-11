@@ -52,6 +52,16 @@ public static class SchedulerBackoff
 	}
 
 	/// <summary>
+	/// Spreads <paramref name="delay"/> uniformly over ±20 %, so that events that failed together are not retried together.
+	/// </summary>
+	/// <param name="delay">The delay.</param>
+	/// <returns>A delay between 80 % and 120 % of <paramref name="delay"/>; zero or less is returned as it is.</returns>
+	public static TimeSpan Jitter(TimeSpan delay) =>
+		delay <= TimeSpan.Zero
+			? delay
+			: TimeSpan.FromTicks((long)(delay.Ticks * (0.8 + (RandomNumberGenerator.GetInt32(0, 401) / 1000.0))));
+
+	/// <summary>
 	/// Gets the delay to apply before the next attempt.
 	/// </summary>
 	/// <param name="consecutiveFailures">The number of consecutive failures observed. Zero means no backoff.</param>

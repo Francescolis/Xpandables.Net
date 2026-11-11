@@ -29,10 +29,15 @@ public interface IScheduler : IDisposable
 	/// <summary>
 	/// Schedules the operation asynchronously.
 	/// </summary>
-	/// <param name="cancellationToken">A cancellation token that can be used to cancel the scheduling operation.</param>
+	/// <param name="cancellationToken">Cancels the run, the events in flight included; a cancelled event is released without
+	/// counting an attempt.</param>
+	/// <param name="stoppingToken">Signals that the host is stopping: from then on the run starts no event (no new partition
+	/// key, no next event of a key), lets the events in flight end, and releases the others without counting an attempt.
+	/// The caller bounds the wait with <paramref name="cancellationToken"/>
+	/// (<see cref="SchedulerOptions.DrainTimeout"/>).</param>
 	/// <returns><see langword="true"/> when the run claimed a full batch, or when another worker's claim cut its claim short
 	/// (<see cref="OutboxClaim.Contended"/>), so more events may be waiting.</returns>
-	Task<bool> ScheduleAsync(CancellationToken cancellationToken = default);
+	Task<bool> ScheduleAsync(CancellationToken cancellationToken = default, CancellationToken stoppingToken = default);
 
 	/// <summary>
 	/// Gets the number of consecutive failed runs, reset to zero by the first clean one.

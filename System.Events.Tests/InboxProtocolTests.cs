@@ -143,7 +143,24 @@ public sealed class InboxProtocolTests : IDisposable
 		InboxReceiveResult result = await ReceiveAsync(shipped);
 
 		Assert.Equal(EventStatus.ONERROR, result.Status);
-		Assert.Equal(_clock.GetUtcNow().UtcDateTime.AddSeconds(20), result.RetryAfter);
+		Assert.InRange(result.RetryAfter!.Value, _clock.GetUtcNow().UtcDateTime.AddSeconds(16), _clock.GetUtcNow().UtcDateTime.AddSeconds(24));
+	}
+
+	[Fact] // G7: the inbox's retry times are spread over ±20 %, so events that failed together are not retried together
+	public async Task Fail_SpreadsTheRetryTimes()
+	{
+		var retries = new List<DateTime>();
+		for (int i = 0; i < 20; i++)
+		{
+			SqliteShipped shipped = New();
+			await ReceiveAsync(shipped);
+			await FailAsync(shipped);
+			retries.Add((await ReceiveAsync(shipped)).RetryAfter!.Value);
+		}
+
+		DateTime now = _clock.GetUtcNow().UtcDateTime;
+		Assert.All(retries, retry => Assert.InRange(retry, now.AddSeconds(16), now.AddSeconds(24)));
+		Assert.True(retries.Max() - retries.Min() > TimeSpan.FromSeconds(2));
 	}
 
 	[Fact]

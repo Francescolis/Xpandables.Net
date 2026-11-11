@@ -45,6 +45,10 @@ public sealed class DataEventOutbox : DataEvent, IDataEventOutbox
 	public int AttemptCount { get; set; }
 
 	/// <inheritdoc/>
+	[Column("DeferralCount")]
+	public int DeferralCount { get; set; }
+
+	/// <inheritdoc/>
 	[Column("NextAttemptOn")]
 	public DateTime? NextAttemptOn { get; set; }
 

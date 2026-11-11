@@ -34,6 +34,12 @@ public interface IDataEventOutbox : IDataEvent
     int AttemptCount { get; set; }
 
     /// <summary>
+    /// Gets the number of times a consumer deferred the event (another receiver held it, or it waited for its retry): a
+    /// deferral does not count as an attempt until <c>SchedulerOptions.MaxDeferrals</c>.
+    /// </summary>
+    int DeferralCount { get; set; }
+
+    /// <summary>
     /// When the next attempt should be made to process the event.
     /// </summary>
     DateTime? NextAttemptOn { get; set; }

@@ -210,7 +210,7 @@ public sealed class OutboxClaimTests : IDisposable
 		OutboxClaim claim = await ClaimAsync();
 		await WithOutboxAsync(ahead, outbox => outbox.FailAsync([new FailedOutboxEvent(shipped.EventId, "x") { ClaimId = claim.ClaimId }]));
 
-		await _database.ShiftOutboxAsync(TimeSpan.FromSeconds(25));
+		await _database.ShiftOutboxAsync(TimeSpan.FromSeconds(30));
 
 		Assert.Equal(shipped.EventId, Assert.Single((await ClaimAsync()).Events).EventId);
 	}
@@ -275,10 +275,119 @@ public sealed class OutboxClaimTests : IDisposable
 		OutboxClaim claim = await ClaimAsync();
 		await WithOutboxAsync(outbox => outbox.FailAsync([new FailedOutboxEvent(shipped.EventId, "x") { ClaimId = claim.ClaimId }]));
 
+		await _database.ShiftOutboxAsync(TimeSpan.FromSeconds(10));
+		Assert.Empty((await ClaimAsync()).Events);
+		await _database.ShiftOutboxAsync(TimeSpan.FromSeconds(20));
+		Assert.Single((await ClaimAsync()).Events);
+	}
+
+	[Fact] // G7: a deferral reschedules the event at its RetryAfter without counting an attempt
+	public async Task Defer_ReschedulesAtTheRetryTime_WithoutAnAttempt()
+	{
+		SqliteShipped shipped = await EnqueueAsync();
+		OutboxClaim claim = await ClaimAsync();
+		// Whole seconds, as NextDueOn_IsOnTheDatabaseClock_NotTheInstances does: the stored text round-trips exactly.
+		DateTime retryAfter = new DateTime(DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, DateTimeKind.Utc).AddMinutes(10);
+
+		await WithOutboxAsync(outbox => outbox.DeferAsync([new DeferredOutboxEvent(shipped.EventId, retryAfter, "busy") { ClaimId = claim.ClaimId }]));
+
+		DataEventOutbox row = await RowAsync(shipped.EventId);
+		Assert.Equal(0, row.AttemptCount);
+		Assert.Equal(1, row.DeferralCount);
+		Assert.Equal(retryAfter, DateTime.SpecifyKind(row.NextAttemptOn!.Value, DateTimeKind.Utc));
+		Assert.Empty((await ClaimAsync()).Events);
+		await _database.ShiftOutboxAsync(TimeSpan.FromMinutes(11));
+		Assert.Equal(1, (await ClaimAsync()).AttemptCounts[shipped.EventId]);
+	}
+
+	[Fact] // G7: past MaxDeferrals a deferral counts as an attempt
+	public async Task Defer_PastMaxDeferrals_CountsTheAttempt()
+	{
+		await using ServiceProvider bounded = _database.CreateProvider(configure: services =>
+			services.Configure<SchedulerOptions>(options => options.MaxDeferrals = 1));
+		SqliteShipped shipped = await EnqueueAsync();
+
+		async Task ClaimAndDeferAsync()
+		{
+			await using AsyncServiceScope scope = bounded.CreateAsyncScope();
+			IOutboxStore outbox = scope.ServiceProvider.GetRequiredService<IOutboxStore>();
+			OutboxClaim claim = await outbox.ClaimAsync(10, Lease);
+			await outbox.DeferAsync([new DeferredOutboxEvent(shipped.EventId, null, "busy") { ClaimId = claim.ClaimId }]);
+			await _database.ShiftOutboxAsync(TimeSpan.FromHours(1));
+		}
+
+		await ClaimAndDeferAsync();   // under the bound: the attempt is taken back
+		await ClaimAndDeferAsync();   // at the bound: it counts
+
+		DataEventOutbox row = await RowAsync(shipped.EventId);
+		Assert.Equal(1, row.AttemptCount);
+		Assert.Equal(2, row.DeferralCount);
+	}
+
+	[Fact] // G7: without a RetryAfter, the deferral waits the base delay on the database's clock
+	public async Task Defer_WithoutARetryTime_WaitsTheBaseDelay()
+	{
+		SqliteShipped shipped = await EnqueueAsync();
+		OutboxClaim claim = await ClaimAsync();
+		await WithOutboxAsync(outbox => outbox.DeferAsync([new DeferredOutboxEvent(shipped.EventId, null, "busy") { ClaimId = claim.ClaimId }]));
+
 		await _database.ShiftOutboxAsync(TimeSpan.FromSeconds(15));
 		Assert.Empty((await ClaimAsync()).Events);
 		await _database.ShiftOutboxAsync(TimeSpan.FromSeconds(10));
 		Assert.Single((await ClaimAsync()).Events);
+	}
+
+	[Fact] // G7: the deferral's due time is written on the database's clock: an instance whose clock is ahead does not push it back
+	public async Task Defer_WithoutARetryTime_IsOnTheDatabaseClock_NotTheInstances()
+	{
+		await using ServiceProvider ahead = SkewedProvider(TimeSpan.FromHours(1));
+		SqliteShipped shipped = await EnqueueAsync();
+		OutboxClaim claim = await ClaimAsync();
+		await WithOutboxAsync(ahead, async outbox =>
+		{
+			await outbox.DeferAsync([new DeferredOutboxEvent(shipped.EventId, null, "busy") { ClaimId = claim.ClaimId }]);
+			return 0;
+		});
+
+		await _database.ShiftOutboxAsync(TimeSpan.FromSeconds(25));
+
+		Assert.Equal(shipped.EventId, Assert.Single((await ClaimAsync()).Events).EventId);
+	}
+
+	[Fact] // G7: only a row being processed is deferred: a delivered one keeps its status and its attempt
+	public async Task Defer_ADeliveredEvent_IsNotTouched()
+	{
+		SqliteShipped shipped = await EnqueueAsync();
+		OutboxClaim claim = await ClaimAsync();
+		await WithOutboxAsync(outbox => outbox.CompleteAsync([new CompletedOutboxEvent(shipped.EventId) { ClaimId = claim.ClaimId }]));
+
+		await WithOutboxAsync(outbox => outbox.DeferAsync([new DeferredOutboxEvent(shipped.EventId, null, "busy")]));
+
+		DataEventOutbox row = await RowAsync(shipped.EventId);
+		Assert.Equal(nameof(EventStatus.PROCESSED), row.Status);
+		Assert.Equal(1, row.AttemptCount);
+		Assert.Equal(0, row.DeferralCount);
+	}
+
+	[Fact] // G7: the retry times are spread over ±20 %, so events that failed together are not retried together
+	public async Task Fail_SpreadsTheRetryTimes()
+	{
+		for (int i = 0; i < 20; i++)
+		{
+			await EnqueueAsync();
+		}
+
+		OutboxClaim claim = await ClaimAsync(maxEvents: 20);
+		await WithOutboxAsync(outbox => outbox.FailAsync([.. claim.Events.Select(e => new FailedOutboxEvent(e.EventId, "x") { ClaimId = claim.ClaimId })]));
+
+		var retries = new List<DateTime>();
+		foreach (IntegrationEventEnvelope @event in claim.Events)
+		{
+			retries.Add((await RowAsync(@event.EventId)).NextAttemptOn!.Value);
+		}
+
+		// Without jitter the 20 retry times differ only by the time the 20 updates took (milliseconds).
+		Assert.True(retries.Max() - retries.Min() > TimeSpan.FromSeconds(2));
 	}
 
 	[Fact]

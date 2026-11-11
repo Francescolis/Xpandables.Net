@@ -132,7 +132,7 @@ public sealed class SchedulerHealthCheckTests
     private sealed class StubScheduler(int failures) : IScheduler
     {
         public int ConsecutiveFailures => failures;
-        public Task<bool> ScheduleAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> ScheduleAsync(CancellationToken cancellationToken = default, CancellationToken stoppingToken = default) => Task.FromResult(false);
         public void Dispose() { }
     }
 

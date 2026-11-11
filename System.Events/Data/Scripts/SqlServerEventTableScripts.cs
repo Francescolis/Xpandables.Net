@@ -83,6 +83,7 @@ CREATE TABLE [{{schema}}].[{{eventOutbox}}] (
     [NextAttemptOn] DATETIME2 NULL,
     [ClaimId] UNIQUEIDENTIFIER NULL,
     [PartitionKey] VARCHAR(100) NULL,
+    [DeferralCount] INT NOT NULL CONSTRAINT DF_{{eventOutbox}}_DeferralCount DEFAULT 0,
     [Status] NVARCHAR(255) NOT NULL,
     [CausationId] NVARCHAR(100) NULL,
     [CorrelationId] NVARCHAR(100) NULL,

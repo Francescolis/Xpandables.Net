@@ -229,9 +229,7 @@ public sealed partial class InboxStore<
 				.For<TDataEventInbox>()
 				.SetProperty(e => e.Status, suspended ? nameof(EventStatus.SUSPENDED) : nameof(EventStatus.ONERROR))
 				.SetProperty(e => e.ErrorMessage, failure.Error)
-				.SetProperty(e => e.NextAttemptOn, suspended
-					? (DateTime?)null
-					: now.Add(SchedulerBackoff.GetRetryDelay(Math.Max(attempts, 1), retry.EventRetryBaseDelay, retry.EventRetryMaxDelay)))
+				.SetProperty(e => e.NextAttemptOn, suspended ? (DateTime?)null : now.Add(RetryDelay(attempts, retry)))
 				.SetProperty(e => e.ClaimId, (Guid?)null)
 				.SetProperty(e => e.UpdatedOn, now);
 
@@ -247,6 +245,13 @@ public sealed partial class InboxStore<
 	}
 
 	private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
+
+	// Doubled per attempt from the base delay, capped, then spread over ±20 % unless jitter is off.
+	private static TimeSpan RetryDelay(int attempts, SchedulerOptions retry)
+	{
+		TimeSpan delay = SchedulerBackoff.GetRetryDelay(Math.Max(attempts, 1), retry.EventRetryBaseDelay, retry.EventRetryMaxDelay);
+		return retry.UseBackoffJitter ? SchedulerBackoff.Jitter(delay) : delay;
+	}
 
 	// The row of the event for the consumer, restricted to the one still holding the claim when one is given.
 	private static DataQuery<TDataEventInbox, TDataEventInbox> Fenced(Guid eventId, string consumer, Guid? claimId)

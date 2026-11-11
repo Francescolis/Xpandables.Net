@@ -294,10 +294,11 @@ public sealed class OutboxStore<
 				continue;
 			}
 
-			double delayMs = SchedulerBackoff.GetRetryDelay(
+			TimeSpan delay = SchedulerBackoff.GetRetryDelay(
 				Math.Max(row.AttemptCount, 1),
 				options.EventRetryBaseDelay,
-				options.EventRetryMaxDelay).TotalMilliseconds;
+				options.EventRetryMaxDelay);
+			double delayMs = (options.UseBackoffJitter ? SchedulerBackoff.Jitter(delay) : delay).TotalMilliseconds;
 
 			// Due on the database's clock, as the claim compares it.
 			DataUpdater<TDataEventOutbox> updater = DataUpdater
@@ -318,6 +319,40 @@ public sealed class OutboxStore<
 		}
 
 		return matched;
+	}
+
+	/// <inheritdoc />
+	public async Task DeferAsync(IEnumerable<DeferredOutboxEvent> deferrals, CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(deferrals);
+		List<DeferredOutboxEvent> deferralList = [.. deferrals];
+		ArgumentOutOfRangeException.ThrowIfEqual(deferralList.Count, 0);
+
+		SchedulerOptions options = _options?.CurrentValue ?? new SchedulerOptions();
+		int maxDeferrals = options.MaxDeferrals;
+		double fallbackMs = options.EventRetryBaseDelay.TotalMilliseconds;
+		DateTime now = UtcNow;
+
+		foreach (DeferredOutboxEvent deferral in deferralList)
+		{
+			// Under the bound the claim's attempt is taken back; at the bound the deferral counts. Only a row being processed
+			// is deferred: without a claim id the update is not fenced, and must not touch a delivered or released row.
+			int updated = await _outboxRepository
+				.UpdateAsync(
+					Fenced([deferral.EventId], deferral.ClaimId, e => e.Status == nameof(EventStatus.PROCESSING) && e.DeferralCount < maxDeferrals),
+					Deferred(deferral, fallbackMs, now, takeBackTheAttempt: true),
+					cancellationToken)
+				.ConfigureAwait(false);
+			if (updated == 0)
+			{
+				_ = await _outboxRepository
+					.UpdateAsync(
+						Fenced([deferral.EventId], deferral.ClaimId, e => e.Status == nameof(EventStatus.PROCESSING) && e.DeferralCount >= maxDeferrals),
+						Deferred(deferral, fallbackMs, now, takeBackTheAttempt: false),
+						cancellationToken)
+					.ConfigureAwait(false);
+			}
+		}
 	}
 
 	/// <inheritdoc />
@@ -353,6 +388,24 @@ public sealed class OutboxStore<
 			.ConfigureAwait(false);
 
 	private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
+
+	// Failing with the deferral's reason, due at its RetryAfter (else after the base delay on the database's clock).
+	private static DataUpdater<TDataEventOutbox> Deferred(DeferredOutboxEvent deferral, double fallbackMs, DateTime now, bool takeBackTheAttempt)
+	{
+		DataUpdater<TDataEventOutbox> updater = DataUpdater
+			.For<TDataEventOutbox>()
+			.SetProperty(e => e.Status, nameof(EventStatus.ONERROR))
+			.SetProperty(e => e.ErrorMessage, deferral.Reason)
+			.SetProperty(e => e.ClaimId, (Guid?)null)
+			.SetProperty(e => e.DeferralCount, e => e.DeferralCount + 1)
+			.SetProperty(e => e.UpdatedOn, now);
+
+		updater = deferral.RetryAfter is { } retryAfter
+			? updater.SetProperty(e => e.NextAttemptOn, (DateTime?)StoredTime.AsUtc(retryAfter))
+			: updater.SetProperty(e => e.NextAttemptOn, e => (DateTime?)DataFunctions.UtcNow().AddMilliseconds(fallbackMs));
+
+		return takeBackTheAttempt ? updater.SetProperty(e => e.AttemptCount, e => e.AttemptCount - 1) : updater;
+	}
 
 	private async Task<bool> AnyClaimableAsync(string sql, SqlParameter[] parameters, CancellationToken cancellationToken)
 	{
@@ -412,9 +465,12 @@ public sealed class OutboxStore<
 				|| (e.Status == nameof(EventStatus.PROCESSING) && (e.NextAttemptOn == null || e.NextAttemptOn <= DataFunctions.UtcNow())))
 			&& e.AttemptCount >= maxAttempts;
 
-	// The rows of the events, restricted to those still holding the claim when one is given. Guid.Empty is no claim: no
-	// row ever holds it.
-	private static DataQuery<TDataEventOutbox, TDataEventOutbox> Fenced(List<Guid> eventIds, Guid? claimId)
+	// The rows of the events, restricted to those still holding the claim when one is given (Guid.Empty is no claim: no row
+	// ever holds it), and to those matching the extra predicate when one is given.
+	private static DataQuery<TDataEventOutbox, TDataEventOutbox> Fenced(
+		List<Guid> eventIds,
+		Guid? claimId,
+		Expression<Func<TDataEventOutbox, bool>>? and = null)
 	{
 		DataQueryBuilder<TDataEventOutbox> builder = DataQuery
 			.For<TDataEventOutbox>()
@@ -423,6 +479,11 @@ public sealed class OutboxStore<
 		if (claimId is { } claim && claim != Guid.Empty)
 		{
 			builder = builder.Where(e => e.ClaimId == claim);
+		}
+
+		if (and is not null)
+		{
+			builder = builder.Where(and);
 		}
 
 		return builder.Build();

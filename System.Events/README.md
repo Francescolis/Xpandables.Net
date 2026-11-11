@@ -821,7 +821,7 @@ a `RetryAfter`, and the transaction scope must be disposed without completing it
 An `ACCEPTED` result carries a `ClaimId`: pass it to `CompletedInboxEvent`/`FailedInboxEvent` so that a receiver whose
 lease expired cannot overwrite the row another receiver now owns. The lease is the visibility timeout, else
 `InboxOptions.Lease` (default 5 minutes): set it above the longest time a consumer takes. A failure retries after the
-scheduler's `EventRetryBaseDelay`, doubled per attempt up to `EventRetryMaxDelay`. Every receive that reclaims an
+scheduler's `EventRetryBaseDelay`, doubled per attempt up to `EventRetryMaxDelay` ±20 % (`UseBackoffJitter`). Every receive that reclaims an
 event counts as an attempt, so an event whose receivers keep dying is suspended too.
 
 ```csharp
@@ -904,10 +904,12 @@ builder.Services.Configure<SchedulerOptions>(options =>
 | `MaxSchedulerRetries` | `5` | Attempts after which an event is parked (1–100) |
 | `SkipParkedInOrdering` | `false` | A parked event lets the later events of its partition key pass |
 | `EventRetryBaseDelay` / `EventRetryMaxDelay` | `20 s` / `10 min` | Retry delay of a failed event, doubled per attempt (outbox and inbox) |
+| `MaxDeferrals` | `100` | Deferrals of an event that do not count as attempts (1–10000) |
+| `DrainTimeout` | `20 s` | How long stopping waits for the events in flight (no new event starts) |
 | `CircuitBreakerFailureThreshold` | `10` | Failed runs that open the breaker |
 | `CircuitBreakerTimeoutMs` | `60000` ms | Time the breaker stays open before a half-open probe |
 | `BackoffBaseDelayMs` / `BackoffMaxDelayMs` | `1000` / `300000` ms | Host loop backoff after failed runs |
-| `UseBackoffJitter` | `true` | Jitter on the backoff (uniform between the base delay and the ceiling) |
+| `UseBackoffJitter` | `true` | Jitter on the backoff (uniform between the base delay and the ceiling) and ±20 % on the retry delay of a failed event |
 | `EnableMetrics` | `true` | Collects run counts and durations (logged when the scheduler is disposed) |
 | `EnableHealthChecks` | `true` | When false, the health check always reports healthy |
 | `UnhealthyAfterConsecutiveFailures` | `3` | Failed runs after which the health check reports unhealthy |
@@ -939,7 +941,13 @@ The ranges are `[Range]` annotations: they are checked only when you validate th
   `EventRetryMaxDelay`. After `MaxSchedulerRetries` attempts it is parked: a warning is logged, `Scheduler.ParkedEvents`
   counts it, and the health check reports `Degraded` while the outbox holds parked events. The failures of a run are
   recorded in one call, and an event is parked only when its failure matched its row (a worker whose lease expired does
-  not hold it any more).
+  not hold it any more). The retry delay is spread over ±20 % (`UseBackoffJitter`), so events that failed together are
+  not retried together.
+- **Deferral.** When the receiver reports `InboxEventDeferredException` (a consumer's inbox row is held by another
+  receiver, waits for its retry, or is suspended), the event is not failed: it is rescheduled at the exception's
+  `RetryAfter` (else after `EventRetryBaseDelay`), the claim's attempt is taken back, and the row's `DeferralCount`
+  grows. Past `MaxDeferrals` deferrals each one counts as an attempt, so an event deferred for ever is parked. A
+  deferral holds back its partition key like a failure, and counts neither for health nor for the circuit breaker.
 - **Health.** Runs are judged on the events claimed for their first attempt: a run fails when more than half of them
   failed; `ConsecutiveFailures` then grows (health goes `Degraded`, then `Unhealthy` after
   `UnhealthyAfterConsecutiveFailures`), and it is reset by a run that published without failing (or by an empty poll
@@ -949,11 +957,17 @@ once the failed events' retries are due). A run that throws also counts. Retries
 - **Circuit breaker.** A run that throws, or in which every first attempt failed and nothing published, counts toward
   the breaker; at `CircuitBreakerFailureThreshold` it opens and runs are skipped for `CircuitBreakerTimeoutMs`. Then one
   run probes (half-open): it closes the breaker when anything published (or when it finds nothing to publish and no
-  retry is pending), and reopens it when it throws or publishes none of the events it claimed.
+  retry is pending), and reopens it when it throws or publishes none of the events it claimed while one failed; a probe
+  whose events were all deferred settles nothing, and the next run probes again.
 - **Backoff.** After a failed run the hosted loop waits `SchedulerBackoff.GetDelay(ConsecutiveFailures, options)`:
   `BackoffBaseDelayMs` doubled per consecutive failure, capped at `BackoffMaxDelayMs`, with jitter between the base delay and that ceiling.
-- **Shutdown.** Claimed events not yet attempted are released (pending again, attempt not counted); an event cancelled
-  in flight is recorded as a failed attempt.
+- **Shutdown.** Once the hosted scheduler starts stopping, no claim and no event start: not a new partition key, not a
+  key's next event. The events in flight end within `DrainTimeout` (default 20 s) or the host's shutdown timeout,
+  whichever comes first, and are then cancelled. Stopping waits for the run to complete what it delivered and to release
+  the rest: events not started and events cancelled in flight are pending again, attempt not counted. Keep `DrainTimeout`
+  below the host's `ShutdownTimeout` and the orchestrator's grace period. The default leaves about 10 s under the usual
+  30 s, so that the release runs before the process is killed. `IScheduler.ScheduleAsync(cancellationToken,
+  stoppingToken)` carries both signals for a host of your own.
 - **Wake-up.** `IEventSchedulerTrigger.Signal()` (called by the aggregate store once an append's outbox rows are
   committed) wakes the loop at once, also during a backoff; signals raised before the loop observes them collapse into
   one. The periodic poll still runs, so a missed signal only delays delivery.

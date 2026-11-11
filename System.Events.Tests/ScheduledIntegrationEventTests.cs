@@ -113,9 +113,9 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 		OutboxClaim claim = await ClaimAsync();
 		await WithOutboxAsync(outbox => outbox.FailAsync([new FailedOutboxEvent(shipped.EventId, "x") { ClaimId = claim.ClaimId }]));
 
-		await _database.ShiftOutboxAsync(TimeSpan.FromSeconds(15));
-		Assert.Empty((await ClaimAsync()).Events);
 		await _database.ShiftOutboxAsync(TimeSpan.FromSeconds(10));
+		Assert.Empty((await ClaimAsync()).Events);
+		await _database.ShiftOutboxAsync(TimeSpan.FromSeconds(20));
 		Assert.Single((await ClaimAsync()).Events);
 	}
 
@@ -317,7 +317,7 @@ public sealed class ScheduledIntegrationEventTests : IDisposable
 
 		public DateTimeOffset? NextDueOn => _nextDueOn;
 
-		public Task<bool> ScheduleAsync(CancellationToken cancellationToken = default)
+		public Task<bool> ScheduleAsync(CancellationToken cancellationToken = default, CancellationToken stoppingToken = default)
 		{
 			int call = Interlocked.Increment(ref _calls);
 			_nextDueOn = call == 1 ? TimeProvider.System.GetUtcNow() + dueIn : null;
