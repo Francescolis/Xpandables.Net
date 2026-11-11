@@ -269,7 +269,8 @@ public class MySqlDialect : SqlDialectDefinition
 
 	/// <inheritdoc/>
 	/// <remarks>MySQL 8.0.19 and later: <c>INSERT … AS new_row ON DUPLICATE KEY UPDATE</c>. MySQL matches every unique key of
-	/// the table, not only the conflict key, and reports an updated row as two affected rows.</remarks>
+	/// the table, not only the conflict key, and reports an updated row as two affected rows. The existing row is read through
+	/// the table's name: a bare column is ambiguous with the column of <c>new_row</c>.</remarks>
 	public override void WriteUpsert(SqlWriter writer, SqlUpsert upsert)
 	{
 		ArgumentNullException.ThrowIfNull(writer);
@@ -282,10 +283,10 @@ public class MySqlDialect : SqlDialectDefinition
 		if (!upsert.Updates)
 		{
 			// MySQL has no DO NOTHING: assigning a key to itself changes nothing.
-			writer.Write(upsert.KeyColumns[0]).Write(" = ").Write(upsert.KeyColumns[0]);
+			writer.Write(upsert.KeyColumns[0]).Write(" = ").Write(upsert.Table).Write('.').Write(upsert.KeyColumns[0]);
 			return;
 		}
 
-		WriteUpdates(writer, upsert, target: null, newRow: "new_row.", oldRow: null);
+		WriteUpdates(writer, upsert, target: null, newRow: "new_row.", oldRow: upsert.Table + ".");
 	}
 }

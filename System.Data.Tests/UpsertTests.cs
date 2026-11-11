@@ -42,7 +42,7 @@ public sealed class UpsertTests
 	public void MySql_WritesOnDuplicateKeyUpdate() =>
 		Assert.Equal(
 			"INSERT INTO `StockItems` (`Sku`, `Qty`, `Version`) VALUES (@p0, @p1, @p2)" +
-			" AS new_row ON DUPLICATE KEY UPDATE `Qty` = new_row.`Qty`, `Version` = `Version` + 1",
+			" AS new_row ON DUPLICATE KEY UPDATE `Qty` = new_row.`Qty`, `Version` = `StockItems`.`Version` + 1",
 			SqlGoldenTests.Create("My", null).BuildUpsert([Item("a", 1)]).Sql);
 
 	[Fact]
@@ -130,7 +130,7 @@ public sealed class UpsertTests
 		{ "Oracle", "MERGE INTO \"KeyOnlyItems\" target USING (SELECT :p0 \"Code\" FROM DUAL) source ON (target.\"Code\" = source.\"Code\") WHEN NOT MATCHED THEN INSERT (\"Code\") VALUES (source.\"Code\")" },
 		{ "Postgre", "INSERT INTO \"KeyOnlyItems\" AS t0 (\"Code\") VALUES (@p0) ON CONFLICT (\"Code\") DO NOTHING" },
 		{ "Lite", "INSERT INTO \"KeyOnlyItems\" (\"Code\") VALUES (@p0) ON CONFLICT (\"Code\") DO NOTHING" },
-		{ "My", "INSERT INTO `KeyOnlyItems` (`Code`) VALUES (@p0) AS new_row ON DUPLICATE KEY UPDATE `Code` = `Code`" },
+		{ "My", "INSERT INTO `KeyOnlyItems` (`Code`) VALUES (@p0) AS new_row ON DUPLICATE KEY UPDATE `Code` = `KeyOnlyItems`.`Code`" },
 	};
 
 	[Theory]

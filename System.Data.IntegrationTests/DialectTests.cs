@@ -456,6 +456,128 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 		Assert.InRange(read.Stamp!.Value, before, DateTime.UtcNow.AddMinutes(5));
 	}
 
+	[Fact] // E8
+	public async Task Upsert_InsertsThenUpdates()
+	{
+		Func<string, string> q = Db.Q;
+		await Db.RecreateAsync("StockRows", $"CREATE TABLE {q("StockRows")} ({q("Sku")} {Db.Ddl.Text} PRIMARY KEY, {q("Qty")} {Db.Ddl.Int} NOT NULL, {q("Version")} {Db.Ddl.Int} NOT NULL)");
+		DataRepository<StockRow> stock = Db.Repository<StockRow>();
+
+		// MySQL reports an updated row as two affected rows.
+		int updatedRow = Db.Dialect == SqlDialect.MySql ? 2 : 1;
+		Assert.Equal(1, await stock.UpsertAsync(new StockRow { Sku = "a", Qty = 1 }));
+		Assert.Equal(updatedRow, await stock.UpsertAsync(new StockRow { Sku = "a", Qty = 5 }));
+		Assert.Equal(updatedRow + 2, await stock.UpsertAsync([new StockRow { Sku = "a", Qty = 6 }, new StockRow { Sku = "b", Qty = 2 }, new StockRow { Sku = "c", Qty = 3 }]));
+
+		List<StockRow> rows = await stock.QueryAsync(DataQuery.For<StockRow>().OrderBy(row => row.Sku).Build()).ToListAsync();
+		Assert.Equal([("a", 6, 2), ("b", 2, 0), ("c", 3, 0)], rows.Select(row => (row.Sku, row.Qty, row.Version)));
+	}
+
+	[Fact] // E8: a unique column as the conflict key, an identity key, a null value typed by its column
+	public async Task Upsert_OnAUniqueColumn_WithANullValue()
+	{
+		Func<string, string> q = Db.Q;
+		await Db.RecreateAsync("TagRows", $"CREATE TABLE {q("TagRows")} ({q("Id")} {Db.Ddl.Identity}, {q("Code")} {Db.Ddl.Text} NOT NULL UNIQUE, {q("Label")} {Db.Ddl.Text} NULL, {q("Token")} {Db.Ddl.Guid} NULL)");
+		DataRepository<TagRow> tags = Db.Repository<TagRow>();
+
+		await tags.UpsertAsync(new TagRow { Code = "x", Label = "first", Token = null }, row => row.Code);
+		await tags.UpsertAsync(new TagRow { Code = "x", Label = "second", Token = Guid.CreateVersion7() }, row => row.Code);
+
+		TagRow read = Assert.Single(await tags.QueryAsync(DataQuery.For<TagRow>().Build()).ToListAsync());
+		Assert.Equal("second", read.Label);
+		Assert.NotNull(read.Token);
+	}
+
+	// SQL Server: MERGE … WITH (HOLDLOCK) from VALUES; Oracle: MERGE from SELECT … FROM DUAL UNION ALL (ORA-01790 when the
+	// rows' types differ); PostgreSQL: ON CONFLICT on a unique column that is not the key; MySQL: AS new_row.
+	private async Task<DataRepository<MergeRow>> MergesAsync(IDataCommandInterceptor? interceptor = null)
+	{
+		Func<string, string> q = Db.Q;
+		(string ansi, string stamp) = Db.Dialect switch
+		{
+			SqlDialect.SqlServer => ("varchar(20)", "datetime2"),
+			SqlDialect.PostgreSql => ("text", "timestamp"),
+			SqlDialect.MySql => ("varchar(20)", "datetime(6)"),
+			_ => ("VARCHAR2(20)", "TIMESTAMP"),
+		};
+		await Db.RecreateAsync("Merges", $"CREATE TABLE {q("Merges")} ({q("Id")} {Db.Ddl.Int} PRIMARY KEY, {q("Ref")} {ansi} NOT NULL UNIQUE, {q("Token")} {Db.Ddl.Guid} NULL, {q("Code")} {ansi} NULL, {q("State")} {ansi} NULL, {q("Level")} {Db.Ddl.Int} NULL, {q("At")} {stamp} NULL, {q("Qty")} {Db.Ddl.Int} NOT NULL)");
+		return Db.Repository<MergeRow>(interceptor);
+	}
+
+	[Fact] // E8: one source of several rows, nulls in the first, an update and inserts, on a unique column that is not the key
+	public async Task Upsert_SeveralRows_WithNulls_OnAUniqueColumn()
+	{
+		DataRepository<MergeRow> merges = await MergesAsync();
+		Guid token = Guid.CreateVersion7();
+		var at = new DateTime(2026, 11, 10, 8, 30, 15);
+		Assert.Equal(1, await merges.UpsertAsync(new MergeRow { Id = 1, Ref = "a", Token = Guid.CreateVersion7(), Code = "c1", State = ReviewState.Active, Level = ReviewState.Active, At = at, Qty = 1 }, row => row.Ref));
+
+		// Row 1 updates the seeded row with nulls, row 2 inserts values, row 3 inserts nulls.
+		int affected = await merges.UpsertAsync(
+			[
+				new MergeRow { Id = 10, Ref = "a", Qty = 2 },
+				new MergeRow { Id = 2, Ref = "b", Token = token, Code = "c2", State = ReviewState.Closed, Level = ReviewState.Closed, At = at, Qty = 3 },
+				new MergeRow { Id = 3, Ref = "c", Qty = 4 },
+			],
+			row => row.Ref);
+
+		// MySQL reports an updated row as two affected rows.
+		Assert.Equal(Db.Dialect == SqlDialect.MySql ? 4 : 3, affected);
+
+		// A source where every row is null in a column.
+		Assert.Equal(2, await merges.UpsertAsync([new MergeRow { Id = 4, Ref = "d", Qty = 5 }, new MergeRow { Id = 5, Ref = "e", Qty = 6 }], row => row.Ref));
+
+		List<MergeRow> rows = await merges.QueryAsync(DataQuery.For<MergeRow>().OrderBy(row => row.Id).Build()).ToListAsync();
+		Assert.Equal(
+			[
+				(1, "a", (Guid?)null, (string?)null, (ReviewState?)null, (ReviewState?)null, (DateTime?)null, 2),
+				(2, "b", token, "c2", ReviewState.Closed, ReviewState.Closed, at, 3),
+				(3, "c", null, null, null, null, null, 4),
+				(4, "d", null, null, null, null, null, 5),
+				(5, "e", null, null, null, null, null, 6),
+			],
+			rows.Select(row => (row.Id, row.Ref, row.Token, row.Code, row.State, row.Level, row.At, row.Qty)));
+	}
+
+	[Fact] // E8: more rows than one statement holds (Oracle: 1 000 rows a MERGE): every statement runs, in one transaction
+	public async Task Upsert_PastOneStatement_RunsEveryStatement()
+	{
+		var commands = new UpsertCounter();
+		DataRepository<MergeRow> merges = await MergesAsync(commands);
+		Assert.Equal(1, await merges.UpsertAsync(new MergeRow { Id = 0, Ref = "r0", Qty = -1 }));
+		commands.Count = 0;
+
+		int affected = await merges.UpsertAsync(Enumerable.Range(0, 1500).Select(i => new MergeRow { Id = i, Ref = $"r{i}", Code = i % 2 == 0 ? null : "odd", Qty = i }));
+
+		SqlDialectDefinition definition = ((DataSqlBuilder)Db.Builder).Definition;
+		int rowsPerStatement = Math.Min(definition.MaxRowsPerInsert, (definition.MaxParametersPerCommand - 1) / 8);
+		Assert.Equal((1500 + rowsPerStatement - 1) / rowsPerStatement, commands.Count);
+		if (Db.Dialect == SqlDialect.Oracle)
+		{
+			Assert.Equal(2, commands.Count);
+		}
+
+		Assert.Equal(Db.Dialect == SqlDialect.MySql ? 1501 : 1500, affected);
+		Assert.Equal(1500L, await merges.CountAsync(DataQuery.For<MergeRow>().Build()));
+		Assert.Equal(749L, await merges.CountAsync(DataQuery.For<MergeRow>().Where(row => row.Code == null && row.Qty > 0).Build()));
+	}
+
+	[Fact] // E8: a record of keys only - DO NOTHING on PostgreSQL, k = k on MySQL, a MERGE without WHEN MATCHED elsewhere
+	public async Task Upsert_KeyOnly_InsertsTheMissingKeys()
+	{
+		Func<string, string> q = Db.Q;
+		await Db.RecreateAsync("KeyRows", $"CREATE TABLE {q("KeyRows")} ({q("Code")} {Db.Ddl.Text} PRIMARY KEY)");
+		DataRepository<KeyRow> keys = Db.Repository<KeyRow>();
+
+		Assert.Equal(1, await keys.UpsertAsync(new KeyRow { Code = "a" }));
+
+		// MySqlConnector counts found rows (CLIENT_FOUND_ROWS): the row k = k leaves unchanged counts once.
+		Assert.Equal(Db.Dialect == SqlDialect.MySql ? 2 : 1, await keys.UpsertAsync([new KeyRow { Code = "a" }, new KeyRow { Code = "b" }]));
+
+		List<KeyRow> rows = await keys.QueryAsync(DataQuery.For<KeyRow>().OrderBy(row => row.Code).Build()).ToListAsync();
+		Assert.Equal(["a", "b"], rows.Select(row => row.Code));
+	}
+
 	[Fact]
 	public async Task StringConcat_TreatsNullAsEmpty() =>
 		Assert.Equal(new[] { 1 }, await IdsAsync(await MeasuresAsync(), m => string.Concat(m.Name, m.Nick) == "abc"));
@@ -787,4 +909,82 @@ public sealed class Counter
 	public int V { get; set; }
 
 	public DateTime? Stamp { get; set; }
+}
+
+[Table("StockRows")]
+[DataRecord]
+public sealed class StockRow
+{
+	[System.ComponentModel.DataAnnotations.Key]
+	public string Sku { get; set; } = "";
+
+	public int Qty { get; set; }
+
+	[System.ComponentModel.DataAnnotations.ConcurrencyCheck]
+	public int Version { get; set; }
+}
+
+[Table("TagRows")]
+[DataRecord]
+public sealed class TagRow
+{
+	[System.ComponentModel.DataAnnotations.Key]
+	[DatabaseGenerated(DatabaseGeneratedOption.Identity)]
+	public int Id { get; set; }
+
+	public string Code { get; set; } = "";
+
+	public string? Label { get; set; }
+
+	public Guid? Token { get; set; }
+}
+
+/// <summary>A single-byte text, an enum stored by name and one stored by number, a Guid and a timestamp, all nullable.</summary>
+[Table("Merges")]
+[DataRecord]
+public sealed class MergeRow
+{
+	[System.ComponentModel.DataAnnotations.Key]
+	public int Id { get; set; }
+
+	[Column(TypeName = "varchar(20)")]
+	public string Ref { get; set; } = "";
+
+	public Guid? Token { get; set; }
+
+	[Column(TypeName = "varchar(20)")]
+	public string? Code { get; set; }
+
+	[Column(TypeName = "varchar(20)")]
+	public ReviewState? State { get; set; }
+
+	public ReviewState? Level { get; set; }
+
+	public DateTime? At { get; set; }
+
+	public int Qty { get; set; }
+}
+
+[Table("KeyRows")]
+[DataRecord]
+public sealed class KeyRow
+{
+	[System.ComponentModel.DataAnnotations.Key]
+	public string Code { get; set; } = "";
+}
+
+/// <summary>Counts the upsert statements a repository runs.</summary>
+internal sealed class UpsertCounter : DataCommandInterceptor
+{
+	public int Count { get; set; }
+
+	public override ValueTask CommandExecutingAsync(DataCommandContext context, CancellationToken cancellationToken = default)
+	{
+		if (context.CommandText.StartsWith("MERGE", StringComparison.Ordinal) || context.CommandText.StartsWith("INSERT", StringComparison.Ordinal))
+		{
+			Count++;
+		}
+
+		return ValueTask.CompletedTask;
+	}
 }
