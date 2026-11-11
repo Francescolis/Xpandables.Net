@@ -61,13 +61,21 @@ public static class QueryPaginationNormalizer
 	/// Skip or Take operations are found, the corresponding values will be null.</returns>
 	public static (IQueryable<T> Queryable, int? Skip, int? Take) Normalize<T>(IQueryable<T> queryable)
 	{
+		(IQueryable<T> newQueryable, int? skip, int? take, _) = NormalizePage(queryable);
+		return (newQueryable, skip, take);
+	}
+
+	// Normalize, and whether every count of the page was read: false when a page operator's count is not a constant, so
+	// the reported Skip or Take is missing although the query has one.
+	internal static (IQueryable<T> Queryable, int? Skip, int? Take, bool Readable) NormalizePage<T>(IQueryable<T> queryable)
+	{
 		ArgumentNullException.ThrowIfNull(queryable);
 
-		(Expression expression, int? skip, int? take) = StripPage(queryable.Expression);
+		(Expression expression, int? skip, int? take, bool readable) = StripPage(queryable.Expression);
 		IQueryable<T> newQueryable = ReferenceEquals(expression, queryable.Expression)
 			? queryable
 			: queryable.Provider.CreateQuery<T>(expression);
-		return (newQueryable, skip, take);
+		return (newQueryable, skip, take, readable);
 	}
 
 	/// <summary>
@@ -94,7 +102,7 @@ public static class QueryPaginationNormalizer
 	{
 		ArgumentNullException.ThrowIfNull(queryable);
 
-		(_, int? skip, int? take) = StripPage(queryable.Expression);
+		(_, int? skip, int? take, _) = StripPage(queryable.Expression);
 		return (skip, take);
 	}
 
@@ -120,12 +128,13 @@ public static class QueryPaginationNormalizer
 	// the operators above it that keep the rows (Select, Cast, a provider's own operators such as EF Core's AsNoTracking).
 	// Any other Skip or Take (below a Where, an ordering or another page, inside a predicate, in a join's inner sequence)
 	// belongs to the query the page applies to and stays. The expression is returned as is when there is no page.
-	private static (Expression Expression, int? Skip, int? Take) StripPage(Expression expression)
+	// Readable is false when a page operator's count is not a constant: the operator is removed, its count not reported.
+	private static (Expression Expression, int? Skip, int? Take, bool Readable) StripPage(Expression expression)
 	{
 		if (expression is not MethodCallExpression { Object: null, Method.IsGenericMethod: true, Arguments.Count: > 0 } call
 			|| !typeof(IQueryable).IsAssignableFrom(call.Arguments[0].Type))
 		{
-			return (expression, null, null);
+			return (expression, null, null, true);
 		}
 
 		MethodInfo definition = call.Method.GetGenericMethodDefinition();
@@ -133,26 +142,31 @@ public static class QueryPaginationNormalizer
 		if (definition == s_takeMethod)
 		{
 			int? take = ExtractConstantInt(call.Arguments[1]);
-			return call.Arguments[0] is MethodCallExpression { Method.IsGenericMethod: true } below
-				&& below.Method.GetGenericMethodDefinition() == s_skipMethod
-				? (below.Arguments[0], ExtractConstantInt(below.Arguments[1]), take)
-				: (call.Arguments[0], null, take);
+			if (call.Arguments[0] is MethodCallExpression { Method.IsGenericMethod: true } below
+				&& below.Method.GetGenericMethodDefinition() == s_skipMethod)
+			{
+				int? skip = ExtractConstantInt(below.Arguments[1]);
+				return (below.Arguments[0], skip, take, skip is not null && take is not null);
+			}
+
+			return (call.Arguments[0], null, take, take is not null);
 		}
 
 		if (definition == s_skipMethod)
 		{
-			return (call.Arguments[0], ExtractConstantInt(call.Arguments[1]), null);
+			int? skip = ExtractConstantInt(call.Arguments[1]);
+			return (call.Arguments[0], skip, null, skip is not null);
 		}
 
 		if (definition != s_selectMethod && definition != s_castMethod && call.Method.DeclaringType == typeof(Queryable))
 		{
-			return (expression, null, null);
+			return (expression, null, null, true);
 		}
 
-		(Expression source, int? sourceSkip, int? sourceTake) = StripPage(call.Arguments[0]);
+		(Expression source, int? sourceSkip, int? sourceTake, bool readable) = StripPage(call.Arguments[0]);
 		return ReferenceEquals(source, call.Arguments[0])
-			? (expression, null, null)
-			: (call.Update(null, [source, .. call.Arguments.Skip(1)]), sourceSkip, sourceTake);
+			? (expression, null, null, true)
+			: (call.Update(null, [source, .. call.Arguments.Skip(1)]), sourceSkip, sourceTake, readable);
 	}
 
 	private static int? ExtractConstantInt(Expression expression) =>

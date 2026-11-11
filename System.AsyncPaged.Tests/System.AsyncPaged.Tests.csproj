@@ -3,6 +3,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
+    <!-- NullableConsumerTests: a notnull constraint on an extension a nullable element type uses fails the build. -->
+    <WarningsAsErrors>$(WarningsAsErrors);CS8714</WarningsAsErrors>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">

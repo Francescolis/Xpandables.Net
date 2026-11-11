@@ -607,7 +607,7 @@ pagination. With cursor options it is a keyset page ([Cursor](#-cursor-paginatio
 | `PageSize` | The `Take` count, or 0. |
 | `CurrentPage` | `skip / take + 1` (at most `int.MaxValue`) with a `Take`; 0 without one. |
 | `TotalCount` | The count of the query without its `Skip`/`Take` (clamped to `int.MaxValue`; a negative count is unknown), or `null` with `PaginationOptions.SkipTotal`. |
-| `ContinuationToken` | `ContinuationToken.ForOffset(skip + take)` (a missing or negative `Skip` counts as 0), formatted with `PaginationOptions.Protector`, when `Take` is positive and a next page exists; otherwise `null`. A counted total proves it when the offset is smaller than the total (a negative count proves nothing); with `SkipTotal` the extra row read with the page proves it. An empty page has no token. |
+| `ContinuationToken` | `ContinuationToken.ForOffset(skip + take)` (a missing or negative `Skip` counts as 0), formatted with `PaginationOptions.Protector`, when `Take` is positive and a next page may exist; otherwise `null`. A counted total offers it when the offset is smaller than the total (so an empty page has none); a negative count, an unknown total, cannot rule the next page out and offers it; with `SkipTotal` the extra row read with the page proves it. A page whose `Skip` or `Take` count is not a constant has no token: the query is enumerated as written. |
 
 ### Counting
 
@@ -617,7 +617,8 @@ the sequence is disposed:
 - an in-memory query (`AsQueryable()`, provider `EnumerableQuery`) is counted with `LongCount()`;
 - any other provider is counted by the delegate of `AsyncPagedEnumerable.Create(query, totalCountAsync, …)`, which
   receives the query without its page; the `ToAsyncPagedEnumerable` overloads of Xpandables.EntityFramework count with
-  `LongCountAsync`. Without a delegate, and without `SkipTotal`, the call throws `InvalidOperationException` when the
+  `LongCountAsync`, and `query.ToAsyncPagedEnumerable(cursorOptions, options)` among them counts that way unless
+  `SkipTotal` is set. Without a delegate, and without `SkipTotal`, the call throws `InvalidOperationException` when the
   sequence is created, rather than block a thread on the database;
 - `PaginationOptions { SkipTotal = true }` leaves the total unknown and runs no count.
 

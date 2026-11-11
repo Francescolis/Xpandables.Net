@@ -1,4 +1,7 @@
-﻿namespace System.AsyncPaged.Tests;
+﻿using System.Linq.Expressions;
+using System.Reflection;
+
+namespace System.AsyncPaged.Tests;
 
 /// <summary>Counting an <see cref="IQueryable{T}"/> (spec D4): synchronously only in memory; any other provider counts
 /// asynchronously, or skips the total, or is refused when the sequence is created.</summary>
@@ -49,6 +52,45 @@ public sealed class QueryCountingTests
 		Assert.Equal(expected, await paged.ToListAsync());
 		Assert.Equal((0, 1), (foreign.ForeignProvider.Executions, foreign.ForeignProvider.Enumerations));
 	}
+
+	[Fact] // a negative count is an unknown total: it cannot rule the next page out, so the offset token is offered
+	public async Task NegativeCount_LeavesTheTotalUnknown_AndOffersTheNextOffset()
+	{
+		Pagination pagination = await AsyncPagedEnumerable.Create(Foreign(10).Take(3), (_, _) => new ValueTask<long>(-1))
+			.GetPaginationAsync();
+
+		Assert.Null(pagination.TotalCount);
+		Assert.Equal(ContinuationToken.ForOffset(3).Format(), pagination.ContinuationToken);
+	}
+
+	// Skip(source, offset.Value): a count the normalizer cannot read.
+	private static IQueryable<int> SkipByProperty(IQueryable<int> source, int offset)
+	{
+		MethodInfo skip = new Func<IQueryable<int>, int, IQueryable<int>>(Queryable.Skip).Method;
+		return source.Provider.CreateQuery<int>(Expression.Call(
+			skip, source.Expression, Expression.Property(Expression.Constant(new Offset(offset)), nameof(Offset.Value))));
+	}
+
+	private sealed record Offset(int Value);
+
+	[Fact] // the look-ahead read needs the offset: without it the query is enumerated as written, and offers no token
+	public async Task SkipTotal_WithASkipThatIsNotAConstant_EnumeratesTheQueryAsWritten()
+	{
+		ForeignQueryable<int> foreign = Foreign(10);
+
+		IAsyncPagedEnumerable<int> paged = SkipByProperty(foreign, 4).Take(3)
+			.ToAsyncPagedEnumerable(null, new PaginationOptions { SkipTotal = true });
+		Pagination pagination = await paged.GetPaginationAsync();
+
+		Assert.Equal([5, 6, 7], await paged.ToListAsync());
+		Assert.Null(pagination.ContinuationToken);
+		Assert.Equal(0, foreign.ForeignProvider.Executions);
+	}
+
+	[Fact] // a keyset page refuses a Skip whatever its count
+	public void Keyset_WithASkipThatIsNotAConstant_IsRefused() =>
+		Assert.Throws<InvalidOperationException>(() => SkipByProperty(Enumerable.Range(1, 10).AsQueryable(), 4).Take(3)
+			.ToAsyncPagedEnumerable(cursorOptions: CursorOptions.Create<int, int>(x => x, x => x)));
 
 	[Fact] // SkipTotal wins over a given count delegate
 	public async Task SkipTotal_WinsOverTheCountDelegate()

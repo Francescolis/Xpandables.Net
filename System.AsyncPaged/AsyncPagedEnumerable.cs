@@ -263,27 +263,32 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		{ } value => (int)value
 	};
 
+	// The pagination of a query enumerated as written. A total left unknown (a negative count) cannot rule a next page
+	// out: the token is offered, as for any page whose size is known. A page whose count is not a constant has no token:
+	// the offset of the next page is not known.
 	private static Func<CancellationToken, ValueTask<Pagination>> QueryablePaginationFactory(
 		IQueryable<T> queryable,
 		PaginationOptions options,
 		Func<IQueryable<T>, CancellationToken, ValueTask<long?>> count)
 	{
-		(IQueryable<T>? normalizedQuery, int? skip, int? take) = QueryPaginationNormalizer.Normalize(queryable);
+		(IQueryable<T> normalizedQuery, int? skip, int? take, bool readable) = QueryPaginationNormalizer.NormalizePage(queryable);
 		return async cancellationToken =>
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 
 			int? totalCount = Total(await count(normalizedQuery, cancellationToken).ConfigureAwait(false));
-			return OffsetPagination(skip, take, totalCount, hasNextRow: false, options.Protector);
+			Pagination pagination = OffsetPagination(skip, take, totalCount, hasNextRow: totalCount is null, options.Protector);
+			return readable ? pagination : pagination with { ContinuationToken = null };
 		};
 	}
 
 	// An offset page whose total is not counted: Skip(skip).Take(take + 1), read once with the pagination it proves. The
-	// extra row says a next page exists and is not yielded. Null without a positive Take: no next page can be proven.
+	// extra row says a next page exists and is not yielded. Null without a positive Take, or when a count of the page is
+	// not a constant (its offset is unknown): the query is then enumerated as written.
 	private static Func<CancellationToken, ValueTask<State>>? OffsetPageReader(IQueryable<T> query, PaginationOptions options)
 	{
-		(IQueryable<T> normalized, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
-		if (take is not > 0)
+		(IQueryable<T> normalized, int? skip, int? take, bool readable) = QueryPaginationNormalizer.NormalizePage(query);
+		if (take is not > 0 || !readable)
 		{
 			return null;
 		}
@@ -305,8 +310,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		};
 	}
 
-	// The pagination of an offset page. The token, the offset of the next page, says that page exists: proven by the
-	// extra row read with the page, or by a counted total larger than that offset. An unknown total proves nothing.
+	// The pagination of an offset page. The token, the offset of the next page, says that page may exist: hasNextRow (the
+	// extra row read with the page, or a total left unknown), or a counted total larger than that offset.
 	private static Pagination OffsetPagination(int? skip, int? take, int? totalCount, bool hasNextRow, ICursorTokenProtector? protector)
 	{
 		int pageSize = take ?? 0;
@@ -335,8 +340,9 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		PaginationOptions options,
 		Func<IQueryable<T>, CancellationToken, ValueTask<long?>> count)
 	{
-		(IQueryable<T> normalized, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
-		if (skip is not null)
+		(IQueryable<T> normalized, int? skip, int? take, bool readable) = QueryPaginationNormalizer.NormalizePage(query);
+		// With its Take read, an unreadable page has a Skip whose count is not a constant.
+		if (skip is not null || (!readable && take is not null))
 		{
 			throw new InvalidOperationException("A keyset page starts after its cursor, not at an offset: remove Skip from the query.");
 		}

@@ -54,7 +54,7 @@ public sealed class EntityPagingTests
 		using SqliteConnection connection = Shop.OpenConnection();
 		var counts = new CountRecorder();
 		using ShopContext context = Seeded(connection, counts);
-		CursorOptions<Order> cursor = CursorOptions.Create<Order, int>(order => order.KeyId);
+		CursorOptions<Order> cursor = CursorOptions.Create<Order, int>(order => order.KeyId, order => order.KeyId);
 
 		Pagination byCursor = await context.Orders.OrderBy(order => order.KeyId).Take(2)
 			.ToAsyncPagedEnumerable(cursor).GetPaginationAsync();
@@ -94,7 +94,7 @@ public sealed class EntityPagingTests
 	public void ToAsyncPagedEnumerable_NullSource_ThrowsEagerly()
 	{
 		IQueryable<Order> source = null!;
-		CursorOptions<Order> cursor = CursorOptions.Create<Order, int>(order => order.KeyId);
+		CursorOptions<Order> cursor = CursorOptions.Create<Order, int>(order => order.KeyId, order => order.KeyId);
 
 		Assert.Throws<ArgumentNullException>(() => source.ToAsyncPagedEnumerable());
 		Assert.Throws<ArgumentNullException>(() => source.ToAsyncPagedEnumerable(PaginationStrategy.Manual));
