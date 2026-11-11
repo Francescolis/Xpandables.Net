@@ -30,11 +30,12 @@ namespace System.Data;
 /// This interceptor is registered automatically by <c>AddXDataCommandInterceptor()</c>.
 /// It logs command execution at the following levels:
 /// <list type="bullet">
-/// <item><see cref="LogLevel.Debug"/> - before execution (SQL text and parameter names).</item>
-/// <item><see cref="LogLevel.Information"/> - after successful execution (duration and row count).</item>
-/// <item><see cref="LogLevel.Warning"/> - after successful execution that exceeds
+/// <item><see cref="LogLevel.Debug"/> - before execution (SQL text and parameter names) and after a
+/// successful one (duration, rows).</item>
+/// <item><see cref="LogLevel.Warning"/> - a success slower than
 /// <see cref="DataCommandInterceptorOptions.SlowCommandThreshold"/>.</item>
-/// <item><see cref="LogLevel.Error"/> - when execution fails (duration and exception).</item>
+/// <item><see cref="LogLevel.Error"/> - a failure (duration, parameter names - values only with
+/// <see cref="DataCommandInterceptorOptions.EnableSensitiveDataLogging"/> - and the exception).</item>
 /// </list>
 /// </para>
 /// <para>
@@ -115,7 +116,7 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 			return ValueTask.CompletedTask;
 		}
 
-		if (_logger.IsEnabled(LogLevel.Information))
+		if (_logger.IsEnabled(LogLevel.Debug))
 		{
 			string text = Text(context);
 			LogCommandExecuted(
@@ -139,13 +140,16 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 	{
 		if (_logger.IsEnabled(LogLevel.Error))
 		{
+#pragma warning disable CA1873 // FormatParameters is guarded by IsEnabled check above
 			LogCommandFailed(
 				_logger,
 				context.OperationType,
 				context.EntityTypeName,
 				duration.TotalMilliseconds,
+				FormatParameters(context.Parameters),
 				Text(context),
 				exception);
+#pragma warning restore CA1873
 		}
 
 		return ValueTask.CompletedTask;
@@ -213,7 +217,7 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 
 	[LoggerMessage(
 		EventId = 2,
-		Level = LogLevel.Information,
+		Level = LogLevel.Debug,
 		Message = "Executed {OperationType} [{EntityTypeName}] in {DurationMs:F1}ms - {RowsAffected} row(s) affected\n{CommandText}")]
 	private static partial void LogCommandExecuted(
 		ILogger logger,
@@ -239,12 +243,13 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 	[LoggerMessage(
 		EventId = 4,
 		Level = LogLevel.Error,
-		Message = "Failed {OperationType} [{EntityTypeName}] after {DurationMs:F1}ms\n{CommandText}")]
+		Message = "Failed {OperationType} [{EntityTypeName}] after {DurationMs:F1}ms - Parameters: [{Parameters}]\n{CommandText}")]
 	private static partial void LogCommandFailed(
 		ILogger logger,
 		DataCommandOperationType operationType,
 		string? entityTypeName,
 		double durationMs,
+		string parameters,
 		string commandText,
 		Exception exception);
 }

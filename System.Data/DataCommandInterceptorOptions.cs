@@ -64,11 +64,11 @@ public sealed class DataCommandInterceptorOptions
 	/// <summary>
 	/// Gets or sets the duration threshold beyond which a command is logged at
 	/// <see cref="Microsoft.Extensions.Logging.LogLevel.Warning"/> instead of
-	/// <see cref="Microsoft.Extensions.Logging.LogLevel.Information"/>.
+	/// <see cref="Microsoft.Extensions.Logging.LogLevel.Debug"/>.
 	/// </summary>
 	/// <remarks>
 	/// When <see langword="null"/> (default), all successful commands are logged at
-	/// <see cref="Microsoft.Extensions.Logging.LogLevel.Information"/>.
+	/// <see cref="Microsoft.Extensions.Logging.LogLevel.Debug"/>.
 	/// When set, commands exceeding this threshold are logged at
 	/// <see cref="Microsoft.Extensions.Logging.LogLevel.Warning"/> to help identify slow queries.
 	/// </remarks>

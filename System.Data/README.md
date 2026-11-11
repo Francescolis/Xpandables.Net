@@ -1082,10 +1082,12 @@ which logs through source-generated `[LoggerMessage]` methods:
 
 | Level | When |
 |---|---|
-| `Debug` | before execution: SQL text and parameter names |
-| `Information` | after success: duration, row count and SQL text |
-| `Warning` | instead of `Information`, after a success slower than `SlowCommandThreshold` |
-| `Error` | on failure: duration, SQL text and exception |
+| `Debug` | before execution (SQL text and parameter names) and after a success (duration, row count and SQL text) |
+| `Warning` | instead of the success line, after a success slower than `SlowCommandThreshold` |
+| `Error` | on failure: duration, SQL text, parameter names and exception |
+
+A successful command is written at `Debug`, a slow one (`SlowCommandThreshold`) at `Warning`, and a failure at `Error`
+with the parameter names; values appear only with `EnableSensitiveDataLogging`.
 
 | `DataCommandInterceptorOptions` | Default | Purpose |
 |---|---|---|
