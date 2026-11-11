@@ -702,6 +702,99 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.DoesNotContain("SecondPingHandler", run.Output);
 	}
 
+	[Fact] // A4: an excluded second handler is neither registered nor reported
+	public void ExcludedSecondHandler_IsNotReportedAsXHG006()
+	{
+		const string source = Usings + """
+			namespace Excluded;
+
+			public sealed class ExcludeFromRegistrationAttribute : System.Attribute;
+
+			public sealed record Ping : IRequest<string>;
+
+			public sealed class FirstPingHandler : IRequestHandler<Ping, string>
+			{
+				public ValueTask<string> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new("first");
+			}
+
+			[ExcludeFromRegistration]
+			public sealed class SecondPingHandler : IRequestHandler<Ping, string>
+			{
+				public ValueTask<string> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new("second");
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Excluded");
+
+		Assert.DoesNotContain(run.Diagnostics, diagnostic => diagnostic.Id == "XHG006");
+		Assert.Contains("global::Excluded.FirstPingHandler>(services)", run.Output);
+		Assert.DoesNotContain("SecondPingHandler", run.Output);
+	}
+
+	[Fact] // A4: handlers of one request type in different shapes are not two handlers of one request
+	public void HandlersOfDifferentShapes_ForOneRequestType_DoNotReportXHG006()
+	{
+		const string source = Usings + """
+			namespace Shapes2;
+
+			public sealed record Ping : IRequest, IStreamRequest<int>;
+
+			public sealed class PingHandler : IRequestHandler<Ping>
+			{
+				public ValueTask HandleAsync(Ping request, CancellationToken cancellationToken = default) => default;
+			}
+
+			public sealed class PingStreamHandler : IStreamRequestHandler<Ping, int>
+			{
+				public async IAsyncEnumerable<int> HandleAsync(Ping request, [EnumeratorCancellation] CancellationToken cancellationToken = default) { await Task.Yield(); yield return 1; }
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Shapes2");
+
+		Assert.DoesNotContain(run.Diagnostics, diagnostic => diagnostic.Id == "XHG006");
+	}
+
+	[Fact] // A4: the handler in the alphabetically earlier file is kept, whatever the order of the trees
+	public void SecondHandler_IsTheOneInTheLaterFilePath()
+	{
+		const string request = Usings + """
+			namespace Files;
+
+			public sealed record Ping : IRequest<string>;
+			""";
+		const string early = Usings + """
+			namespace Files;
+
+			public sealed class EarlyHandler : IRequestHandler<Ping, string>
+			{
+				public ValueTask<string> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new("early");
+			}
+			""";
+		const string late = Usings + """
+			namespace Files;
+
+			public sealed class LateHandler : IRequestHandler<Ping, string>
+			{
+				public ValueTask<string> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new("late");
+			}
+			""";
+
+		GeneratorRun run = Generate(Compile(
+			[
+				CSharpSyntaxTree.ParseText(late, path: "Z/Late.cs"),
+				CSharpSyntaxTree.ParseText(early, path: "A/Early.cs"),
+				CSharpSyntaxTree.ParseText(request, path: "M/Request.cs"),
+			],
+			"Files",
+			OutputKind.DynamicallyLinkedLibrary));
+
+		Diagnostic duplicate = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG006");
+		Assert.Contains("Files.LateHandler", duplicate.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("global::Files.EarlyHandler>(services)", run.Output);
+		Assert.DoesNotContain("LateHandler", run.Output);
+	}
+
 	[Fact] // handlers in a library without ASP.NET Core get their behaviors from the application that references AspNetCore.Net
 	public void Host_ClosesTheBehaviors_OfAReferencedLibrary()
 	{
@@ -1470,9 +1563,16 @@ public sealed class HandlerSourceGeneratorTests
 		string assemblyName,
 		OutputKind outputKind,
 		params MetadataReference[] references) =>
+		Compile([CSharpSyntaxTree.ParseText(source)], assemblyName, outputKind, references);
+
+	private static CSharpCompilation Compile(
+		SyntaxTree[] trees,
+		string assemblyName,
+		OutputKind outputKind,
+		params MetadataReference[] references) =>
 		CSharpCompilation.Create(
 			assemblyName,
-			[CSharpSyntaxTree.ParseText(source)],
+			trees,
 			[.. GetReferences(), .. references],
 			new CSharpCompilationOptions(outputKind, nullableContextOptions: NullableContextOptions.Enable));
 

@@ -119,7 +119,7 @@ public sealed partial class HandlerSourceGenerator
 
 			foreach (RequestModel request in requests.Values.OrderBy(request => request.Key, StringComparer.Ordinal))
 			{
-				string display = request.Request.Name.Replace("global::", string.Empty);
+				string display = Display(request.Request.Name);
 
 				ServiceModel? handler = services.FirstOrDefault(service =>
 					service.Kind == ServiceKind.Handler && service.Request.Key == request.Key);
@@ -240,9 +240,9 @@ public sealed partial class HandlerSourceGenerator
 							context.ReportDiagnostic(Diagnostic.Create(
 								DuplicateHandler,
 								service.Location?.ToLocation() ?? Location.None,
-								service.Implementation.Replace("global::", string.Empty),
-								request.Request.Name.Replace("global::", string.Empty),
-								firstHandler.Implementation.Replace("global::", string.Empty)));
+								Display(service.Implementation),
+								Display(request.Request.Name),
+								Display(firstHandler.Implementation)));
 							continue;
 						}
 
@@ -270,6 +270,8 @@ public sealed partial class HandlerSourceGenerator
 
 			context.AddSource($"{name}HandlerRegistrations.g.cs", source.ToString());
 		}
+
+		private static string Display(string name) => name.Replace("global::", string.Empty);
 
 		/// <summary>The closed behavior type, when <paramref name="request"/> satisfies the behavior's shape and constraints.</summary>
 		private static string? TryClose(OpenBehaviorModel behavior, RequestModel request)

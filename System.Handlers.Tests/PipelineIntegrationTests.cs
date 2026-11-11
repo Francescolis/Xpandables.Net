@@ -271,7 +271,7 @@ public sealed class FullPipelineHandler : IRequestHandler<FullPipelineRequest, s
     }
 }
 
-[ExcludeFromRegistration] // registered by hand by BuildCancellationProvider; FullPipelineHandler is the generated handler of FullPipelineRequest
+[ExcludeFromRegistration] // registered by hand in BuildCancellationProvider
 public sealed class CancellationHandler : IRequestHandler<FullPipelineRequest, string>
 {
     public ValueTask<string> HandleAsync(FullPipelineRequest request, CancellationToken ct)
