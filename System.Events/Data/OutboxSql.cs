@@ -122,21 +122,23 @@ internal sealed class OutboxSql
 		$"AND ({row}.{q("NextAttemptOn")} IS NULL OR {row}.{q("NextAttemptOn")} <= {now})) " +
 		$"OR ({row}.{q("Status")} = 'PROCESSING' AND {row}.{q("NextAttemptOn")} IS NOT NULL AND {row}.{q("NextAttemptOn")} <= {now}))";
 
-	// Not finished: pending, failing or claimed; a parked row (at the attempt limit) counts unless skipParked.
-	private static string Unfinished(string row, Func<string, string> q, Placeholders ph) =>
-		$"{row}.{q("Status")} IN ('PENDING', 'ONERROR', 'PROCESSING') AND ({ph["skipParked"]} = 0 OR {row}.{q("AttemptCount")} < {ph["maxAttempts"]})";
+	// Not finished: pending, failing or claimed. With skipParked, a parked row (at the attempt limit and not held under a
+	// live lease, as the store counts it parked) is finished; a row claimed for its last attempt is not, while its lease runs.
+	private static string Unfinished(string row, string now, Func<string, string> q, Placeholders ph) =>
+		$"{row}.{q("Status")} IN ('PENDING', 'ONERROR', 'PROCESSING') AND ({ph["skipParked"]} = 0 OR {row}.{q("AttemptCount")} < {ph["maxAttempts"]} " +
+		$"OR ({row}.{q("Status")} = 'PROCESSING' AND {row}.{q("NextAttemptOn")} IS NOT NULL AND {row}.{q("NextAttemptOn")} > {now}))";
 
 	// The row waits behind an earlier event of its key that is unfinished and not claimable now.
 	private static string NotBehindAWaitingEvent(string table, string row, string now, Func<string, string> q, Placeholders ph, string hint) =>
 		$"({row}.{q("PartitionKey")} IS NULL OR NOT EXISTS (SELECT 1 FROM {table} p{hint} WHERE {row}.{q("PartitionKey")} IS NOT NULL " +
 		$"AND p.{q("PartitionKey")} = {row}.{q("PartitionKey")} AND p.{q("Sequence")} < {row}.{q("Sequence")} " +
-		$"AND {Unfinished("p", q, ph)} AND NOT ({Claimable("p", now, q, ph)})))";
+		$"AND {Unfinished("p", now, q, ph)} AND NOT ({Claimable("p", now, q, ph)})))";
 
 	// The candidate stays when no earlier event of its key is unfinished outside the candidates: one another claim holds is.
-	private static string NotBehindAnotherClaim(string table, string candidates, Func<string, string> q, Placeholders ph) =>
+	private static string NotBehindAnotherClaim(string table, string candidates, string now, Func<string, string> q, Placeholders ph) =>
 		$"(c.{q("PartitionKey")} IS NULL OR NOT EXISTS (SELECT 1 FROM {table} p WHERE c.{q("PartitionKey")} IS NOT NULL " +
 		$"AND p.{q("PartitionKey")} = c.{q("PartitionKey")} AND p.{q("Sequence")} < c.{q("Sequence")} " +
-		$"AND {Unfinished("p", q, ph)} AND p.{q("KeyId")} NOT IN (SELECT {q("KeyId")} FROM {candidates})))";
+		$"AND {Unfinished("p", now, q, ph)} AND p.{q("KeyId")} NOT IN (SELECT {q("KeyId")} FROM {candidates})))";
 
 	private static string Columns(string prefix, Func<string, string> q) =>
 		string.Join(", ", Returned.Select(property => prefix + q(property)));
@@ -156,7 +158,7 @@ internal sealed class OutboxSql
 			FROM {table} o WITH (UPDLOCK, READPAST, ROWLOCK)
 			WHERE {Claimable("o", Now, q, claim)} AND {NotBehindAWaitingEvent(table, "o", Now, q, claim, "")}
 			ORDER BY o.{q("Sequence")};
-			DELETE c FROM @c c WHERE NOT {NotBehindAnotherClaim(table, "@c", q, claim)};
+			DELETE c FROM @c c WHERE NOT {NotBehindAnotherClaim(table, "@c", Now, q, claim)};
 			UPDATE t SET t.{q("Status")} = 'PROCESSING', t.{q("ClaimId")} = {claim["claim"]}, t.{q("ErrorMessage")} = NULL,
 			    t.{q("NextAttemptOn")} = DATEADD(MILLISECOND, {claim["leaseMs"]}, {Now}), t.{q("AttemptCount")} = t.{q("AttemptCount")} + 1,
 			    t.{q("UpdatedOn")} = {claim["now"]}
@@ -184,7 +186,7 @@ internal sealed class OutboxSql
 			    LIMIT {claim["take"]}
 			    FOR UPDATE SKIP LOCKED
 			), eligible AS (
-			    SELECT c.{q("KeyId")} FROM candidates c WHERE {NotBehindAnotherClaim(table, "candidates", q, claim)}
+			    SELECT c.{q("KeyId")} FROM candidates c WHERE {NotBehindAnotherClaim(table, "candidates", Now, q, claim)}
 			)
 			UPDATE {table} t SET {q("Status")} = 'PROCESSING', {q("ClaimId")} = {claim["claim"]}, {q("ErrorMessage")} = NULL,
 			    {q("NextAttemptOn")} = {Now} + {claim["leaseMs"]} * INTERVAL '1 millisecond', {q("AttemptCount")} = t.{q("AttemptCount")} + 1,
@@ -221,7 +223,7 @@ internal sealed class OutboxSql
 			UPDATE {table} SET {q("Status")} = 'PROCESSING', {q("ClaimId")} = {claim["claim"]}, {q("ErrorMessage")} = NULL,
 			    {q("NextAttemptOn")} = rtrim(rtrim(strftime('%Y-%m-%d %H:%M:%f', 'now', CAST(({claim["leaseMs"]}) / 1000.0 AS TEXT) || ' seconds'), '0'), '.'),
 			    {q("AttemptCount")} = {q("AttemptCount")} + 1, {q("UpdatedOn")} = {claim["now"]}
-			WHERE {q("KeyId")} IN (SELECT c.{q("KeyId")} FROM candidates c WHERE {NotBehindAnotherClaim(table, "candidates", q, claim)})
+			WHERE {q("KeyId")} IN (SELECT c.{q("KeyId")} FROM candidates c WHERE {NotBehindAnotherClaim(table, "candidates", Now, q, claim)})
 			RETURNING {Columns("", q)};
 			""";
 		string anySql = $"""

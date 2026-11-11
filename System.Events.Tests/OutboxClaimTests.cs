@@ -7,6 +7,7 @@ using System.Text.Json;
 
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 
 namespace System.Events.Tests;
 
@@ -171,6 +172,69 @@ public sealed class OutboxClaimTests : IDisposable
 		await using AsyncServiceScope scope = skipping.CreateAsyncScope();
 		OutboxClaim passed = await scope.ServiceProvider.GetRequiredService<IOutboxStore>().ClaimAsync(10, Lease, maxAttempts: 1);
 		Assert.Equal([a2.EventId], passed.Events.Select(e => e.EventId));
+	}
+
+	[Fact] // G1: with SkipParkedInOrdering, an event on its last attempt under a live lease still holds its key back
+	public async Task Claim_SkipParkedInOrdering_AnEventOnItsLastAttempt_HoldsItsKeyWhileLeased()
+	{
+		await using ServiceProvider skipping = _database.CreateProvider(configure: services => services
+			.Configure<SchedulerOptions>(options => options.SkipParkedInOrdering = true));
+		SqliteShipped a1 = await EnqueueAsync("A");
+		SqliteShipped a2 = await EnqueueAsync("A");
+		OutboxClaim last = await WithOutboxAsync(skipping, outbox => outbox.ClaimAsync(1, Lease, maxAttempts: 1));
+		Assert.Equal([a1.EventId], last.Events.Select(e => e.EventId));
+
+		Assert.Empty((await WithOutboxAsync(skipping, outbox => outbox.ClaimAsync(10, Lease, maxAttempts: 1))).Events);
+
+		await WithOutboxAsync(skipping, outbox => outbox.FailAsync([new FailedOutboxEvent(a1.EventId, "poison") { ClaimId = last.ClaimId }]));
+		OutboxClaim passed = await WithOutboxAsync(skipping, outbox => outbox.ClaimAsync(10, Lease, maxAttempts: 1));
+		Assert.Equal([a2.EventId], passed.Events.Select(e => e.EventId));
+	}
+
+	[Fact] // G2: the lease is written on the database's clock: an instance whose clock is behind does not write it expired
+	public async Task Claim_TheLease_IsOnTheDatabaseClock_NotTheInstances()
+	{
+		await using ServiceProvider behind = SkewedProvider(TimeSpan.FromHours(-1));
+		SqliteShipped shipped = await EnqueueAsync();
+		Assert.Single((await WithOutboxAsync(behind, outbox => outbox.ClaimAsync(10, Lease))).Events);
+
+		Assert.Empty((await ClaimAsync()).Events);
+		Assert.Equal(1, (await RowAsync(shipped.EventId)).AttemptCount);
+	}
+
+	[Fact] // G2: the retry time is written on the database's clock: an instance whose clock is ahead does not push it back
+	public async Task Fail_TheRetryTime_IsOnTheDatabaseClock_NotTheInstances()
+	{
+		await using ServiceProvider ahead = SkewedProvider(TimeSpan.FromHours(1));
+		SqliteShipped shipped = await EnqueueAsync();
+		OutboxClaim claim = await ClaimAsync();
+		await WithOutboxAsync(ahead, outbox => outbox.FailAsync([new FailedOutboxEvent(shipped.EventId, "x") { ClaimId = claim.ClaimId }]));
+
+		await _database.ShiftOutboxAsync(TimeSpan.FromSeconds(25));
+
+		Assert.Equal(shipped.EventId, Assert.Single((await ClaimAsync()).Events).EventId);
+	}
+
+	[Fact] // G2: the next due time is read on the database's clock
+	public async Task NextDueOn_IsOnTheDatabaseClock_NotTheInstances()
+	{
+		await using ServiceProvider behind = SkewedProvider(TimeSpan.FromHours(-1));
+		await using ServiceProvider ahead = SkewedProvider(TimeSpan.FromHours(1));
+		DateTimeOffset notBefore = new(DateTimeOffset.UtcNow.UtcTicks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, TimeSpan.Zero);
+		notBefore = notBefore.AddMinutes(10);
+		await WithOutboxAsync(behind, async outbox => { await outbox.EnqueueAsync([new SqliteShipped { Reference = "due", NotBefore = notBefore }]); return 0; });
+
+		Assert.Equal(notBefore, await WithOutboxAsync(ahead, outbox => outbox.GetNextDueOnAsync()));
+	}
+
+	[Fact] // G2: a live lease is read on the database's clock: an instance whose clock is ahead does not count it parked
+	public async Task CountParked_ALiveLease_IsOnTheDatabaseClock_NotTheInstances()
+	{
+		await using ServiceProvider ahead = SkewedProvider(TimeSpan.FromHours(1));
+		await EnqueueAsync();
+		await ClaimAsync(maxAttempts: 1);
+
+		Assert.Equal(0, await WithOutboxAsync(ahead, outbox => outbox.CountParkedAsync(maxAttempts: 1)));
 	}
 
 	[Fact]
@@ -344,5 +408,16 @@ public sealed class OutboxClaimTests : IDisposable
 	{
 		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
 		await action(scope.ServiceProvider.GetRequiredService<IOutboxStore>());
+	}
+
+	// An instance whose clock is off the database's by skew.
+	private ServiceProvider SkewedProvider(TimeSpan skew) => _database.CreateProvider(configure: services => services
+		.AddSingleton<TimeProvider>(new FakeTimeProvider(DateTimeOffset.UtcNow + skew))
+		.Configure<SchedulerOptions>(options => options.EventRetryBaseDelay = TimeSpan.FromSeconds(20)));
+
+	private static async Task<T> WithOutboxAsync<T>(ServiceProvider provider, Func<IOutboxStore, Task<T>> action)
+	{
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		return await action(scope.ServiceProvider.GetRequiredService<IOutboxStore>());
 	}
 }
