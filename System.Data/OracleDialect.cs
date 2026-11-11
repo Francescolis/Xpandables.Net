@@ -295,6 +295,35 @@ public class OracleDialect : SqlDialectDefinition
 	}
 
 	/// <inheritdoc/>
+	/// <remarks>Oracle merges rows selected from <c>DUAL</c>; the statement ends without a semicolon, which ODP.NET rejects.</remarks>
+	public override void WriteUpsert(SqlWriter writer, SqlUpsert upsert)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(upsert);
+		writer.Write("MERGE INTO ").Write(upsert.Table).Write(" target USING (");
+		for (int row = 0; row < upsert.Rows.Count; row++)
+		{
+			writer.Write(row == 0 ? "SELECT " : " UNION ALL SELECT ");
+
+			// A row is "(:p0, :p1)": every value is a parameter placeholder, so the list splits on its separators.
+			string[] values = upsert.Rows[row][1..^1].Split(", ");
+			for (int i = 0; i < values.Length; i++)
+			{
+				writer.Write(i > 0 ? ", " : string.Empty).Write(values[i]);
+				if (row == 0)
+				{
+					writer.Write(' ').Write(upsert.Columns[i]);
+				}
+			}
+
+			writer.Write(" FROM DUAL");
+		}
+
+		writer.Write(") source");
+		WriteMergeClauses(writer, upsert);
+	}
+
+	/// <inheritdoc/>
 	public override void WriteUtcNow(SqlWriter writer)
 	{
 		ArgumentNullException.ThrowIfNull(writer);

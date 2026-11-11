@@ -808,6 +808,25 @@ with neither an identity nor a key (the row cannot be selected again), whose gen
 on a table with an enabled trigger: such a table cannot use insert or update by entity when it has generated columns.
 SQLite reports a stored generated column in `RETURNING`; a value a trigger writes is not.
 
+### Upsert
+
+`UpsertAsync` inserts an entity, or updates the row with its key — or with the unique properties a conflict key selects:
+
+```csharp
+await stock.UpsertAsync(new StockItem { Sku = "A-1", Qty = 5 });
+await tags.UpsertAsync(newTags, tag => tag.Code, cancellationToken: token);   // matched on the unique Code
+```
+
+The update writes every column that is not a key, not generated and not a concurrency token, and increments each
+`[ConcurrencyCheck]` version; a `[Timestamp]` row version is left to the database, and the row is not matched on the
+token the entity holds. SQL Server (`MERGE … WITH (HOLDLOCK)`) and Oracle write a `MERGE`, PostgreSQL and SQLite
+`INSERT … ON CONFLICT … DO UPDATE`, MySQL (8.0.19 and later) `INSERT … AS new_row ON DUPLICATE KEY UPDATE` — which
+matches every unique key of the table, so a conflict key does not narrow it, and counts an updated row twice. The
+result is the rows the provider reports; generated columns are not read back. A conflict key on a generated column
+throws `InvalidOperationException`, one that selects anything but properties `NotSupportedException`. The entities of
+one call hold distinct conflict keys; past the database's limits they run as several statements in one transaction the
+call owns when none is active.
+
 ## Unit of Work and Transactions
 
 Inside a DI scope (an HTTP request, a message), the unit of work and every repository share one

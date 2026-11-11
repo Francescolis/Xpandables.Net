@@ -974,6 +974,11 @@ internal static class Program
 			.ConfigureAwait(false);
 		Require(ids is [1, 2, 3], $"joined transaction, savepoint and rollback-only participant ({string.Join(", ", ids)})");
 
+		// An upsert: inserted, then updated by its key.
+		Require(await products.UpsertAsync(new ProbeProduct { Id = 6, Price = 60m }).ConfigureAwait(false) == 1, "upsert: insert");
+		Require(await products.UpsertAsync(new ProbeProduct { Id = 6, Price = 61m }).ConfigureAwait(false) == 1, "upsert: update");
+		Require(await products.CountAsync(DataQuery.For<ProbeProduct>().Where(product => product.Id == 6 && product.Price == 61m).Build()).ConfigureAwait(false) == 1, "upsert result");
+
 		// One span and one duration point per command, tagged with the OpenTelemetry database attributes.
 		Require(activities > 0 && activities == measurements, $"Xpandables.Data telemetry ({activities} activities, {measurements} measurements)");
 		Require(systemName == "sqlite" && !string.IsNullOrEmpty(operationName), $"Xpandables.Data tags ({systemName}, {operationName})");

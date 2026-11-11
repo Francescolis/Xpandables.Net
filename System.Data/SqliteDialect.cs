@@ -351,4 +351,27 @@ public class SqliteDialect : SqlDialectDefinition
 	/// <inheritdoc/>
 	/// <remarks>A busy or locked database refuses the statement before it changes anything.</remarks>
 	public override bool IsTransientWithoutEffect(Common.DbException exception) => GetErrorCode(exception) is "5" or "6";
+
+	/// <inheritdoc/>
+	/// <remarks>SQLite 3.24 and later: <c>INSERT … ON CONFLICT (key) DO UPDATE</c>; a column named alone is the existing row's,
+	/// <c>EXCLUDED</c> the new one's. One statement cannot hold two rows with one key.</remarks>
+	public override void WriteUpsert(SqlWriter writer, SqlUpsert upsert)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(upsert);
+		writer.Write("INSERT INTO ").Write(upsert.Table).Write(" (");
+		WriteList(writer, upsert.Columns, prefix: null);
+		writer.Write(") VALUES ");
+		WriteList(writer, upsert.Rows, prefix: null);
+		writer.Write(" ON CONFLICT (");
+		WriteList(writer, upsert.KeyColumns, prefix: null);
+		if (!upsert.Updates)
+		{
+			writer.Write(") DO NOTHING");
+			return;
+		}
+
+		writer.Write(") DO UPDATE SET ");
+		WriteUpdates(writer, upsert, target: null, newRow: "EXCLUDED.", oldRow: null);
+	}
 }

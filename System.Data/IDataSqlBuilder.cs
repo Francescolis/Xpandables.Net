@@ -17,6 +17,7 @@
 using System.Collections.Frozen;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
 
 namespace System.Data;
 
@@ -531,6 +532,20 @@ public interface IDataSqlBuilder
 	SqlQueryResult BuildInsertBatch<TEntity>(
 		IEnumerable<TEntity> entities)
 		where TEntity : class;
+
+	/// <summary>
+	/// Builds one statement that inserts each entity or updates the row that has its conflict key: the entity's key, or the
+	/// properties <paramref name="conflictKey"/> selects. The default implementation throws.
+	/// </summary>
+	/// <typeparam name="TEntity">The entity type.</typeparam>
+	/// <param name="entities">The entities.</param>
+	/// <param name="conflictKey">Selects the unique properties a row is matched on (<c>x =&gt; x.Code</c>,
+	/// <c>x =&gt; new { x.Tenant, x.Code }</c>), or <see langword="null"/> for the entity's key.</param>
+	/// <returns>The SQL query result with parameterized query.</returns>
+	/// <exception cref="NotSupportedException">The builder writes no upserts.</exception>
+	SqlQueryResult BuildUpsert<TEntity>(IReadOnlyList<TEntity> entities, LambdaExpression? conflictKey = null)
+		where TEntity : class =>
+		throw new NotSupportedException($"{GetType().Name} does not write upserts.");
 
 	/// <summary>
 	/// Builds an UPDATE statement from a query and updater.

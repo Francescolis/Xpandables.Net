@@ -258,6 +258,93 @@ public abstract class SqlDialectDefinition
 	}
 
 	/// <summary>
+	/// Writes an upsert: each row of <paramref name="upsert"/> is inserted, or updates the row with its key. The default is
+	/// SQL Server's <c>MERGE … WITH (HOLDLOCK)</c> (without the hint two merges of one new key could both insert), and any
+	/// other dialect must override it.
+	/// </summary>
+	/// <param name="writer">The statement.</param>
+	/// <param name="upsert">The parts of the upsert.</param>
+	/// <exception cref="NotSupportedException">The dialect is not SQL Server and does not override the hook.</exception>
+	public virtual void WriteUpsert(SqlWriter writer, SqlUpsert upsert)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(upsert);
+		if (Dialect is not SqlDialect.SqlServer)
+		{
+			throw new NotSupportedException(
+				$"An upsert has no dialect-agnostic form. The {Dialect} definition must override {nameof(WriteUpsert)} with the syntax that engine uses.");
+		}
+
+		writer.Write("MERGE INTO ").Write(upsert.Table).Write(" WITH (HOLDLOCK) AS target USING (VALUES ");
+		WriteList(writer, upsert.Rows, prefix: null);
+		writer.Write(") AS source (");
+		WriteList(writer, upsert.Columns, prefix: null);
+		writer.Write(')');
+		WriteMergeClauses(writer, upsert);
+		writer.Write(';');
+	}
+
+	/// <summary>Writes the <c>ON … WHEN MATCHED … WHEN NOT MATCHED …</c> clauses of a <c>MERGE</c> between <c>target</c> and <c>source</c>.</summary>
+	private protected static void WriteMergeClauses(SqlWriter writer, SqlUpsert upsert)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(upsert);
+		writer.Write(" ON (");
+		for (int i = 0; i < upsert.KeyColumns.Count; i++)
+		{
+			if (i > 0)
+			{
+				writer.Write(" AND ");
+			}
+
+			writer.Write("target.").Write(upsert.KeyColumns[i]).Write(" = source.").Write(upsert.KeyColumns[i]);
+		}
+
+		writer.Write(')');
+		if (upsert.Updates)
+		{
+			writer.Write(" WHEN MATCHED THEN UPDATE SET ");
+			WriteUpdates(writer, upsert, target: "target.", newRow: "source.", oldRow: "target.");
+		}
+
+		writer.Write(" WHEN NOT MATCHED THEN INSERT (");
+		WriteList(writer, upsert.Columns, prefix: null);
+		writer.Write(") VALUES (");
+		WriteList(writer, upsert.Columns, prefix: "source.");
+		writer.Write(')');
+	}
+
+	/// <summary>Writes the assignments of a matched row: each updated column from the new row, each version incremented.</summary>
+	private protected static void WriteUpdates(SqlWriter writer, SqlUpsert upsert, string? target, string newRow, string? oldRow)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(upsert);
+		bool any = false;
+		foreach (string column in upsert.UpdateColumns)
+		{
+			writer.Write(any ? ", " : string.Empty).Write(target ?? string.Empty).Write(column).Write(" = ").Write(newRow).Write(column);
+			any = true;
+		}
+
+		foreach (string column in upsert.VersionColumns)
+		{
+			writer.Write(any ? ", " : string.Empty).Write(target ?? string.Empty).Write(column).Write(" = ").Write(oldRow ?? string.Empty).Write(column).Write(" + 1");
+			any = true;
+		}
+	}
+
+	/// <summary>Writes the items separated by commas, each after <paramref name="prefix"/>.</summary>
+	private protected static void WriteList(SqlWriter writer, IReadOnlyList<string> items, string? prefix)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(items);
+		for (int i = 0; i < items.Count; i++)
+		{
+			writer.Write(i > 0 ? ", " : string.Empty).Write(prefix ?? string.Empty).Write(items[i]);
+		}
+	}
+
+	/// <summary>
 	/// Writes string concatenation. A NULL operand counts as the empty string, as in C#. Default: <c>CONCAT</c>, which
 	/// ignores NULL arguments on SQL Server and PostgreSQL.
 	/// </summary>

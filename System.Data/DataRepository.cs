@@ -1050,22 +1050,55 @@ public class DataRepository<TData>(
 			? [.. builder.BuildInsertBatches(dataList)]
 			: [_sqlBuilder.BuildInsertBatch(dataList)];
 
+		return await ExecuteStatementsAsync(statements, cancellationToken).ConfigureAwait(false);
+	}
+
+	/// <inheritdoc />
+	public virtual Task<int> UpsertAsync(TData data, Expression<Func<TData, object?>>? conflictKey = null, CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(data);
+		return UpsertAsync([data], conflictKey, cancellationToken);
+	}
+
+	/// <inheritdoc />
+	public virtual async Task<int> UpsertAsync(IEnumerable<TData> data, Expression<Func<TData, object?>>? conflictKey = null, CancellationToken cancellationToken = default)
+	{
+		ThrowIfDisposed();
+		ArgumentNullException.ThrowIfNull(data);
+
+		TData[] rows = [.. data];
+		if (rows.Length == 0)
+		{
+			return 0;
+		}
+
+		// The built-in builders split the upsert to stay within the database's parameter and row limits.
+		SqlQueryResult[] statements = _sqlBuilder is DataSqlBuilder builder
+			? [.. builder.BuildUpsertBatches(rows, conflictKey)]
+			: [_sqlBuilder.BuildUpsert(rows, conflictKey)];
+		return await ExecuteStatementsAsync(statements, cancellationToken).ConfigureAwait(false);
+	}
+
+	/// <summary>
+	/// Runs the statements of one write. Several statements are one write: without a transaction of the caller's, this call
+	/// owns one, so a failing statement leaves no row behind. Inside the caller's transaction they simply take part in it.
+	/// </summary>
+	private async Task<int> ExecuteStatementsAsync(SqlQueryResult[] statements, CancellationToken cancellationToken)
+	{
 		if (statements.Length == 1)
 		{
 			return await ExecuteNonQueryAsync(statements[0], cancellationToken).ConfigureAwait(false);
 		}
 
-		// Several statements are one insert: without a transaction of the caller's, this call owns one, so a failing
-		// statement leaves no row behind. Inside the caller's transaction the statements simply take part in it.
 		IDataTransaction? owned = ConnectionScope.HasActiveTransaction
 			? null
 			: await ConnectionScope.BeginTransactionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
 		try
 		{
-			int inserted = 0;
+			int affected = 0;
 			foreach (SqlQueryResult statement in statements)
 			{
-				inserted += await ExecuteNonQueryAsync(statement, cancellationToken).ConfigureAwait(false);
+				affected += await ExecuteNonQueryAsync(statement, cancellationToken).ConfigureAwait(false);
 			}
 
 			if (owned is not null)
@@ -1073,7 +1106,7 @@ public class DataRepository<TData>(
 				await owned.CommitAsync(cancellationToken).ConfigureAwait(false);
 			}
 
-			return inserted;
+			return affected;
 		}
 		catch
 		{
@@ -1107,7 +1140,7 @@ public class DataRepository<TData>(
 		}
 		catch (Exception rollbackFailure)
 		{
-			Trace.TraceError($"Rolling back the batch insert into '{_entityTypeName}' failed after the insert failed: {rollbackFailure}");
+			Trace.TraceError($"Rolling back the write into '{_entityTypeName}' failed after the write failed: {rollbackFailure}");
 		}
 	}
 

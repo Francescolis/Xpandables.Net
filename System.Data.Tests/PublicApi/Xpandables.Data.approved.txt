@@ -845,6 +845,8 @@ namespace System.Data
         public virtual System.Threading.Tasks.Task<int> UpdateAsync(System.Data.BoundDataUpdate<TData> update, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task UpdateAsync(TData entity, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<int> UpdateAsync(System.Data.IDataQuery<TData, TData> query, System.Data.DataUpdater<TData> updater, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<int> UpsertAsync(System.Collections.Generic.IEnumerable<TData> data, System.Linq.Expressions.Expression<System.Func<TData, object?>>? conflictKey = null, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<int> UpsertAsync(TData data, System.Linq.Expressions.Expression<System.Func<TData, object?>>? conflictKey = null, System.Threading.CancellationToken cancellationToken = default) { }
     }
     public sealed class DataResultSets : System.IAsyncDisposable
     {
@@ -896,6 +898,8 @@ namespace System.Data
         public System.Data.SqlQueryResult BuildUpdate<TEntity>(System.Data.IDataQuery<TEntity, TEntity> query, System.Data.DataUpdater<TEntity> updater)
             where TEntity :  class { }
         public System.Data.SqlQueryResult BuildUpdateByKey<TEntity>(TEntity entity)
+            where TEntity :  class { }
+        public System.Data.SqlQueryResult BuildUpsert<TEntity>(System.Collections.Generic.IReadOnlyList<TEntity> entities, System.Linq.Expressions.LambdaExpression? conflictKey = null)
             where TEntity :  class { }
         public System.Collections.Generic.IReadOnlyDictionary<string, string> GetColumnMappings<TEntity>()
             where TEntity :  class { }
@@ -1229,6 +1233,8 @@ namespace System.Data
         System.Threading.Tasks.Task<int> UpdateAsync(System.Data.BoundDataUpdate<TData> update, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task UpdateAsync(TData entity, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<int> UpdateAsync(System.Data.IDataQuery<TData, TData> query, System.Data.DataUpdater<TData> updater, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<int> UpsertAsync(System.Collections.Generic.IEnumerable<TData> data, System.Linq.Expressions.Expression<System.Func<TData, object?>>? conflictKey = null, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<int> UpsertAsync(TData data, System.Linq.Expressions.Expression<System.Func<TData, object?>>? conflictKey = null, System.Threading.CancellationToken cancellationToken = default);
     }
     public interface IDataSqlBuilder
     {
@@ -1254,6 +1260,8 @@ namespace System.Data
         System.Data.SqlQueryResult BuildUpdate<TEntity>(System.Data.IDataQuery<TEntity, TEntity> query, System.Data.DataUpdater<TEntity> updater)
             where TEntity :  class;
         System.Data.SqlQueryResult BuildUpdateByKey<TEntity>(TEntity entity)
+            where TEntity :  class;
+        System.Data.SqlQueryResult BuildUpsert<TEntity>(System.Collections.Generic.IReadOnlyList<TEntity> entities, System.Linq.Expressions.LambdaExpression? conflictKey = null)
             where TEntity :  class;
     }
     public interface IDataSqlBuilderFactory
@@ -1379,6 +1387,7 @@ namespace System.Data
         public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
         public override void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
+        public override void WriteUpsert(System.Data.SqlWriter writer, System.Data.SqlUpsert upsert) { }
         public override void WriteUtcNow(System.Data.SqlWriter writer) { }
     }
     public enum NullSemantics
@@ -1425,6 +1434,7 @@ namespace System.Data
         public override void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
         public override void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
+        public override void WriteUpsert(System.Data.SqlWriter writer, System.Data.SqlUpsert upsert) { }
         public override void WriteUtcNow(System.Data.SqlWriter writer) { }
     }
     public readonly struct OrderClause : System.IEquatable<System.Data.OrderClause>
@@ -1468,6 +1478,7 @@ namespace System.Data
         public override void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
         public override void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
+        public override void WriteUpsert(System.Data.SqlWriter writer, System.Data.SqlUpsert upsert) { }
         public override void WriteUtcNow(System.Data.SqlWriter writer) { }
     }
     public enum SelectorEvaluation
@@ -1564,6 +1575,7 @@ namespace System.Data
         public virtual void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
         public virtual void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
         public virtual void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
+        public virtual void WriteUpsert(System.Data.SqlWriter writer, System.Data.SqlUpsert upsert) { }
         public virtual void WriteUtcNow(System.Data.SqlWriter writer) { }
         protected static bool IsCaseInsensitive(System.StringComparison? comparison) { }
         protected static string Quote(string identifier, char open, char close) { }
@@ -1705,6 +1717,17 @@ namespace System.Data
         public string Table { get; }
         public System.Data.SqlFragment WhereClause { get; }
     }
+    public sealed class SqlUpsert
+    {
+        public SqlUpsert(string table, System.Collections.Generic.IReadOnlyList<string> columns, System.Collections.Generic.IReadOnlyList<string> rows, System.Collections.Generic.IReadOnlyList<string> keyColumns, System.Collections.Generic.IReadOnlyList<string> updateColumns, System.Collections.Generic.IReadOnlyList<string> versionColumns) { }
+        public System.Collections.Generic.IReadOnlyList<string> Columns { get; }
+        public System.Collections.Generic.IReadOnlyList<string> KeyColumns { get; }
+        public System.Collections.Generic.IReadOnlyList<string> Rows { get; }
+        public string Table { get; }
+        public System.Collections.Generic.IReadOnlyList<string> UpdateColumns { get; }
+        public bool Updates { get; }
+        public System.Collections.Generic.IReadOnlyList<string> VersionColumns { get; }
+    }
     public sealed class SqlValueSet
     {
         public System.Type ElementType { get; }
@@ -1757,6 +1780,7 @@ namespace System.Data
         public override void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
         public override void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
+        public override void WriteUpsert(System.Data.SqlWriter writer, System.Data.SqlUpsert upsert) { }
         public override void WriteUtcNow(System.Data.SqlWriter writer) { }
     }
 }

@@ -294,4 +294,27 @@ public class PostgreSqlDialect : SqlDialectDefinition
 	/// yet (57P03) never ran the statement.</remarks>
 	public override bool IsTransientWithoutEffect(Common.DbException exception) =>
 		GetErrorCode(exception) is "40001" or "40P01" or "57P03";
+
+	/// <inheritdoc/>
+	/// <remarks><c>INSERT … ON CONFLICT (key) DO UPDATE</c>: the existing row is read through the table's alias, the new one
+	/// through <c>EXCLUDED</c>. One statement cannot hold two rows with one key.</remarks>
+	public override void WriteUpsert(SqlWriter writer, SqlUpsert upsert)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(upsert);
+		writer.Write("INSERT INTO ").Write(upsert.Table).Write(" AS t0 (");
+		WriteList(writer, upsert.Columns, prefix: null);
+		writer.Write(") VALUES ");
+		WriteList(writer, upsert.Rows, prefix: null);
+		writer.Write(" ON CONFLICT (");
+		WriteList(writer, upsert.KeyColumns, prefix: null);
+		if (!upsert.Updates)
+		{
+			writer.Write(") DO NOTHING");
+			return;
+		}
+
+		writer.Write(") DO UPDATE SET ");
+		WriteUpdates(writer, upsert, target: null, newRow: "EXCLUDED.", oldRow: "t0.");
+	}
 }

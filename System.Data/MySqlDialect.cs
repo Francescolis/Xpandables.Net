@@ -266,4 +266,26 @@ public class MySqlDialect : SqlDialectDefinition
 	/// <inheritdoc/>
 	/// <remarks>A deadlock (1213) and a lock wait timeout (1205) roll the statement back.</remarks>
 	public override bool IsTransientWithoutEffect(Common.DbException exception) => GetErrorCode(exception) is "1213" or "1205";
+
+	/// <inheritdoc/>
+	/// <remarks>MySQL 8.0.19 and later: <c>INSERT … AS new_row ON DUPLICATE KEY UPDATE</c>. MySQL matches every unique key of
+	/// the table, not only the conflict key, and reports an updated row as two affected rows.</remarks>
+	public override void WriteUpsert(SqlWriter writer, SqlUpsert upsert)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(upsert);
+		writer.Write("INSERT INTO ").Write(upsert.Table).Write(" (");
+		WriteList(writer, upsert.Columns, prefix: null);
+		writer.Write(") VALUES ");
+		WriteList(writer, upsert.Rows, prefix: null);
+		writer.Write(" AS new_row ON DUPLICATE KEY UPDATE ");
+		if (!upsert.Updates)
+		{
+			// MySQL has no DO NOTHING: assigning a key to itself changes nothing.
+			writer.Write(upsert.KeyColumns[0]).Write(" = ").Write(upsert.KeyColumns[0]);
+			return;
+		}
+
+		WriteUpdates(writer, upsert, target: null, newRow: "new_row.", oldRow: null);
+	}
 }
