@@ -105,7 +105,8 @@ public interface IDataUnitOfWork : IDisposable, IAsyncDisposable
 	/// Runs <paramref name="operation"/> in a transaction and commits it. On a transient failure
 	/// (<see cref="SqlDialectDefinition.IsTransient"/>: a deadlock, a serialization failure, a lost connection) the
 	/// transaction is rolled back and the whole operation runs again in a new one, as <see cref="DataRetryOptions"/> allows.
-	/// Inside a transaction already active, the operation runs once in it and nothing is retried.
+	/// Inside a transaction already active — local or an ambient <see cref="Transactions.TransactionScope"/> — the operation
+	/// runs once in it and nothing is retried. A transient failure while beginning a transaction is retried too.
 	/// </summary>
 	/// <typeparam name="TState">The state passed to the operation, so that it needs no closure.</typeparam>
 	/// <typeparam name="TResult">The operation's result.</typeparam>

@@ -38,30 +38,48 @@ internal static class DataTransactionRunner
 			: unitOfWork.ConnectionScope as DataConnectionScope;
 		for (int attempt = 1; ; attempt++)
 		{
-			Exception transient;
-			IDataTransaction transaction = await unitOfWork.BeginTransactionAsync(isolationLevel, cancellationToken).ConfigureAwait(false);
-			await using (transaction.ConfigureAwait(false))
+			// A transient failure while beginning (the reconnect after a lost connection refused) is retried as one of the work.
+			Exception? transient = null;
+			IDataTransaction? transaction = null;
+			try
 			{
-				try
+				transaction = await unitOfWork.BeginTransactionAsync(isolationLevel, cancellationToken).ConfigureAwait(false);
+			}
+			catch (Exception exception) when (IsRetried(retrying, exception))
+			{
+				transient = exception;
+			}
+
+			if (transaction is not null)
+			{
+				await using (transaction.ConfigureAwait(false))
 				{
-					TResult result = await operation(state, cancellationToken).ConfigureAwait(false);
-					await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-					return result;
-				}
-				catch (Exception exception) when (retrying is not null
-					&& exception is not DataCommitOutcomeUnknownException
-					&& retrying.IsTransient(exception, isRead: true))
-				{
-					// Disposed at the end of the block, the transaction rolls back before the delay. A commit the database did not
-					// confirm (DataCommitOutcomeUnknownException) is never run again.
-					transient = exception;
+					try
+					{
+						TResult result = await operation(state, cancellationToken).ConfigureAwait(false);
+						await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+						return result;
+					}
+					catch (Exception exception) when (IsRetried(retrying, exception))
+					{
+						// Disposed at the end of the block, the transaction rolls back before the delay.
+						transient = exception;
+					}
 				}
 			}
 
-			if (!await retrying!.WaitBeforeRetryAsync(transient, attempt, isRead: true, cancellationToken).ConfigureAwait(false))
+			if (!await retrying!.WaitBeforeRetryAsync(transient!, attempt, isRead: true, cancellationToken).ConfigureAwait(false))
 			{
-				ExceptionDispatchInfo.Throw(transient);
+				ExceptionDispatchInfo.Throw(transient!);
 			}
 		}
 	}
+
+	/// <summary>
+	/// Whether a failure of an attempt may run the work again: outside a transaction of the caller's, any transient failure —
+	/// the server rolls the transaction back, whatever ran inside it — but never a commit the database did not confirm
+	/// (<see cref="DataCommitOutcomeUnknownException"/>).
+	/// </summary>
+	private static bool IsRetried(DataConnectionScope? retrying, Exception exception) =>
+		retrying is not null && exception is not DataCommitOutcomeUnknownException && retrying.IsTransient(exception, isRead: true);
 }

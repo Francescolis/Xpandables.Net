@@ -131,10 +131,14 @@ public static partial class IDataExtensions
 		services.TryAddSingleton<IDataConnectionScopeFactoryProvider, TProvider>();
 
 		// The scopes of every name, configured through UseConnectionStringName or not, log their transactions through the
-		// container's logger factory. Idempotent: a second registration sets nothing.
+		// container's logger factory and wait their retries on its TimeProvider. Idempotent: a second registration sets nothing.
 		services.AddOptions();
 		services.AddSingleton<IPostConfigureOptions<DataConnectionScopeOptions>>(provider =>
-			new PostConfigureOptions<DataConnectionScopeOptions>(null, options => options.LoggerFactory ??= provider.GetService<ILoggerFactory>()));
+			new PostConfigureOptions<DataConnectionScopeOptions>(null, options =>
+			{
+				options.LoggerFactory ??= provider.GetService<ILoggerFactory>();
+				options.TimeProvider = provider.GetService<TimeProvider>() ?? options.TimeProvider;
+			}));
 		return services;
 	}
 

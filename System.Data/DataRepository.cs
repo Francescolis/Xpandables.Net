@@ -1471,7 +1471,8 @@ public class DataRepository<TData>(
 	/// so a cancelled command is still reported; a callback that throws is traced and ignored, because observing a
 	/// command must never change its outcome. Outside a transaction a transient failure runs the command again, each
 	/// attempt observed on its own: a read (<paramref name="isRead"/>) on any transient failure, a write only on one that
-	/// guarantees it had no effect (<see cref="SqlDialectDefinition.IsTransientWithoutEffect"/>).
+	/// guarantees it had no effect (<see cref="SqlDialectDefinition.IsTransientWithoutEffect"/>) — or on any transient failure
+	/// before it was sent (opening the connection). A command with a one-shot parameter value (a stream, a reader) runs once.
 	/// </summary>
 	private async ValueTask<T> ExecuteInterceptedAsync<T>(
 		DbCommand command,
@@ -1499,7 +1500,7 @@ public class DataRepository<TData>(
 					await observation.FailAsync(exception).ConfigureAwait(false);
 				}
 
-				if (await WaitBeforeRetryAsync(retrying, exception, attempt, isRead, cancellationToken).ConfigureAwait(false))
+				if (await WaitBeforeRetryAsync(retrying, command, exception, attempt, isRead || observation is null, cancellationToken).ConfigureAwait(false))
 				{
 					continue;
 				}
@@ -1515,8 +1516,9 @@ public class DataRepository<TData>(
 	/// <summary>
 	/// Opens a reader between the interceptor callbacks: a failure to open ends the command at once; otherwise the
 	/// caller ends it when the reader closes (<see cref="CommandObservation"/>). No row is read yet: outside a transaction a
-	/// transient failure runs the command again, as <see cref="ExecuteInterceptedAsync"/> does. A batch of queries
-	/// (<see cref="QueryAsync(CancellationToken, IDataQuery[])"/>) is not retried: some of its rows may already be read.
+	/// transient failure runs the command again, as <see cref="ExecuteInterceptedAsync"/> does. Queries sent in one
+	/// <see cref="DbBatch"/> (<see cref="QueryAsync(CancellationToken, IDataQuery[])"/>) are not retried; where the provider has
+	/// no batch, each query runs alone and is retried as a read.
 	/// </summary>
 	private async ValueTask<(DbDataReader Reader, CommandObservation Observation)> ExecuteReaderObservedAsync(
 		DbCommand command,
@@ -1541,7 +1543,7 @@ public class DataRepository<TData>(
 					await observation.FailAsync(exception).ConfigureAwait(false);
 				}
 
-				if (await WaitBeforeRetryAsync(retrying, exception, attempt, isRead, cancellationToken).ConfigureAwait(false))
+				if (await WaitBeforeRetryAsync(retrying, command, exception, attempt, isRead || observation is null, cancellationToken).ConfigureAwait(false))
 				{
 					continue;
 				}
@@ -1551,9 +1553,34 @@ public class DataRepository<TData>(
 		}
 	}
 
-	/// <summary>Whether a failed command runs again: only on a scope that retries it (<see cref="DataConnectionScope.RetriesCommands"/>), after the back-off.</summary>
-	private static ValueTask<bool> WaitBeforeRetryAsync(DataConnectionScope? retrying, Exception exception, int attempt, bool isRead, CancellationToken cancellationToken) =>
-		retrying is null ? ValueTask.FromResult(false) : retrying.WaitBeforeRetryAsync(exception, attempt, isRead, cancellationToken);
+	/// <summary>
+	/// Whether a failed command runs again: only on a scope that retries it (<see cref="DataConnectionScope.RetriesCommands"/>),
+	/// never when a parameter carries a value the provider reads once (a stream, a reader), after the back-off.
+	/// </summary>
+	private static ValueTask<bool> WaitBeforeRetryAsync(
+		DataConnectionScope? retrying,
+		DbCommand command,
+		Exception exception,
+		int attempt,
+		bool isRead,
+		CancellationToken cancellationToken) =>
+		retrying is null || HasOneShotValue(command)
+			? ValueTask.FromResult(false)
+			: retrying.WaitBeforeRetryAsync(exception, attempt, isRead, cancellationToken);
+
+	/// <summary>Whether a parameter of <paramref name="command"/> holds a value consumed when the command is sent.</summary>
+	private static bool HasOneShotValue(DbCommand command)
+	{
+		foreach (DbParameter parameter in command.Parameters)
+		{
+			if (parameter.Value is IO.Stream or IO.TextReader or Xml.XmlReader or DbDataReader)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
 
 	/// <summary>Tells the interceptor a command starts, then starts its span and its clock.</summary>
 	private async ValueTask<CommandObservation> StartObservingAsync(DataCommandContext context, CancellationToken cancellationToken)
