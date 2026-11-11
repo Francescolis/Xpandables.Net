@@ -43,6 +43,11 @@ public sealed class IntegrationEventReceiver(
 	{
 		ArgumentNullException.ThrowIfNull(envelope);
 
+		// The consumers see the envelope (their spans continue its trace) and run under the event's correlation, the event
+		// as the cause; both end when this method returns.
+		EventScopes.FlowDelivery(envelope);
+		using IDisposable correlation = EventScopes.Correlation(envelope.CorrelationId, envelope.EventId);
+
 		// The payload is read as UTF-8 bytes: no string is made of it. A name that resolves to another kind of event is the
 		// sender's error, reported with the envelope's name and id like any failure of the delivery.
 		if (_serializer.Deserialize(envelope.EventName, envelope.EventVersion, envelope.Payload.Span) is not IIntegrationEvent @event)

@@ -21,6 +21,7 @@ using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
 using System.Events.Tests.Support;
 using System.Reflection;
+using System.Text.Json;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
@@ -295,5 +296,89 @@ public sealed class EventsTelemetryTests : IDisposable
 
 		Assert.Equal(2, meters.Last("xpandables.events.outbox.rows", "pending"));
 		Assert.Equal(1, meters.Last("xpandables.events.outbox.rows", "parked"));
+	}
+
+	private static IntegrationEventEnvelope Envelope(SqliteShipped shipped, string? traceParent = null, string? traceState = null) => new()
+	{
+		EventId = shipped.EventId,
+		EventName = nameof(SqliteShipped),
+		EventVersion = 1,
+		CorrelationId = shipped.CorrelationId,
+		CausationId = shipped.CausationId,
+		TraceParent = traceParent,
+		TraceState = traceState,
+		Payload = JsonSerializer.SerializeToUtf8Bytes(shipped, SqliteEventsJsonContext.Default.SqliteShipped),
+		OccurredOn = DateTime.UtcNow,
+	};
+
+	[Fact]
+	public async Task Receiver_EnvelopeFromABroker_ConsumeSpanIsTheChildOfItsTraceParent()
+	{
+		using var spans = new Spans();
+		await using ServiceProvider provider = RelayHost.CreateProvider(_database);
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		var shipped = new SqliteShipped { Reference = "B-1" };
+
+		using (Activity unrelated = Caller.StartActivity("unrelated")!)
+		{
+			await scope.ServiceProvider.GetRequiredService<IIntegrationEventReceiver>().ReceiveAsync(
+				Envelope(shipped, "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", "vendor=two"), CancellationToken.None);
+		}
+
+		Activity consume = Assert.Single(spans.Named("consume SqliteShipped shipped-probe"));
+		Assert.Equal(ActivityKind.Consumer, consume.Kind);
+		Assert.Equal("0af7651916cd43dd8448eb211c80319c", consume.TraceId.ToHexString());
+		Assert.Equal("b7ad6b7169203331", consume.ParentSpanId.ToHexString());
+		Assert.Equal("vendor=two", consume.TraceStateString);
+		Assert.Equal("shipped-probe", consume.GetTagItem("messaging.consumer.group.name"));
+	}
+
+	[Fact]
+	public async Task Relay_ConsumeSpan_IsTheChildOfThePublishSpan()
+	{
+		using var spans = new Spans();
+		await using ServiceProvider provider = RelayHost.CreateProvider(_database);
+		await RelayHost.EnqueueAsync(provider, new SqliteShipped { Reference = "P-1" });
+
+		await RelayHost.RunAsync(provider);
+
+		Activity publish = Assert.Single(spans.Named("publish SqliteShipped"));
+		Activity consume = Assert.Single(spans.Named("consume SqliteShipped shipped-probe"));
+		Assert.Equal(publish.TraceId, consume.TraceId);
+		Assert.Equal(publish.SpanId, consume.ParentSpanId);
+	}
+
+	[Fact]
+	public async Task Inbox_CountsTheCompletionAndTheDuplicate()
+	{
+		using var meters = new Measurements();
+		await using ServiceProvider provider = RelayHost.CreateProvider(_database);
+		var shipped = new SqliteShipped { Reference = "D-1" };
+
+		for (int delivery = 0; delivery < 2; delivery++)
+		{
+			await using AsyncServiceScope scope = provider.CreateAsyncScope();
+			await scope.ServiceProvider.GetRequiredService<IIntegrationEventReceiver>().ReceiveAsync(Envelope(shipped), CancellationToken.None);
+		}
+
+		Assert.Equal(1, meters.Sum("xpandables.events.inbox.completed"));
+		Assert.Equal(1, meters.Sum("xpandables.events.inbox.duplicates"));
+		Assert.All(meters.Recorded.Where(entry => entry.Instrument.StartsWith("xpandables.events.inbox.", StringComparison.Ordinal)),
+			entry => Assert.Equal("shipped-probe", entry.Tags["xpandables.event.consumer"]));
+	}
+
+	[Fact]
+	public async Task Inbox_CountsTheSuspension()
+	{
+		using var meters = new Measurements();
+		await using ServiceProvider provider = RelayHost.CreateProvider(_database,
+			services => services.Configure<InboxOptions>(options => options.MaxAttempts = 1));
+		provider.GetRequiredService<ShippedProbe.Seen>().Fail = true;
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+
+		_ = await Record.ExceptionAsync(() => scope.ServiceProvider.GetRequiredService<IIntegrationEventReceiver>()
+			.ReceiveAsync(Envelope(new SqliteShipped { Reference = "S-1" }), CancellationToken.None));
+
+		Assert.Equal(1, meters.Sum("xpandables.events.inbox.suspended"));
 	}
 }
