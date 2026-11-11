@@ -114,10 +114,10 @@ behavior and post-behavior of the request, and runs, outermost first:
    to replace) the response.
 
 A pre-behavior therefore never runs for a caller the authorization behavior refuses, for a request the validation
-behavior rejects, or on a cache hit; a pre- or post-behavior failure reaches the exception behavior; the post-behaviors
-run inside the unit of work, before it commits, and a failure in the chain skips them. For streams, the pre-behaviors
-run on the first enumeration step (the sequence is returned at once), and each post-behavior wraps the whole sequence,
-the first one outermost.
+behavior rejects, or on a cache hit. For void and response requests, a pre- or post-behavior failure reaches the
+exception behavior, the post-behaviors run inside the unit of work, before it commits, and a failure in the chain
+skips them. For streams, the pre-behaviors run on the first enumeration step (the sequence is returned at once), and
+each post-behavior wraps the whole sequence, the first one outermost.
 
 The pipeline of a request type is known after its first dispatch in a container: the kinds of behaviors it has and
 their order (registrations are fixed once the container is built; a container that adds registrations per scope is
@@ -240,12 +240,9 @@ role). The checks run in this order:
 `IPipelinePrincipalAccessor` is required: the behavior cannot be resolved without it. `IPipelinePolicyEvaluator` is
 optional; a request that names a policy is denied (403) when none is registered (fail closed). The evaluator receives
 the request as the resource.
-
 For streams and paged streams, authentication and roles are checked when the pipeline is composed (the built-in
-behaviors outside it call it at once) — when the stream is created;
-a policy is evaluated on the first `MoveNextAsync` (or
-`GetPaginationAsync`), before the handler's sequence is requested. A stream evaluates its policy again on each
-enumeration. For a paged stream, once the check passes and the handler's sequence is obtained, the returned sequence
+behaviors outside it call it at once) — when the stream is created; a policy is evaluated on the first `MoveNextAsync`
+(or `GetPaginationAsync`), before the handler's sequence is requested. A stream evaluates its policy again on each
 keeps it (its views and later enumerations share it); a denied, cancelled or failed attempt is evaluated again on the
 next use of that sequence. Each request builds its own sequence and checks again.
 

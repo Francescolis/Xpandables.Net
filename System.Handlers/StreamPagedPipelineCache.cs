@@ -93,8 +93,9 @@ internal static class StreamPagedPipelineCache<TRequest, TResponse>
 			});
 
 	/// <summary>
-	/// Builds the chain, outermost first: the behaviors ordered below <see cref="HandlerOptions.PreBehaviorsOrder"/>, the
-	/// pre-behaviors (run for the first use of the sequence), the other behaviors, then the handler.
+	/// Builds the chain, outermost first: the behaviors ordered below
+	/// <see cref="HandlerOptions.PreBehaviorsOrder"/>, the pre-behaviors (run for the first use of the sequence), the
+	/// other behaviors, then the handler.
 	/// </summary>
 	private static IAsyncPagedEnumerable<TResponse> InvokeChain(
 		IStreamPagedRequestHandler<TRequest, TResponse> handler,

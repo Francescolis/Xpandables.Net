@@ -33,8 +33,12 @@ internal static class PipelineOrdering
 	/// The orders a behavior falls back to when <paramref name="orders"/> does not match it: the built-in behaviors keep
 	/// their relative order (authorization before caching) under options that do not list them.
 	/// </param>
-	/// <param name="boundary">The order the pre-behaviors run at; <see cref="int.MaxValue"/> for a stage that has none.</param>
-	/// <param name="before">The number of behaviors, outermost first, whose order is lower than <paramref name="boundary"/>.</param>
+	/// <param name="boundary">
+	/// The order the pre-behaviors run at; <see cref="int.MaxValue"/> for a stage that has none.
+	/// </param>
+	/// <param name="before">
+	/// The number of behaviors, outermost first, whose order is lower than <paramref name="boundary"/>.
+	/// </param>
 	/// <returns>The positions in pipeline order, or <see langword="null"/> when it is the registration order.</returns>
 	internal static int[]? Order(
 		Type[] types,

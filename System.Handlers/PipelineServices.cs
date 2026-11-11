@@ -64,8 +64,8 @@ internal static class PipelineServices
 
 		if (shape is null && shapes is null)
 		{
-			// Nothing is kept without the container's shapes: only a kind with two behaviors or more is ordered, and the
-			// behaviors are placed around the pre-behaviors only when both are present.
+			// Nothing is kept without the container's shapes: only a kind with two behaviors or more is ordered, and
+			// the behaviors are placed around the pre-behaviors only when both are present.
 			if (behaviors.Length < 2 && pre.Length < 2 && post.Length < 2 && (behaviors.Length == 0 || pre.Length == 0))
 			{
 				return new PipelineStages<TBehavior, TPre, TPost>(behaviors, null, 0, pre, null, post, null);
@@ -73,7 +73,8 @@ internal static class PipelineServices
 
 			HandlerOptions current = Options(provider);
 			int[]? order = PipelineStage
-				.For(behaviors, current.BehaviorOrders, HandlerOptions.Default.BehaviorOrders, current.PreBehaviorsOrder)
+				.For(
+					behaviors, current.BehaviorOrders, HandlerOptions.Default.BehaviorOrders, current.PreBehaviorsOrder)
 				.OrderOf(behaviors, out int split);
 			return new PipelineStages<TBehavior, TPre, TPost>(
 				behaviors, order, split,
@@ -85,7 +86,11 @@ internal static class PipelineServices
 		{
 			HandlerOptions options = shapes!.Options;
 			shape = new PipelineShape(
-				PipelineStage.For(behaviors, options.BehaviorOrders, HandlerOptions.Default.BehaviorOrders, options.PreBehaviorsOrder),
+				PipelineStage.For(
+					behaviors,
+					options.BehaviorOrders,
+					HandlerOptions.Default.BehaviorOrders,
+					options.PreBehaviorsOrder),
 				PipelineStage.For(pre, options.PreBehaviorOrders),
 				PipelineStage.For(post, options.PostBehaviorOrders));
 			shapes.Keep(kind, shape);

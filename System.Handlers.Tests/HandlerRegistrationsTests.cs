@@ -32,7 +32,8 @@ public sealed class HandlerRegistrationsTests
 		string result = await mediator.SendAsync<OrderPing, string>(new OrderPing("Hello"));
 
 		Assert.Equal("Handler:Hello|POST|A|B", result);
-		// Ordered below PreBehaviorsOrder (35), both behaviors run outside the pre-behavior; the post-behavior runs inside them.
+		// Ordered below PreBehaviorsOrder (35), both behaviors run outside the pre-behavior; the post-behavior runs
+		// inside them.
 		Assert.Equal(["B_BEFORE", "A_BEFORE", "PRE", "HANDLER", "POST", "A_AFTER", "B_AFTER"], log.Entries);
 	}
 }

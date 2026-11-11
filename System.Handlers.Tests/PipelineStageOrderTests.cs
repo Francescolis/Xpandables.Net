@@ -84,8 +84,71 @@ public sealed class PipelineStageOrderTests
 	}
 
 	[Fact]
+	public async Task PagedStreamPreBehavior_RunsAfterAuthorization()
+	{
+		var log = new StageLog();
+		var services = new ServiceCollection();
+		services.AddXMediator();
+		services.AddSingleton(log);
+		services.AddSingleton<IPipelinePrincipalAccessor>(new LoggingPrincipalAccessor(log, authenticated: true));
+		services.AddXStreamPagedRequestHandler<StagedPaged, int, StagedPagedHandler>();
+		services.AddXPipelinePreBehavior<StagedPaged, StagedPagedPre>();
+		services.AddXStreamPagedAuthorizationBehavior<StagedPaged, int>();
+		await using ServiceProvider provider = services.BuildServiceProvider();
+
+		await foreach (int item in provider.GetRequiredService<IMediator>().CreateStreamPagedAsync<StagedPaged, int>(new StagedPaged()))
+		{
+			Assert.Equal(1, item);
+		}
+
+		Assert.Equal(["auth", "pre", "handler"], log.Entries);
+	}
+
+	[Fact]
+	public async Task OuterBehaviorRetry_RunsThePreBehaviorAgain()
+	{
+		var log = new StageLog();
+		await using ServiceProvider provider = BuildRetry<RetryOuter>(log);
+
+		string response = await provider.GetRequiredService<IMediator>().SendAsync<RetriedCommand, string>(new RetriedCommand());
+
+		Assert.Equal("handled+post|handled+post", response);
+		Assert.Equal(["pre", "handler", "post", "pre", "handler", "post"], log.Entries);
+	}
+
+	[Fact]
+	public async Task InnerBehaviorRetry_RunsThePreBehaviorOnce()
+	{
+		var log = new StageLog();
+		await using ServiceProvider provider = BuildRetry<RetryInner>(log);
+
+		string response = await provider.GetRequiredService<IMediator>().SendAsync<RetriedCommand, string>(new RetriedCommand());
+
+		Assert.Equal("handled+post|handled+post", response);
+		Assert.Equal(["pre", "handler", "post", "handler", "post"], log.Entries);
+	}
+
+	[Fact]
 	public void PreBehaviorsOrder_IsBetweenCachingAndTheUnitOfWork() =>
 		Assert.Equal(35, HandlerOptions.Default.PreBehaviorsOrder);
+
+	// RetryOuter is ordered below the pre-behaviors by the options; RetryInner has no order and runs after them.
+	private static ServiceProvider BuildRetry<TRetry>(StageLog log)
+		where TRetry : class, IPipelineBehavior<RetriedCommand, string>
+	{
+		var services = new ServiceCollection();
+		services.AddXMediator();
+		services.AddSingleton(log);
+		services.AddSingleton(new HandlerOptions
+		{
+			BehaviorOrders = [new() { PipelineName = nameof(RetryOuter), Order = 1 }]
+		});
+		services.AddXRequestHandler<RetriedCommand, string, RetriedHandler>();
+		services.AddXPipelinePreBehavior<RetriedCommand, RetriedPre>();
+		services.AddXPipelinePostBehavior<RetriedCommand, string, RetriedPost>();
+		services.AddXPipelineBehavior<RetriedCommand, string, TRetry>();
+		return services.BuildServiceProvider();
+	}
 
 	private static ServiceProvider Build(StageLog log, bool authenticated)
 	{
@@ -209,4 +272,73 @@ public sealed class StagedStreamPre(StageLog log) : IPipelinePreBehavior<StagedS
 		log.Add("pre");
 		return ValueTask.CompletedTask;
 	}
+}
+
+public sealed record StagedPaged : IStreamPagedRequest<int>, IAuthorizedRequest;
+
+public sealed class StagedPagedHandler(StageLog log) : IStreamPagedRequestHandler<StagedPaged, int>
+{
+	public IAsyncPagedEnumerable<int> HandleAsync(StagedPaged request, CancellationToken cancellationToken = default)
+	{
+		log.Add("handler");
+		return AsyncPagedEnumerable.Create(One(), _ => ValueTask.FromResult(Pagination.FromTotalCount(1)));
+	}
+
+	private static async IAsyncEnumerable<int> One()
+	{
+		await Task.Yield();
+		yield return 1;
+	}
+}
+
+public sealed class StagedPagedPre(StageLog log) : IPipelinePreBehavior<StagedPaged>
+{
+	public ValueTask HandleAsync(StagedPaged request, CancellationToken cancellationToken = default)
+	{
+		log.Add("pre");
+		return ValueTask.CompletedTask;
+	}
+}
+
+public sealed record RetriedCommand : IRequest<string>;
+
+public sealed class RetriedHandler(StageLog log) : IRequestHandler<RetriedCommand, string>
+{
+	public ValueTask<string> HandleAsync(RetriedCommand request, CancellationToken cancellationToken = default)
+	{
+		log.Add("handler");
+		return ValueTask.FromResult("handled");
+	}
+}
+
+public sealed class RetriedPre(StageLog log) : IPipelinePreBehavior<RetriedCommand>
+{
+	public ValueTask HandleAsync(RetriedCommand request, CancellationToken cancellationToken = default)
+	{
+		log.Add("pre");
+		return ValueTask.CompletedTask;
+	}
+}
+
+public sealed class RetriedPost(StageLog log) : IPipelinePostBehavior<RetriedCommand, string>
+{
+	public ValueTask<string> HandleAsync(RetriedCommand request, string response, CancellationToken cancellationToken = default)
+	{
+		log.Add("post");
+		return ValueTask.FromResult(response + "+post");
+	}
+}
+
+/// <summary>Calls the rest of the chain twice; the options order it below the pre-behaviors.</summary>
+public sealed class RetryOuter : IPipelineBehavior<RetriedCommand, string>
+{
+	public async ValueTask<string> HandleAsync(RetriedCommand request, RequestHandler<string> nextHandler, CancellationToken cancellationToken = default) =>
+		$"{await nextHandler()}|{await nextHandler()}";
+}
+
+/// <summary>Calls the rest of the chain twice; it has no order, so it runs after the pre-behaviors.</summary>
+public sealed class RetryInner : IPipelineBehavior<RetriedCommand, string>
+{
+	public async ValueTask<string> HandleAsync(RetriedCommand request, RequestHandler<string> nextHandler, CancellationToken cancellationToken = default) =>
+		$"{await nextHandler()}|{await nextHandler()}";
 }

@@ -39,8 +39,9 @@ public sealed record HandlerOptions
 	/// <item><term>40</term><description>a behavior named <c>DataUnitOfWorkBehavior</c></description></item>
 	/// </list>
 	/// <para>Authorization runs before caching, so a cached response is never returned to a caller who is not
-	/// authorized. Behaviors not listed run after these, in registration order, inside the unit of work. The handler is
-	/// followed by the post-behaviors, inside every behavior. No pre- or post-behavior is ordered.</para>
+	/// authorized. Behaviors not listed run after these, in registration order, inside the unit of work. For void and
+	/// response requests the handler is followed by the post-behaviors, inside every behavior; the post-behaviors of a
+	/// stream wrap its sequence. No pre- or post-behavior is ordered.</para>
 	/// <para>Custom options do not need to repeat these entries: a behavior that <see cref="BehaviorOrders"/> does not
 	/// match keeps its order from this default.</para>
 	/// </remarks>
@@ -97,10 +98,10 @@ public sealed record HandlerOptions
 	public bool FlowRequestScope { get; init; } = true;
 
 	/// <summary>
-	/// Gets the order at which the pre-behaviors run among the behaviors: a behavior with a lower order runs before them,
-	/// the others after them. 35 by default: after the caching behaviors (30) and before the unit of work (40), so a
-	/// pre-behavior never runs for a caller the authorization behavior refuses, for a request the validation behavior
-	/// rejects or on a cache hit, and its failure reaches the exception behavior.
+	/// Gets the order at which the pre-behaviors run among the behaviors: a behavior with a lower order runs before
+	/// them, the others after them. 35 by default: after the caching behaviors (30) and before the unit of work (40),
+	/// so a pre-behavior never runs for a caller the authorization behavior refuses, for a request the validation
+	/// behavior rejects or on a cache hit, and its failure reaches the exception behavior.
 	/// </summary>
 	public int PreBehaviorsOrder { get; init; } = 35;
 
