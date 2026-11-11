@@ -68,6 +68,21 @@ public sealed class EntityPagingTests
 		Assert.Equal(0, counts.Sync);
 	}
 
+	[Fact] // a null cursor with a strategy is named: a bare null is ambiguous with (paginationFactory, strategy)
+	public async Task ToAsyncPagedEnumerable_WithANamedNullCursorAndAStrategy_CountsAsynchronously()
+	{
+		using SqliteConnection connection = Shop.OpenConnection();
+		var counts = new CountRecorder();
+		using ShopContext context = Seeded(connection, counts);
+
+		Pagination pagination = await context.Orders.Take(2)
+			.ToAsyncPagedEnumerable(cursorOptions: null, PaginationStrategy.Manual).GetPaginationAsync();
+
+		Assert.Equal(3, pagination.TotalCount);
+		Assert.True(counts.Async >= 1);
+		Assert.Equal(0, counts.Sync);
+	}
+
 	[Fact]
 	public async Task ToAsyncPagedEnumerable_OverAnInMemoryQuery_Counts()
 	{

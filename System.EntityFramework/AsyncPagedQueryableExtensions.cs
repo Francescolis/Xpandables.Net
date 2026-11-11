@@ -25,7 +25,9 @@ namespace Microsoft.EntityFrameworkCore;
 /// </summary>
 /// <remarks>With <c>System.Collections.Generic</c> also imported, <c>query.ToAsyncPagedEnumerable()</c>,
 /// <c>(strategy)</c>, <c>(cursorOptions)</c>, <c>(cursorOptions, strategy)</c> and <c>(cursorOptions, options)</c> bind to
-/// these overloads: every parameter is required, so none needs a default argument.</remarks>
+/// these overloads: every parameter is required, so none needs a default argument. A null cursor with a strategy is passed
+/// by name, <c>(cursorOptions: null, strategy)</c>, or as a typed variable: a bare <see langword="null"/> is ambiguous with
+/// <c>(paginationFactory, strategy)</c>.</remarks>
 public static class AsyncPagedQueryableExtensions
 {
 	/// <summary>Converts an EF Core query to an <see cref="IAsyncPagedEnumerable{T}"/> whose total is counted asynchronously.</summary>

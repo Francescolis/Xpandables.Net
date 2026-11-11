@@ -184,7 +184,9 @@ IOrderRepository orders = unitOfWork.GetRepository<IOrderRepository>();
 `ToAsyncPagedEnumerable()` over an EF Core query counts the total with `LongCountAsync` on the provider, cancelled with the
 pagination request. The extensions are in the `Microsoft.EntityFrameworkCore` namespace, in five forms: `()`,
 `(strategy)`, `(cursorOptions)`, `(cursorOptions, strategy)` and `(cursorOptions, options)`, whose `PaginationOptions`
-leave the total uncounted (`SkipTotal`) or sign the continuation token (`Protector`):
+leave the total uncounted (`SkipTotal`) or sign the continuation token (`Protector`). A null cursor with a strategy is
+passed by name, `(cursorOptions: null, strategy)`, or as a typed variable: a bare `null` is ambiguous with
+`(paginationFactory, strategy)`.
 
 ```csharp
 IAsyncPagedEnumerable<Order> page = context.Orders.OrderBy(order => order.KeyId).Skip(40).Take(20).ToAsyncPagedEnumerable();

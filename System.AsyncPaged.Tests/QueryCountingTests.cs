@@ -83,8 +83,19 @@ public sealed class QueryCountingTests
 		Pagination pagination = await paged.GetPaginationAsync();
 
 		Assert.Equal([5, 6, 7], await paged.ToListAsync());
-		Assert.Null(pagination.ContinuationToken);
+		Assert.Equal((3, 0, (string?)null), (pagination.PageSize, pagination.CurrentPage, pagination.ContinuationToken));
 		Assert.Equal(0, foreign.ForeignProvider.Executions);
+	}
+
+	[Fact] // a counted total larger than the page does not make an unknown offset known
+	public async Task Counted_WithASkipThatIsNotAConstant_HasNoToken()
+	{
+		IAsyncPagedEnumerable<int> paged = SkipByProperty(Enumerable.Range(1, 10).AsQueryable(), 4).Take(3).ToAsyncPagedEnumerable();
+		Pagination pagination = await paged.GetPaginationAsync();
+
+		Assert.Equal([5, 6, 7], await paged.ToListAsync());
+		Assert.Equal((3, 0, (int?)10, (string?)null),
+			(pagination.PageSize, pagination.CurrentPage, pagination.TotalCount, pagination.ContinuationToken));
 	}
 
 	[Fact] // a keyset page refuses a Skip whatever its count

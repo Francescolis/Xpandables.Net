@@ -264,8 +264,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	};
 
 	// The pagination of a query enumerated as written. A total left unknown (a negative count) cannot rule a next page
-	// out: the token is offered, as for any page whose size is known. A page whose count is not a constant has no token:
-	// the offset of the next page is not known.
+	// out: the token is offered, as for any page whose size is known. A page whose count is not a constant has no token and
+	// an unknown current page (0): its offset is not known.
 	private static Func<CancellationToken, ValueTask<Pagination>> QueryablePaginationFactory(
 		IQueryable<T> queryable,
 		PaginationOptions options,
@@ -278,7 +278,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 			int? totalCount = Total(await count(normalizedQuery, cancellationToken).ConfigureAwait(false));
 			Pagination pagination = OffsetPagination(skip, take, totalCount, hasNextRow: totalCount is null, options.Protector);
-			return readable ? pagination : pagination with { ContinuationToken = null };
+			return readable ? pagination : pagination with { CurrentPage = 0, ContinuationToken = null };
 		};
 	}
 
