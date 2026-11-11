@@ -194,6 +194,8 @@ internal sealed partial class AllStreamsSubscription<TDataEventDomain, TDataEven
 				}
 				catch (Exception exception) when (exception is not OperationCanceledException || !token.IsCancellationRequested)
 				{
+					// Every log of this failure carries the event.
+					using IDisposable? failureScope = EventScopes.Failure(_logger, row.Entity.CorrelationId, row.Entity.KeyId, row.Entity.EventName);
 					failures++;
 					string error = EventSubscriptionRows.Describe(exception);
 					LogDeliveryFailed(_logger, exception, _name, row.Entity.KeyId, failures);

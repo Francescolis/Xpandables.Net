@@ -176,7 +176,10 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 		}
 		catch (Exception failException)
 		{
-			LogInboxFailError(_logger, failException, @event.EventId, consumer);
+			using (FailureScope(@event))
+			{
+				LogInboxFailError(_logger, failException, @event.EventId, consumer);
+			}
 		}
 	}
 
@@ -216,7 +219,10 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 			}
 			catch (Exception failException)
 			{
-				LogInboxFailError(_logger, failException, @event.EventId, consumer);
+				using (FailureScope(@event))
+				{
+					LogInboxFailError(_logger, failException, @event.EventId, consumer);
+				}
 			}
 
 			throw;
@@ -233,9 +239,16 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 		}
 		catch (Exception exception)
 		{
-			LogInboxCompleteError(_logger, exception, @event.EventId, consumer);
+			using (FailureScope(@event))
+			{
+				LogInboxCompleteError(_logger, exception, @event.EventId, consumer);
+			}
 		}
 	}
+
+	// The log scope of a failure: the event's correlation id, id and name (the delivered envelope's, else the event type's).
+	private IDisposable? FailureScope(TEvent @event) => EventScopes.Failure(
+		_logger, @event.CorrelationId, @event.EventId, EventScopes.CurrentDelivery(@event.EventId)?.EventName ?? typeof(TEvent).Name);
 
 	// A name longer than the column keeps a readable prefix and the SHA-256 of the whole name: stable, and distinct.
 	private static string Fit(string name)

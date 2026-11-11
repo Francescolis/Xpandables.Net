@@ -16,6 +16,8 @@
 ********************************************************************************/
 using System.Events.IntegrationEvents;
 
+using Microsoft.Extensions.Logging;
+
 namespace System.Events;
 
 /// <summary>The ambient scopes the event pipeline opens around a consumer.</summary>
@@ -25,6 +27,13 @@ internal static class EventScopes
 	private static readonly AsyncLocalCorrelationContextAccessor Accessor = new();
 
 	private static readonly AsyncLocal<IntegrationEventEnvelope?> _delivery = new();
+
+	private static readonly Func<ILogger, string?, Guid, string, IDisposable?> FailureScope =
+		LoggerMessage.DefineScope<string?, Guid, string>("CorrelationId:{CorrelationId} EventId:{EventId} EventName:{EventName}");
+
+	/// <summary>Opens the log scope of a per-event failure: the event's correlation id, id and name.</summary>
+	internal static IDisposable? Failure(ILogger logger, string? correlationId, Guid eventId, string eventName) =>
+		FailureScope(logger, correlationId, eventId, eventName);
 
 	/// <summary>
 	/// Makes <paramref name="correlationId"/> the ambient correlation and the event the cause, until disposed: the events

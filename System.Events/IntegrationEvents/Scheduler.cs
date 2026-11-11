@@ -434,6 +434,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			}
 			catch (OperationCanceledException exception) when (cancellationToken.IsCancellationRequested)
 			{
+				using IDisposable? failureScope = EventScopes.Failure(_logger, envelope.CorrelationId, envelope.EventId, envelope.EventName);
 				EventsTelemetry.Stop(publish, exception);
 				LogEventCancelled(_logger, envelope.EventId);
 				throw;
@@ -447,6 +448,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			}
 			catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
 			{
+				using IDisposable? failureScope = EventScopes.Failure(_logger, envelope.CorrelationId, envelope.EventId, envelope.EventName);
 				EventsTelemetry.Stop(publish, exception);
 				EventsTelemetry.Count(EventsTelemetry.OutboxFailed, EventsTelemetry.EventNameTag, envelope.EventName);
 				LogEventProcessingFailed(_logger, exception, envelope.EventId, envelope.EventName);
@@ -454,6 +456,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			}
 			catch (Exception exception)
 			{
+				using IDisposable? failureScope = EventScopes.Failure(_logger, envelope.CorrelationId, envelope.EventId, envelope.EventName);
 				EventsTelemetry.Stop(publish, exception);
 				EventsTelemetry.Count(EventsTelemetry.OutboxFailed, EventsTelemetry.EventNameTag, envelope.EventName);
 				LogEventProcessingFailed(_logger, exception, envelope.EventId, envelope.EventName);
@@ -549,7 +552,11 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			{
 				outcomes[index] = Outcome.Parked;
 				_ = Interlocked.Increment(ref _parkedEvents);
-				LogEventParked(_logger, @event.EventId, @event.EventName, attempts);
+				using (EventScopes.Failure(_logger, @event.CorrelationId, @event.EventId, @event.EventName))
+				{
+					LogEventParked(_logger, @event.EventId, @event.EventName, attempts);
+				}
+
 				EventsTelemetry.Count(EventsTelemetry.OutboxParked, EventsTelemetry.EventNameTag, @event.EventName);
 			}
 		}
@@ -603,7 +610,11 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 				&& attempts >= options.MaxSchedulerRetries)
 			{
 				_ = Interlocked.Increment(ref _parkedEvents);
-				LogEventParked(_logger, @event.EventId, @event.EventName, attempts);
+				using (EventScopes.Failure(_logger, @event.CorrelationId, @event.EventId, @event.EventName))
+				{
+					LogEventParked(_logger, @event.EventId, @event.EventName, attempts);
+				}
+
 				EventsTelemetry.Count(EventsTelemetry.OutboxParked, EventsTelemetry.EventNameTag, @event.EventName);
 			}
 		}
