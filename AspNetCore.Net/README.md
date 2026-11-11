@@ -452,9 +452,13 @@ is error `XHG005`. The closed registrations (`TryAddEnumerable`, scoped) can als
   same transaction as the handler's writes. A failed `Result` (4xx or 5xx) or an exception stores nothing. A
   concurrent request with the same key that commits first makes the save fail: the transaction is rolled back and
   `ResultException` 409 Conflict is thrown. An invalid key is `ValidationException` (400). Entries expire after
-  `IdempotencyOptions.Retention` (24 hours). Only a response its declared type replays exactly is stored: a subtype of
-  the response type, or a non-generic `Result` carrying a value, throws `InvalidOperationException` and rolls back —
-  declare `IRequest<Result<T>>` or the exact response type.
+  `IdempotencyOptions.Retention` (24 hours; a non-positive retention fails when the host starts). Only a response its
+  declared type replays exactly is stored: a subtype of the response type, or a non-generic `Result` carrying a value,
+  throws `InvalidOperationException` and rolls back — declare `IRequest<Result<T>>` or the exact response type. The
+  behavior owns the request's transaction: inside a transaction begun before it, a failed save propagates as is,
+  without the 409, since the key cannot be read again in the caller's transaction. Entries are keyed by the request
+  type's `ToString()` (full name, generic arguments by full name); a name longer than 400 characters or not ASCII
+  throws `InvalidOperationException`.
 
   The store over Xpandables.Data:
 
@@ -469,7 +473,9 @@ is error `XHG005`. The closed registrations (`TryAddEnumerable`, scoped) can als
 
   `DataIdempotencyStore` writes `IdempotencyEntries` (key, request name, status, response JSON, created on, expires
   on; primary key key + request name; index on the expiry) through the request's `IDataUnitOfWork`, so an entry
-  commits or rolls back with the handler's writes. Scripts exist for SQL Server, PostgreSQL, MySQL, Oracle and SQLite.
+  commits or rolls back with the handler's writes. Scripts exist for SQL Server, PostgreSQL, MySQL, Oracle and SQLite;
+  keys compare case-sensitively on each (binary collations on SQL Server and MySQL). Its times are UTC: an entry with
+  another `DateTimeKind` is refused with `ArgumentException`.
   An entry found expired is deleted at once so its key runs again; `PurgeExpiredAsync(batchSize)` removes the others,
   and the retention service of Xpandables.Events calls it.
 
@@ -484,9 +490,13 @@ is error `XHG005`. The closed registrations (`TryAddEnumerable`, scoped) can als
 
   `WithXIdempotencySupport()` reads the header into the request through the setter the generated
   `AddX{Assembly}Handlers()` registers for each `IIdempotentRequest` whose `IdempotencyKey` it can set (an accessible
-  `init` on a record, or `set`). For such a request a missing header, two values, or a value that is not 1 to 200
-  visible ASCII characters is 400 problem details and the endpoint does not run. A request whose key is get-only
-  computes it itself and needs no header.
+  `set`, or an accessible `init` on a record). For such a request a missing header, two values, or a value that is not
+  1 to 200 visible ASCII characters is 400 problem details and the endpoint does not run; one value with a comma
+  (`a,b`) is one key. The setter is looked up by the argument's exact type: a subtype of a registered request is left
+  as it is. A request whose key is get-only computes it itself and needs no header. A key that cannot be set (an
+  `init` on a class, a `private set`) still gets the behavior but no setter: the header is ignored and an empty key is
+  400 at the behavior. Add `WithXIdempotencySupport()` before `WithXValidationSupport()`: endpoint filters run in the
+  order they are added, so the validation sees the request with its key.
 - **Authorization** (Xpandables.Handlers):
   - `AddXHttpContextPrincipalAccessor()` registers `HttpContextPrincipalAccessor` (singleton, TryAdd, with
     `AddHttpContextAccessor()`): the request's `HttpContext.User`. Outside an HTTP request — a background service

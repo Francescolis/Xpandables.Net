@@ -22,8 +22,10 @@ namespace System.Handlers;
 /// </summary>
 /// <remarks>The idempotency behavior of Xpandables.AspNetCore.Net serves void and response requests that also
 /// implement <c>IRequiresDataUnitOfWork</c>: the response is stored in the transaction of the handler's writes.
-/// Declare <see cref="IdempotencyKey"/> settable — <c>{ get; init; }</c> on a record, <c>{ get; set; }</c> otherwise —
-/// to have the endpoint filter of Xpandables.AspNetCore.Net read it from the <c>Idempotency-Key</c> header.</remarks>
+/// Declare <see cref="IdempotencyKey"/> settable (an accessible <c>set</c>, or an accessible <c>init</c> on a record)
+/// to have the endpoint filter of Xpandables.AspNetCore.Net read it from the <c>Idempotency-Key</c> header; another
+/// key (an <c>init</c> on a class, a <c>private set</c>) gets no setter: the request carries the key it sets itself,
+/// and an empty one is refused with 400.</remarks>
 public interface IIdempotentRequest
 {
 	/// <summary>Gets the key, chosen by the client, that identifies one execution of the command: 1 to 200 visible

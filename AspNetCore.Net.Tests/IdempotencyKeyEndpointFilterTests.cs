@@ -15,8 +15,12 @@
  *
 ********************************************************************************/
 using System.Handlers;
+using System.Text;
 
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
 
@@ -31,7 +35,7 @@ public sealed class IdempotencyKeyEndpointFilterTests
 		.AddXIdempotencyKey<PayInvoice>(static (request, key) => request with { IdempotencyKey = key })
 		.BuildServiceProvider();
 
-	private static DefaultHttpContext Context(ServiceProvider services, params string[] keys)
+	private static DefaultHttpContext Context(IServiceProvider services, params string[] keys)
 	{
 		var context = new DefaultHttpContext { RequestServices = services };
 		if (keys.Length > 0)
@@ -72,7 +76,87 @@ public sealed class IdempotencyKeyEndpointFilterTests
 			});
 
 		Assert.False(ran);
-		Assert.Equal(StatusCodes.Status400BadRequest, Assert.IsAssignableFrom<IStatusCodeHttpResult>(outcome).StatusCode);
+		Assert.Equal(
+			StatusCodes.Status400BadRequest,
+			Assert.IsAssignableFrom<IStatusCodeHttpResult>(outcome).StatusCode);
+	}
+
+	[Fact] // one header value holding a comma is one key, and a comma is visible ASCII
+	public async Task HeaderValueWithAComma_IsOneKey()
+	{
+		using ServiceProvider services = Services();
+
+		object? outcome = await new IdempotencyKeyEndpointFilter().InvokeAsync(
+			new DefaultEndpointFilterInvocationContext(Context(services, "a,b"), new PayInvoice("inv")), Echo);
+
+		Assert.Equal("a,b", Assert.IsType<PayInvoice>(outcome).IdempotencyKey);
+	}
+
+	[Fact]
+	public async Task NullArgument_IsSkipped()
+	{
+		using ServiceProvider services = Services();
+
+		object? outcome = await new IdempotencyKeyEndpointFilter().InvokeAsync(
+			new DefaultEndpointFilterInvocationContext(Context(services, "pay-7"), null, new PayInvoice("inv")),
+			static context => ValueTask.FromResult(context.Arguments[1]));
+
+		Assert.Equal("pay-7", Assert.IsType<PayInvoice>(outcome).IdempotencyKey);
+	}
+
+	[Fact] // the setter is looked up by the argument's exact type
+	public async Task SubtypeOfARegisteredRequest_IsLeftAlone()
+	{
+		using ServiceProvider services = new ServiceCollection()
+			.AddXIdempotencyKey<Transfer>(static (request, key) => request with { IdempotencyKey = key })
+			.BuildServiceProvider();
+
+		object? outcome = await new IdempotencyKeyEndpointFilter().InvokeAsync(
+			new DefaultEndpointFilterInvocationContext(Context(services), new UrgentTransfer()), Echo);
+
+		Assert.Equal("", Assert.IsType<UrgentTransfer>(outcome).IdempotencyKey);
+	}
+
+	[Theory] // through the minimal API pipeline: the header binds, its absence is 400 problem details
+	[InlineData("pay-42")]
+	[InlineData(null)]
+	public async Task WithXIdempotencySupport_EndToEnd(string? key)
+	{
+		WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+		builder.Services.AddXIdempotencyKey<PayInvoice>(static (request, key) => request with { IdempotencyKey = key });
+		using WebApplication app = builder.Build();
+		app.MapPost("/pay", static (PayInvoice invoice) => invoice.IdempotencyKey).WithXIdempotencySupport();
+		RouteEndpoint endpoint = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)
+			.OfType<RouteEndpoint>().Single(endpoint => endpoint.RoutePattern.RawText == "/pay");
+		DefaultHttpContext context = Context(app.Services, key is null ? [] : [key]);
+		context.Request.Method = HttpMethods.Post;
+		context.Request.ContentType = "application/json";
+		context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("""{"invoice":"inv"}"""));
+		context.Features.Set<IHttpRequestBodyDetectionFeature>(new WithBody());
+		context.Response.Body = new MemoryStream();
+		context.SetEndpoint(endpoint);
+
+		await endpoint.RequestDelegate!(context);
+
+		string body = Encoding.UTF8.GetString(((MemoryStream)context.Response.Body).ToArray());
+		if (key is not null)
+		{
+			Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+			Assert.Equal(key, body);
+		}
+		else
+		{
+			Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+			Assert.StartsWith("application/problem+json", context.Response.ContentType, StringComparison.Ordinal);
+			Assert.Contains($"\"{IdempotencyKeyEndpointFilter.HeaderName}\"", body, StringComparison.Ordinal);
+			Assert.Contains("visible ASCII", body, StringComparison.Ordinal);
+		}
+	}
+
+	/// <summary>A server reports that the request has a body; a bare context does not.</summary>
+	private sealed class WithBody : IHttpRequestBodyDetectionFeature
+	{
+		public bool CanHaveBody => true;
 	}
 
 	[Fact]
@@ -98,6 +182,13 @@ public sealed class IdempotencyKeyEndpointFilterTests
 		Assert.Equal(count, services.Count);
 	}
 }
+
+public record Transfer : IIdempotentRequest
+{
+	public string IdempotencyKey { get; init; } = "";
+}
+
+public sealed record UrgentTransfer : Transfer;
 
 /// <summary>Computes its key from the body: no setter, no header.</summary>
 public sealed record KeyedByBody(string Reference) : IIdempotentRequest

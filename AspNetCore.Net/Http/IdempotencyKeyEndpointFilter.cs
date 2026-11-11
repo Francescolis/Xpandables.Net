@@ -30,9 +30,15 @@ namespace Microsoft.AspNetCore.Http;
 /// settable <see cref="IIdempotentRequest.IdempotencyKey"/>, through the setter the generated handler registration
 /// writes for it (<c>AddXIdempotencyKey</c>). Add it with <c>WithXIdempotencySupport()</c>.
 /// </summary>
-/// <remarks>For such an argument, a missing header, more than one value, or a value that is not 1 to 200 visible ASCII
-/// characters is answered 400 with problem details, and the endpoint does not run. An argument whose type has no setter
-/// keeps the key it computes itself.</remarks>
+/// <remarks>
+/// <para>For such an argument, a missing header, more than one value, or a value that is not 1 to 200 visible ASCII
+/// characters is answered 400 with problem details, and the endpoint does not run. One header value is one key, commas
+/// included: <c>Idempotency-Key: a,b</c> is the key <c>a,b</c>.</para>
+/// <para>The setter is looked up by the argument's exact type: an argument whose type has no setter — a subtype of a
+/// registered request type included — is left as it is and keeps the key it computes itself.</para>
+/// <para>Add the filter before <c>WithXValidationSupport()</c>: endpoint filters run in the order they are added, so
+/// the validation then sees the request with its key.</para>
+/// </remarks>
 public sealed class IdempotencyKeyEndpointFilter : IEndpointFilter
 {
 	/// <summary>The request header that carries the key.</summary>

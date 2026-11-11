@@ -22,7 +22,8 @@ public sealed record IdempotencyEntry
 	/// <summary>Gets the request's idempotency key.</summary>
 	public required string Key { get; init; }
 
-	/// <summary>Gets the full name of the request type: one key may be used by several request types.</summary>
+	/// <summary>Gets the name of the request type, its <see cref="Type.ToString"/> (the full name, generic arguments by
+	/// their full names): one key may be used by several request types.</summary>
 	public required string RequestName { get; init; }
 
 	/// <summary>Gets the HTTP status of the stored response: the status of a <c>Result</c>, 200 otherwise.</summary>
@@ -46,8 +47,9 @@ public interface IIdempotencyStore
 {
 	/// <summary>Returns the live entry of <paramref name="key"/> for <paramref name="requestName"/>, or
 	/// <see langword="null"/> when there is none or it has expired.</summary>
+	/// <remarks>An expired entry is never returned, and does not block saving the key again.</remarks>
 	/// <param name="key">The idempotency key.</param>
-	/// <param name="requestName">The full name of the request type.</param>
+	/// <param name="requestName">The name of the request type (<see cref="IdempotencyEntry.RequestName"/>).</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The entry, or <see langword="null"/>.</returns>
 	ValueTask<IdempotencyEntry?> FindAsync(string key, string requestName, CancellationToken cancellationToken);
@@ -55,7 +57,7 @@ public interface IIdempotencyStore
 	/// <summary>Saves <paramref name="entry"/>, in the caller's transaction when it has one.</summary>
 	/// <remarks>When the key is already saved for the request, the store throws whatever its storage throws (a
 	/// unique-key violation): the idempotency behavior reads the key again to tell a concurrent duplicate from another
-	/// failure.</remarks>
+	/// failure. An expired entry of the key does not block the save: the store deletes or replaces it.</remarks>
 	/// <param name="entry">The entry.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>A task that completes when the entry is saved.</returns>

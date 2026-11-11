@@ -22,6 +22,7 @@ using System.Net;
 using System.Results;
 using System.Text.Json.Serialization;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
@@ -172,6 +173,7 @@ public sealed class IdempotencyBehaviorTests
 	[InlineData("")]
 	[InlineData("has space")]
 	[InlineData("clé")]
+	[InlineData("\u007f")]
 	public async Task InvalidKey_IsAValidationFailure_BeforeAnyTransaction(string key)
 	{
 		await Assert.ThrowsAsync<ValidationException>(async () =>
@@ -181,11 +183,153 @@ public sealed class IdempotencyBehaviorTests
 	}
 
 	[Fact]
-	public async Task TooLongKey_IsAValidationFailure() =>
+	public async Task TooLongKey_IsAValidationFailure()
+	{
 		await Assert.ThrowsAsync<ValidationException>(async () =>
 			await Behavior().HandleAsync(
 				new PayInvoice("inv") { IdempotencyKey = new string('k', IdempotencyOptions.MaxKeyLength + 1) },
 				Created("r")));
+
+		Assert.Empty(_unitOfWork.Transactions);
+	}
+
+	[Theory] // the bounds of the visible ASCII range, and the longest key (null)
+	[InlineData("!")]
+	[InlineData("~")]
+	[InlineData(null)]
+	public async Task KeyAtTheBounds_IsAccepted(string? key)
+	{
+		key ??= new string('k', IdempotencyOptions.MaxKeyLength);
+
+		await Behavior().HandleAsync(new PayInvoice("inv") { IdempotencyKey = key }, Created("r"));
+
+		Assert.Equal(key, Assert.Single(_store.Entries).Key);
+	}
+
+	[Fact]
+	public async Task HandlerThrows_StoresNothing_AndRollsBack()
+	{
+		InvalidOperationException thrown = new("handler failed");
+
+		InvalidOperationException failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+			await Behavior().HandleAsync(
+				new PayInvoice("inv-7") { IdempotencyKey = "k7" },
+				() => ValueTask.FromException<Result<string>>(thrown)));
+
+		Assert.Same(thrown, failure);
+		Assert.Empty(_store.Entries);
+		Assert.True(_unitOfWork.Transactions[0].IsRolledBack);
+	}
+
+	[Fact] // a redirect is not a failure: it is stored with its status and committed
+	public async Task RedirectResult_IsStoredWithItsStatus_AndCommitted()
+	{
+		await Behavior().HandleAsync(
+			new PayInvoice("inv-8") { IdempotencyKey = "k8" },
+			() => ValueTask.FromResult(Result.Success("/receipts/8", HttpStatusCode.Found)));
+
+		Assert.Equal(302, Assert.Single(_store.Entries).StatusCode);
+		Assert.True(_unitOfWork.Transactions[0].IsCommitted);
+	}
+
+	[Fact] // the commit may have happened: answering 409 would hide it
+	public async Task CommitOutcomeUnknown_Propagates_NeverA409()
+	{
+		DataCommitOutcomeUnknownException lost = new("The connection was lost during the commit.");
+		_unitOfWork.FailCommit = lost;
+
+		DataCommitOutcomeUnknownException unknown = await Assert.ThrowsAsync<DataCommitOutcomeUnknownException>(
+			async () => await Behavior().HandleAsync(new PayInvoice("inv-9") { IdempotencyKey = "k9" }, Created("r")));
+
+		Assert.Same(lost, unknown);
+	}
+
+	[Fact] // a caller's transaction owns the outcome: the key is not read again in it
+	public async Task SaveFailure_InsideAnOuterTransaction_PropagatesWithoutA409()
+	{
+		await using IDataTransaction outer = await _unitOfWork.BeginTransactionAsync();
+		InvalidOperationException saveFailure = new("duplicate key");
+		_store.FailSave = saveFailure;
+		_store.TakeKeyOnFailure = true;
+
+		InvalidOperationException failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+			await Behavior().HandleAsync(new PayInvoice("inv-10") { IdempotencyKey = "k10" }, Created("r")));
+
+		Assert.Same(saveFailure, failure);
+		Assert.Equal(1, _store.Finds);
+	}
+
+	[Fact] // a generic request is named without the versions of its arguments' assemblies
+	public async Task GenericRequest_IsNamedByItsTypeString()
+	{
+		await SendAsync(new Nest<int> { IdempotencyKey = "g1" });
+
+		Assert.Equal("AspNetCore.Net.Tests.Nest`1[System.Int32]", Assert.Single(_store.Entries).RequestName);
+	}
+
+	[Fact] // more than the 400 characters of the RequestName column
+	public async Task RequestNameTooLong_IsRefused_BeforeAnyTransaction()
+	{
+		InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+			await SendAsync(new Nest<Nest<Nest<Nest<Nest<Nest<Nest<Nest<Nest<Nest<Nest<Nest<Nest<Nest<int>>>>>>>>>>>>>>
+			{
+				IdempotencyKey = "d1",
+			}));
+
+		Assert.Contains("400", refused.Message, StringComparison.Ordinal);
+		Assert.Empty(_unitOfWork.Transactions);
+	}
+
+	[Fact] // the RequestName column holds ASCII
+	public async Task RequestNameNotAscii_IsRefused_BeforeAnyTransaction()
+	{
+		InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+			await SendAsync(new Payé { IdempotencyKey = "e1" }));
+
+		Assert.Contains(typeof(Payé).ToString(), refused.Message, StringComparison.Ordinal);
+		Assert.Empty(_unitOfWork.Transactions);
+	}
+
+	[Fact] // a response request always stores its response: an entry without one cannot be replayed
+	public async Task StoredEntryWithoutAResponse_ForAResponseRequest_Throws()
+	{
+		await _store.SaveAsync(
+			new IdempotencyEntry
+			{
+				Key = "k11",
+				RequestName = typeof(PayInvoice).ToString(),
+				StatusCode = 200,
+				CreatedOn = _clock.GetUtcNow().UtcDateTime,
+				ExpiresOn = _clock.GetUtcNow().UtcDateTime.AddHours(1),
+			},
+			CancellationToken.None);
+
+		InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+			await Behavior().HandleAsync(new PayInvoice("inv-11") { IdempotencyKey = "k11" }, Created("r")));
+
+		Assert.Contains("k11", refused.Message, StringComparison.Ordinal);
+		Assert.Contains(typeof(PayInvoice).ToString(), refused.Message, StringComparison.Ordinal);
+	}
+
+	[Theory] // the behavior reads the retention: registering it validates the options
+	[InlineData(true)]
+	[InlineData(false)]
+	public void AddXIdempotencyBehavior_RefusesANonPositiveRetention(bool withResponse)
+	{
+		var services = new ServiceCollection();
+		_ = withResponse
+			? services.AddXIdempotencyBehavior<PayInvoice, Result<string>>()
+			: services.AddXIdempotencyBehavior<ArchiveInvoice>();
+		services.Configure<IdempotencyOptions>(options => options.Retention = TimeSpan.Zero);
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		Assert.Throws<OptionsValidationException>(() =>
+			provider.GetRequiredService<IOptions<IdempotencyOptions>>().Value);
+	}
+
+	private async Task<Result<string>> SendAsync<TRequest>(TRequest request)
+		where TRequest : class, IRequest<Result<string>>, IIdempotentRequest, IRequiresDataUnitOfWork =>
+		await Behavior<TRequest, Result<string>>().HandleAsync(request, Created("r"));
 
 	[Fact]
 	public async Task VoidRequest_RunsOncePerKey()
@@ -208,6 +352,16 @@ public sealed class IdempotencyBehaviorTests
 }
 
 public sealed record PayInvoice(string Invoice) : IRequest<Result<string>>, IIdempotentRequest, IRequiresDataUnitOfWork
+{
+	public string IdempotencyKey { get; init; } = "";
+}
+
+public sealed record Nest<T> : IRequest<Result<string>>, IIdempotentRequest, IRequiresDataUnitOfWork
+{
+	public string IdempotencyKey { get; init; } = "";
+}
+
+public sealed record Payé : IRequest<Result<string>>, IIdempotentRequest, IRequiresDataUnitOfWork
 {
 	public string IdempotencyKey { get; init; } = "";
 }
@@ -250,11 +404,15 @@ internal sealed class MemoryIdempotencyStore : IIdempotencyStore
 
 	public bool TakeKeyOnFailure { get; set; }
 
+	public int Finds { get; private set; }
+
 	public IReadOnlyCollection<IdempotencyEntry> Entries => _entries.Values;
 
-	public ValueTask<IdempotencyEntry?> FindAsync(
-		string key, string requestName, CancellationToken cancellationToken) =>
-		ValueTask.FromResult(_entries.GetValueOrDefault((key, requestName)));
+	public ValueTask<IdempotencyEntry?> FindAsync(string key, string requestName, CancellationToken cancellationToken)
+	{
+		Finds++;
+		return ValueTask.FromResult(_entries.GetValueOrDefault((key, requestName)));
+	}
 
 	public ValueTask SaveAsync(IdempotencyEntry entry, CancellationToken cancellationToken)
 	{
@@ -287,6 +445,9 @@ internal sealed class RecordingUnitOfWork : IDataUnitOfWork
 	/// <summary>Thrown by the rollback of the next transactions: the server already ended them.</summary>
 	public Exception? FailRollback { get; set; }
 
+	/// <summary>Thrown by the commit of the next transactions.</summary>
+	public Exception? FailCommit { get; set; }
+
 	public IDataConnectionScope ConnectionScope => throw new NotSupportedException();
 
 	public IDataTransaction? CurrentTransaction => Transactions.LastOrDefault(transaction => !transaction.IsCompleted);
@@ -304,7 +465,7 @@ internal sealed class RecordingUnitOfWork : IDataUnitOfWork
 			return Task.FromResult<IDataTransaction>(new RecordingTransaction { IsParticipant = true });
 		}
 
-		var transaction = new RecordingTransaction { FailRollback = FailRollback };
+		var transaction = new RecordingTransaction { FailRollback = FailRollback, FailCommit = FailCommit };
 		Transactions.Add(transaction);
 		return Task.FromResult<IDataTransaction>(transaction);
 	}
@@ -327,6 +488,8 @@ internal sealed class RecordingTransaction : IDataTransaction
 
 	public Exception? FailRollback { get; init; }
 
+	public Exception? FailCommit { get; init; }
+
 	public bool IsCommitted { get; private set; }
 
 	public bool IsRolledBack { get; private set; }
@@ -339,6 +502,11 @@ internal sealed class RecordingTransaction : IDataTransaction
 
 	public Task CommitAsync(CancellationToken cancellationToken = default)
 	{
+		if (FailCommit is { } failure)
+		{
+			return Task.FromException(failure);
+		}
+
 		Commit();
 		return Task.CompletedTask;
 	}

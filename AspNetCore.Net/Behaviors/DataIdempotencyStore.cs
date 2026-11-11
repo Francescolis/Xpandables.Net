@@ -90,10 +90,17 @@ public sealed class DataIdempotencyStore : IIdempotencyStore
 	}
 
 	/// <inheritdoc/>
-	/// <remarks>A key already saved for the request fails with the provider's unique-key violation.</remarks>
+	/// <remarks>A key already saved for the request fails with the provider's unique-key violation; an expired entry of
+	/// the key is deleted by <see cref="FindAsync"/>, which the idempotency behavior calls first.</remarks>
+	/// <exception cref="ArgumentException"><see cref="IdempotencyEntry.CreatedOn"/> or
+	/// <see cref="IdempotencyEntry.ExpiresOn"/> is not a UTC time.</exception>
 	public async ValueTask SaveAsync(IdempotencyEntry entry, CancellationToken cancellationToken)
 	{
 		ArgumentNullException.ThrowIfNull(entry);
+		if (entry.CreatedOn.Kind != DateTimeKind.Utc || entry.ExpiresOn.Kind != DateTimeKind.Utc)
+		{
+			throw new ArgumentException("The times of an idempotency entry must be UTC.", nameof(entry));
+		}
 
 		_ = await _entries.InsertAsync(
 			new IdempotencyRecord
@@ -158,7 +165,7 @@ internal sealed class IdempotencyRecord
 
 	[Key]
 	[Column("RequestName", TypeName = "varchar(400)")]
-	[StringLength(400)]
+	[StringLength(IdempotencyKeys.MaxRequestNameLength)]
 	public required string RequestName { get; init; }
 
 	[Column("StatusCode")]

@@ -308,8 +308,9 @@ public sealed record PlaceOrder(string Sku, int Quantity)
 
 `IIdempotentRequest.IdempotencyKey` (1 to 200 visible ASCII characters) identifies one execution chosen by the client.
 `IIdempotencyStore` keeps the responses: `FindAsync(key, requestName)`, `SaveAsync(entry)` and
-`PurgeExpiredAsync(batchSize)`; `IdempotencyEntry` holds the key, the request type's full name, the response's status
-and JSON, and its creation and expiry times. The behavior and the Data-backed store are in Xpandables.AspNetCore.Net.
+`PurgeExpiredAsync(batchSize)`; `IdempotencyEntry` holds the key, the request type's name (`Type.ToString()`), the
+response's status and JSON, and its creation and expiry times (UTC). An expired entry is not found and does not block
+its key. The behavior and the Data-backed store are in Xpandables.AspNetCore.Net.
 
 ---
 
@@ -442,7 +443,7 @@ registered for each request that asks for them — the markers are the contract:
 | implements `ICacheableRequest` (void and response) | the caching behavior |
 | implements `IRequiresValidation` | the validation behavior of [Xpandables.AspNetCore.Net](../AspNetCore.Net/README.md) |
 | implements `IRequiresDataUnitOfWork` (void and response) | the unit-of-work behavior of Xpandables.AspNetCore.Net |
-| implements `IIdempotentRequest` and `IRequiresDataUnitOfWork` (void and response) | the idempotency behavior of Xpandables.AspNetCore.Net, and the `Idempotency-Key` setter when the key is settable |
+| implements `IIdempotentRequest` and `IRequiresDataUnitOfWork` (void and response) | the idempotency behavior of Xpandables.AspNetCore.Net, and the `Idempotency-Key` setter when the key is settable (an accessible `set`, or an accessible `init` on a record) |
 
 The validation, unit-of-work and idempotency behaviors live in Xpandables.AspNetCore.Net. An application that handles
 a request carrying their markers references it (error `XHG005` otherwise); a class library may declare and handle such

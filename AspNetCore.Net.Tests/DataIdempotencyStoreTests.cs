@@ -132,9 +132,56 @@ public sealed class DataIdempotencyStoreTests : IAsyncLifetime
 		_clock.Advance(TimeSpan.FromMinutes(10));
 
 		Assert.Equal(2, await WithStoreAsync(store => store.PurgeExpiredAsync(2, CancellationToken.None)));
+		Assert.Equal(["live", "p3"], await KeysAsync());
 		Assert.Equal(1, await WithStoreAsync(store => store.PurgeExpiredAsync(2, CancellationToken.None)));
 		Assert.Equal(0, await WithStoreAsync(store => store.PurgeExpiredAsync(2, CancellationToken.None)));
-		Assert.Equal(1L, await CountAsync());
+		Assert.Equal(["live"], await KeysAsync());
+	}
+
+	[Fact]
+	public async Task PurgeExpired_TakesTheEntriesSharingTheLastExpiry_InTheSameBatch()
+	{
+		await WithStoreAsync(store => store.SaveAsync(Entry("b0", TimeSpan.FromMinutes(1)), CancellationToken.None));
+		await WithStoreAsync(store => store.SaveAsync(Entry("b1", TimeSpan.FromMinutes(2)), CancellationToken.None));
+		await WithStoreAsync(store => store.SaveAsync(Entry("b2", TimeSpan.FromMinutes(2)), CancellationToken.None));
+		_clock.Advance(TimeSpan.FromMinutes(10));
+
+		Assert.Equal(3, await WithStoreAsync(store => store.PurgeExpiredAsync(2, CancellationToken.None)));
+		Assert.Empty(await KeysAsync());
+	}
+
+	[Fact]
+	public async Task Save_InARolledBackTransaction_LeavesNoEntry()
+	{
+		await using (AsyncServiceScope scope = _provider.CreateAsyncScope())
+		{
+			await using IDataTransaction transaction =
+				await scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>().BeginTransactionAsync();
+			await scope.ServiceProvider.GetRequiredService<IIdempotencyStore>()
+				.SaveAsync(Entry("rb", TimeSpan.FromHours(1)), CancellationToken.None);
+			await transaction.RollbackAsync();
+		}
+
+		Assert.Empty(await KeysAsync());
+	}
+
+	[Theory] // the columns hold UTC: a local or unspecified time would shift the expiry
+	[InlineData(DateTimeKind.Local)]
+	[InlineData(DateTimeKind.Unspecified)]
+	public async Task Save_OfATimeThatIsNotUtc_Throws(DateTimeKind kind)
+	{
+		IdempotencyEntry entry = Entry("tz", TimeSpan.FromHours(1));
+		DateTime expiresOn = DateTime.SpecifyKind(entry.ExpiresOn, kind);
+
+		IdempotencyEntry[] notUtc = [entry with { ExpiresOn = expiresOn }, entry with { CreatedOn = expiresOn }];
+
+		foreach (IdempotencyEntry invalid in notUtc)
+		{
+			await Assert.ThrowsAsync<ArgumentException>(async () =>
+				await WithStoreAsync(store => store.SaveAsync(invalid, CancellationToken.None)));
+		}
+
+		Assert.Empty(await KeysAsync());
 	}
 
 	[Theory]
@@ -192,7 +239,8 @@ public sealed class DataIdempotencyStoreTests : IAsyncLifetime
 	private async Task<Result<string>> SendAsync(PayInvoice request)
 	{
 		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
-		return await scope.ServiceProvider.GetRequiredService<IMediator>().SendAsync<PayInvoice, Result<string>>(request);
+		return await scope.ServiceProvider.GetRequiredService<IMediator>()
+			.SendAsync<PayInvoice, Result<string>>(request);
 	}
 
 	private async Task<long> CountAsync()
@@ -200,6 +248,21 @@ public sealed class DataIdempotencyStoreTests : IAsyncLifetime
 		await using SqliteCommand count = _keepAlive.CreateCommand();
 		count.CommandText = $"SELECT COUNT(*) FROM \"{IdempotencyTableScripts.TableName}\"";
 		return Convert.ToInt64(await count.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
+	}
+
+	private async Task<List<string>> KeysAsync()
+	{
+		await using SqliteCommand select = _keepAlive.CreateCommand();
+		select.CommandText =
+			$"SELECT \"IdempotencyKey\" FROM \"{IdempotencyTableScripts.TableName}\" ORDER BY \"IdempotencyKey\"";
+		List<string> keys = [];
+		await using SqliteDataReader reader = await select.ExecuteReaderAsync();
+		while (await reader.ReadAsync())
+		{
+			keys.Add(reader.GetString(0));
+		}
+
+		return keys;
 	}
 }
 

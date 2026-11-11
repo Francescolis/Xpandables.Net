@@ -21,9 +21,12 @@ namespace System.Handlers;
 #pragma warning restore IDE0130 // Namespace does not match folder structure
 
 /// <summary>
-/// The table <see cref="DataIdempotencyStore"/> keeps its entries in — <c>IdempotencyEntries</c>, in the connection's
-/// default schema, keyed by idempotency key and request name, indexed by expiry — for each dialect of Xpandables.Data.
+/// The table <see cref="DataIdempotencyStore"/> keeps its entries in — <c>IdempotencyEntries</c>, in the
+/// connection's default schema, keyed by idempotency key and request name, indexed by expiry — for each dialect of
+/// Xpandables.Data.
 /// </summary>
+/// <remarks>Keys and request names compare case-sensitively on every dialect: SQL Server and MySQL declare binary
+/// collations on both columns, where their default collations ignore case.</remarks>
 public static class IdempotencyTableScripts
 {
 	/// <summary>The table name.</summary>
@@ -31,8 +34,8 @@ public static class IdempotencyTableScripts
 
 	private const string SqlServerCreate = """
 CREATE TABLE [IdempotencyEntries] (
-    [IdempotencyKey] VARCHAR(200) NOT NULL,
-    [RequestName] VARCHAR(400) NOT NULL,
+    [IdempotencyKey] VARCHAR(200) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    [RequestName] VARCHAR(400) COLLATE Latin1_General_100_BIN2 NOT NULL,
     [StatusCode] INT NOT NULL,
     [ResponseJson] NVARCHAR(MAX) NULL,
     [CreatedOn] DATETIME2 NOT NULL,
@@ -57,8 +60,8 @@ CREATE INDEX "IX_IdempotencyEntries_ExpiresOn" ON "IdempotencyEntries" ("Expires
 
 	private const string MySqlCreate = """
 CREATE TABLE `IdempotencyEntries` (
-    `IdempotencyKey` VARCHAR(200) NOT NULL,
-    `RequestName` VARCHAR(400) NOT NULL,
+    `IdempotencyKey` VARCHAR(200) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `RequestName` VARCHAR(400) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
     `StatusCode` INT NOT NULL,
     `ResponseJson` LONGTEXT NULL,
     `CreatedOn` DATETIME(6) NOT NULL,

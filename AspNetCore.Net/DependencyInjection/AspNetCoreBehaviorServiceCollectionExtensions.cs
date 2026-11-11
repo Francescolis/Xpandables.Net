@@ -128,7 +128,8 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 
 	/// <summary>Adds the idempotency behavior for <typeparamref name="TRequest"/>.</summary>
 	/// <remarks>The behavior needs an <see cref="IIdempotencyStore"/> (<c>AddXDataIdempotencyStore()</c>) and the
-	/// response type in the HTTP JSON options.</remarks>
+	/// response type in the HTTP JSON options. A non-positive <see cref="IdempotencyOptions.Retention"/> fails when the
+	/// host starts, or when the options are first read.</remarks>
 	/// <typeparam name="TRequest">The request type.</typeparam>
 	/// <typeparam name="TResponse">The response type.</typeparam>
 	/// <param name="services">The service collection.</param>
@@ -138,7 +139,7 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		services.AddOptions<IdempotencyOptions>();
+		AddIdempotencyOptions(services);
 		services.XTryAddEnumerable(ServiceDescriptor.Scoped<
 			IPipelineBehavior<TRequest, TResponse>,
 			IdempotencyBehavior<TRequest, TResponse>>());
@@ -146,7 +147,9 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 	}
 
 	/// <summary>Adds the idempotency behavior for a request without a response.</summary>
-	/// <remarks>The behavior needs an <see cref="IIdempotencyStore"/> (<c>AddXDataIdempotencyStore()</c>).</remarks>
+	/// <remarks>The behavior needs an <see cref="IIdempotencyStore"/> (<c>AddXDataIdempotencyStore()</c>). A
+	/// non-positive <see cref="IdempotencyOptions.Retention"/> fails when the host starts, or when the options are
+	/// first read.</remarks>
 	/// <typeparam name="TRequest">The request type.</typeparam>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
@@ -155,10 +158,23 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		services.AddOptions<IdempotencyOptions>();
+		AddIdempotencyOptions(services);
 		services.XTryAddEnumerable(
 			ServiceDescriptor.Scoped<IPipelineBehavior<TRequest>, IdempotencyBehavior<TRequest>>());
 		return services;
+	}
+
+	/// <summary>Adds the <see cref="IdempotencyOptions"/> the behavior reads, validated, once: the generated
+	/// registration adds the behavior once per idempotent request.</summary>
+	private static void AddIdempotencyOptions(IServiceCollection services)
+	{
+		if (services.Any(static descriptor => descriptor.ImplementationType == typeof(IdempotencyOptionsValidator)))
+		{
+			return;
+		}
+
+		services.AddSingleton<IValidateOptions<IdempotencyOptions>, IdempotencyOptionsValidator>();
+		_ = services.AddOptions<IdempotencyOptions>().ValidateOnStart();
 	}
 
 	/// <summary>
@@ -195,8 +211,8 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 	/// Registers <see cref="DataIdempotencyStore"/> (scoped, TryAdd) as the <see cref="IIdempotencyStore"/>, over the
 	/// default <see cref="IDataUnitOfWork"/>, and the <see cref="IdempotencyOptions"/>.
 	/// </summary>
-	/// <remarks>Create the table with <see cref="IdempotencyTableScripts.GetCreateTableScript"/>. A non-positive
-	/// <see cref="IdempotencyOptions.Retention"/> fails when the options are first read.</remarks>
+	/// <remarks>Create the table with <see cref="IdempotencyTableScripts.GetCreateTableScript"/>. The idempotency
+	/// behavior validates the options it reads.</remarks>
 	/// <param name="services">The service collection.</param>
 	/// <param name="configure">Configures the options.</param>
 	/// <returns>The service collection for chaining.</returns>
@@ -206,9 +222,7 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		OptionsBuilder<IdempotencyOptions> options = services
-			.AddOptions<IdempotencyOptions>()
-			.Validate(static o => o.Retention > TimeSpan.Zero, "IdempotencyOptions.Retention must be positive.");
+		OptionsBuilder<IdempotencyOptions> options = services.AddOptions<IdempotencyOptions>();
 		if (configure is not null)
 		{
 			_ = options.Configure(configure);

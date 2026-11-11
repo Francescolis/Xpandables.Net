@@ -420,7 +420,9 @@ public static class AspNetCoreServiceCollectionExtensions
 	/// the endpoints of the current builder.
 	/// </summary>
 	/// <remarks>Adds <see cref="IdempotencyKeyEndpointFilter"/>: a request type with a settable key gets the header's
-	/// value; a missing or invalid header is 400 and the endpoint does not run.</remarks>
+	/// value; a missing or invalid header is 400 and the endpoint does not run. Call it before
+	/// <see cref="WithXValidationSupport{TBuilder}(TBuilder)"/>: endpoint filters run in the order they are added
+	/// (outermost first), so the validation sees the request with its key.</remarks>
 	/// <typeparam name="TBuilder">The endpoint convention builder type.</typeparam>
 	/// <param name="builder">The builder.</param>
 	/// <returns>The builder.</returns>

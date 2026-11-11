@@ -19,6 +19,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
 using System.Results;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -39,6 +40,16 @@ public sealed class IdempotencyOptions
 	public TimeSpan Retention { get; set; } = TimeSpan.FromHours(24);
 }
 
+/// <summary>Refuses a non-positive <see cref="IdempotencyOptions.Retention"/>.</summary>
+internal sealed class IdempotencyOptionsValidator : IValidateOptions<IdempotencyOptions>
+{
+	/// <inheritdoc/>
+	public ValidateOptionsResult Validate(string? name, IdempotencyOptions options) =>
+		options.Retention > TimeSpan.Zero
+			? ValidateOptionsResult.Success
+			: ValidateOptionsResult.Fail("IdempotencyOptions.Retention must be positive.");
+}
+
 /// <summary>
 /// Runs an <see cref="IIdempotentRequest"/> at most once per key: a key already answered returns the stored response
 /// without running the handler; otherwise the handler runs and its response is stored in the same transaction as its
@@ -51,6 +62,13 @@ public sealed class IdempotencyOptions
 /// be retried.</para>
 /// <para>When the save fails and the key is then found, a concurrent request with the same key committed first: the
 /// transaction is rolled back and a <see cref="ResultException"/> with 409 Conflict is thrown.</para>
+/// <para>The behavior owns the request's transaction: nothing begins one before it. Inside a transaction begun earlier
+/// (a caller's), its own is a participant whose rollback only dooms the caller's, in which the key cannot be read
+/// again (PostgreSQL refuses any command in a failed transaction): a failed save propagates as is, without the
+/// 409.</para>
+/// <para>Entries are keyed by the request's <see cref="Type.ToString"/>: its full name, generic arguments by their full
+/// names. A name longer than 400 characters or with a non-ASCII character throws
+/// <see cref="InvalidOperationException"/> before any transaction.</para>
 /// <para>The response is serialized with the <see cref="JsonTypeInfo{T}"/> of <typeparamref name="TResponse"/> from the
 /// HTTP JSON options (<c>AddXJsonSerializerOptions</c>): under Native AOT the application's source-generated context
 /// declares it, <c>[JsonSerializable(typeof(Result&lt;OrderId&gt;))]</c> for instance.</para>
@@ -119,6 +137,7 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
 	{
 		string name = IdempotencyKeys.Name<TRequest>();
 		var typeInfo = (JsonTypeInfo<TResponse>)_json.GetTypeInfo(typeof(TResponse));
+		bool owner = !_unitOfWork.HasActiveTransaction;
 
 		IDataTransaction transaction = await _unitOfWork
 			.BeginTransactionAsync(cancellationToken: cancellationToken)
@@ -128,9 +147,10 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
 		{
 			if (await _store.FindAsync(key, name, cancellationToken).ConfigureAwait(false) is { } stored)
 			{
-				return stored.ResponseJson is null
-					? default!
-					: JsonSerializer.Deserialize(stored.ResponseJson, typeInfo)!;
+				return stored.ResponseJson is { } json
+					? JsonSerializer.Deserialize(json, typeInfo)!
+					: throw new InvalidOperationException(
+						$"The idempotency entry of the key '{key}' for '{name}' has no response to replay.");
 			}
 
 			TResponse response = await nextHandler().ConfigureAwait(false);
@@ -153,7 +173,7 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
 				ExpiresOn = now + _retention,
 			};
 
-			await IdempotencyKeys.SaveAsync(_store, transaction, entry, cancellationToken).ConfigureAwait(false);
+			await IdempotencyKeys.SaveAsync(_store, transaction, owner, entry, cancellationToken).ConfigureAwait(false);
 			await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 			return response;
 		}
@@ -213,6 +233,7 @@ public sealed class IdempotencyBehavior<TRequest> : IPipelineBehavior<TRequest>
 	private async ValueTask HandleCoreAsync(string key, RequestHandler nextHandler, CancellationToken cancellationToken)
 	{
 		string name = IdempotencyKeys.Name<TRequest>();
+		bool owner = !_unitOfWork.HasActiveTransaction;
 
 		IDataTransaction transaction = await _unitOfWork
 			.BeginTransactionAsync(cancellationToken: cancellationToken)
@@ -237,7 +258,7 @@ public sealed class IdempotencyBehavior<TRequest> : IPipelineBehavior<TRequest>
 				ExpiresOn = now + _retention,
 			};
 
-			await IdempotencyKeys.SaveAsync(_store, transaction, entry, cancellationToken).ConfigureAwait(false);
+			await IdempotencyKeys.SaveAsync(_store, transaction, owner, entry, cancellationToken).ConfigureAwait(false);
 			await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 		}
 	}
@@ -249,11 +270,12 @@ internal static class IdempotencyKeys
 	/// <summary>The request header the endpoint filter reads the key from.</summary>
 	public const string Header = "Idempotency-Key";
 
-	private static readonly string Invalid =
-		$"The idempotency key must be 1 to {IdempotencyOptions.MaxKeyLength} visible ASCII characters.";
+	/// <summary>The longest request name an entry stores: the width of the <c>RequestName</c> column.</summary>
+	public const int MaxRequestNameLength = 400;
 
 	/// <summary>The message of an invalid key.</summary>
-	public static string InvalidMessage => Invalid;
+	public static readonly string InvalidMessage =
+		$"The idempotency key must be 1 to {IdempotencyOptions.MaxKeyLength} visible ASCII characters.";
 
 	/// <summary>Whether <paramref name="key"/> is 1 to 200 visible ASCII characters.</summary>
 	public static bool IsValid([NotNullWhen(true)] string? key)
@@ -277,10 +299,15 @@ internal static class IdempotencyKeys
 	/// <summary>Returns the request's key.</summary>
 	/// <exception cref="ValidationException">The key is not 1 to 200 visible ASCII characters (400).</exception>
 	public static string Require(IIdempotentRequest request) =>
-		IsValid(request.IdempotencyKey) ? request.IdempotencyKey : throw new ValidationException(Invalid);
+		IsValid(request.IdempotencyKey) ? request.IdempotencyKey : throw new ValidationException(InvalidMessage);
 
-	/// <summary>The name an entry records for <typeparamref name="TRequest"/>: its full name.</summary>
-	public static string Name<TRequest>() => Names<TRequest>.Value;
+	/// <summary>The name an entry records for <typeparamref name="TRequest"/>: its <see cref="Type.ToString"/>, the
+	/// full name with generic arguments by their full names (no assembly versions).</summary>
+	/// <exception cref="InvalidOperationException">The name is longer than 400 characters or not ASCII: the
+	/// <c>RequestName</c> column cannot hold it.</exception>
+	public static string Name<TRequest>() => Names<TRequest>.Value ?? throw new InvalidOperationException(
+		$"The idempotent request '{typeof(TRequest)}' has a name longer than {MaxRequestNameLength} characters or " +
+		"with a non-ASCII character, which an idempotency entry cannot record.");
 
 	/// <summary>
 	/// Throws when <paramref name="response"/> would not be replayed exactly: the <c>JsonTypeInfo</c> of
@@ -314,11 +341,13 @@ internal static class IdempotencyKeys
 
 	/// <summary>
 	/// Saves <paramref name="entry"/>. A save that fails while the key turns out to be taken — a concurrent duplicate
-	/// committed first — rolls back and becomes 409 Conflict; any other failure propagates.
+	/// committed first — rolls back and becomes 409 Conflict; any other failure propagates, as does every failure in
+	/// a transaction the behavior does not own (<paramref name="owner"/> false): the key cannot be read again in it.
 	/// </summary>
 	public static async ValueTask SaveAsync(
 		IIdempotencyStore store,
 		IDataTransaction transaction,
+		bool owner,
 		IdempotencyEntry entry,
 		CancellationToken cancellationToken)
 	{
@@ -326,7 +355,7 @@ internal static class IdempotencyKeys
 		{
 			await store.SaveAsync(entry, cancellationToken).ConfigureAwait(false);
 		}
-		catch (Exception exception) when (exception is not OperationCanceledException)
+		catch (Exception exception) when (owner && exception is not OperationCanceledException)
 		{
 			await RollbackQuietlyAsync(transaction).ConfigureAwait(false);
 
@@ -366,8 +395,13 @@ internal static class IdempotencyKeys
 		}
 	}
 
+	/// <summary>The name of <typeparamref name="TRequest"/>, checked once: <see langword="null"/> when the
+	/// <c>RequestName</c> column cannot hold it.</summary>
 	private static class Names<TRequest>
 	{
-		public static readonly string Value = typeof(TRequest).FullName ?? typeof(TRequest).Name;
+		public static readonly string? Value =
+			typeof(TRequest).ToString() is { Length: <= MaxRequestNameLength } name && Ascii.IsValid(name)
+				? name
+				: null;
 	}
 }
