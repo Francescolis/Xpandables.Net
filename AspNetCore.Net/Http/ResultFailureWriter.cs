@@ -94,10 +94,13 @@ internal static class ResultFailureWriter
 /// order of the endpoint filters: a bare <see cref="Result"/> returned by an outer validation filter would never reach
 /// the result filter and would be serialized as is, with status 200.</remarks>
 /// <param name="result">The failure to write.</param>
-internal sealed class ResultFailureHttpResult(Result result) : IResult
+internal sealed class ResultFailureHttpResult(Result result) : IResult, IStatusCodeHttpResult
 {
 	/// <summary>The failure written by this result.</summary>
 	public Result Result => result;
+
+	/// <inheritdoc/>
+	public int? StatusCode => (int)result.StatusCode;
 
 	/// <inheritdoc/>
 	public Task ExecuteAsync(HttpContext httpContext)

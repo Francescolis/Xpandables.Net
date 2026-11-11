@@ -56,6 +56,22 @@ public sealed class RegistrationTests
 	}
 
 	[Fact]
+	public void CachingBehaviors_ShareOneRequestCache()
+	{
+		var services = new ServiceCollection();
+		services
+			.AddXCachingBehavior<RegisteredCommand>()
+			.AddXCachingBehavior<RegisteredQuery, string>();
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		RequestCache cache = provider.GetRequiredService<RequestCache>();
+
+		Assert.Same(cache, provider.GetRequiredService<IRequestCache>());
+		Assert.Single(services, descriptor => descriptor.ServiceType == typeof(RequestCache));
+		Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IRequestCache));
+	}
+
+	[Fact]
 	public void Library_HasNoTrimmingOrDynamicCodeRequirement()
 	{
 		const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
@@ -98,7 +114,11 @@ public sealed class RegistrationTests
 
 		Assert.Contains(services, descriptor =>
 			descriptor.ServiceType == typeof(IRequestHandler<RegisteredQuery, string>) && descriptor.ImplementationType == typeof(RegisteredQueryHandler));
-		Assert.DoesNotContain(services, descriptor => descriptor.ServiceType.ContainsGenericParameters);
+		// The memory cache of the caching behavior brings its own open-generic options services: only ours must be
+		// closed.
+		Assert.DoesNotContain(services, descriptor =>
+			descriptor.ServiceType.ContainsGenericParameters
+			&& descriptor.ServiceType.Namespace?.StartsWith("System.Handlers", StringComparison.Ordinal) == true);
 	}
 
 	private static void AssertRegistered<TService, TImplementation>(IServiceCollection services) =>

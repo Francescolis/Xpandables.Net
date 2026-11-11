@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Data.Common;
@@ -28,10 +29,12 @@ builder.Services
 	.AddXAotProbeWebValidators()
 	.AddSingleton<Greeter>()
 	.AddSingleton<CommitLog>()
+	.AddSingleton<PaymentLog>()
+	.AddSingleton<IIdempotencyStore, ProbeIdempotencyStore>()
 	.AddSingleton<IExceptionStatusMapper, ProbeStatusMapper>()
 	.AddScoped<IDataUnitOfWork, ProbeUnitOfWork>()
 	.AddXMediator()
-	.AddXAotProbeWebHandlers(HandlerBehaviors.Validation | HandlerBehaviors.DataUnitOfWork)
+	.AddXAotProbeWebHandlers()
 	.AddXMinimalEndpointRoutesGenerated();
 
 WebApplication app = builder.Build();
@@ -117,6 +120,37 @@ using (HttpResponseMessage shipped = await http.PostAsync(new Uri("/ship/ada", U
 
 CommitLog log = app.Services.GetRequiredService<CommitLog>();
 Check(log.Commits == 2, $"commits {log.Commits} (a quote and a shipment; the rejected quote never reaches the unit of work)");
+
+// Idempotency: the Idempotency-Key header reaches the command through the generated setter, the second request with
+// the key replays the stored response without running the handler, a request without the header is 400.
+string[] payments = new string[2];
+for (int attempt = 0; attempt < payments.Length; attempt++)
+{
+	using HttpRequestMessage pay = new(HttpMethod.Post, new Uri("/payments", UriKind.Relative))
+	{
+		Content = JsonContent.Create(new Payment(7), ProbeJsonContext.Default.Payment),
+	};
+	pay.Headers.Add("Idempotency-Key", "pay-1");
+	using HttpResponseMessage paid = await http.SendAsync(pay).ConfigureAwait(false);
+	Check(paid.StatusCode == HttpStatusCode.OK, $"payment {attempt}: {(int)paid.StatusCode}");
+	payments[attempt] = await paid.Content.ReadAsStringAsync().ConfigureAwait(false);
+}
+
+Check(payments[0] == "payment 1" && payments[1] == "payment 1", $"payment replay '{payments[0]}' / '{payments[1]}'");
+
+using (HttpResponseMessage unkeyed = await http
+	.PostAsJsonAsync("/payments", new Payment(7), ProbeJsonContext.Default.Payment)
+	.ConfigureAwait(false))
+{
+	Expect(unkeyed, HttpStatusCode.BadRequest, "application/problem+json", "payment without Idempotency-Key");
+}
+
+PaymentLog paymentLog = app.Services.GetRequiredService<PaymentLog>();
+Check(paymentLog.Payments == 1, $"payments {paymentLog.Payments} (the replay and the unkeyed request run no handler)");
+Check(
+	log.Commits == 5,
+	$"commits {log.Commits} (the first payment commits its idempotency transaction and its unit of work; the replay "
+	+ "commits its read)");
 
 // A paged stream (Xpandables.AspNetCore.AsyncPaged), serialized with the source-generated metadata.
 using (HttpResponseMessage paged = await http.GetAsync(new Uri("/paged-orders", UriKind.Relative)).ConfigureAwait(false))
@@ -248,6 +282,10 @@ internal sealed class ProbeRoutes(Greeter greeter) : IMinimalEndpointRoute
 			await mediator.SendAsync(new Ship(name), cancellationToken).ConfigureAwait(false);
 			return Result.Success();
 		}).WithXResultSupport();
+		app.MapPost("/payments", async (Payment payment, IMediator mediator, CancellationToken cancellationToken) =>
+			await mediator.SendAsync<Payment, Result<string>>(payment, cancellationToken).ConfigureAwait(false))
+			.WithXIdempotencySupport()
+			.WithXResultSupport();
 		app.MapGet("/paged-orders", () => Orders().ToAsyncPagedEnumerable()).WithXAsyncPagedSupport<Order>();
 		app.MapGet("/paged-page", (int? pageSize, string? continuationToken, IOptions<PaginationLimits> limits, ICursorTokenProtector protector) =>
 		{
@@ -320,6 +358,51 @@ internal sealed class ShipHandler : IRequestHandler<Ship>
 	public ValueTask HandleAsync(Ship request, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
 }
 
+internal sealed record Payment(int Amount) : IRequest<Result<string>>, IIdempotentRequest, IRequiresDataUnitOfWork
+{
+	public string IdempotencyKey { get; init; } = "";
+}
+
+internal sealed class PaymentLog
+{
+	private int _payments;
+
+	public int Payments => Volatile.Read(ref _payments);
+
+	public int Next() => Interlocked.Increment(ref _payments);
+}
+
+internal sealed class PaymentHandler(PaymentLog log) : IRequestHandler<Payment, Result<string>>
+{
+	public ValueTask<Result<string>> HandleAsync(Payment request, CancellationToken cancellationToken = default) =>
+		ValueTask.FromResult(Result.Success($"payment {log.Next()}"));
+}
+
+/// <summary>
+/// An in-memory store, never expiring and with a no-op purge: the probe's unit of work has no database. The
+/// console probe's <c>idempotency-sqlite</c> stage exercises <c>DataIdempotencyStore</c>.
+/// </summary>
+internal sealed class ProbeIdempotencyStore : IIdempotencyStore
+{
+	private readonly ConcurrentDictionary<(string, string, string?), IdempotencyEntry> _entries = new();
+
+	public ValueTask<IdempotencyEntry?> FindAsync(
+		string key,
+		string requestName,
+		string? scope,
+		CancellationToken cancellationToken) =>
+		ValueTask.FromResult(
+			_entries.TryGetValue((key, requestName, scope), out IdempotencyEntry? entry) ? entry : null);
+
+	public ValueTask SaveAsync(IdempotencyEntry entry, CancellationToken cancellationToken) =>
+		_entries.TryAdd((entry.Key, entry.RequestName, entry.Scope), entry)
+			? ValueTask.CompletedTask
+			: throw new InvalidOperationException("The key is taken.");
+
+	public ValueTask<int> PurgeExpiredAsync(int batchSize, CancellationToken cancellationToken) =>
+		ValueTask.FromResult(0);
+}
+
 /// <summary>Counts the commits of the unit-of-work behavior.</summary>
 internal sealed class CommitLog
 {
@@ -386,6 +469,7 @@ internal sealed class ProbeTransaction(CommitLog log) : IDataTransaction
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(Order))]
+[JsonSerializable(typeof(Payment))]
 // Every result type an endpoint declares (the library declares none): the Request Delegate Generator asks for the
 // metadata of each declared return type when it builds the endpoints.
 [JsonSerializable(typeof(Result))]

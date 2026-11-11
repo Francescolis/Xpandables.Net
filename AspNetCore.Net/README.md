@@ -59,7 +59,7 @@ await app.RunAsync();
 ## ⚡ Native AOT
 
 - **Registrations are generated.** `AddXMinimalEndpointRoutesGenerated()`, `AddXServicesGenerated()`,
-  `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()` and `AddX{Assembly}Handlers(behaviors)` are emitted in
+  `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()` and `AddX{Assembly}Handlers()` are emitted in
   your application by Xpandables.Generators; nothing is discovered by scanning assemblies.
 - **JSON metadata.** `AddXJsonSerializerOptions` adds the library's own source-generated metadata
   (`ElementCollectionContext`, `ElementEntryContext`) to the HTTP JSON options, then applies your
@@ -408,22 +408,21 @@ middleware is not registered. Register the middleware early in the pipeline, so 
 The generated handler registration closes the behaviors for each request that asks for them:
 
 ```csharp
-using System.Handlers;
 using System.Handlers.Generated;
 
 builder.Services
     .AddXMediator()
-    .AddXApplicationHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authorization) // the handlers' library
-    .AddXWebHostHandlers(                                                                  // the web host
-        HandlerBehaviors.Validation        // ValidationBehavior for each request implementing IRequiresValidation
-        | HandlerBehaviors.DataUnitOfWork); // DataUnitOfWorkBehavior for each request implementing IRequiresDataUnitOfWork
+    .AddXApplicationHandlers() // the handlers' library
+    .AddXWebHostHandlers();    // the web host
 ```
 
-`Validation` and `DataUnitOfWork` are closed by the generated registration of an assembly that references
-Xpandables.AspNetCore.Net: for its own requests, and for the public requests of the referenced libraries that do not
-reference it — the usual application layer. Call the web host's `AddX{Host}Handlers` with these flags (it is generated
-as soon as the host has a handler or a referenced library has a marked request). The closed registrations
-(`TryAddEnumerable`, scoped) can also be called directly:
+The validation, unit-of-work and idempotency behaviors, and the `Idempotency-Key` setters, are closed by the generated
+registration of the assembly that references this package: for its own marked requests and for those of the class
+libraries it references that do not reference it. An application without this package that handles a marked request,
+or references a library that generates a handler registration and declares a public one (a worker host over the
+application layer), is error `XHG005`, once per request and marker. A contracts-only library, or one whose handlers
+are registered by hand, generates no registration and is not reported. The closed registrations (`TryAddEnumerable`,
+scoped) can also be called directly:
 
 | Method | Request shape |
 |--------|---------------|
@@ -433,6 +432,8 @@ as soon as the host has a handler or a referenced library has a marked request).
 | `AddXStreamPagedValidationBehavior<TRequest, TResponse>()` | `IStreamPagedRequest<TResponse>` |
 | `AddXDataUnitOfWorkBehavior<TRequest, TResponse>()` | `IRequest<TResponse>` |
 | `AddXDataUnitOfWorkBehavior<TRequest>()` | `IRequest` (no response) |
+| `AddXIdempotencyBehavior<TRequest, TResponse>()` | `IRequest<TResponse>` |
+| `AddXIdempotencyBehavior<TRequest>()` | `IRequest` (no response) |
 
 - **Validation** (every request shape, reference-type requests): the validation registrations also add the request's
   composite validator, which runs every validator registered with `AddXValidator<TRequest, TValidator>()`. A failure
@@ -446,7 +447,96 @@ as soon as the host has a handler or a referenced library has a marked request).
   replaced by a rollback exception. Nested units join the active transaction, and an inner rollback vetoes the outer
   commit. The behavior requires a registered `IDataUnitOfWork`: without one, resolving it throws
   `InvalidOperationException`, so a request that requires a unit of work never runs outside one. A stream request gets none —
-  a transaction cannot span a lazily enumerated stream — and warning `XHG004` says so.
+  a transaction cannot span a lazily enumerated stream — and error `XHG004` says so.
+- **Idempotency** (void and response requests implementing `IIdempotentRequest` and `IRequiresDataUnitOfWork`, order
+  15): commits a command at most once per key and scope. It opens the request's transaction (the unit-of-work
+  behavior joins it), looks the key up and returns the stored response without running the handler, or runs it and
+  stores the response — serialized with the response's `JsonTypeInfo` from the HTTP JSON options, so an AOT
+  application declares it in its `JsonSerializerContext` — in the same transaction as the handler's writes. The
+  pre-behaviors (order 35) run inside that transaction too. A failed `Result` (4xx or 5xx) or an exception stores
+  nothing. An invalid key is `ValidationException` (400). Entries expire after `IdempotencyOptions.Retention` (24
+  hours; a non-positive retention fails when the host starts).
+
+  A concurrent duplicate — a client that times out and retries while its first request still runs — is not held
+  back: its handler runs too, and when its save (or a write of its own unique key) fails because the first request
+  committed the key, its transaction is rolled back and `ResultException` 409 Conflict is thrown. Only its database
+  writes are undone: a side effect outside the database (a payment API, an e-mail) belongs in the transaction,
+  through the outbox, so that it leaves with the commit and never twice.
+
+  `IdempotencyKey` is chosen by the client, so two callers may choose the same one. When a key belongs to a caller,
+  return the caller's identity from `IdempotencyScope` — a user id, a tenant id, 1 to 200 visible ASCII characters —
+  and each caller gets its own entries: another caller's key runs the handler instead of replaying a response that is
+  not theirs. The default, `null`, shares one key space between every caller of the request type.
+
+  The scope never comes from the request: a scope bound from the JSON body lets a caller name another tenant and
+  receive its stored response. Mark it `[JsonIgnore]` and set it in the endpoint from the authenticated user:
+
+  ```csharp
+  public sealed record PlaceOrder(string Item) : IRequest<Result<Guid>>, IIdempotentRequest, IRequiresDataUnitOfWork
+  {
+      public string IdempotencyKey { get; init; } = "";
+
+      [JsonIgnore]
+      public string? IdempotencyScope { get; init; }
+  }
+
+  app.MapPost("/orders", (PlaceOrder order, ClaimsPrincipal user, IMediator mediator, CancellationToken ct) =>
+          mediator.SendAsync<PlaceOrder, Result<Guid>>(
+              order with { IdempotencyScope = user.FindFirstValue(ClaimTypes.NameIdentifier) }, ct))
+      .WithXIdempotencySupport()
+      .WithXResultSupport();
+  ```
+
+  An invalid scope throws `InvalidOperationException` before any transaction: the application sets it, not the
+  client.
+
+  Only a response its declared type replays exactly is stored: a subtype of the response type, or a non-generic
+  `Result` carrying a value, throws `InvalidOperationException` and rolls back — declare `IRequest<Result<T>>` or the
+  exact response type. The behavior owns the request's transaction: inside a transaction begun before it, a replay
+  commits its participant (the caller's transaction stays committable) and a failure propagates as is, without the
+  409, since the key cannot be read again in the caller's transaction. Entries are keyed by the request type's
+  `ToString()` (full name, generic arguments by full name); a name longer than 400 characters or not ASCII throws
+  `InvalidOperationException`.
+
+  The store over Xpandables.Data:
+
+  ```csharp
+  builder.Services
+      .AddXData(data => data.UsePostgreSql(connectionString))
+      .AddXDataIdempotencyStore(options => options.Retention = TimeSpan.FromHours(48));
+
+  // Once, at deployment: the table for the database's dialect.
+  string ddl = IdempotencyTableScripts.GetCreateTableScript(SqlDialect.PostgreSql);
+  ```
+
+  `DataIdempotencyStore` writes `IdempotencyEntries` (key, request name, scope, status, response JSON, created on,
+  expires on; primary key key + request name + scope; index on the expiry) through the request's `IDataUnitOfWork`,
+  so an entry commits or rolls back with the handler's writes. Scripts exist for SQL Server, PostgreSQL, MySQL, Oracle
+  and SQLite; keys and scopes compare case-sensitively on each (binary collations on SQL Server and MySQL). An
+  unscoped key is stored with a single space in `Scope`, a primary key column that cannot be `NULL` (and Oracle stores
+  an empty string as `NULL`). Its times are UTC: an entry with another `DateTimeKind` is refused with
+  `ArgumentException`.
+  An entry found expired is deleted at once so its key runs again; `PurgeExpiredAsync(batchSize)` removes the others:
+  call it periodically, from a scheduled job or a hosted service.
+
+  The `Idempotency-Key` header:
+
+  ```csharp
+  app.MapPost("/orders", (PlaceOrder order, IMediator mediator, CancellationToken cancellationToken) =>
+          mediator.SendAsync<PlaceOrder, Result<Guid>>(order, cancellationToken))
+      .WithXIdempotencySupport()
+      .WithXResultSupport();
+  ```
+
+  `WithXIdempotencySupport()` reads the header into the request through the setter the generated
+  `AddX{Assembly}Handlers()` registers for each `IIdempotentRequest` whose `IdempotencyKey` it can set (an accessible
+  `set`, or an accessible `init` on a record). For such a request a missing header, two values, or a value that is not
+  1 to 200 visible ASCII characters is 400 problem details and the endpoint does not run; one value with a comma
+  (`a,b`) is one key. The setter is looked up by the argument's exact type: a subtype of a registered request is left
+  as it is. A request whose key is get-only computes it itself and needs no header. A key that cannot be set (an
+  `init` on a class, a `private set`) still gets the behavior but no setter: the header is ignored and an empty key is
+  400 at the behavior. Add `WithXIdempotencySupport()` before `WithXValidationSupport()`: endpoint filters run in the
+  order they are added, so the validation sees the request with its key.
 - **Authorization** (Xpandables.Handlers):
   - `AddXHttpContextPrincipalAccessor()` registers `HttpContextPrincipalAccessor` (singleton, TryAdd, with
     `AddHttpContextAccessor()`): the request's `HttpContext.User`. Outside an HTTP request — a background service
@@ -512,7 +602,9 @@ first read of `Lazy<T>.Value`, which must happen while the resolving scope is al
 |----|----------|--------------|
 | `XSR001` | Warning | an `IAddService` / `IUseService` the generated code cannot instantiate (nested in a generic type, `[Obsolete]`, no accessible parameterless constructor, required members without `[SetsRequiredMembers]`) |
 | `XSR002` | Warning | an `IMinimalEndpointRoute` that cannot be registered (private or file-local, nested in a generic type, a struct, `[Obsolete]`, no public constructor) |
-| `XHG004` | Warning | a request marker no built-in behavior applies to that request shape (`IRequiresDataUnitOfWork` on a stream request) |
+| `XHG004` | Error | a request marker no built-in behavior applies to that request shape (`IRequiresDataUnitOfWork` or `IIdempotentRequest` on a stream, paged or value-type request, `ICacheableRequest` on a stream or paged request, or `IRequiresValidation` on a value type) |
+| `XHG005` | Error | an application without this package handling a request carrying `IRequiresValidation`, `IRequiresDataUnitOfWork` or `IIdempotentRequest`, or referencing a library that generates a handler registration and declares one (once per request and marker, naming the library) |
+| `XHG007` | Error | a request implementing `IIdempotentRequest` without `IRequiresDataUnitOfWork`: its response must be stored in the handler's transaction |
 
 ---
 
@@ -530,6 +622,8 @@ first read of `Lazy<T>.Value`, which must happen while the resolving scope is al
 | `AddXValidationBehavior<TRequest>()` / `<TRequest, TResponse>()` | scoped | Closed validation behavior (void / response request) |
 | `AddXStreamValidationBehavior<TRequest, TResponse>()` / `AddXStreamPagedValidationBehavior<TRequest, TResponse>()` | scoped | Closed validation behavior (stream / paged request) |
 | `AddXDataUnitOfWorkBehavior<TRequest>()` / `<TRequest, TResponse>()` | scoped | Closed unit-of-work behavior (void / response request) |
+| `AddXIdempotencyBehavior<TRequest>()` / `<TRequest, TResponse>()` | scoped | Closed idempotency behavior (void / response request), with `IdempotencyOptions` |
+| `AddXDataIdempotencyStore()` | scoped | `IIdempotencyStore` over Xpandables.Data (`DataIdempotencyStore`, TryAdd), with `IdempotencyOptions` |
 | `AddXHttpContextPrincipalAccessor()` | singleton | `IPipelinePrincipalAccessor` over `HttpContext.User` (TryAdd) |
 | `AddXAuthorizationPolicyEvaluator()` | scoped | `IPipelinePolicyEvaluator` over `IAuthorizationService` (TryAdd; adds the authorization services) |
 | `AddXEventContextMiddleware()` / `AddXEventContextMiddleware<T>()` | singleton / transient | Registers the event context middleware |
@@ -552,7 +646,7 @@ first read of `Lazy<T>.Value`, which must happen while the resolving scope is al
 | `Microsoft.AspNetCore.Http` | `ResultMiddleware`, `ResultEndpointFilter`, `ResultEndpointValidationFilter`, `ResultHeaderWriter`, `ResultEndpointValidator`, `ResultProblemDetailsService`, `ResultExtensions`, `HttpContextExtensions`, `IResultHeaderWriter`, `IResultEndpointValidator` |
 | `Microsoft.AspNetCore.Routing` | `IMinimalEndpointRoute`, `MinimalEndpointRoute` |
 | `Microsoft.AspNetCore.Builder` | `IUseService`, `UseService` |
-| `System.Handlers` | `ValidationBehavior<TRequest>`, `ValidationBehavior<TRequest, TResponse>`, `StreamValidationBehavior<TRequest, TResponse>`, `PagedValidationBehavior<TRequest, TResponse>`, `DataUnitOfWorkBehavior<TRequest>`, `DataUnitOfWorkBehavior<TRequest, TResponse>`, `HttpContextPrincipalAccessor`, `AuthorizationServicePolicyEvaluator` |
+| `System.Handlers` | `ValidationBehavior<TRequest>`, `ValidationBehavior<TRequest, TResponse>`, `StreamValidationBehavior<TRequest, TResponse>`, `PagedValidationBehavior<TRequest, TResponse>`, `DataUnitOfWorkBehavior<TRequest>`, `DataUnitOfWorkBehavior<TRequest, TResponse>`, `IdempotencyBehavior<TRequest>`, `IdempotencyBehavior<TRequest, TResponse>`, `IdempotencyOptions`, `DataIdempotencyStore`, `IdempotencyTableScripts`, `HttpContextPrincipalAccessor`, `AuthorizationServicePolicyEvaluator` |
 | `Microsoft.Extensions.DependencyInjection` | `AspNetCoreServiceCollectionExtensions`, `AspNetCoreBehaviorServiceCollectionExtensions` |
 
 ---

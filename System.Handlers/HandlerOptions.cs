@@ -32,12 +32,16 @@ public sealed record HandlerOptions
 	/// <see cref="StreamExceptionBehavior{TRequest, TResponse}"/>, <see cref="PagedExceptionBehavior{TRequest, TResponse}"/></description></item>
 	/// <item><term>10</term><description><see cref="AuthorizationBehavior{TRequest}"/>, <see cref="AuthorizationBehavior{TRequest, TResponse}"/>,
 	/// <see cref="StreamAuthorizationBehavior{TRequest, TResponse}"/>, <see cref="PagedAuthorizationBehavior{TRequest, TResponse}"/></description></item>
+	/// <item><term>15</term><description>a behavior named <c>IdempotencyBehavior</c></description></item>
 	/// <item><term>20</term><description>a behavior named <c>ValidationBehavior</c>, <c>StreamValidationBehavior</c> or <c>PagedValidationBehavior</c></description></item>
 	/// <item><term>30</term><description><see cref="CachingBehavior{TRequest}"/>, <see cref="CachingBehavior{TRequest, TResponse}"/></description></item>
+	/// <item><term>35</term><description>the pre-behaviors (<see cref="PreBehaviorsOrder"/>)</description></item>
 	/// <item><term>40</term><description>a behavior named <c>DataUnitOfWorkBehavior</c></description></item>
 	/// </list>
 	/// <para>Authorization runs before caching, so a cached response is never returned to a caller who is not
-	/// authorized. Behaviors not listed run after these, in registration order. No pre- or post-behavior is ordered.</para>
+	/// authorized. Behaviors not listed run after these, in registration order, inside the unit of work. For void and
+	/// response requests the handler is followed by the post-behaviors, inside every behavior; the post-behaviors of a
+	/// stream wrap its sequence. No pre- or post-behavior is ordered.</para>
 	/// <para>Custom options do not need to repeat these entries: a behavior that <see cref="BehaviorOrders"/> does not
 	/// match keeps its order from this default.</para>
 	/// </remarks>
@@ -53,6 +57,7 @@ public sealed record HandlerOptions
 			new() { BehaviorType = typeof(AuthorizationBehavior<,>), Order = 10 },
 			new() { BehaviorType = typeof(StreamAuthorizationBehavior<,>), Order = 10 },
 			new() { BehaviorType = typeof(PagedAuthorizationBehavior<,>), Order = 10 },
+			new() { PipelineName = "IdempotencyBehavior", Order = 15 },
 			new() { PipelineName = "ValidationBehavior", Order = 20 },
 			new() { PipelineName = "StreamValidationBehavior", Order = 20 },
 			new() { PipelineName = "PagedValidationBehavior", Order = 20 },
@@ -79,18 +84,27 @@ public sealed record HandlerOptions
 	public IReadOnlyCollection<PipelineOrder> PostBehaviorOrders { get; init; } = [];
 
 	/// <summary>
-	/// Gets whether the mediator makes its service provider the ambient <see cref="RequestScopeAccessor.Current"/> for the
-	/// pipeline of each request, and for each step of a stream. <see langword="true"/> by default.
+	/// Gets whether the mediator makes its service provider the ambient
+	/// <see cref="RequestScopeAccessor.Current"/> for the pipeline of each request, and for each step of a stream.
+	/// <see langword="true"/> by default.
 	/// </summary>
 	/// <remarks>
 	/// The ambient scope is what code in the pipeline that has no provider of its own reads, such as an event consumer
 	/// resolving the request's scoped services. Entering it costs an <see cref="AsyncLocal{T}"/> write per request
-	/// (and per stream step) unless the caller already has the mediator's provider as the ambient scope. An application
-	/// whose pipeline never reads <see cref="RequestScopeAccessor.Current"/> sets it to <see langword="false"/>: a request
-	/// then writes nothing, and a stream is the pipeline's sequence itself. The pipeline then sees whatever provider the
-	/// caller has ambient, possibly another scope's or none.
+	/// (and per stream step) unless the caller already has the mediator's provider as the ambient scope. An
+	/// application whose pipeline never reads <see cref="RequestScopeAccessor.Current"/> sets it to
+	/// <see langword="false"/>: a request then writes nothing, and a stream is the pipeline's sequence itself. The
+	/// pipeline then sees whatever provider the caller has ambient, possibly another scope's or none.
 	/// </remarks>
 	public bool FlowRequestScope { get; init; } = true;
+
+	/// <summary>
+	/// Gets the order at which the pre-behaviors run among the behaviors: a behavior with a lower order runs before
+	/// them, the others after them. 35 by default: after the caching behaviors (30) and before the unit of work (40),
+	/// so a pre-behavior never runs for a caller the authorization behavior refuses, for a request the validation
+	/// behavior rejects or on a cache hit, and its failure reaches the exception behavior.
+	/// </summary>
+	public int PreBehaviorsOrder { get; init; } = 35;
 
 	/// <summary>
 	/// Represents the execution order configuration for a pipeline.

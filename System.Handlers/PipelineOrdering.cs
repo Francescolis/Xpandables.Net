@@ -30,22 +30,32 @@ internal static class PipelineOrdering
 	/// <param name="types">The run-time types of the behaviors, in registration order.</param>
 	/// <param name="orders">The configured orders to match behavior types, then type names, against.</param>
 	/// <param name="defaults">
-	/// The orders a behavior falls back to when <paramref name="orders"/> does not match it: the built-in behaviors keep
-	/// their relative order (authorization before caching) under options that do not list them.
+	/// The orders a behavior falls back to when <paramref name="orders"/> does not match it: the built-in behaviors
+	/// keep their relative order (authorization before caching) under options that do not list them.
+	/// </param>
+	/// <param name="boundary">
+	/// The order the pre-behaviors run at; <see cref="int.MaxValue"/> for a stage that has none.
+	/// </param>
+	/// <param name="before">
+	/// The number of behaviors, outermost first, whose order is lower than <paramref name="boundary"/>.
 	/// </param>
 	/// <returns>The positions in pipeline order, or <see langword="null"/> when it is the registration order.</returns>
 	internal static int[]? Order(
 		Type[] types,
 		IReadOnlyCollection<HandlerOptions.PipelineOrder> orders,
-		IReadOnlyCollection<HandlerOptions.PipelineOrder>? defaults = null)
+		IReadOnlyCollection<HandlerOptions.PipelineOrder>? defaults,
+		int boundary,
+		out int before)
 	{
+		before = 0;
+
 		if (ReferenceEquals(defaults, orders))
 		{
 			defaults = null;
 		}
 
-		// Nothing to reorder, or nothing configured to reorder it by.
-		if (types.Length < 2 || (orders.Count == 0 && (defaults is null || defaults.Count == 0)))
+		// Nothing to order, or nothing configured to order it by: every behavior is unordered, after the pre-behaviors.
+		if (types.Length == 0 || (orders.Count == 0 && (defaults is null || defaults.Count == 0)))
 		{
 			return null;
 		}
@@ -83,6 +93,12 @@ internal static class PipelineOrdering
 
 			keys[j + 1] = key;
 			positions[j + 1] = position;
+		}
+
+		// The keys are now ascending: the behaviors before the pre-behaviors come first.
+		while (before < keys.Length && keys[before] < boundary)
+		{
+			before++;
 		}
 
 		return moved ? positions : null;

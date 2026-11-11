@@ -90,8 +90,8 @@ public sealed partial class HandlerSourceGenerator
 
 				if (open)
 				{
-					// The AspNetCore.Net behaviors are built-ins: an application closes them per request through the
-					// HandlerBehaviors flags, never as its own open behaviors.
+					// The AspNetCore.Net behaviors are built-ins: the generated registration closes them per marked
+					// request, never as application open behaviors.
 					if (IsBuiltInBehavior(type))
 					{
 						continue;
@@ -251,8 +251,15 @@ public sealed partial class HandlerSourceGenerator
 		}
 
 		private static RequestModel CreateRequest(
-			ITypeSymbol requestType, RequestShape shape, ITypeSymbol? responseType, LocationInfo? declaration, Compilation compilation) =>
-			new(
+			ITypeSymbol requestType,
+			RequestShape shape,
+			ITypeSymbol? responseType,
+			LocationInfo? declaration,
+			Compilation compilation)
+		{
+			bool idempotent = Implements(requestType, IdempotentRequest);
+
+			return new(
 				shape,
 				Argument(requestType, compilation),
 				shape == RequestShape.Void || responseType is null ? null : Argument(responseType, compilation),
@@ -260,10 +267,57 @@ public sealed partial class HandlerSourceGenerator
 				Implements(requestType, "System.Handlers.ICacheableRequest"),
 				Implements(requestType, RequiresValidation),
 				Implements(requestType, RequiresDataUnitOfWork),
-				declaration);
+				idempotent,
+				idempotent ? KeySetter(requestType, compilation) : null,
+				declaration,
+				requestType.ContainingAssembly?.Name ?? string.Empty);
+		}
 
 		private const string RequiresValidation = "System.ComponentModel.DataAnnotations.IRequiresValidation";
 		private const string RequiresDataUnitOfWork = "System.Data.IRequiresDataUnitOfWork";
+		private const string IdempotentRequest = "System.Handlers.IIdempotentRequest";
+
+		/// <summary>
+		/// How generated code returns the request with a key: "set" for a settable string <c>IdempotencyKey</c>, "with"
+		/// for an init-only one on a record, null otherwise (a get-only key, a key of another type, or an accessor
+		/// generated code cannot reach).
+		/// </summary>
+		/// <remarks>The first <c>IdempotencyKey</c> up the hierarchy decides, as C# member lookup does: the generated
+		/// <c>request.IdempotencyKey = key</c> binds to it, a key that hides a base one included.</remarks>
+		private static string? KeySetter(ITypeSymbol type, Compilation compilation)
+		{
+			for (ITypeSymbol? current = type; current is not null; current = current.BaseType)
+			{
+				foreach (ISymbol member in current.GetMembers("IdempotencyKey"))
+				{
+					if (member is not IPropertySymbol { IsStatic: false } property)
+					{
+						continue;
+					}
+
+					// An override declaring only the getter keeps the setter of the property it overrides.
+					IMethodSymbol? setMethod = property.SetMethod;
+					for (IPropertySymbol? overridden = property.OverriddenProperty;
+						setMethod is null && overridden is not null;
+						overridden = overridden.OverriddenProperty)
+					{
+						setMethod = overridden.SetMethod;
+					}
+
+					// A key of another type sits beside an explicit implementation of the interface's string key.
+					if (property.Type.SpecialType != SpecialType.System_String
+						|| setMethod is not { } setter
+						|| !compilation.IsSymbolAccessibleWithin(setter, compilation.Assembly))
+					{
+						return null;
+					}
+
+					return !setter.IsInitOnly ? "set" : type.IsRecord ? "with" : null;
+				}
+			}
+
+			return null;
+		}
 
 		/// <summary>Whether <paramref name="type"/> implements the interface <paramref name="metadataName"/>.</summary>
 		private static bool Implements(ITypeSymbol type, string metadataName) =>
@@ -272,20 +326,26 @@ public sealed partial class HandlerSourceGenerator
 		private static bool IsBuiltInBehavior(INamedTypeSymbol type) =>
 			type.MetadataName is "ValidationBehavior`1" or "ValidationBehavior`2" or "StreamValidationBehavior`2"
 				or "PagedValidationBehavior`2" or "DataUnitOfWorkBehavior`1" or "DataUnitOfWorkBehavior`2"
+				or "IdempotencyBehavior`1" or "IdempotencyBehavior`2"
 			&& IsHandlersNamespace(type.ContainingNamespace);
 
 		private const string AspNetCoreRegistrations = "Microsoft.Extensions.DependencyInjection.AspNetCoreBehaviorServiceCollectionExtensions";
 
 		/// <summary>
-		/// Whether the compilation can close the AspNetCore.Net behaviors and, if so, the marked public requests of the
+		/// Whether the compilation can close the AspNetCore.Net behaviors, and the marked public requests of the
 		/// referenced libraries that reference Xpandables.Handlers but not Xpandables.AspNetCore.Net: their own generated
-		/// registration cannot name the behaviors, so the application closes them.
+		/// registration cannot name the behaviors, so the application closes them — or, without AspNetCore.Net, reports
+		/// those of the libraries that generate a registration (XHG005): they have handlers the application registers.
+		/// A class library without AspNetCore.Net collects nothing.
 		/// </summary>
 		public static BuiltInAvailability Availability(Compilation compilation, CancellationToken cancellationToken)
 		{
-			if (compilation.GetTypeByMetadataName(AspNetCoreRegistrations) is null)
+			bool application = compilation.Options.OutputKind != OutputKind.DynamicallyLinkedLibrary;
+			bool aspNetCore = compilation.GetTypeByMetadataName(AspNetCoreRegistrations) is not null;
+
+			if (!aspNetCore && !application)
 			{
-				return new BuiltInAvailability(false, default);
+				return new BuiltInAvailability(false, default, application);
 			}
 
 			// ponytail: walks the types of those libraries on every compilation (cached downstream by equality); emit an
@@ -295,13 +355,20 @@ public sealed partial class HandlerSourceGenerator
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 
-				if (Symbols.IsGloballyNamed(compilation, assembly) && NeedsTheApplication(assembly))
+				// Without AspNetCore.Net only the libraries with handlers to register matter: a contracts-only library
+				// generates no registration, its requests are handled (and protected) elsewhere.
+				if (Symbols.IsGloballyNamed(compilation, assembly)
+					&& NeedsTheApplication(assembly)
+					&& (aspNetCore || assembly.GetTypeByMetadataName(Emitter.MetadataName(assembly.Name)) is not null))
 				{
 					CollectMarkedRequests(assembly.GlobalNamespace, compilation, imported, cancellationToken);
 				}
 			}
 
-			return new BuiltInAvailability(true, new EquatableArray<RequestModel>(imported.ToImmutable()));
+			return new BuiltInAvailability(
+				aspNetCore,
+				new EquatableArray<RequestModel>(imported.ToImmutable()),
+				application);
 		}
 
 		private static bool NeedsTheApplication(IAssemblySymbol assembly)

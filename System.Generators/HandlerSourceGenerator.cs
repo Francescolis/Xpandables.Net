@@ -22,20 +22,23 @@ namespace System.Handlers;
 
 /// <summary>
 /// Generates, for an assembly that declares request handlers or pipeline behaviors, one registration method
-/// <c>System.Handlers.Generated.{Assembly}HandlerRegistrations.AddX{Assembly}Handlers(IServiceCollection, HandlerBehaviors)</c>
+/// <c>System.Handlers.Generated.{Assembly}HandlerRegistrations.AddX{Assembly}Handlers(IServiceCollection)</c>
 /// that registers them with closed types, so that the whole pipeline works under Native AOT.
 /// </summary>
 /// <remarks>
 /// <para>Handlers, behaviors, pre- and post-behaviors and exception handlers of every request shape are registered
 /// with their closed types. A generic behavior whose type parameters are those of its pipeline interface is registered
 /// once per request of the assembly whose shape and type arguments satisfy its constraints. The built-in behaviors
-/// selected by <c>HandlerBehaviors</c> are registered per request: exception for every request, authorization for the
-/// requests implementing <c>IAuthorizedRequest</c>, caching for the void and response requests implementing
-/// <c>ICacheableRequest</c>, and — when the assembly references Xpandables.AspNetCore.Net — validation for the
-/// reference-type requests implementing <c>IRequiresValidation</c> and unit of work for the void and response
-/// reference-type requests implementing
-/// <c>IRequiresDataUnitOfWork</c>, including those of the referenced libraries that do not reference
-/// Xpandables.AspNetCore.Net themselves (the usual application layer).</para>
+/// are registered per request, by its markers: authorization for the requests implementing
+/// <c>IAuthorizedRequest</c>, caching for the void and response requests implementing <c>ICacheableRequest</c>, and —
+/// when the assembly references Xpandables.AspNetCore.Net — validation for the reference-type requests implementing
+/// <c>IRequiresValidation</c>, unit of work for the void and response reference-type requests implementing
+/// <c>IRequiresDataUnitOfWork</c>, and idempotency, with the <c>Idempotency-Key</c> setter of a settable key, for
+/// those also implementing <c>IIdempotentRequest</c>, including the requests of the referenced libraries that do not
+/// reference Xpandables.AspNetCore.Net themselves (the usual application layer). An application (not a class library)
+/// without Xpandables.AspNetCore.Net that handles a request carrying one of these markers, or references such a
+/// library with one, is an error (XHG005); a class library may, and the application that references the package
+/// closes the behaviors of its requests.</para>
 /// <para>The class and method names carry the assembly name, so two assemblies using the generator can be referenced
 /// by one application.</para>
 /// </remarks>
@@ -62,9 +65,9 @@ public sealed partial class HandlerSourceGenerator : IIncrementalGenerator
 				return (name, GeneratedNames.Colliding(compilation, Emitter.MetadataName(name), cancellationToken));
 			});
 
-		// AspNetCore.Net's closed registrations of its Validation and DataUnitOfWork behaviors, when the compilation
-		// references it (the HandlerBehaviors.Validation / DataUnitOfWork flags call them), with the marked requests of the
-		// referenced libraries that cannot call them themselves.
+		// AspNetCore.Net's closed registrations of its validation, unit-of-work and idempotency behaviors, when the
+		// compilation references it (the generated registration calls them), with the marked requests of the referenced
+		// libraries that cannot call them themselves; an application without it reports those requests (XHG005).
 		IncrementalValueProvider<BuiltInAvailability> availability = context.CompilationProvider
 			.Select(static (compilation, cancellationToken) => Parser.Availability(compilation, cancellationToken));
 

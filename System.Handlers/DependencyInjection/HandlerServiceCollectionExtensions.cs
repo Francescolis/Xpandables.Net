@@ -294,6 +294,7 @@ public static class HandlerServiceCollectionExtensions
 	/// <param name="services">The service collection.</param>
 	/// <param name="lifetime">The handler's lifetime (scoped by default). An earlier registration of the service is kept, so
 	/// register yours before the generated registration to choose its lifetime.</param>
+	/// <remarks>Also registers the exception behavior that hands the request's failures to it.</remarks>
 	/// <returns>The service collection for chaining.</returns>
 	public static IServiceCollection AddXRequestHandlerException<TRequest, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TExceptionHandler>(this IServiceCollection services, ServiceLifetime lifetime = ServiceLifetime.Scoped)
 		where TRequest : class, IRequest
@@ -301,6 +302,7 @@ public static class HandlerServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.TryAdd(new ServiceDescriptor(typeof(IRequestHandlerException<TRequest>), typeof(TExceptionHandler), lifetime));
+		services.AddXExceptionBehavior<TRequest>();
 		return services;
 	}
 
@@ -314,6 +316,7 @@ public static class HandlerServiceCollectionExtensions
 	/// <param name="services">The service collection.</param>
 	/// <param name="lifetime">The handler's lifetime (scoped by default). An earlier registration of the service is kept, so
 	/// register yours before the generated registration to choose its lifetime.</param>
+	/// <remarks>Also registers the exception behavior that hands the request's failures to it.</remarks>
 	/// <returns>The service collection for chaining.</returns>
 	public static IServiceCollection AddXRequestHandlerException<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TExceptionHandler>(this IServiceCollection services, ServiceLifetime lifetime = ServiceLifetime.Scoped)
 		where TRequest : class, IRequest<TResponse>
@@ -321,6 +324,7 @@ public static class HandlerServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.TryAdd(new ServiceDescriptor(typeof(IRequestHandlerException<TRequest, TResponse>), typeof(TExceptionHandler), lifetime));
+		services.AddXExceptionBehavior<TRequest, TResponse>();
 		return services;
 	}
 
@@ -359,7 +363,10 @@ public static class HandlerServiceCollectionExtensions
 		where TRequest : class, IStreamPagedRequest<TResponse>, IAuthorizedRequest =>
 		services.AddBuiltIn(ServiceDescriptor.Scoped<IStreamPagedPipelineBehavior<TRequest, TResponse>, PagedAuthorizationBehavior<TRequest, TResponse>>());
 
-	/// <summary>Adds the caching behavior for the void request <typeparamref name="TRequest"/>, and a memory cache (Native AOT safe).</summary>
+	/// <summary>
+	/// Adds the caching behavior for the void request <typeparamref name="TRequest"/>, the memory cache and the
+	/// <see cref="IRequestCache"/> (Native AOT safe).
+	/// </summary>
 	/// <typeparam name="TRequest">The request type.</typeparam>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
@@ -368,10 +375,15 @@ public static class HandlerServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.AddMemoryCache();
+		services.TryAddSingleton<RequestCache>();
+		services.TryAddSingleton<IRequestCache>(static provider => provider.GetRequiredService<RequestCache>());
 		return services.AddBuiltIn(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest>, CachingBehavior<TRequest>>());
 	}
 
-	/// <summary>Adds the caching behavior for the request <typeparamref name="TRequest"/>, and a memory cache (Native AOT safe).</summary>
+	/// <summary>
+	/// Adds the caching behavior for the request <typeparamref name="TRequest"/>, the memory cache and the
+	/// <see cref="IRequestCache"/> (Native AOT safe).
+	/// </summary>
 	/// <typeparam name="TRequest">The request type.</typeparam>
 	/// <typeparam name="TResponse">The response type.</typeparam>
 	/// <param name="services">The service collection.</param>
@@ -381,6 +393,8 @@ public static class HandlerServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.AddMemoryCache();
+		services.TryAddSingleton<RequestCache>();
+		services.TryAddSingleton<IRequestCache>(static provider => provider.GetRequiredService<RequestCache>());
 		return services.AddBuiltIn(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest, TResponse>, CachingBehavior<TRequest, TResponse>>());
 	}
 
@@ -429,6 +443,7 @@ public static class HandlerServiceCollectionExtensions
 	/// <param name="services">The service collection.</param>
 	/// <param name="lifetime">The handler's lifetime (scoped by default). An earlier registration of the service is kept, so
 	/// register yours before the generated registration to choose its lifetime.</param>
+	/// <remarks>Also registers the exception behavior that hands the request's failures to it.</remarks>
 	/// <returns>The service collection for chaining.</returns>
 	public static IServiceCollection AddXStreamRequestHandlerException<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TExceptionHandler>(this IServiceCollection services, ServiceLifetime lifetime = ServiceLifetime.Scoped)
 		where TRequest : class, IStreamRequest<TResponse>
@@ -436,6 +451,7 @@ public static class HandlerServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.TryAdd(new ServiceDescriptor(typeof(IRequestHandlerException<TRequest, TResponse>), typeof(TExceptionHandler), lifetime));
+		services.AddXStreamExceptionBehavior<TRequest, TResponse>();
 		return services;
 	}
 
@@ -449,6 +465,7 @@ public static class HandlerServiceCollectionExtensions
 	/// <param name="services">The service collection.</param>
 	/// <param name="lifetime">The handler's lifetime (scoped by default). An earlier registration of the service is kept, so
 	/// register yours before the generated registration to choose its lifetime.</param>
+	/// <remarks>Also registers the exception behavior that hands the request's failures to it.</remarks>
 	/// <returns>The service collection for chaining.</returns>
 	public static IServiceCollection AddXStreamPagedRequestHandlerException<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TExceptionHandler>(this IServiceCollection services, ServiceLifetime lifetime = ServiceLifetime.Scoped)
 		where TRequest : class, IStreamPagedRequest<TResponse>
@@ -456,6 +473,7 @@ public static class HandlerServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.TryAdd(new ServiceDescriptor(typeof(IRequestHandlerException<TRequest, TResponse>), typeof(TExceptionHandler), lifetime));
+		services.AddXStreamPagedExceptionBehavior<TRequest, TResponse>();
 		return services;
 	}
 

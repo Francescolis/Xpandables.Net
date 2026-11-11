@@ -82,33 +82,44 @@ internal sealed class PipelineShape(PipelineStage behaviors, PipelineStage pre, 
 	public bool IsEmpty { get; } = behaviors.IsEmpty && pre.IsEmpty && post.IsEmpty;
 }
 
-/// <summary>The behaviors of one kind: their run-time types and the order they run in.</summary>
+/// <summary>The behaviors of one kind: their run-time types, the order they run in, and how many run before the
+/// pre-behaviors.</summary>
 internal sealed class PipelineStage
 {
 	private readonly Type[] _types;
 	private readonly int[]? _order;
+	private readonly int _before;
 	private readonly IReadOnlyCollection<HandlerOptions.PipelineOrder> _orders;
 	private readonly IReadOnlyCollection<HandlerOptions.PipelineOrder>? _defaults;
+	private readonly int _boundary;
 
 	private PipelineStage(
 		Type[] types,
 		IReadOnlyCollection<HandlerOptions.PipelineOrder> orders,
-		IReadOnlyCollection<HandlerOptions.PipelineOrder>? defaults)
+		IReadOnlyCollection<HandlerOptions.PipelineOrder>? defaults,
+		int boundary)
 	{
 		_types = types;
 		_orders = orders;
 		_defaults = defaults;
-		_order = PipelineOrdering.Order(types, orders, defaults);
+		_boundary = boundary;
+		_order = PipelineOrdering.Order(types, orders, defaults, boundary, out _before);
 	}
 
 	/// <summary>Gets whether no behavior of this kind is registered.</summary>
 	public bool IsEmpty => _types.Length == 0;
 
 	/// <summary>Computes the stage of <paramref name="behaviors"/>, as resolved in registration order.</summary>
+	/// <param name="behaviors">The behaviors, in registration order.</param>
+	/// <param name="orders">The configured orders.</param>
+	/// <param name="defaults">The orders a behavior falls back to.</param>
+	/// <param name="boundary">The order the pre-behaviors run at (<see cref="HandlerOptions.PreBehaviorsOrder"/>);
+	/// <see cref="int.MaxValue"/> for the pre- and post-behaviors themselves.</param>
 	public static PipelineStage For<T>(
 		T[] behaviors,
 		IReadOnlyCollection<HandlerOptions.PipelineOrder> orders,
-		IReadOnlyCollection<HandlerOptions.PipelineOrder>? defaults = null)
+		IReadOnlyCollection<HandlerOptions.PipelineOrder>? defaults = null,
+		int boundary = int.MaxValue)
 		where T : class
 	{
 		var types = new Type[behaviors.Length];
@@ -117,22 +128,19 @@ internal sealed class PipelineStage
 			types[i] = behaviors[i].GetType();
 		}
 
-		return new PipelineStage(types, orders, defaults);
+		return new PipelineStage(types, orders, defaults, boundary);
 	}
 
 	/// <summary>
 	/// Returns the order of <paramref name="behaviors"/>: the stage's own when they have its types, the one of their
 	/// types otherwise (a factory registration may return another type at each resolution).
 	/// </summary>
+	/// <param name="behaviors">The resolved behaviors, in registration order.</param>
+	/// <param name="before">The number of behaviors that run before the pre-behaviors.</param>
 	/// <returns>The positions in pipeline order, or <see langword="null"/> when it is the registration order.</returns>
-	public int[]? OrderOf<T>(T[] behaviors)
+	public int[]? OrderOf<T>(T[] behaviors, out int before)
 		where T : class
 	{
-		if (behaviors.Length < 2)
-		{
-			return null;
-		}
-
 		if (behaviors.Length == _types.Length)
 		{
 			int i = 0;
@@ -143,11 +151,14 @@ internal sealed class PipelineStage
 
 			if (i == behaviors.Length)
 			{
+				before = _before;
 				return _order;
 			}
 		}
 
-		return For(behaviors, _orders, _defaults)._order;
+		PipelineStage resolved = For(behaviors, _orders, _defaults, _boundary);
+		before = resolved._before;
+		return resolved._order;
 	}
 }
 
@@ -155,6 +166,7 @@ internal sealed class PipelineStage
 internal readonly struct PipelineStages<TBehavior, TPre, TPost>(
 	TBehavior[] behaviors,
 	int[]? behaviorOrder,
+	int before,
 	TPre[] pre,
 	int[]? preOrder,
 	TPost[] post,
@@ -166,6 +178,9 @@ internal readonly struct PipelineStages<TBehavior, TPre, TPost>(
 	public TBehavior[] Behaviors => behaviors;
 
 	public int[]? BehaviorOrder => behaviorOrder;
+
+	/// <summary>Gets the number of behaviors, outermost first, that run before the pre-behaviors.</summary>
+	public int Before => before;
 
 	public int PreCount => pre.Length;
 

@@ -75,7 +75,7 @@ builder.Services
 	.AddXResultEndpointValidator()
 	.AddXSocialApiValidators()
 	.AddXMediator()
-	.AddXSocialApiHandlers(HandlerBehaviors.Validation | HandlerBehaviors.DataUnitOfWork)
+	.AddXSocialApiHandlers()
 	.AddXMinimalEndpointRoutesGenerated();
 
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");

@@ -19,15 +19,16 @@ using System.Data;
 using System.Diagnostics.CodeAnalysis;
 using System.Handlers;
 
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
 /// <summary>
 /// Closed, Native AOT safe registrations of the AspNetCore.Net pipeline behaviors. The generated
-/// <c>AddX{Assembly}Handlers(services, HandlerBehaviors.Validation | HandlerBehaviors.DataUnitOfWork)</c> calls them for
-/// each request implementing <see cref="IRequiresValidation"/> / <see cref="IRequiresDataUnitOfWork"/>; they can also be
-/// called directly.
+/// <c>AddX{Assembly}Handlers()</c> calls them for each request implementing <see cref="IRequiresValidation"/> /
+/// <see cref="IRequiresDataUnitOfWork"/>; they can also be called directly.
 /// </summary>
 public static class AspNetCoreBehaviorServiceCollectionExtensions
 {
@@ -122,6 +123,116 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 		ArgumentNullException.ThrowIfNull(services);
 
 		services.XTryAddEnumerable(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest>, DataUnitOfWorkBehavior<TRequest>>());
+		return services;
+	}
+
+	/// <summary>Adds the idempotency behavior for <typeparamref name="TRequest"/>.</summary>
+	/// <remarks>The behavior needs an <see cref="IIdempotencyStore"/> (<c>AddXDataIdempotencyStore()</c>) and the
+	/// response type in the HTTP JSON options. A non-positive <see cref="IdempotencyOptions.Retention"/> fails when the
+	/// host starts, or when the options are first read.</remarks>
+	/// <typeparam name="TRequest">The request type.</typeparam>
+	/// <typeparam name="TResponse">The response type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXIdempotencyBehavior<TRequest, TResponse>(this IServiceCollection services)
+		where TRequest : class, IRequest<TResponse>, IIdempotentRequest, IRequiresDataUnitOfWork
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		AddIdempotencyOptions(services);
+		services.XTryAddEnumerable(ServiceDescriptor.Scoped<
+			IPipelineBehavior<TRequest, TResponse>,
+			IdempotencyBehavior<TRequest, TResponse>>());
+		return services;
+	}
+
+	/// <summary>Adds the idempotency behavior for a request without a response.</summary>
+	/// <remarks>The behavior needs an <see cref="IIdempotencyStore"/> (<c>AddXDataIdempotencyStore()</c>). A
+	/// non-positive <see cref="IdempotencyOptions.Retention"/> fails when the host starts, or when the options are
+	/// first read.</remarks>
+	/// <typeparam name="TRequest">The request type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXIdempotencyBehavior<TRequest>(this IServiceCollection services)
+		where TRequest : class, IRequest, IIdempotentRequest, IRequiresDataUnitOfWork
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		AddIdempotencyOptions(services);
+		services.XTryAddEnumerable(
+			ServiceDescriptor.Scoped<IPipelineBehavior<TRequest>, IdempotencyBehavior<TRequest>>());
+		return services;
+	}
+
+	/// <summary>Adds the <see cref="IdempotencyOptions"/> the behavior reads, validated, once: the generated
+	/// registration adds the behavior once per idempotent request.</summary>
+	private static void AddIdempotencyOptions(IServiceCollection services)
+	{
+		// A keyed descriptor has no implementation for the unkeyed getters: it is skipped first.
+		if (services.Any(static descriptor =>
+			!descriptor.IsKeyedService && descriptor.ImplementationType == typeof(IdempotencyOptionsValidator)))
+		{
+			return;
+		}
+
+		services.AddSingleton<IValidateOptions<IdempotencyOptions>, IdempotencyOptionsValidator>();
+		_ = services.AddOptions<IdempotencyOptions>().ValidateOnStart();
+	}
+
+	/// <summary>
+	/// Registers how the <c>Idempotency-Key</c> header is set into <typeparamref name="TRequest"/>; the generated
+	/// <c>AddX{Assembly}Handlers()</c> calls it for each request with a settable key. Registering a request type again
+	/// does nothing.
+	/// </summary>
+	/// <typeparam name="TRequest">The request type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <param name="setKey">Returns the request with the key, such as
+	/// <c>(request, key) =&gt; request with { IdempotencyKey = key }</c>.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXIdempotencyKey<TRequest>(
+		this IServiceCollection services,
+		Func<TRequest, string, TRequest> setKey)
+		where TRequest : class, IIdempotentRequest
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		ArgumentNullException.ThrowIfNull(setKey);
+
+		services.TryAddSingleton<IdempotencyKeySetters>();
+		if (!services.Any(static descriptor =>
+			!descriptor.IsKeyedService
+			&& descriptor.ImplementationInstance is IdempotencyKeySetter setter
+			&& setter.RequestType == typeof(TRequest)))
+		{
+			services.AddSingleton(new IdempotencyKeySetter(
+				typeof(TRequest),
+				(request, key) => setKey((TRequest)request, key)));
+		}
+
+		return services;
+	}
+
+	/// <summary>
+	/// Registers <see cref="DataIdempotencyStore"/> (scoped, TryAdd) as the <see cref="IIdempotencyStore"/>, over the
+	/// default <see cref="IDataUnitOfWork"/>, and the <see cref="IdempotencyOptions"/>.
+	/// </summary>
+	/// <remarks>Create the table with <see cref="IdempotencyTableScripts.GetCreateTableScript"/>. The idempotency
+	/// behavior validates the options it reads.</remarks>
+	/// <param name="services">The service collection.</param>
+	/// <param name="configure">Configures the options.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXDataIdempotencyStore(
+		this IServiceCollection services,
+		Action<IdempotencyOptions>? configure = null)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		OptionsBuilder<IdempotencyOptions> options = services.AddOptions<IdempotencyOptions>();
+		if (configure is not null)
+		{
+			_ = options.Configure(configure);
+		}
+
+		services.TryAddScoped<IIdempotencyStore, DataIdempotencyStore>();
 		return services;
 	}
 }

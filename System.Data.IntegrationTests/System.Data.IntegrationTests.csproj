@@ -11,7 +11,6 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
     <!-- SqlClient brings System.Security.Cryptography.Pkcs 9.0.18, which has known vulnerabilities. -->
     <PackageReference Include="System.Security.Cryptography.Pkcs" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="MySqlConnector" />
     <PackageReference Include="Npgsql" />
@@ -30,8 +29,13 @@
 
   <ItemGroup>
     <ProjectReference Include="..\System.Data\System.Data.csproj" />
+    <ProjectReference Include="..\AspNetCore.Net\AspNetCore.Net.csproj" />
     <ProjectReference Include="..\System.EntityFramework\System.EntityFramework.csproj" />
     <ProjectReference Include="..\System.Generators\System.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
   <ItemGroup>
