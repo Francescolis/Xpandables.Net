@@ -80,11 +80,12 @@ Two stages run whole flows, as `mediator`, `events`, `rests` and `aspnetcore` do
 - `handler-behaviors` sends a request, a stream and a paged stream with `int` responses through the built-in
   exception, authorization and caching behaviors, registered first with the closed overloads, then with the generated
   `AddXAotProbeHandlers()` (the built-ins follow the probe requests' markers and exception handlers): a cached
-  response, its removal through `IRequestCache`, a refused role, every stream authorized, and failures recovered by exception handlers (a value, a last
-  stream item, a one-item page). Value types matter: each one is a distinct generic instantiation under Native AOT.
+  response, its removal through `IRequestCache`, a refused role, every stream authorized, and failures recovered by
+  exception handlers (a value, a last stream item, a one-item page). Value types matter: each one is a distinct
+  generic instantiation under Native AOT.
 - `idempotency-sqlite` sends an idempotent command twice through the generated idempotency and unit-of-work behaviors
   on in-memory SQLite (`DataIdempotencyStore`, a `Result<int>` stored and replayed through its source-generated
-  `JsonTypeInfo`), then purges the expired entry.
+  `JsonTypeInfo`), then purges: the live entry is kept, and once expired it is removed.
 - `data-sqlite` runs Xpandables.Data on in-memory SQLite (`Microsoft.Data.Sqlite`, the probe's one package reference).
   It goes through `AddXData` and a `[DataRecord]`: insert, query, constructor projection, then a stale
   `[ConcurrencyCheck]` update that must throw `DBConcurrencyException`. It translates and executes SQL with `decimal`
@@ -99,7 +100,9 @@ this console probe cannot be (the Request Delegate Generator only runs in a Web 
 through the generated `AddXMinimalEndpointRoutesGenerated()` (constructor injection), answers through
 `WithXResultSupport()` / `WithXValidationSupport()` (text, JSON, 201, 400 and 404 problem details) and streams a paged
 sequence through `WithXAsyncPagedSupport<T>()`, reads the `Idempotency-Key` header into a command through
-`WithXIdempotencySupport()` and the generated setter (a replayed payment, and 400 without the header), and sends
+`WithXIdempotencySupport()` and the generated setter (a replayed payment, and 400 without the header; its store is an
+in-memory `IIdempotencyStore` with a no-op purge, `DataIdempotencyStore` being exercised by the console probe's
+`idempotency-sqlite` stage), and sends
 requests through the mediator with the `Validation` and `DataUnitOfWork` behaviors closed by the generated
 `AddXAotProbeWebHandlers(...)`. CI publishes it next to this probe, gates both logs on the same warnings and runs
 both binaries; it exits with 0 only when every answer is the expected one.

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Data.Common;
@@ -135,12 +136,18 @@ for (int attempt = 0; attempt < payments.Length; attempt++)
 
 Check(payments[0] == "payment 1" && payments[1] == "payment 1", $"payment replay '{payments[0]}' / '{payments[1]}'");
 
-using (HttpResponseMessage unkeyed = await http.PostAsJsonAsync("/payments", new Payment(7), ProbeJsonContext.Default.Payment).ConfigureAwait(false))
+using (HttpResponseMessage unkeyed = await http
+	.PostAsJsonAsync("/payments", new Payment(7), ProbeJsonContext.Default.Payment)
+	.ConfigureAwait(false))
 {
 	Expect(unkeyed, HttpStatusCode.BadRequest, "application/problem+json", "payment without Idempotency-Key");
 }
 
-Check(log.Commits == 4, $"commits {log.Commits} (the first payment commits its idempotency transaction and its unit of work)");
+PaymentLog paymentLog = app.Services.GetRequiredService<PaymentLog>();
+Check(paymentLog.Payments == 1, $"payments {paymentLog.Payments} (the replay and the unkeyed request run no handler)");
+Check(
+	log.Commits == 4,
+	$"commits {log.Commits} (the first payment commits its idempotency transaction and its unit of work)");
 
 // A paged stream (Xpandables.AspNetCore.AsyncPaged), serialized with the source-generated metadata.
 using (HttpResponseMessage paged = await http.GetAsync(new Uri("/paged-orders", UriKind.Relative)).ConfigureAwait(false))
@@ -274,6 +281,8 @@ internal sealed class PaymentLog
 {
 	private int _payments;
 
+	public int Payments => Volatile.Read(ref _payments);
+
 	public int Next() => Interlocked.Increment(ref _payments);
 }
 
@@ -283,12 +292,18 @@ internal sealed class PaymentHandler(PaymentLog log) : IRequestHandler<Payment, 
 		ValueTask.FromResult(Result.Success($"payment {log.Next()}"));
 }
 
-/// <summary>An in-memory store: the probe's unit of work has no database.</summary>
+/// <summary>
+/// An in-memory store, never expiring and with a no-op purge: the probe's unit of work has no database. The
+/// console probe's <c>idempotency-sqlite</c> stage exercises <c>DataIdempotencyStore</c>.
+/// </summary>
 internal sealed class ProbeIdempotencyStore : IIdempotencyStore
 {
-	private readonly System.Collections.Concurrent.ConcurrentDictionary<(string, string), IdempotencyEntry> _entries = new();
+	private readonly ConcurrentDictionary<(string, string), IdempotencyEntry> _entries = new();
 
-	public ValueTask<IdempotencyEntry?> FindAsync(string key, string requestName, CancellationToken cancellationToken) =>
+	public ValueTask<IdempotencyEntry?> FindAsync(
+		string key,
+		string requestName,
+		CancellationToken cancellationToken) =>
 		ValueTask.FromResult(_entries.TryGetValue((key, requestName), out IdempotencyEntry? entry) ? entry : null);
 
 	public ValueTask SaveAsync(IdempotencyEntry entry, CancellationToken cancellationToken) =>
@@ -296,7 +311,8 @@ internal sealed class ProbeIdempotencyStore : IIdempotencyStore
 			? ValueTask.CompletedTask
 			: throw new InvalidOperationException("The key is taken.");
 
-	public ValueTask<int> PurgeExpiredAsync(int batchSize, CancellationToken cancellationToken) => ValueTask.FromResult(0);
+	public ValueTask<int> PurgeExpiredAsync(int batchSize, CancellationToken cancellationToken) =>
+		ValueTask.FromResult(0);
 }
 
 /// <summary>Counts the commits of the unit-of-work behavior.</summary>

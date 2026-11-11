@@ -635,7 +635,8 @@ internal static class Program
 	/// <summary>
 	/// An idempotent command on in-memory SQLite: the generated registration closes the idempotency and unit-of-work
 	/// behaviors, <c>DataIdempotencyStore</c> stores the response serialized with its source-generated
-	/// <c>JsonTypeInfo</c>, a second send with the key replays it, and the purge removes the entry once it expired.
+	/// <c>JsonTypeInfo</c>, a second send with the key replays it, and the purge keeps the entry while it lives and
+	/// removes it once it expired.
 	/// </summary>
 	private static async Task ExerciseIdempotencySqliteAsync()
 	{
@@ -655,23 +656,36 @@ internal static class Program
 		services.AddSingleton<TimeProvider>(clock);
 		services.AddSingleton<ProbeCalls>();
 		services.AddXData(data => data.UseSqlite(ConnectionString));
-		services.AddXJsonSerializerOptions(options => options.SerializerOptions.TypeInfoResolverChain.Insert(0, ProbeIdempotencyJsonContext.Default));
+		services.AddXJsonSerializerOptions(options =>
+			options.SerializerOptions.TypeInfoResolverChain.Insert(0, ProbeIdempotencyJsonContext.Default));
 		services.AddXDataIdempotencyStore();
 		services.AddXMediator();
 		services.AddXAotProbeHandlers();
 		await using ServiceProvider provider = services.BuildServiceProvider();
 
-		Result<int> first = await SendAsync(new ProbeChargeRequest(21) { IdempotencyKey = "charge-1" }).ConfigureAwait(false);
-		Result<int> replay = await SendAsync(new ProbeChargeRequest(21) { IdempotencyKey = "charge-1" }).ConfigureAwait(false);
+		Result<int> first =
+			await SendAsync(new ProbeChargeRequest(21) { IdempotencyKey = "charge-1" }).ConfigureAwait(false);
+		Result<int> replay =
+			await SendAsync(new ProbeChargeRequest(21) { IdempotencyKey = "charge-1" }).ConfigureAwait(false);
 		ProbeCalls calls = provider.GetRequiredService<ProbeCalls>();
-		Require(first.Value == 42 && replay.Value == 42 && replay.StatusCode == HttpStatusCode.Created, "idempotency: the replay returns the stored response");
+		Require(
+			first.Value == 42 && replay.Value == 42 && replay.StatusCode == HttpStatusCode.Created,
+			"idempotency: the replay returns the stored response");
 		Require(calls.Charges == 1, $"idempotency: the handler ran once ({calls.Charges})");
 
+		// A live entry survives the purge; once expired, it goes.
+		int kept = await PurgeAsync().ConfigureAwait(false);
+		Require(kept == 0, $"idempotency: the live entry is kept by the purge ({kept})");
+
 		clock.Advance(TimeSpan.FromHours(25));
-		await using (AsyncServiceScope scope = provider.CreateAsyncScope())
+		int purged = await PurgeAsync().ConfigureAwait(false);
+		Require(purged == 1, $"idempotency: the expired entry is purged ({purged})");
+
+		async Task<int> PurgeAsync()
 		{
-			int purged = await scope.ServiceProvider.GetRequiredService<IIdempotencyStore>().PurgeExpiredAsync(100, CancellationToken.None).ConfigureAwait(false);
-			Require(purged == 1, $"idempotency: the expired entry is purged ({purged})");
+			await using AsyncServiceScope scope = provider.CreateAsyncScope();
+			return await scope.ServiceProvider.GetRequiredService<IIdempotencyStore>()
+				.PurgeExpiredAsync(100, CancellationToken.None).ConfigureAwait(false);
 		}
 
 		async Task<Result<int>> SendAsync(ProbeChargeRequest request)
@@ -1456,8 +1470,10 @@ internal sealed class ProbeCountPagedRecovery : IRequestHandlerException<ProbeCo
 		ValueTask.FromResult(-1);
 }
 
-/// <summary>An idempotent command whose stored response is a <see cref="Result{TValue}"/> of <see cref="int"/>.</summary>
-internal sealed record ProbeChargeRequest(int Amount) : IRequest<Result<int>>, IIdempotentRequest, IRequiresDataUnitOfWork
+/// <summary>An idempotent command whose stored response is a <see cref="Result{TValue}"/> of
+/// <see cref="int"/>.</summary>
+internal sealed record ProbeChargeRequest(int Amount)
+	: IRequest<Result<int>>, IIdempotentRequest, IRequiresDataUnitOfWork
 {
 	public string IdempotencyKey { get; init; } = "";
 }
