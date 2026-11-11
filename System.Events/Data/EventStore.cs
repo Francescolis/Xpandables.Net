@@ -189,12 +189,6 @@ public sealed class EventStore<
 		// not, gives the stream's version; a deleted latest row means the stream is a tombstone.
 		StreamHead? latest = await HeadAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
 		long current = latest?.Version ?? -1;
-		if (batch.Length == 0)
-		{
-			long unchanged = request.ExpectedVersion ?? current;
-			return AppendResult.Create(unchanged + 1, unchanged);
-		}
-
 		if (latest?.Status == DeletedStatus)
 		{
 			throw new EventStreamDeletedException(request.StreamId);
@@ -203,6 +197,12 @@ public sealed class EventStore<
 		if (request.ExpectedVersion is { } expectedVersion && current != expectedVersion)
 		{
 			throw new EventStreamConcurrencyException(request.StreamId, expectedVersion, current);
+		}
+
+		// An empty batch appends nothing, after the checks of any append.
+		if (batch.Length == 0)
+		{
+			return AppendResult.Create(current + 1, current);
 		}
 
 		var entities = new List<TDataEventDomain>(capacity: batch.Length);

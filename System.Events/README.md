@@ -303,8 +303,8 @@ An `EnvelopeResult` carries the event and its `EventId`, `EventName`, `GlobalPos
 `CorrelationId`.
 
 **Appending.** Only domain events can be appended (`ArgumentException` otherwise). The store stamps each event with the
-stream id and the next version. An empty batch appends nothing and checks nothing. A soft-deleted stream throws
-`EventStreamDeletedException` (`StreamId`).
+stream id and the next version. An empty batch appends nothing, but is checked like any append. A soft-deleted stream throws
+`EventStreamDeletedException` (`StreamId`); a stale `ExpectedVersion` throws `EventStreamConcurrencyException`.
 
 **Concurrency.** An append based on a stale version throws `EventStreamConcurrencyException` (`StreamId`,
 `ExpectedVersion`, `ActualVersion`; it derives from `InvalidOperationException`) — also when two writers race and the

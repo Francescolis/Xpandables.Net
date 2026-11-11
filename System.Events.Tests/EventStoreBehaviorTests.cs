@@ -187,6 +187,44 @@ public sealed class EventStoreBehaviorTests : IDisposable
 		Assert.IsAssignableFrom<InvalidOperationException>(conflict);
 	}
 
+	[Fact]
+	public async Task EmptyAppend_ToASoftDeletedStream_ThrowsTheDeletedException()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = -1 });
+		await store.Events.DeleteStreamAsync(new DeleteStreamRequest { StreamId = id, HardDelete = false });
+
+		await Assert.ThrowsAsync<EventStreamDeletedException>(() =>
+			store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [] }));
+	}
+
+	[Fact]
+	public async Task EmptyAppend_WithAStaleExpectedVersion_ThrowsTheConcurrencyException()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), Deposit(id)], ExpectedVersion = -1 });
+
+		EventStreamConcurrencyException conflict = await Assert.ThrowsAsync<EventStreamConcurrencyException>(() =>
+			store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [], ExpectedVersion = 0 }));
+
+		Assert.Equal((0L, (long?)1L), (conflict.ExpectedVersion, conflict.ActualVersion));
+	}
+
+	[Fact]
+	public async Task EmptyAppend_AtTheCurrentVersion_AppendsNothing()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), Deposit(id)], ExpectedVersion = -1 });
+
+		AppendResult result = await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [], ExpectedVersion = 1 });
+
+		Assert.Equal((2L, 1L), (result.FirstAssignedStreamVersion, result.LastAssignedStreamVersion));
+		Assert.Equal(new long[] { 0L, 1L }, await store.VersionsAsync(id, fromVersion: 0));
+	}
+
 	private static SqliteDeposited Deposit(Guid id) => new() { StreamId = id, Amount = 1m };
 
 	private static async Task<List<EnvelopeResult>> ReadStreamAsync(IEventStore store, Guid id, long fromVersion)
