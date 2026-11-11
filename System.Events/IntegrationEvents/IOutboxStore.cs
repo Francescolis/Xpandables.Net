@@ -83,6 +83,28 @@ public sealed record OutboxClaim(Guid ClaimId, IReadOnlyList<IntegrationEventEnv
 }
 
 /// <summary>
+/// An outbox event that failed the scheduler's attempt limit (<see cref="SchedulerOptions.MaxSchedulerRetries"/>) and is
+/// no longer retried.
+/// </summary>
+/// <param name="EventId">The event's id.</param>
+/// <param name="EventName">The event's stored name.</param>
+/// <param name="PartitionKey">The event's partition key: a parked event holds its key back
+/// (<see cref="SchedulerOptions.SkipParkedInOrdering"/>).</param>
+/// <param name="AttemptCount">The attempts made.</param>
+/// <param name="ErrorMessage">The last failure: the exception's type and message, then the first 4 000 characters of its
+/// details.</param>
+/// <param name="CreatedOn">When the event was enqueued (UTC).</param>
+/// <param name="UpdatedOn">When it last failed (UTC).</param>
+public sealed record ParkedOutboxEvent(
+	Guid EventId,
+	string EventName,
+	string? PartitionKey,
+	int AttemptCount,
+	string? ErrorMessage,
+	DateTime CreatedOn,
+	DateTime? UpdatedOn);
+
+/// <summary>
 /// Defines a contract for an outbox store that manages the reliable enqueueing, retrieval, and state tracking of
 /// integration events for eventual processing.
 /// </summary>
@@ -171,6 +193,47 @@ public interface IOutboxStore
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
 	/// <returns>The number of parked events.</returns>
 	Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Lists the parked events (<see cref="SchedulerOptions.MaxSchedulerRetries"/> attempts reached), in enqueue order.
+	/// </summary>
+	/// <param name="skip">The parked events to skip.</param>
+	/// <param name="take">The most events to return. Must be greater than zero.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns>The parked events.</returns>
+	/// <exception cref="NotSupportedException">The store does not support it (the default of a store of your own).</exception>
+	Task<IReadOnlyList<ParkedOutboxEvent>> ListParkedAsync(int skip, int take, CancellationToken cancellationToken = default) =>
+		Task.FromException<IReadOnlyList<ParkedOutboxEvent>>(new NotSupportedException($"{GetType().Name} does not list parked events."));
+
+	/// <summary>
+	/// Requeues a parked event: pending again, its attempts, deferrals, error and due time reset. An event held under a
+	/// live lease is not parked and is not requeued.
+	/// </summary>
+	/// <param name="eventId">The parked event.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns><see langword="true"/> when the event was parked and is requeued.</returns>
+	/// <exception cref="NotSupportedException">The store does not support it (the default of a store of your own).</exception>
+	Task<bool> RequeueAsync(Guid eventId, CancellationToken cancellationToken = default) =>
+		Task.FromException<bool>(new NotSupportedException($"{GetType().Name} does not requeue parked events."));
+
+	/// <summary>
+	/// Requeues every parked event (see <see cref="RequeueAsync"/>).
+	/// </summary>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns>The number of events requeued.</returns>
+	/// <exception cref="NotSupportedException">The store does not support it (the default of a store of your own).</exception>
+	Task<int> RequeueAllParkedAsync(CancellationToken cancellationToken = default) =>
+		Task.FromException<int>(new NotSupportedException($"{GetType().Name} does not requeue parked events."));
+
+	/// <summary>
+	/// Deletes the parked events that last failed before <paramref name="olderThan"/>; they are never delivered.
+	/// </summary>
+	/// <param name="olderThan">The cutoff.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns>The number of events deleted.</returns>
+	/// <exception cref="NotSupportedException">The store does not support it (the default of a store of your own).</exception>
+	Task<int> PurgeParkedAsync(DateTimeOffset olderThan, CancellationToken cancellationToken = default) =>
+		Task.FromException<int>(new NotSupportedException($"{GetType().Name} does not purge parked events."));
 
 	/// <summary>
 	/// Gets the earliest time a pending event waiting for its <see cref="IIntegrationEvent.NotBefore"/> becomes claimable:

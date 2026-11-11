@@ -145,6 +145,34 @@ public sealed class SchedulerDeliveryTests
 		Assert.Contains("timeout", Assert.Single(outbox.Failures).Error, StringComparison.OrdinalIgnoreCase);
 	}
 
+	[Fact] // G3: the stored error is the exception's type and message, then its details
+	public async Task FailedEvent_StoresTheExceptionTypeAndMessage_ThenItsDetails()
+	{
+		var outbox = new FakeOutbox(eventCount: 1);
+		using Scheduler scheduler = Create(new Receiver(fail: _ => true), outbox, o => o.BatchSize = 10);
+
+		await scheduler.ScheduleAsync();
+
+		string error = Assert.Single(outbox.Failures).Error;
+		Assert.StartsWith("System.InvalidOperationException: publish failed", error, StringComparison.Ordinal);
+		Assert.Contains(" at ", error, StringComparison.Ordinal);
+	}
+
+	[Fact] // G3: the details are cut at 4 000 characters
+	public async Task FailedEvent_ALongFailure_IsCutAfterItsMessage()
+	{
+		var outbox = new FakeOutbox(eventCount: 1);
+		string message = new('x', 10_000);
+		using Scheduler scheduler = Create(new Receiver(onReceiveAsync: _ => throw new InvalidOperationException(message)), outbox, o => o.BatchSize = 10);
+
+		await scheduler.ScheduleAsync();
+
+		string error = Assert.Single(outbox.Failures).Error;
+		string head = $"System.InvalidOperationException: {message}{Environment.NewLine}";
+		Assert.StartsWith(head, error, StringComparison.Ordinal);
+		Assert.Equal(head.Length + 4_000, error.Length);
+	}
+
 	[Fact]
 	public async Task FailedEvent_CarriesTheClaimId_AndCompletionToo()
 	{

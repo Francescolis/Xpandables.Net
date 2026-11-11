@@ -37,7 +37,6 @@ public sealed class DataEventOutbox : DataEvent, IDataEventOutbox
 
 	/// <inheritdoc/>
 	[Column("ErrorMessage")]
-	[StringLength(4000)]
 	public string? ErrorMessage { get; set; }
 
 	/// <inheritdoc/>

@@ -285,6 +285,70 @@ public sealed partial class InboxStore<
 		}
 	}
 
+	/// <inheritdoc />
+	public async Task<IReadOnlyList<SuspendedInboxEvent>> ListSuspendedAsync(string? consumer, int skip, int take, CancellationToken cancellationToken = default)
+	{
+		ArgumentOutOfRangeException.ThrowIfNegative(skip);
+		ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+
+		DataQuery<TDataEventInbox, TDataEventInbox> query = DataQuery
+			.For<TDataEventInbox>()
+			.Where(Suspended(consumer))
+			.OrderBy(e => e.Sequence)
+			.Skip(skip)
+			.Take(take)
+			.Build();
+
+		var suspended = new List<SuspendedInboxEvent>();
+		await foreach (TDataEventInbox row in _inboxRepository.QueryAsync(query, cancellationToken).ConfigureAwait(false))
+		{
+			suspended.Add(new SuspendedInboxEvent(row.KeyId, row.Consumer, row.EventName, row.AttemptCount, row.ErrorMessage,
+				StoredTime.AsUtc(row.CreatedOn), StoredTime.AsUtc(row.UpdatedOn)));
+		}
+
+		return suspended;
+	}
+
+	/// <inheritdoc />
+	/// <remarks>Only a <see cref="EventStatus.SUSPENDED"/> receipt changes: no receiver holds one (suspending clears the
+	/// claim), so the update races no consumer.</remarks>
+	public async Task<bool> RequeueAsync(Guid eventId, string consumer, CancellationToken cancellationToken = default)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(consumer);
+
+		return await _inboxRepository
+			.UpdateAsync(DataQuery.For<TDataEventInbox>().Where(e => e.KeyId == eventId).Where(Suspended(consumer)).Build(), Requeued(), cancellationToken)
+			.ConfigureAwait(false) > 0;
+	}
+
+	/// <inheritdoc />
+	public Task<int> RequeueAllSuspendedAsync(string? consumer, CancellationToken cancellationToken = default) =>
+		_inboxRepository.UpdateAsync(DataQuery.For<TDataEventInbox>().Where(Suspended(consumer)).Build(), Requeued(), cancellationToken);
+
+	/// <inheritdoc />
+	public Task<int> PurgeSuspendedAsync(DateTimeOffset olderThan, string? consumer, CancellationToken cancellationToken = default)
+	{
+		DateTime cutoff = olderThan.UtcDateTime;
+		return _inboxRepository.DeleteAsync(
+			DataQuery.For<TDataEventInbox>().Where(Suspended(consumer)).Where(e => e.UpdatedOn != null && e.UpdatedOn < cutoff).Build(),
+			cancellationToken);
+	}
+
+	private static Expression<Func<TDataEventInbox, bool>> Suspended(string? consumer) =>
+		consumer is null
+			? e => e.Status == nameof(EventStatus.SUSPENDED)
+			: e => e.Status == nameof(EventStatus.SUSPENDED) && e.Consumer == consumer;
+
+	// Failed with its retry due and no attempt counted: the next receive claims it.
+	private DataUpdater<TDataEventInbox> Requeued() => DataUpdater
+		.For<TDataEventInbox>()
+		.SetProperty(e => e.Status, nameof(EventStatus.ONERROR))
+		.SetProperty(e => e.AttemptCount, 0)
+		.SetProperty(e => e.ErrorMessage, (string?)null)
+		.SetProperty(e => e.NextAttemptOn, (DateTime?)null)
+		.SetProperty(e => e.ClaimId, (Guid?)null)
+		.SetProperty(e => e.UpdatedOn, UtcNow);
+
 	private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
 
 	// Doubled per attempt from the base delay, capped, then spread over ±20 % unless jitter is off.

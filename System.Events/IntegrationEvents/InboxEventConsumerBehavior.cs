@@ -158,7 +158,7 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 				new ReleasedInboxEvent(@event.EventId, consumer, receiveResult.ClaimId ?? Guid.Empty))
 			: _inbox.FailAsync(
 				CancellationToken.None,
-				new FailedInboxEvent(@event.EventId, consumer, exception.ToString()) { ClaimId = receiveResult.ClaimId });
+				new FailedInboxEvent(@event.EventId, consumer, EventErrors.Describe(exception)) { ClaimId = receiveResult.ClaimId });
 
 	// Without the events unit of work: the receipt, the consumer's writes and the completion commit one by one.
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A consumer failure is recorded before it is rethrown; a failing recording or completion is logged, the claim expires.")]

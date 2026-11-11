@@ -405,12 +405,12 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
 			{
 				LogEventProcessingFailed(_logger, exception, envelope.EventId, envelope.EventName);
-				return (Outcome.Failed, "Event processing timeout exceeded", null);
+				return (Outcome.Failed, "Event processing timeout exceeded" + Environment.NewLine + EventErrors.Describe(exception), null);
 			}
 			catch (Exception exception)
 			{
 				LogEventProcessingFailed(_logger, exception, envelope.EventId, envelope.EventName);
-				return (Outcome.Failed, exception.ToString(), null);
+				return (Outcome.Failed, EventErrors.Describe(exception), null);
 			}
 		}
 	}

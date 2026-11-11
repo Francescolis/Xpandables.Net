@@ -775,6 +775,30 @@ await orders.AppendAsync(order, [new ShipmentDue(order.Id) { NotBefore = order.S
   occurrence included) and the completion in one transaction, so the event delivered again is a `DUPLICATE` and
   writes nothing.
 
+### Dead letters
+
+An outbox event that failed `MaxSchedulerRetries` times is *parked*; an inbox receipt that failed
+`InboxOptions.MaxAttempts` times is *suspended*. Neither is retried until it is requeued:
+
+```csharp
+IReadOnlyList<ParkedOutboxEvent> parked = await outbox.ListParkedAsync(skip: 0, take: 50, ct);
+await outbox.RequeueAsync(parked[0].EventId, ct);                        // pending again; attempts, error, due time reset
+await outbox.RequeueAllParkedAsync(ct);
+await outbox.PurgeParkedAsync(DateTimeOffset.UtcNow.AddDays(-30), ct);   // never delivered
+
+IReadOnlyList<SuspendedInboxEvent> suspended = await inbox.ListSuspendedAsync("OrderHandler", 0, 50, ct);
+await inbox.RequeueAsync(suspended[0].EventId, "OrderHandler", ct);      // the event's next delivery runs the consumer
+await inbox.RequeueAllSuspendedAsync(consumer: null, ct);
+await inbox.PurgeSuspendedAsync(DateTimeOffset.UtcNow.AddDays(-30), consumer: null, ct);
+```
+
+The stored error (`ErrorMessage`) is the exception's type and message, then the first 4 000 characters of its
+`ToString()`. An event held under a live lease (claimed again) is not parked: it is neither listed, requeued nor
+purged. A requeued event keeps its place in its partition key's order, and a parked event holds the later events of its
+key back until it is requeued or purged. An inbox receipt suspended for a consumer makes the relay's deliveries of that
+event deferrals, which count once `MaxDeferrals` is passed: requeue the receipt, then the parked outbox event. A store of
+your own throws `NotSupportedException` for these members unless it implements them.
+
 ### Inbox
 
 ```csharp
@@ -1189,7 +1213,7 @@ constraints.
 | `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameAliasAttribute`, `EventTypeInfo`, `EventTypeRegistry`, `UnknownEventTypeException`, `EventSerializer`, `SerializedEvent`, `IEventUpcaster`, `EventUpcastException`, `EventStatus`, `IEventPublisher`, `IEventPublisherExtensions`, `IEventSubscriber`, `IEventConsumer<T>`, `EventPublisherSubscriber`, `EventRegistryMode`, `IEventConsumerRegistry`, `StaticEventConsumerRegistry`, `DynamicEventConsumerRegistry`, `CompositeEventConsumerRegistry`, `IEventConsumerWrapper`, `EventConsumerWrapper<T>`, `HostedScheduler`, `EventStoreServiceKeys` |
 | `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `IEventSourcingExtensions`, `IDomainEventEnricher`, `DefaultDomainEventEnricher`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `EventPosition`, `EventPositionJsonConverter`, `ReadStreamRequest`, `ReadAllStreamsRequest`, `SubscribeToStreamRequest`, `SubscribeToAllStreamsRequest`, `SubscriptionStartFrom`, `SubscriptionOptions`, `SubscriptionErrorPolicy`, `EventEnvelope`, `IEventSubscriptionStore`, `EventSubscriptionInfo`, `EventSubscriptionStatus`, `DeleteStreamRequest`, `TruncateStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `EventStreamCorruptedException`, `DomainEventMetaDataJsonStringConverter` |
 | `System.Events.Domain` | `IAggregate`, `Aggregate`, `IAggregateFactory`, `IAggregateFactory<T>`, `CreateArgs`, `IAggregateStore`, `IAggregateStore<T>`, `AggregateStore<TAggregate>`, `AggregateStateContext<TState>`, `SnapshotOptions` |
-| `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IIntegrationEvent<T>`, `IntegrationEvent`, `IntegrationEvent<T>`, `IIntegrationEventEnricher`, `IntegrationEventEnricher`, `IEventBus`, `IntegrationEventEnvelope`, `IIntegrationEventReceiver`, `IntegrationEventReceiver`, `IOutboxStore`, `OutboxClaim`, `CompletedOutboxEvent`, `FailedOutboxEvent`, `IInboxStore`, `IInboxConsumer`, `InboxReceiveResult`, `CompletedInboxEvent`, `FailedInboxEvent`, `ReleasedInboxEvent`, `InboxOptions`, `InboxEventConsumerBehavior<TEvent, TConsumer>`, `InboxEventDeferredException`, `IPendingIntegrationEvents`, `PendingIntegrationEvents`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `EventSchedulerTrigger`, `SchedulerOptions`, `SchedulerBackoff`, `SchedulerHealthCheck` |
+| `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IIntegrationEvent<T>`, `IntegrationEvent`, `IntegrationEvent<T>`, `IIntegrationEventEnricher`, `IntegrationEventEnricher`, `IEventBus`, `IntegrationEventEnvelope`, `IIntegrationEventReceiver`, `IntegrationEventReceiver`, `IOutboxStore`, `OutboxClaim`, `CompletedOutboxEvent`, `FailedOutboxEvent`, `DeferredOutboxEvent`, `ParkedOutboxEvent`, `IInboxStore`, `IInboxConsumer`, `InboxReceiveResult`, `SuspendedInboxEvent`, `CompletedInboxEvent`, `FailedInboxEvent`, `ReleasedInboxEvent`, `InboxOptions`, `InboxEventConsumerBehavior<TEvent, TConsumer>`, `InboxEventDeferredException`, `IPendingIntegrationEvents`, `PendingIntegrationEvents`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `EventSchedulerTrigger`, `SchedulerOptions`, `SchedulerBackoff`, `SchedulerHealthCheck` |
 | `System.Events.Integration` | `Scheduler` |
 | `System.Events.Data` | `EventStore<TDomain, TSnapshot>`, `OutboxStore<T>`, `InboxStore<T>`, `IDataEvent`, `IDataEventDomain`, `IDataEventSnapshot`, `IDataEventOutbox`, `IDataEventInbox`, `DataEvent`, `DataEventDomain`, `DataEventSnapshot`, `DataEventOutbox`, `DataEventInbox`, `IEventConverter`, `IEventConverter<TDataEvent, TEvent>`, `JsonEventConverter<TDataEvent, TEvent>`, `EventConverterDomain`, `EventConverterSnapshot`, `EventConverterOutbox`, `EventConverterInbox`, `IEventConverterProvider`, `EventConverterProvider`, `EventConverterFactoryExtensions` |
 | `System.Events.Data.Scripts` | `IEventTableScriptProvider`, `EventTableScriptProviders`, `SqlServerEventTableScripts`, `PostgreSqlEventTableScripts`, `SqliteEventTableScripts`, `EventTableScriptExporter` |

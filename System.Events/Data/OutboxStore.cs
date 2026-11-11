@@ -387,6 +387,67 @@ public sealed class OutboxStore<
 			.CountAsync(DataQuery.For<TDataEventOutbox>().Where(Parked(maxAttempts)).Build(), cancellationToken)
 			.ConfigureAwait(false);
 
+	/// <inheritdoc />
+	/// <remarks>Parked against the scheduler's <see cref="SchedulerOptions.MaxSchedulerRetries"/>, on the database's clock: an
+	/// event held under a live lease is not listed.</remarks>
+	public async Task<IReadOnlyList<ParkedOutboxEvent>> ListParkedAsync(int skip, int take, CancellationToken cancellationToken = default)
+	{
+		ArgumentOutOfRangeException.ThrowIfNegative(skip);
+		ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+
+		DataQuery<TDataEventOutbox, TDataEventOutbox> query = DataQuery
+			.For<TDataEventOutbox>()
+			.Where(Parked(MaxAttempts))
+			.OrderBy(e => e.Sequence)
+			.Skip(skip)
+			.Take(take)
+			.Build();
+
+		var parked = new List<ParkedOutboxEvent>();
+		await foreach (TDataEventOutbox row in _outboxRepository.QueryAsync(query, cancellationToken).ConfigureAwait(false))
+		{
+			parked.Add(new ParkedOutboxEvent(row.KeyId, row.EventName, row.PartitionKey, row.AttemptCount, row.ErrorMessage,
+				StoredTime.AsUtc(row.CreatedOn), StoredTime.AsUtc(row.UpdatedOn)));
+		}
+
+		return parked;
+	}
+
+	/// <inheritdoc />
+	/// <remarks>The update is fenced on the parked predicate, so an event another worker claimed meanwhile (held under a
+	/// live lease) is left alone. The requeued event keeps its place in its partition key's order.</remarks>
+	public async Task<bool> RequeueAsync(Guid eventId, CancellationToken cancellationToken = default) =>
+		await _outboxRepository
+			.UpdateAsync(DataQuery.For<TDataEventOutbox>().Where(e => e.KeyId == eventId).Where(Parked(MaxAttempts)).Build(), Requeued(), cancellationToken)
+			.ConfigureAwait(false) > 0;
+
+	/// <inheritdoc />
+	public Task<int> RequeueAllParkedAsync(CancellationToken cancellationToken = default) =>
+		_outboxRepository.UpdateAsync(DataQuery.For<TDataEventOutbox>().Where(Parked(MaxAttempts)).Build(), Requeued(), cancellationToken);
+
+	/// <inheritdoc />
+	public Task<int> PurgeParkedAsync(DateTimeOffset olderThan, CancellationToken cancellationToken = default)
+	{
+		DateTime cutoff = olderThan.UtcDateTime;
+		return _outboxRepository.DeleteAsync(
+			DataQuery.For<TDataEventOutbox>().Where(Parked(MaxAttempts)).Where(e => e.UpdatedOn != null && e.UpdatedOn < cutoff).Build(),
+			cancellationToken);
+	}
+
+	// The attempt limit parked events reached: the scheduler's.
+	private int MaxAttempts => (int)Math.Min(int.MaxValue, (_options?.CurrentValue ?? new SchedulerOptions()).MaxSchedulerRetries);
+
+	// Pending again, as a new event: attempts, deferrals, error, due time and claim reset.
+	private DataUpdater<TDataEventOutbox> Requeued() => DataUpdater
+		.For<TDataEventOutbox>()
+		.SetProperty(e => e.Status, nameof(EventStatus.PENDING))
+		.SetProperty(e => e.AttemptCount, 0)
+		.SetProperty(e => e.DeferralCount, 0)
+		.SetProperty(e => e.ErrorMessage, (string?)null)
+		.SetProperty(e => e.NextAttemptOn, (DateTime?)null)
+		.SetProperty(e => e.ClaimId, (Guid?)null)
+		.SetProperty(e => e.UpdatedOn, UtcNow);
+
 	private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
 
 	// Failing with the deferral's reason, due at its RetryAfter (else after the base delay on the database's clock).
