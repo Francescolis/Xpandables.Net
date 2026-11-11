@@ -131,15 +131,22 @@ public static partial class IDataExtensions
 		services.TryAddSingleton<IDataConnectionScopeFactoryProvider, TProvider>();
 
 		// The scopes of every name, configured through UseConnectionStringName or not, log their transactions through the
-		// container's logger factory and wait their retries on its TimeProvider. Idempotent: a second registration sets nothing.
+		// container's logger factory and wait their retries on its TimeProvider. Registered once, however many calls.
 		services.AddOptions();
-		services.AddSingleton<IPostConfigureOptions<DataConnectionScopeOptions>>(provider =>
-			new PostConfigureOptions<DataConnectionScopeOptions>(null, options =>
-			{
-				options.LoggerFactory ??= provider.GetService<ILoggerFactory>();
-				options.TimeProvider = provider.GetService<TimeProvider>() ?? options.TimeProvider;
-			}));
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<DataConnectionScopeOptions>, ScopeOptionsPostConfigure>());
 		return services;
+	}
+
+	/// <summary>Gives the scope options of every connection name the container's logger factory and clock.</summary>
+	[SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Created by the container.")]
+	private sealed class ScopeOptionsPostConfigure(IServiceProvider provider) : IPostConfigureOptions<DataConnectionScopeOptions>
+	{
+		public void PostConfigure(string? name, DataConnectionScopeOptions options)
+		{
+			ArgumentNullException.ThrowIfNull(options);
+			options.LoggerFactory ??= provider.GetService<ILoggerFactory>();
+			options.TimeProvider = provider.GetService<TimeProvider>() ?? options.TimeProvider;
+		}
 	}
 
 	/// <summary>

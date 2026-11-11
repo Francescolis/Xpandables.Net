@@ -43,8 +43,7 @@ public sealed class TypeBindingTests
 		DbParameter time = Bound(new SqlParameter { Name = "p0", Value = new TimeOnly(13, 45, 30) }, SqlDialect.Oracle);
 		DbParameter span = Bound(new SqlParameter { Name = "p0", Value = TimeSpan.FromMinutes(90) }, SqlDialect.Oracle);
 
-		// No DbType names INTERVAL DAY TO SECOND: ODP.NET infers it from a TimeSpan whose DbType was never set 
-		// default is 0).
+		// No DbType names INTERVAL DAY TO SECOND: ODP.NET infers it from a TimeSpan whose DbType was never set.
 		Assert.Equal(new TimeSpan(13, 45, 30), time.Value);
 		Assert.False(((FakeDbParameter)time).DbTypeWasSet);
 		Assert.Equal(TimeSpan.FromMinutes(90), span.Value);

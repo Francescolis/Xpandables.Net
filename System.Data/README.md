@@ -253,7 +253,7 @@ A set is expanded into an inline `IN` list, split into `OR`-ed batches at the di
 A statement never carries as many parameters as the database accepts per command (SQL Server 2 100, SQLite 32 766,
 PostgreSQL and MySQL 65 535): building one throws `InvalidOperationException` with the count. On SQL Server, a list that
 would reach the limit is sent as one JSON array read by `OPENJSON` (SQL Server 2016 or later), so `ids.Contains(x.Id)` works
-for any number of ids. The values are sent exactly: a `decimal` with more than 10 decimals, a `TimeSpan` outside 00:00 to 24:00, or a non-finite `double` is refused with `NotSupportedException` rather than changed.
+for any number of ids. The values are sent exactly: a `decimal` with a nonzero digit past the tenth decimal, a `TimeSpan` outside 00:00 to 24:00, or a non-finite `double` is refused with `NotSupportedException` rather than changed.
 
 At or above `CollectionParameterThreshold` (200 by default) values, a set can instead be bound as a single parameter:
 
@@ -290,7 +290,7 @@ throws `NotSupportedException` there unless the set reaches the threshold with a
 ### Row locks and database time
 
 `ForUpdateSkipLocked()` locks the rows a query reads until the transaction ends and skips the rows another transaction
-holds: several workers claiming rows at once never take the same row. It runs inside a transaction only.
+holds: several workers claiming rows at once never take the same row. It runs inside a transaction only: the scope's, or an ambient `TransactionScope` (the query's connection enlists as it opens); elsewhere it throws `InvalidOperationException`.
 
 | Database | SQL |
 |---|---|
@@ -872,8 +872,8 @@ Disposing a transaction that was not committed rolls it back, so `await using` i
   true while that ambient transaction is active.
 - **After the commit.** `transaction.OnCommitted(callback)` runs the callback once the work is durable: after this
   transaction's commit, or after the outermost one for a participant, a savepoint or an ambient transaction; never when
-  it rolls back (a rollback to a savepoint drops the callbacks registered after it). Callbacks run on the committing
-  thread, in registration order; registered once the outermost transaction committed, one runs at once; one that throws
+  it rolls back (a rollback to a savepoint drops the callbacks registered after it). Callbacks run after the commit,
+  one after the other, in registration order; registered once the outermost transaction committed, one runs at once; one that throws
   is logged and does not fail the commit.
 - **One command at a time.** A scope wraps one ADO.NET connection, which runs one command at a time (MARS is
   provider-specific): do not run queries of the same scope concurrently.
@@ -921,9 +921,10 @@ ORA-08177; SQLite busy or locked). After a lost connection (SQL Server 233, 64, 
 MySQL 2006, 2013; ORA-03113, ORA-03114) a write may already have run: it is not retried, and the provider's exception
 reaches the caller. A failure before the command is sent (opening the connection) runs any command again, a write
 included. A command whose parameter holds a value the provider reads once — a `Stream`, a `TextReader`, an `XmlReader`,
-a `DbDataReader` — is not retried. A reader runs again only before its first row. Several queries read at once
-(`QueryAsync(queries)`) and sent in one `DbBatch` are not retried; where the provider has no batch, each query runs
-alone and is retried as a read. Inside a transaction — the scope's or an ambient `TransactionScope` — nothing is
+a `DbDataReader`, a streamed table-valued parameter (`IEnumerable<IDataRecord>`) — is not retried. A reader runs again
+only before its first row. Several queries read at once (`QueryAsync(queries)`) are reads: sent in one `DbBatch`, the
+batch runs again on a transient failure raised before it returns its reader; where the provider has no batch, each
+query runs alone and is retried as a read. Inside a transaction — the scope's or an ambient `TransactionScope` — nothing is
 retried: the transaction is doomed. Run the whole unit again with `ExecuteInTransactionAsync`, which begins a
 transaction, runs the work, commits, and on a transient failure rolls back and runs it again in a new transaction:
 
@@ -1053,9 +1054,12 @@ it back; inside an ambient `TransactionScope`, it goes back at the end of the fi
 when the scope is disposed. `ConnectionRelease(DataConnectionRelease.OnDispose)` keeps it until the scope is disposed —
 needed for session state such as temporary tables. A connection handed to `new DataConnectionScope(…)` already open is
 never closed before disposal, nor is a private in-memory SQLite database's (`Data Source=:memory:`; `file::memory:` or a
-named `file:notes?mode=memory`, its cache not shared; or `Mode=Memory` without `Cache=Shared`), which lives only with
-its connection (`SqlDialectDefinition.KeepsConnectionOpen`); a shared-cache one (`cache=shared` in the URI, or the
-`Cache=Shared` keyword) lives while any connection to it is open and is released as usual.
+named `file:notes?mode=memory`, its cache not shared; or `Mode=Memory` without `Cache=Shared`) or a private temporary
+one (an empty or absent `Data Source`, deleted on close), which lives only with its connection
+(`SqlDialectDefinition.KeepsConnectionOpen`); a shared-cache one (`cache=shared` in the URI, or the `Cache=Shared`
+keyword) lives while any connection to it is open and is released as usual. With Npgsql and `AfterCommand`, an
+application that keeps no session state can add `No Reset On Close=true` to the connection string: otherwise the pool
+sends reset statements with the next open.
 
 A scope runs one operation at a time: starting a query while another one's rows are still being read throws
 `InvalidOperationException`; read the first one to its end, or give each concurrent task its own scope. A reader opened

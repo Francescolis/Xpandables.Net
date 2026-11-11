@@ -1,11 +1,11 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
-
-using System.ComponentModel.DataAnnotations.Schema;
 
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 using System.Data.Tests.Support;
 
@@ -81,17 +81,28 @@ public sealed class CommandTimeoutTests
 		Assert.Equal(5, command.CommandTimeout);
 	}
 
-	[Theory]
-	[InlineData(0, 0)]
-	[InlineData(long.MaxValue, int.MaxValue)]
-	public void Timeout_ZeroWaitsWithoutLimit_AndHugeValuesSaturate(long ticks, int expected)
+	[Fact]
+	public void ZeroTimeout_WaitsWithoutLimit() => Assert.Equal(0, TimeoutOf(TimeSpan.Zero));
+
+	[Fact]
+	public void HugeTimeout_Saturates() => Assert.Equal(int.MaxValue, TimeoutOf(TimeSpan.MaxValue));
+
+	private static int TimeoutOf(TimeSpan timeout)
 	{
 		using var scope = new DataConnectionScope(new SqliteConnection("Data Source=:memory:"), SqlDialect.SQLite,
-			new DataConnectionScopeOptions { CommandTimeout = ticks == 0 ? TimeSpan.Zero : TimeSpan.MaxValue });
-
+			new DataConnectionScopeOptions { CommandTimeout = timeout });
 		using DbCommand command = scope.CreateCommand();
+		return command.CommandTimeout;
+	}
 
-		Assert.Equal(expected, command.CommandTimeout);
+	[Fact] // one post-configuration of the provider's scope options, however many registrations
+	public void ScopeFactoryProvider_RegisteredTwice_PostConfiguresOnce()
+	{
+		var services = new ServiceCollection();
+		services.AddXDataConnectionScopeFactoryProvider();
+		services.AddXDataConnectionScopeFactoryProvider();
+
+		Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IPostConfigureOptions<DataConnectionScopeOptions>));
 	}
 
 	[Fact]
