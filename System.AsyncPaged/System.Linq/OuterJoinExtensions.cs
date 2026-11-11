@@ -27,8 +27,8 @@ namespace System.Linq;
 /// As in the BCL, the unmatched side is passed to the result selector as <see langword="default"/>,
 /// so a result selector must be prepared to receive a null (or default) element.
 /// <para>
-/// <b>Pagination Note:</b> the source pagination metadata is preserved as-is. A right join is driven
-/// by the inner sequence, so the retained metadata describes the source, not the produced count.
+/// <b>Pagination Note:</b> the results report the source's page size and current page only, without a total count or a
+/// continuation token: a left join yields one row per outer element and a right join is driven by the inner sequence.
 /// </para>
 /// </remarks>
 [OwnsPagedOperators("LeftJoin", "RightJoin")]

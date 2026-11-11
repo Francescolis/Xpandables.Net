@@ -61,7 +61,7 @@ public sealed class PagedJsonReaderLifetimeTests
 
 		await using (IAsyncPagedEnumerator<JsonExtensionsTests.TestItem?> second = sut.GetAsyncEnumerator())
 		{
-			Assert.False(await second.MoveNextAsync());
+			await Assert.ThrowsAsync<InvalidOperationException>(() => second.MoveNextAsync().AsTask());
 		}
 
 		while (await first.MoveNextAsync())

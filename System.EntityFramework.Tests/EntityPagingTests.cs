@@ -10,7 +10,7 @@ namespace System.EntityFramework.Tests;
 /// <summary>Paging an EF Core query counts its rows with the provider, asynchronously and cancellably.</summary>
 public sealed class EntityPagingTests
 {
-	private static ShopContext Seeded(SqliteConnection connection, CountRecorder counts)
+	internal static ShopContext Seeded(SqliteConnection connection, CountRecorder counts)
 	{
 		Shop.Seed(connection, new Order { KeyId = 1, Name = "a" }, new Order { KeyId = 2, Name = "b" }, new Order { KeyId = 3, Name = "c" });
 		return new ShopContext(new DbContextOptionsBuilder<ShopContext>().UseSqlite(connection).AddInterceptors(counts).Options);
@@ -54,7 +54,7 @@ public sealed class EntityPagingTests
 		using SqliteConnection connection = Shop.OpenConnection();
 		var counts = new CountRecorder();
 		using ShopContext context = Seeded(connection, counts);
-		CursorOptions<Order> cursor = CursorOptions.Create<Order, int>(order => order.KeyId);
+		CursorOptions<Order> cursor = CursorOptions.Create<Order, int>(order => order.KeyId, order => order.KeyId);
 
 		Pagination byCursor = await context.Orders.OrderBy(order => order.KeyId).Take(2)
 			.ToAsyncPagedEnumerable(cursor).GetPaginationAsync();
@@ -62,9 +62,44 @@ public sealed class EntityPagingTests
 			.ToAsyncPagedEnumerable(cursorOptions: cursor).GetPaginationAsync();
 		Pagination byCursorAndStrategy = await context.Orders.OrderBy(order => order.KeyId).Take(2)
 			.ToAsyncPagedEnumerable(cursor, PaginationStrategy.Manual).GetPaginationAsync();
+		Pagination byNamedCursorAndStrategy = await context.Orders.OrderBy(order => order.KeyId).Take(2)
+			.ToAsyncPagedEnumerable(cursorOptions: cursor, PaginationStrategy.Manual).GetPaginationAsync();
+		// Naming both arguments, (cursorOptions: cursor, strategy: Manual), is CS0121 against
+		// (strategy = Manual, cursorOptions = null) of System.Collections.Generic.
 
-		Assert.Equal((3, 3, 3), (byCursor.TotalCount, byNamedCursor.TotalCount, byCursorAndStrategy.TotalCount));
-		Assert.True(counts.Async >= 3);
+		Assert.Equal(
+			(3, 3, 3, 3),
+			(byCursor.TotalCount, byNamedCursor.TotalCount, byCursorAndStrategy.TotalCount, byNamedCursorAndStrategy.TotalCount));
+		Assert.True(counts.Async >= 4);
+		Assert.Equal(0, counts.Sync);
+	}
+
+	[Fact]
+	public async Task ToAsyncPagedEnumerable_OnABareDbSet_CountsAsynchronously()
+	{
+		using SqliteConnection connection = Shop.OpenConnection();
+		var counts = new CountRecorder();
+		using ShopContext context = Seeded(connection, counts);
+
+		Pagination pagination = await context.Orders.ToAsyncPagedEnumerable().GetPaginationAsync();
+
+		Assert.Equal(3, pagination.TotalCount);
+		Assert.True(counts.Async >= 1);
+		Assert.Equal(0, counts.Sync);
+	}
+
+	[Fact] // a null cursor with a strategy is named: a bare null is ambiguous with (paginationFactory, strategy)
+	public async Task ToAsyncPagedEnumerable_WithANamedNullCursorAndAStrategy_CountsAsynchronously()
+	{
+		using SqliteConnection connection = Shop.OpenConnection();
+		var counts = new CountRecorder();
+		using ShopContext context = Seeded(connection, counts);
+
+		Pagination pagination = await context.Orders.Take(2)
+			.ToAsyncPagedEnumerable(cursorOptions: null, PaginationStrategy.Manual).GetPaginationAsync();
+
+		Assert.Equal(3, pagination.TotalCount);
+		Assert.True(counts.Async >= 1);
 		Assert.Equal(0, counts.Sync);
 	}
 
@@ -94,7 +129,7 @@ public sealed class EntityPagingTests
 	public void ToAsyncPagedEnumerable_NullSource_ThrowsEagerly()
 	{
 		IQueryable<Order> source = null!;
-		CursorOptions<Order> cursor = CursorOptions.Create<Order, int>(order => order.KeyId);
+		CursorOptions<Order> cursor = CursorOptions.Create<Order, int>(order => order.KeyId, order => order.KeyId);
 
 		Assert.Throws<ArgumentNullException>(() => source.ToAsyncPagedEnumerable());
 		Assert.Throws<ArgumentNullException>(() => source.ToAsyncPagedEnumerable(PaginationStrategy.Manual));
@@ -103,7 +138,7 @@ public sealed class EntityPagingTests
 	}
 
 	/// <summary>Counts the COUNT commands EF Core runs synchronously and asynchronously.</summary>
-	private sealed class CountRecorder : DbCommandInterceptor
+	internal sealed class CountRecorder : DbCommandInterceptor
 	{
 		public int Sync { get; private set; }
 

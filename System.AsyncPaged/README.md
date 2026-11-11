@@ -7,7 +7,7 @@
 
 **Asynchronous paginated enumeration with offset-based and cursor-based pagination, BCL-aligned LINQ operators, and JSON streaming**
 
-[Overview](#-overview) • [Getting Started](#-getting-started) • [Core Types](#-core-types) • [Creating Sequences](#-creating-paged-sequences) • [Strategies](#-pagination-strategies) • [LINQ](#-linq-extensions) • [JSON](#-json-serialization) • [Cursor](#-cursor-pagination) • [IQueryable](#-iqueryable-integration) • [Disposal](#-disposal-and-thread-safety) • [AOT](#-native-aot)
+[Overview](#-overview) • [Getting Started](#-getting-started) • [Core Types](#-core-types) • [Creating Sequences](#-creating-paged-sequences) • [Strategies](#-pagination-strategies) • [LINQ](#-linq-extensions) • [JSON](#-json-serialization) • [Tokens](#-continuation-tokens) • [Cursor](#-cursor-pagination) • [IQueryable](#-iqueryable-integration) • [Disposal](#-disposal-and-thread-safety) • [AOT](#-native-aot)
 
 ---
 
@@ -70,9 +70,10 @@ await paged.DisposeAsync(); // releases what the sequence reads from
 | `WithStrategy(strategy)` | Returns a view of the same sequence enumerated with another `PaginationStrategy` (`AsyncPagedEnumerable<T>` — also operator results and the `PipeReader` JSON overloads —, ordered sequences and a view of a deferred sequence return the same instance when the strategy is unchanged; the sequence `Create(factory)` or `ReadFromJsonAsAsyncPagedEnumerable` returns, and the `Stream` JSON overloads, always return a new view). |
 | `DisposeAsync()` | Releases what the sequence owns (an HTTP response, a `PipeReader`, a database reader, a wrapped source). |
 
-The interface derives from both `IAsyncEnumerable<T>` and `IAsyncDisposable`, so a bare `paged.ConfigureAwait(false)`
-is ambiguous between the two `ConfigureAwait` extensions. Write `paged.WithCancellation(token).ConfigureAwait(false)`
-or cast to the interface you mean.
+The interface derives from both `IAsyncEnumerable<T>` and `IAsyncDisposable`; `paged.ConfigureAwait(false)` binds to
+`IAsyncPagedEnumerableExtensions.ConfigureAwait`, which configures the enumeration, so
+`await foreach (var item in paged.ConfigureAwait(false))` compiles. The disposal is configured through its interface:
+`((IAsyncDisposable)paged).ConfigureAwait(false)`.
 
 `paged.ArgumentType` (an extension property) returns `typeof(T)` for the call site's `T`, for code that handles paged
 sequences without knowing `T` statically. Because the interface is covariant, a sequence of `string` seen as
@@ -102,6 +103,7 @@ A `readonly record struct`. Page numbers are 1-based; `0` means no page is selec
 | `Pagination.Create(pageSize, currentPage, continuationToken, totalCount)` | Validated factory. |
 | `Pagination.FromTotalCount(totalCount)` | A total only: `PageSize` and `CurrentPage` are `0`. |
 | `Pagination.FromSkipTake(skip, take, totalCount)` | Page `skip / take + 1` (at most `int.MaxValue`) of size `take`; without `take` (or with `take` 0) a single page holds every row. A negative or `null` total is unknown; a total above `int.MaxValue` is clamped. A negative `skip` or `take` throws `ArgumentOutOfRangeException`. |
+| `Pagination.FromRequest(pageSize, token, limits, protector)` | The page a client asked for, validated: a `null` size gets `limits.DefaultPageSize`, a size above `limits.MaxPageSize` is clamped to it, zero or less throws `PageSizeOutOfRangeException` (an `ArgumentOutOfRangeException`); the token is read with `ContinuationToken.Parse` (`CursorTokenException`). Returns a `PageRequest`: `PageSize`, `Token`, and `GetOffset()` (0 without a token; a cursor token has none). |
 | `NextPage(continuationToken)` | `CurrentPage + 1` (at most `int.MaxValue`) with the new token. |
 | `PreviousPage()` | `CurrentPage - 1` and no token, or the same value on the first page. |
 | `WithTotalCount(totalCount)` | Same pagination with another total. |
@@ -109,6 +111,15 @@ A `readonly record struct`. Page numbers are 1-based; `0` means no page is selec
 | `TotalPages` | `ceil(TotalCount / PageSize)`, or `null` when the total is unknown or `PageSize` is 0. |
 | `IsFirstPage`, `IsLastPage`, `HasPreviousPage`, `HasNextPage` | Navigation flags; `IsLastPage` and `HasNextPage` are `false` when the total is unknown. |
 | `HasContinuation`, `IsUnknown`, `IsPaginated` | A token is present; the total is unknown; `Skip > 0 || Take > 0`. |
+
+`PaginationLimits` (`MaxPageSize` 1000 and `DefaultPageSize` 50 by default) is an options class; a handler validates its
+input once and pages with the result:
+
+```csharp
+PageRequest page = Pagination.FromRequest(pageSize, continuationToken, limits);
+
+IAsyncPagedEnumerable<Order> orders = query.Skip(page.GetOffset()).Take(page.PageSize).ToAsyncPagedEnumerable();
+```
 
 The computed members (`Skip`, `TotalPages`, `IsLastPage`, `HasNextPage`) compute in 64 bits, so they never overflow:
 `Skip` saturates at `int.MaxValue` for a page beyond it, and `TotalPages` of a total clamped to `int.MaxValue` is the
@@ -128,11 +139,11 @@ required on read, names read case-insensitively. The paged JSON APIs below do no
 | `source.ToAsyncPagedEnumerable(pagination)` | The given value | `Manual` |
 | `source.ToAsyncPagedEnumerable(totalCount)` | `Pagination.FromTotalCount(totalCount)`; a negative total throws `ArgumentOutOfRangeException` | `Manual` |
 | `source.ToAsyncPagedEnumerable(paginationFactory, strategy)` | The factory's result | `Manual` |
-| `source.ToAsyncPagedEnumerable(strategy)` | Counted by materializing the source (see below) | `Manual` |
-| `AsyncPagedEnumerable.Create(source, paginationFactory?, strategy)` | The factory's result, or counted by materialization | `Manual` |
-| `AsyncPagedEnumerable.Create(query, cursorOptions?, paginationFactory?, strategy)` | The factory's result, or derived from the query ([IQueryable](#-iqueryable-integration)) | `Manual` |
-| `AsyncPagedEnumerable.Create(query, totalCountAsync, cursorOptions?, strategy)` | Derived from the query, counted asynchronously | `Manual` |
-| `query.ToAsyncPagedEnumerable(strategy, cursorOptions)` / `query.ToAsyncPagedEnumerable(paginationFactory, strategy, cursorOptions)` | As `AsyncPagedEnumerable.Create(query, …)` | `Manual` |
+| `source.ToAsyncPagedEnumerable(strategy)` | `Pagination.Empty`: an unknown total, the source streamed (see below) | `Manual` |
+| `AsyncPagedEnumerable.Create(source, paginationFactory?, strategy)` | The factory's result, or `Pagination.Empty` | `Manual` |
+| `AsyncPagedEnumerable.Create(query, cursorOptions?, options?, strategy)` / `query.ToAsyncPagedEnumerable(strategy?, cursorOptions?)` / `query.ToAsyncPagedEnumerable(cursorOptions, options, strategy?)` | Derived from the query ([IQueryable](#-iqueryable-integration)); counted synchronously only in memory | `Manual` |
+| `AsyncPagedEnumerable.Create(query, totalCountAsync, cursorOptions?, options?, strategy)` | Derived from the query, counted asynchronously | `Manual` |
+| `AsyncPagedEnumerable.Create(query, paginationFactory, strategy)` / `query.ToAsyncPagedEnumerable(paginationFactory, strategy)` | The factory's result | `Manual` |
 | `AsyncPagedEnumerable.Create(factory)` | The pagination of the sequence the factory returns | The strategy of the sequence the factory returns (see [Deferred sequences](#deferred-sequences)) |
 | `AsyncPagedEnumerable.Empty<T>(pagination?)` | The given value, or `Pagination.Empty` | `Manual` |
 
@@ -146,10 +157,9 @@ Every entry point throws `ArgumentNullException` for a `null` source, query or f
 - **Under the sequence's lifetime.** The shared computation is cancelled when the sequence is disposed; each caller
   only observes its own token while waiting. An already computed pagination is returned even when the caller's token
   is cancelled. After disposal, `GetPaginationAsync` throws `ObjectDisposedException`.
-- **Without a pagination factory**, the source is materialized to count it, and the pagination is
-  `Pagination.FromTotalCount(count)`. An enumeration started while that count is in flight, or after it completed,
-  waits for it and yields the materialized items, so the source is read once. Requesting the pagination *after* an
-  enumeration of such a source has started reads the source a second time.
+- **Without a pagination factory**, an `IAsyncEnumerable<T>` source is streamed: its pagination is `Pagination.Empty`
+  (an unknown total), nothing is read to count it and nothing is buffered. The `ItemAware` strategy counts the items as
+  they are read; `MaterializeAsync` reads them into memory when a count is needed up front.
 - **The enumerator takes a snapshot.** `GetAsyncEnumerator` copies the pagination computed so far (or
   `Pagination.Empty` when it is not computed yet); the enumerator does not observe a later computation. Call
   `GetPaginationAsync` (or `PrecomputePaginationAsync`) before enumerating when the enumerator's `Pagination` matters.
@@ -305,25 +315,21 @@ is the primitive the synchronous `ThenBy` operators call.
 
 ### Pagination through operators
 
-Operators never recompute pagination. The returned sequence exposes the source's pagination unchanged. It describes
-the source query, not the items this operator yields:
+Operators never recompute pagination; they report only what is still true of the items they yield:
 
-| Family | Operators | Items yielded vs forwarded `TotalCount` |
+| Family | Operators | Pagination of the result |
 | --- | --- | --- |
-| Count-preserving (1:1) | `Select`, `Cast`, `Index`, `Reverse`, ordering, `Shuffle`, `Scan(func)`, `GroupJoin` | consistent |
-| Filtering | `Where`, `OfType`, `TakeWhile`, `SkipWhile`, `Take`, `Skip`, `TakeLast`, `SkipLast`, `Distinct(By)`, `Except(By)`, `Intersect(By)` | fewer: `TotalCount` overstates |
-| Shortened by construction | `Zip` (shorter input), `Pairwise` (n−1), `Window`/`Windowed*` (n−w+1) | fewer |
-| Growing | `Concat`, `Union(By)`, `Prepend`, `Append`, `SelectMany`, `Scan(seed, func)` (n+1), `DefaultIfEmpty` | more: `TotalCount` understates |
-| Re-shaped | `Chunk`, `GroupBy`, `CountBy`, `AggregateBy`, `Join`, `LeftJoin` | counts source items, not groups or rows |
-| Driven by another sequence | `RightJoin` | unrelated |
+| Projections (1:1, same order) | `Select`, `Cast`, `Index`, `Scan(func)`, `GroupJoin` | The source's, unchanged: total and continuation token included. |
+| Everything else | Filtering (`Where`, `OfType`, `Take`, `Skip`, `TakeWhile`, `SkipWhile`, `TakeLast`, `SkipLast`, `Distinct(By)`, `Except(By)`, `Intersect(By)`), ordering, `Reverse`, `Shuffle`, `Zip`, `Pairwise`, `Window`/`Windowed*`, `Concat`, `Union(By)`, `Prepend`, `Append`, `SelectMany`, `Scan(seed, func)`, `DefaultIfEmpty`, `Chunk`, `GroupBy`, `CountBy`, `AggregateBy`, `Join`, `LeftJoin`, `RightJoin` | The source's page size and current page; `TotalCount` and `ContinuationToken` are `null`: they described the source, not these items. |
+
+`Skip` and `SkipLast` with a count of 0 or less return the source itself, its pagination included. The `ItemAware`
+strategy counts the items an operator yields; `MaterializeAsync` reports `Pagination.FromTotalCount(itemCount)`.
 
 With two sequences (`Concat`, `Union`, `Zip`, joins) only the receiver's pagination is used. Results use
 `PaginationStrategy.Manual`, except `Skip` and `SkipLast` with a count of 0 or less (which return the source itself)
-and `ThenBy`, which keeps the strategy of the ordered sequence it refines. A result computes the forwarded pagination
+and `ThenBy`, which keeps the strategy of the ordered sequence it refines. A result computes its pagination
 on its first `GetPaginationAsync` and caches it; its enumerator takes the same snapshot as any `AsyncPagedEnumerable<T>`
 (see [How the pagination is computed](#how-the-pagination-is-computed)).
-When the count of what an operator yields matters, materialize: `await sequence.MaterializeAsync()` reports
-`Pagination.FromTotalCount(itemCount)`.
 
 As in the BCL, `LeftJoin`/`RightJoin` pass `default` for the unmatched side, so the result selector must accept a
 `null` (or default) element.
@@ -377,7 +383,7 @@ written and read without metadata:
 - reading matches the names in any casing, skips other members (such as the computed properties of a body written
   elsewhere), and reads a missing member as its default: a `null` total or token, a zero page size or page; a `null`
   pagination is `Pagination.Empty`. A member of the wrong type, or a count beyond 32 bits, is a `JsonException`; a
-  negative count, the `ArgumentOutOfRangeException` of `Pagination`.
+  negative count, a `JsonException`.
 
 ### Writing (`System.Text.Json.JsonSerializerExtensions`)
 
@@ -413,7 +419,9 @@ Overloads take a `PipeWriter` or a `Stream`, and a `JsonTypeInfo<T>` or a `JsonS
 ```csharp
 // Returns at once; the input is read as the sequence is enumerated or its pagination requested.
 IAsyncPagedEnumerable<Order?> orders = JsonSerializer.DeserializeAsyncPagedEnumerable(
-    stream, AppJsonContext.Default.Order, PaginationStrategy.Manual, ct);
+    stream, AppJsonContext.Default.Order, PaginationStrategy.Manual,
+    // readerOptions: new PagedJsonReaderOptions { MaxHeaderBytes = 64 * 1024 } bounds the header
+    cancellationToken: ct);
 
 // A root JSON array (no pagination object)
 IAsyncPagedEnumerable<Order?> fromArray = JsonSerializer.DeserializeAsyncPagedEnumerable(
@@ -426,27 +434,31 @@ IAsyncPagedEnumerable<Order?> fromArray = JsonSerializer.DeserializeAsyncPagedEn
   one, or one disposed before its first `MoveNextAsync`) closes nothing. A failure closing the stream is reported by
   the call that closes it: the last `MoveNextAsync`, or the disposal. The `PipeReader` overloads borrow the reader (for
   example `HttpContext.Request.BodyReader`): the caller completes it.
-- **Frozen format.** The body is the wire format above: `pagination` is optional and comes first, `items` comes last,
-  and the root object holds nothing else. With `topLevelValues: true`, a root array is read as the items (pagination
-  `Pagination.Empty`). A UTF-8 byte order mark is skipped. The header, up to the opening bracket of `items`, is read
-  once, under the sequence's creation token, by whichever consumer asks first, so requesting the pagination never
-  consumes the items; the items array is then read by `JsonSerializer.DeserializeAsyncEnumerable`, in one pass, with
-  the options of the item metadata (which decide whether comments are allowed between the items). The header and the
-  closing brace allow none.
-- **Single pass.** The items can be enumerated once (the input is a stream). A pagination request after the items have
-  been read returns the pagination of the header. A body without `pagination` reports `Pagination.Empty`.
+- **Format.** The body is the wire format above: `pagination` is optional and comes before `items`; `items` comes last.
+  Other root properties before `items` are skipped, whatever their value; `pagination` and `items` are matched in any
+  casing (an escaped name too). With `topLevelValues: true`, a root array is read as the items (pagination
+  `Pagination.Empty`). A UTF-8 byte order mark is skipped. The header — everything before the opening bracket of
+  `items`, or the whole body without items — is read once, under the sequence's creation token, by whichever consumer asks
+  first, so requesting the pagination never consumes the items; it is counted from the start of the body (a UTF-8 byte
+  order mark excluded) to the start of the items array, and is at most `PagedJsonReaderOptions.MaxHeaderBytes` long (1
+  MiB by default); a longer one is a `JsonException` raised once that many bytes are read. The items array is then read
+  by `JsonSerializer.DeserializeAsyncEnumerable`, in one pass, with the options of the item metadata. The header and the
+  closing brace allow no comments.
+- **Single pass.** The items can be enumerated once (the input is a stream): a second enumeration throws
+  `InvalidOperationException` (`MaterializeAsync` reads them into memory first), unless it reports the kept failure of
+  the first. A pagination request after the items have been read returns the pagination of the header. A body without
+  `pagination` reports `Pagination.Empty`.
 - **Empty body.** An empty (or blank) body is an empty page: no items, `Pagination.Empty`.
-- **Errors** are `JsonException`s. A body that is not in the frozen format (another property, `pagination` after
-  `items`, an `items` value that is not an array, a comment in the header), a root array without
-  `topLevelValues: true`, a scalar root, a `pagination` object missing one of its required members, or content after a
-  body without items is reported by `GetPaginationAsync` and by the enumeration. Truncated or malformed JSON in the
-  items, or content after the items array (a `pagination` placed after the items included), is reported by the
-  enumeration; the header of such a body has no pagination, so `GetPaginationAsync` returns `Pagination.Empty`. A
-  failure of the items is kept and reported to every later enumeration, never turned into an empty page; the
-  pagination read before it stays available. A cancellation of the enumeration while it waits for the header leaves
-  the items to the next enumeration; once the items are being read, it is kept like a failure. An exception other than
-  a `JsonException` raised while a value is deserialized (for example the `ArgumentOutOfRangeException` of a negative
-  `PageSize`, or one thrown by an item's own constructor or setter) is kept and reported the same way.
+- **Errors** are `JsonException`s. A body that is not in this format (two `pagination` members, an `items` value
+  that is not an array, a comment in the header), a root array without `topLevelValues: true`, a scalar root, a
+  `pagination` member of the wrong type or a negative count, or content after a body without items is reported by
+  `GetPaginationAsync` and by the enumeration. Truncated or malformed JSON in the items, or content after the items
+  array (a `pagination` placed after the items included), is reported by the enumeration; the header of such a body
+  has no pagination, so `GetPaginationAsync` returns `Pagination.Empty`. A failure of the items is kept and reported to
+  every later enumeration, never turned into an empty page; the pagination read before it stays available. A
+  cancellation of the enumeration while it waits for the header leaves the items to the next enumeration; once the
+  items are being read, it is kept like a failure. An exception other than a `JsonException` raised while a value is
+  deserialized (for example one thrown by an item's own constructor or setter) is kept and reported the same way.
 - The `cancellationToken` passed at creation is observed by the enumeration together with the enumeration's own
   token; `GetPaginationAsync` observes its own token only.
 
@@ -463,8 +475,8 @@ Pagination pagination = await orders.GetPaginationAsync();
 await foreach (Order? order in orders) { /* … */ }
 ```
 
-`ReadFromJsonAsAsyncPagedEnumerable(jsonTypeInfo | context, strategy, ct)` returns a deferred sequence: the content
-stream is opened on first use and shared by every `WithStrategy` view (pagination from one view, the items from
+`ReadFromJsonAsAsyncPagedEnumerable(jsonTypeInfo | context, strategy, readerOptions, ct)` returns a deferred sequence:
+the content stream is opened on first use and shared by every `WithStrategy` view (pagination from one view, the items from
 another), and the items can be enumerated once across them. A non-UTF-8 `charset` in `Content-Type` is transcoded to
 UTF-8; an unknown charset throws `InvalidOperationException` on first use (the first pagination request or
 enumeration), not when the method is called. Disposing the sequence (or any view) releases the response body.
@@ -476,74 +488,147 @@ observes its own token only.
 
 ---
 
+## 🎫 Continuation Tokens
+
+A continuation token is opaque: base64url, without padding, of `version | kind | payload`. `ContinuationToken` writes
+and reads it.
+
+| Member | Description |
+| --- | --- |
+| `ContinuationToken.ForOffset(offset)` | The offset of the next page (zero or greater). |
+| `ContinuationToken.ForCursor(key, tieBreaker)` | The key of the last row read and its tie-breaker (`null` for a unique key), as invariant strings. |
+| `Format(protector)` | The token's text; with an `ICursorTokenProtector`, the text of the protected bytes. |
+| `ContinuationToken.Parse(text, protector)` | Reads what `Format` writes; throws `CursorTokenException` (a `FormatException`) otherwise. |
+| `Kind`, `Offset`, `Key`, `TieBreaker` | The position the token resumes from. |
+
+`Format` throws `InvalidOperationException` when its text would exceed `ContinuationToken.MaxLength` (4096 characters),
+which `Parse` would refuse: a cursor token holds at most 3,067 UTF-8 bytes of key and tie-breaker unsigned (one or two
+fewer with a tie-breaker, for its length prefix), 3,035 with `HmacCursorTokenProtector`, and less with the overhead of
+Data Protection. `ForCursor` throws `ArgumentException` for a key or tie-breaker with a lone surrogate.
+
+`Parse` refuses a token that is empty, longer than `ContinuationToken.MaxLength` characters, not base64url, of another
+version or an unknown kind (`ContinuationTokenKind.None` is never written), truncated, a varint not in its shortest
+form, followed by other bytes, or whose signature does not verify.
+
+`ICursorTokenProtector` (`Protect`/`Unprotect` over the token's bytes) authenticates a token, so a client cannot present
+a position the server did not issue. Tokens are unsigned by default. `HmacCursorTokenProtector(key)` appends a 32-byte
+HMAC-SHA256 of the token (the key has at least 32 bytes) and verifies it in constant time; Xpandables.AspNetCore.AsyncPaged
+registers a protector over ASP.NET Core Data Protection.
+
+```csharp
+var protector = new HmacCursorTokenProtector(signingKey);
+
+string token = ContinuationToken.ForOffset(40).Format(protector);
+ContinuationToken read = ContinuationToken.Parse(token, protector); // read.Offset == 40
+```
+
+---
+
 ## 🎯 Cursor Pagination
 
-`CursorOptions<TSource>` describes a keyset cursor: the key (`KeySelector`, `CursorType`), its `Direction`
-(`CursorDirection.Forward` for greater-than, `Backward` for less-than), whether the comparison `IsInclusive`, the
-cursor currently applied (`AppliedToken`), and how a cursor value becomes a transport token and back
-(`TokenFormatter`/`TokenParser`, through `FormatToken`, `FormatAppliedToken` and `ParseToken`).
+A keyset cursor pages a query by the value of a key instead of an offset: each page starts after the last row of the
+previous one, so rows inserted or deleted elsewhere never shift a page, and the database seeks with an index instead of
+skipping rows. `CursorOptions<TSource>` describes it: the key (`KeySelector`, `CursorType`), the tie-breaker that
+orders rows sharing a key (`TieBreakerSelector`, required unless the key is declared unique), the `Direction`
+(`Forward`: ascending, greater-than; `Backward`: descending, less-than), whether the row at the applied position starts
+the page (`IsInclusive`), and that position (`AppliedToken`).
 
 ```csharp
-// Fluent builder
-CursorOptions<Order> cursor = CursorOptions.For<Order>()
-    .WithKey(o => o.Id)            // TCursor = int
-    .Forward()                     // or Backward(), WithDirection(direction)
-    .WithAppliedToken(lastSeenId)  // the cursor this query applies
-    .Build();                      // or ToCursorOptions(), or an implicit conversion
+static readonly CursorOptions<Order> ByDate = CursorOptions.For<Order>()
+    .WithKey(o => o.CreatedOn, o => o.CreatedOn)   // an expression for the provider, the same selector as a delegate
+    .ThenBy(o => o.Id, o => o.Id)                  // rows with the same CreatedOn: ordered by the unique Id
+    .Backward()                                    // newest first
+    .Build();
 
-// Direct factory
-CursorOptions<Order> byDate = CursorOptions.Create<Order, DateTimeOffset>(
-    o => o.CreatedOn, CursorDirection.Backward, isInclusive: false);
+// A unique key needs no tie-breaker:
+static readonly CursorOptions<Order> ById = CursorOptions.Create<Order, int>(o => o.Id, o => o.Id);
+// or CursorOptions.For<Order>().WithKey(o => o.Id, o => o.Id).Unique().Build()
 ```
 
-`Inclusive()` marks the comparison inclusive; `WithFormatter(Func<TCursor?, string?>)` and
-`WithParser(Func<string?, TCursor?>)` replace the default conversion (both throw `ArgumentNullException` for `null`).
+Each selector is given twice: as an expression, which a query provider translates, and as a delegate, with which the
+library reads the key of the last row and pages an in-memory query. Nothing is compiled. `Build()` throws
+`InvalidOperationException` for a key without tie-breaker that is not declared `Unique()`, and `NotSupportedException`
+for a nullable key or a type outside the supported set (`bool` and `char`, for instance, have no order a query can
+compare). A reference-type key or tie-breaker (a string) must be non-null on every row: `FormatToken` throws
+`InvalidOperationException` for a null one. `WithFormatter`/`WithParser` change how a supported key is written in the
+token; a parser rejects a string by throwing `FormatException`, `OverflowException` or `ArgumentException` (read as a
+`CursorTokenException`).
 
-**Default conversion** is reflection-free and culture-invariant, so a token issued by one server parses on any other:
-strings, `bool`, `char`, `sbyte`, `byte`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`, `float`, `double`,
-`decimal`, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`, enums (parsed
-case-insensitively), and their nullable forms. `DateTime`, `DateTimeOffset` and `TimeOnly` use the round-trip format
-`"O"` (every fraction of a second, a `DateTime`'s kind, an offset; a `DateTimeOffset` token without an offset is read
-as UTC); other values use
-`IFormattable.ToString(null, InvariantCulture)`, or `ToString()`. Parsing another type (`nint`, `Int128`, `Half`, …) throws `NotSupportedException` pointing at
-`WithFormatter`/`WithParser`; a token the type's `Parse` rejects throws that method's exception (`FormatException`,
-`OverflowException`, `ArgumentException` for an enum). A `null` token parses to `null`.
-
-**What the library does with it.** The options do not rewrite your query: apply the keyset filter yourself, then
-pass the options to an `IQueryable<T>` entry point, which uses them for the continuation token:
+**Paging.** Pass the options to an `IQueryable<T>` entry point, with a query that ends with `Take(pageSize)` and has no
+`Skip` (else `InvalidOperationException` when the sequence is created):
 
 ```csharp
-int? after = (int?)cursor.ParseToken(request.Cursor);
+using Microsoft.EntityFrameworkCore; // Xpandables.EntityFramework: counts with LongCountAsync
 
-IQueryable<Order> query = dbContext.Orders.OrderBy(o => o.Id);
-if (after is int id)
-{
-    query = query.Where(o => o.Id > id);
-}
+PageRequest request = Pagination.FromRequest(pageSize, continuationToken, limits, protector);
+CursorOptions<Order> cursor = ByDate.WithAppliedToken(request.Token);   // CursorTokenException for a foreign token
 
-IAsyncPagedEnumerable<Order> page = query.Take(20).ToAsyncPagedEnumerable(cursorOptions: cursor);
-// Pagination.ContinuationToken == "cursor:" + cursor.FormatAppliedToken()
+IAsyncPagedEnumerable<Order> page = dbContext.Orders
+    .Where(o => o.Status == "Active")
+    .Take(request.PageSize)
+    .ToAsyncPagedEnumerable(cursor, new PaginationOptions { Protector = protector });
 ```
+
+The page is the rows after the applied position — `key > a`, or `(key > a) OR (key = a AND tieBreaker > b)` with a
+tie-breaker; `<` backward; the last comparison `>=`/`<=` when inclusive — ordered by the key then the tie-breaker,
+`pageSize + 1` of them read in one query. The extra row proves a next page and is not yielded. The pagination:
+
+| Pagination | Keyset page |
+| --- | --- |
+| `PageSize` | The `Take` count. |
+| `CurrentPage` | 0: a keyset page has no number. |
+| `TotalCount` | The count of the query without its `Take` and without the cursor ([Counting](#counting)), or `null` with `SkipTotal`. |
+| `ContinuationToken` | When a next page exists, `cursor.FormatToken(row, protector)` of the last row yielded, or, for an inclusive cursor, of the extra row (the next page starts at it); otherwise `null`. |
+
+The rows are read once, with the pagination, and yielded from that read (a page holds at most `pageSize` rows). For a
+query provider the filter and the order are expressions built from the selectors' bodies; the applied values are members
+of a constant, which a provider sends as parameters. A string key is compared with `string.Compare` (the database's
+collation), an enum key as its underlying type. An in-memory query is filtered and ordered with the delegates (strings
+ordinally).
+
+**Tokens.** `cursor.FormatToken(row, protector)` writes `ContinuationToken.ForCursor(key, tieBreaker)`;
+`cursor.ParseToken(text, protector)` reads one back and checks its shape (a cursor token, the same tie-breaker
+presence, a key and tie-breaker that parse; a same-shaped token of another cursor is not detected, so sign each
+cursor's tokens with its own protector key to bind them to it); `cursor.WithAppliedToken(token)` positions a copy of
+the options. The default conversion is reflection-free and culture-invariant: strings, the numeric types, `Guid`,
+`DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan` and enums (by name). `DateTime`, `DateTimeOffset` and
+`TimeOnly` use the round-trip format `"O"` (every fraction of a second, a `DateTime`'s kind, an offset).
 
 ---
 
 ## 📚 IQueryable Integration
 
-`AsyncPagedEnumerable.Create(query, …)` (and `query.ToAsyncPagedEnumerable(…)`) enumerates the query as written and
-derives the pagination from its `Skip`/`Take`:
+`query.ToAsyncPagedEnumerable(strategy?, cursorOptions?)`, `query.ToAsyncPagedEnumerable(cursorOptions, options,
+strategy?)` and `AsyncPagedEnumerable.Create(query, …)` read one page of a query. Without cursor options the page is the
+query's own `Skip`/`Take` (offset paging): the query is enumerated as written, or, with `SkipTotal` and a positive
+`Take`, read once with one extra row (`Skip(skip).Take(take + 1)`, the extra row not yielded) together with its
+pagination. With cursor options it is a keyset page ([Cursor](#-cursor-pagination)).
 
 | Pagination | Value |
 | --- | --- |
 | `PageSize` | The `Take` count, or 0. |
-| `CurrentPage` | `skip / take + 1` (at most `int.MaxValue`) with a `Take`; 0 without one. |
-| `TotalCount` | The count of the query with `Skip`/`Take` removed (clamped to `int.MaxValue`; a negative count is unknown). |
-| `ContinuationToken` | `cursor:{FormatAppliedToken()}` when cursor options with an applied token are given; otherwise `offset:{skip + take}` (a missing or negative `Skip` counts as 0) when `Take` is positive and a next page exists (the total is unknown or larger than that offset); otherwise `null`. |
+| `CurrentPage` | `skip / take + 1` (at most `int.MaxValue`) with a `Take`; 0 without one, or when a `Skip` or `Take` count is not a constant (unknown: `HasNextPage` and `IsLastPage` then say nothing about the page). |
+| `TotalCount` | The count of the query without its `Skip`/`Take` (clamped to `int.MaxValue`; a negative count is unknown), or `null` with `PaginationOptions.SkipTotal`. |
+| `ContinuationToken` | `ContinuationToken.ForOffset(skip + take)` (a missing or negative `Skip` counts as 0), formatted with `PaginationOptions.Protector`, when `Take` is positive and a next page may exist; otherwise `null`. A counted total offers it when the offset is smaller than the total (so an empty page has none); a negative count, an unknown total, cannot rule the next page out and offers it on every page, an empty one included, so a chain over such a source ends only with `SkipTotal` (the extra row proves the next page) or a non-negative count. A page whose `Skip` or `Take` count is not a constant has no token: the query is enumerated as written. |
 
-A pagination factory, when given, replaces this derivation entirely (cursor options are then not used).
+### Counting
 
-Pass an asynchronous count so the count does not block a thread on a database provider. It receives the query
-without `Skip`/`Take`, runs on the first pagination request (and again after a failed attempt), and its token is
-cancelled when the sequence is disposed:
+The total is counted once, on the first pagination request (again after a failed attempt), with a token cancelled when
+the sequence is disposed:
+
+- an in-memory query (`AsQueryable()`, provider `EnumerableQuery`) is counted with `LongCount()`;
+- any other provider is counted by the delegate of `AsyncPagedEnumerable.Create(query, totalCountAsync, …)`, which
+  receives the query without its page; the `ToAsyncPagedEnumerable` overloads of Xpandables.EntityFramework count with
+  `LongCountAsync`, and `query.ToAsyncPagedEnumerable(cursorOptions, options)` among them counts that way unless
+  `SkipTotal` is set; it takes no strategy, so apply one with `.WithStrategy(strategy)` on the result. Without a
+  delegate, and without `SkipTotal`, the call throws `InvalidOperationException` when the
+  sequence is created, rather than block a thread on the database;
+- `PaginationOptions { SkipTotal = true }` leaves the total unknown and runs no count.
+
+| `PaginationOptions` | Default | Effect |
+| --- | --- | --- |
+| `SkipTotal` | `false` | No count; `TotalCount` is `null`. |
+| `Protector` | `null` | Signs the continuation token, offset or cursor (`ICursorTokenProtector`). |
 
 ```csharp
 using System.Collections.Generic;
@@ -562,8 +647,8 @@ IAsyncPagedEnumerable<Order> page = AsyncPagedEnumerable.Create(
 Pagination pagination = await page.GetPaginationAsync(); // PageSize 20, CurrentPage 3, TotalCount = all active orders
 ```
 
-`AsyncPagedEnumerable.Create(query)` without the delegate counts with `LongCount()`, which blocks the calling thread
-on a database provider.
+A pagination factory (`AsyncPagedEnumerable.Create(query, paginationFactory, strategy)`) replaces this derivation:
+nothing is counted, the query's `Skip`/`Take` are not read.
 
 ### `QueryPaginationNormalizer`
 
@@ -606,10 +691,13 @@ second sequence. A page below a `Where` is no page: nothing is reported or remov
 ## ⚡ Native AOT
 
 Xpandables.AsyncPaged has no reflection path: every JSON API takes a `JsonTypeInfo<T>` or a `JsonSerializerContext`,
-the `pagination` value is written and read without metadata (`PaginationJsonContext` is source-generated), cursor tokens are converted without reflection, and the
+the `pagination` value is written and read without metadata (`PaginationJsonContext` is source-generated), continuation tokens are binary and cursor keys are converted without reflection; a keyset cursor builds expressions for a query provider and pages an in-memory query with its delegates, compiling nothing, and the
 paged LINQ operators are generated by Xpandables.Generators when the library itself builds (nothing is generated in,
 or required from, your project). An `IQueryable<T>` source runs through the caller's own query provider: an in-memory
-`AsQueryable()` inherits that provider's trimming and Native AOT behavior, not the library's.
+`AsQueryable()` inherits that provider's trimming and Native AOT behavior, not the library's. `Queryable.AsQueryable()` is
+annotated `[RequiresDynamicCode]` and `[RequiresUnreferencedCode]` in .NET; the in-memory `EnumerableQuery` evaluates
+expression trees through the interpreter. A Native AOT application pages a real provider or an `IAsyncEnumerable<T>`
+source, or suppresses that warning at its own call site.
 
 ---
 
@@ -617,9 +705,9 @@ or required from, your project). An `IQueryable<T>` source runs through the call
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Collections.Generic` | `IAsyncPagedEnumerable<T>`, `IOrderedAsyncPagedEnumerable<T>`, `IAsyncPagedEnumerator<T>`, `AsyncPagedEnumerable` / `AsyncPagedEnumerable<T>`, `AsyncPagedFactoryEnumerable<T>`, `AsyncPagedEnumerator` / `AsyncPagedEnumerator<T>`, `Pagination`, `PaginationStrategy`, `PaginationJsonContext`, `CursorOptions` / `CursorOptions<T>`, `CursorOptionsBuilder<TSource>`, `CursorOptionsBuilder<TSource, TCursor>`, `CursorDirection`, `QueryPaginationNormalizer`, `IAsyncEnumerableExtensions`, `IAsyncPagedEnumerableExtensions`, `IAsyncPagedEnumerableStrategyExtensions` |
+| `System.Collections.Generic` | `IAsyncPagedEnumerable<T>`, `IOrderedAsyncPagedEnumerable<T>`, `IAsyncPagedEnumerator<T>`, `AsyncPagedEnumerable` / `AsyncPagedEnumerable<T>`, `AsyncPagedFactoryEnumerable<T>`, `AsyncPagedEnumerator` / `AsyncPagedEnumerator<T>`, `Pagination`, `PaginationStrategy`, `PaginationJsonContext`, `CursorOptions` / `CursorOptions<T>`, `CursorOptionsBuilder<TSource>`, `CursorOptionsBuilder<TSource, TCursor>`, `CursorDirection`, `PaginationLimits`, `PageRequest`, `PaginationOptions`, `PageSizeOutOfRangeException`, `ContinuationToken`, `ContinuationTokenKind`, `CursorTokenException`, `ICursorTokenProtector`, `HmacCursorTokenProtector`, `QueryPaginationNormalizer`, `IAsyncEnumerableExtensions`, `IAsyncPagedEnumerableExtensions`, `IAsyncPagedEnumerableStrategyExtensions` |
 | `System.Linq` | `MaterializationExtensions`, `JoinExtensions`, `OuterJoinExtensions`, `GroupingExtensions`, `ProjectionExtensions`, `PaginationExtensions`, `OrderingExtensions`, `TransformationExtensions`, `SetExtensions`, `SetByExtensions`, `AggregationExtensions`, `WindowingExtensions` |
-| `System.Text.Json` | `JsonSerializerExtensions`, `JsonDeserializerExtensions` |
+| `System.Text.Json` | `JsonSerializerExtensions`, `JsonDeserializerExtensions`, `PagedJsonReaderOptions` |
 | `System.Net.Http.Json` | `HttpContentExtensions` |
 
 ---

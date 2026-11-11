@@ -1,255 +1,100 @@
-﻿
-using System.Collections.Generic;
-using System.Linq.Expressions;
+﻿using System.Linq.Expressions;
 
 namespace System.AsyncPaged.Tests;
+
+/// <summary>The cursor options and their builder.</summary>
 public sealed class CursorOptionsTests
 {
-	private sealed record TestItem(int Id, string Name);
+	private sealed record Item(int Id, int Group);
 
 	[Fact]
-	public void Create_WithDefaultParameters_SetsExpectedDefaults()
+	public void Create_IsAUniqueForwardExclusiveKey()
 	{
-		Expression<Func<TestItem, int>> selector = item => item.Id;
-		CursorOptions<TestItem> options = CursorOptions.Create(selector);
+		CursorOptions<Item> options = CursorOptions.Create<Item, int>(i => i.Id, i => i.Id);
 
-		Assert.Same(selector, options.KeySelector);
-		Assert.Equal(typeof(int), options.CursorType);
-		Assert.Equal(CursorDirection.Forward, options.Direction);
-		Assert.False(options.IsInclusive);
+		Assert.Equal(
+			(CursorDirection.Forward, false, true, (LambdaExpression?)null, (ContinuationToken?)null, typeof(int)),
+			(options.Direction, options.IsInclusive, options.IsUnique, options.TieBreakerSelector, options.AppliedToken, options.CursorType));
+		Assert.Equal("i => i.Id", options.KeySelector.ToString());
+	}
+
+	[Fact]
+	public void Create_NullArguments_Throw()
+	{
+		Assert.Throws<ArgumentNullException>(() => CursorOptions.Create<Item, int>(null!, i => i.Id));
+		Assert.Throws<ArgumentNullException>(() => CursorOptions.Create<Item, int>(i => i.Id, null!));
+	}
+
+	[Fact]
+	public void Builder_SetsEverything()
+	{
+		ContinuationToken applied = ContinuationToken.ForCursor("3", "7");
+
+		CursorOptions<Item> options = CursorOptions.For<Item>()
+			.WithKey(i => i.Group, i => i.Group)
+			.ThenBy(i => i.Id, i => i.Id)
+			.Backward()
+			.Inclusive()
+			.WithAppliedToken(applied)
+			.Build();
+
+		Assert.Equal((CursorDirection.Backward, true, false, (ContinuationToken?)applied), (options.Direction, options.IsInclusive, options.IsUnique, options.AppliedToken));
+		Assert.Equal("i => i.Id", options.TieBreakerSelector!.ToString());
+	}
+
+	[Fact]
+	public void Builder_DirectionMethods()
+	{
+		CursorOptionsBuilder<Item, int> builder = CursorOptions.For<Item>().WithKey(i => i.Id, i => i.Id).Unique();
+
+		Assert.Equal(CursorDirection.Backward, builder.Backward().Build().Direction);
+		Assert.Equal(CursorDirection.Forward, builder.Backward().Forward().Build().Direction);
+		Assert.Equal(CursorDirection.Backward, builder.WithDirection(CursorDirection.Backward).Build().Direction);
+	}
+
+	[Fact]
+	public void Builder_ConvertsImplicitly_AndThroughToCursorOptions()
+	{
+		CursorOptionsBuilder<Item, int> builder = CursorOptions.For<Item>().WithKey(i => i.Id, i => i.Id).Unique();
+		CursorOptions<Item> converted = builder;
+
+		Assert.True(converted.IsUnique);
+		Assert.True(builder.ToCursorOptions().IsUnique);
+	}
+
+	[Fact]
+	public void Builder_NullArguments_Throw()
+	{
+		CursorOptionsBuilder<Item, int> builder = CursorOptions.For<Item>().WithKey(i => i.Id, i => i.Id);
+
+		Assert.Throws<ArgumentNullException>(() => CursorOptions.For<Item>().WithKey<int>(null!, i => i.Id));
+		Assert.Throws<ArgumentNullException>(() => CursorOptions.For<Item>().WithKey(i => i.Id, null!));
+		Assert.Throws<ArgumentNullException>(() => builder.ThenBy<int>(null!, i => i.Group));
+		Assert.Throws<ArgumentNullException>(() => builder.ThenBy(i => i.Group, null!));
+		Assert.Throws<ArgumentNullException>(() => builder.WithFormatter(null!));
+		Assert.Throws<ArgumentNullException>(() => builder.WithParser(null!));
+	}
+
+	[Fact]
+	public void Builder_Default_IsRefused() =>
+		Assert.Throws<InvalidOperationException>(() => default(CursorOptionsBuilder<Item, int>).Build());
+
+	[Fact]
+	public void WithAppliedToken_ReturnsACopy()
+	{
+		CursorOptions<Item> options = CursorOptions.Create<Item, int>(i => i.Id, i => i.Id);
+
+		CursorOptions<Item> applied = options.WithAppliedToken(ContinuationToken.ForCursor("5"));
+
 		Assert.Null(options.AppliedToken);
-		Assert.NotNull(options.TokenFormatter);
-		Assert.NotNull(options.TokenParser);
+		Assert.Equal(ContinuationToken.ForCursor("5"), applied.AppliedToken);
 	}
 
 	[Fact]
-	public void Create_WithCustomDirectionAndInclusive_SetsProperties()
+	public void FormatToken_IsTheKeyAndTieBreakerOfTheRow()
 	{
-		CursorOptions<TestItem> options = CursorOptions.Create<TestItem, int>(
-			item => item.Id,
-			CursorDirection.Backward,
-			isInclusive: true);
+		CursorOptions<Item> options = CursorOptions.For<Item>().WithKey(i => i.Group, i => i.Group).ThenBy(i => i.Id, i => i.Id).Build();
 
-		Assert.Equal(CursorDirection.Backward, options.Direction);
-		Assert.True(options.IsInclusive);
-	}
-
-	[Fact]
-	public void Create_WithCustomFormatterAndParser_UsesProvidedDelegates()
-	{
-		Func<int, string?> formatter = value => $"val:{value}";
-		Func<string?, int> parser = token => int.Parse(token!.Split(':')[1]);
-
-		CursorOptions<TestItem> options = CursorOptions.Create<TestItem, int>(
-			item => item.Id,
-			formatter: formatter,
-			parser: parser);
-
-		Assert.Equal("val:42", options.FormatToken(42));
-		Assert.Equal(42, options.ParseToken("val:42"));
-	}
-
-	[Fact]
-	public void FormatToken_WithNull_ReturnsNull()
-	{
-		CursorOptions<TestItem> options = CursorOptions.Create<TestItem, int>(item => item.Id);
-
-		string? result = options.FormatToken(null);
-		Assert.Null(result);
-	}
-
-	[Fact]
-	public void ParseToken_WithNull_ReturnsNull()
-	{
-		CursorOptions<TestItem> options = CursorOptions.Create<TestItem, int>(item => item.Id);
-
-		object? result = options.ParseToken(null);
-		Assert.Null(result);
-	}
-
-	[Fact]
-	public void FormatAppliedToken_ReturnsFormattedAppliedToken()
-	{
-		CursorOptions<TestItem> options = CursorOptions.Create<TestItem, int>(
-			item => item.Id) with { AppliedToken = 99 };
-
-		string? formatted = options.FormatAppliedToken();
-		Assert.Equal("99", formatted);
-	}
-
-	[Fact]
-	public void FormatAppliedToken_WhenNull_ReturnsNull()
-	{
-		CursorOptions<TestItem> options = CursorOptions.Create<TestItem, int>(
-			item => item.Id) with { AppliedToken = null };
-
-		string? formatted = options.FormatAppliedToken();
-		Assert.Null(formatted);
-	}
-
-	[Fact]
-	public void Create_WithNullSelector_ThrowsArgumentNull()
-	{
-		Assert.Throws<ArgumentNullException>(() =>
-			CursorOptions.Create<TestItem, int>(null!));
-	}
-
-	[Fact]
-	public void Builder_For_ReturnsBuilder()
-	{
-		CursorOptionsBuilder<TestItem> builder = CursorOptions.For<TestItem>();
-		Assert.IsType<CursorOptionsBuilder<TestItem>>(builder);
-	}
-
-	[Fact]
-	public void Builder_WithKey_ReturnsSecondStageBuilder()
-	{
-		CursorOptionsBuilder<TestItem, int> builder = CursorOptions.For<TestItem>()
-			.WithKey(item => item.Id);
-
-		Assert.IsType<CursorOptionsBuilder<TestItem, int>>(builder);
-	}
-
-	[Fact]
-	public void Builder_WithNullKey_ThrowsArgumentNull()
-	{
-		Assert.Throws<ArgumentNullException>(() =>
-			CursorOptions.For<TestItem>().WithKey<int>(null!));
-	}
-
-	[Fact]
-	public void Builder_FluentConfiguration_BuildsCorrectOptions()
-	{
-		Func<int, string?> formatter = v => $"x{v}";
-		Func<string?, int> parser = t => int.Parse(t![1..]);
-		CursorOptions<TestItem> options = CursorOptions.For<TestItem>()
-			.WithKey(item => item.Id)
-			.Backward()
-			.Inclusive()
-			.WithAppliedToken(100)
-			.WithFormatter(formatter)
-			.WithParser(parser)
-			.Build();
-
-		Assert.Equal(CursorDirection.Backward, options.Direction);
-		Assert.True(options.IsInclusive);
-		Assert.Equal(100, options.AppliedToken);
-		Assert.Equal("x50", options.FormatToken(50));
-		Assert.Equal(50, options.ParseToken("x50"));
-	}
-
-	[Fact]
-	public void Builder_DirectionMethods_WorkCorrectly()
-	{
-		CursorOptions<TestItem> forward = CursorOptions.For<TestItem>()
-			.WithKey(item => item.Id)
-			.Forward()
-			.Build();
-		Assert.Equal(CursorDirection.Forward, forward.Direction);
-
-		CursorOptions<TestItem> backward = CursorOptions.For<TestItem>()
-			.WithKey(item => item.Id)
-			.Backward()
-			.Build();
-		Assert.Equal(CursorDirection.Backward, backward.Direction);
-	}
-
-	[Fact]
-	public void Builder_WithDirection_SetsDirection()
-	{
-		CursorOptions<TestItem> options = CursorOptions.For<TestItem>()
-			.WithKey(item => item.Id)
-			.WithDirection(CursorDirection.Backward)
-			.Build();
-		Assert.Equal(CursorDirection.Backward, options.Direction);
-	}
-
-	[Fact]
-	public void Builder_ImplicitConversionToCursorOptions()
-	{
-		CursorOptions<TestItem> options = CursorOptions.For<TestItem>()
-			.WithKey(item => item.Id)
-			.Inclusive()
-			.WithAppliedToken(7);
-
-		Assert.True(options.IsInclusive);
-		Assert.Equal(7, options.AppliedToken);
-	}
-
-	[Fact]
-	public void Builder_ToCursorOptions_ReturnsConfiguredInstance()
-	{
-		CursorOptions<TestItem> options = CursorOptions.For<TestItem>()
-			.WithKey(item => item.Id)
-			.ToCursorOptions();
-
-		Assert.NotNull(options.KeySelector);
-		Assert.Equal(typeof(int), options.CursorType);
-	}
-
-	[Fact]
-	public void Builder_WithNullFormatter_ThrowsArgumentNull()
-	{
-		Assert.Throws<ArgumentNullException>(() =>
-			CursorOptions.For<TestItem>()
-				.WithKey(item => item.Id)
-				.WithFormatter(null!));
-	}
-
-	[Fact]
-	public void Builder_WithNullParser_ThrowsArgumentNull()
-	{
-		Assert.Throws<ArgumentNullException>(() =>
-			CursorOptions.For<TestItem>()
-				.WithKey(item => item.Id)
-				.WithParser(null!));
-	}
-
-	[Fact]
-	public void DefaultFormatter_ForInt_ReturnsStringRepresentation()
-	{
-		CursorOptions<TestItem> options = CursorOptions.Create<TestItem, int>(item => item.Id);
-
-		Assert.Equal("42", options.FormatToken(42));
-		Assert.Equal("0", options.FormatToken(0));
-		Assert.Equal("-1", options.FormatToken(-1));
-	}
-
-	[Fact]
-	public void DefaultParser_ForInt_ParsesString()
-	{
-		CursorOptions<TestItem> options = CursorOptions.Create<TestItem, int>(item => item.Id);
-
-		Assert.Equal(42, options.ParseToken("42"));
-		Assert.Equal(0, options.ParseToken("0"));
-		Assert.Equal(-1, options.ParseToken("-1"));
-	}
-
-	[Fact]
-	public void DefaultFormatter_ForString_ReturnsString()
-	{
-		CursorOptions<TestItem> options = CursorOptions.Create<TestItem, string>(item => item.Name);
-
-		Assert.Equal("hello", options.FormatToken("hello"));
-		Assert.Null(options.FormatToken(null));
-	}
-
-	[Fact]
-	public void DefaultParser_ForString_ReturnsString()
-	{
-		CursorOptions<TestItem> options = CursorOptions.Create<TestItem, string>(item => item.Name);
-
-		Assert.Equal("hello", options.ParseToken("hello"));
-		Assert.Null(options.ParseToken(null));
-	}
-
-	[Fact]
-	public void Record_CopyConstructor_Works()
-	{
-		var original = CursorOptions.Create<TestItem, int>(item => item.Id);
-		CursorOptions<TestItem> copy = original with { Direction = CursorDirection.Backward };
-
-		Assert.Equal(CursorDirection.Backward, copy.Direction);
-		Assert.Equal(CursorDirection.Forward, original.Direction);
+		Assert.Equal(ContinuationToken.ForCursor("3", "7"), options.ParseToken(options.FormatToken(new Item(7, 3))));
 	}
 }

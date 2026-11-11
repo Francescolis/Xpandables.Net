@@ -2,6 +2,21 @@
 
 public sealed class AsyncPagedEnumerableTests
 {
+	[Fact] // ConfigureAwait binds to the paged sequence, not ambiguously to IAsyncEnumerable<T> or IAsyncDisposable
+	public async Task ConfigureAwait_ConfiguresTheEnumeration()
+	{
+		IAsyncPagedEnumerable<int> paged = AsyncPagedEnumerable.Create(AsyncEnumerable.Range(1, 3));
+
+		var items = new List<int>();
+		await foreach (int item in paged.ConfigureAwait(false))
+		{
+			items.Add(item);
+		}
+
+		Assert.Equal([1, 2, 3], items);
+		Assert.Throws<ArgumentNullException>(() => ((IAsyncPagedEnumerable<int>)null!).ConfigureAwait(false));
+	}
+
 	[Fact]
 	public async Task Create_FromAsyncEnumerable_EnumeratesAllItems()
 	{
@@ -19,14 +34,14 @@ public sealed class AsyncPagedEnumerableTests
 	}
 
 	[Fact]
-	public async Task Create_FromAsyncEnumerable_GetPaginationAsyncReturnsCount()
+	public async Task Create_FromAsyncEnumerable_PaginationIsUnknown()
 	{
 		IAsyncEnumerable<int> source = AsyncEnumerable.Range(1, 5);
 		IAsyncPagedEnumerable<int> paged = AsyncPagedEnumerable.Create(source);
 
 		Pagination pagination = await paged.GetPaginationAsync();
 
-		Assert.Equal(5, pagination.TotalCount);
+		Assert.Equal(Pagination.Empty, pagination);
 		Assert.Equal(0, pagination.PageSize);
 		Assert.Equal(0, pagination.CurrentPage);
 	}
@@ -91,7 +106,7 @@ public sealed class AsyncPagedEnumerableTests
 		Assert.Equal(10, pagination.TotalCount);
 		Assert.Equal(3, pagination.PageSize);
 		Assert.Equal(1, pagination.CurrentPage);
-		Assert.Equal("offset:5", pagination.ContinuationToken);
+		Assert.Equal(ContinuationToken.ForOffset(5).Format(), pagination.ContinuationToken);
 	}
 
 	[Fact]
@@ -206,16 +221,6 @@ public sealed class AsyncPagedEnumerableTests
 		IAsyncPagedEnumerable<int> same = paged.WithStrategy(PaginationStrategy.Manual);
 
 		Assert.Same(paged, same);
-	}
-
-	[Fact]
-	public async Task GetPaginationAsync_BeforeEnumeration_ReturnsCorrectCount()
-	{
-		IAsyncEnumerable<int> source = AsyncEnumerable.Range(1, 7);
-		IAsyncPagedEnumerable<int> paged = AsyncPagedEnumerable.Create(source);
-
-		Pagination pagination = await paged.GetPaginationAsync();
-		Assert.Equal(7, pagination.TotalCount);
 	}
 
 	[Fact]

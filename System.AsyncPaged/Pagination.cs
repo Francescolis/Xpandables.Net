@@ -16,6 +16,7 @@
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
+using Token = System.Collections.Generic.ContinuationToken;
 
 namespace System.Collections.Generic;
 
@@ -54,6 +55,10 @@ public enum PaginationStrategy
 /// <para>
 /// Page numbers are 1-based by convention: the first page is page 1. A value of 0 indicates no page is selected.
 /// </para>
+/// <para>
+/// The four stored members carry their JSON names (<c>totalCount</c>, <c>pageSize</c>, <c>currentPage</c>,
+/// <c>continuationToken</c>) whatever the naming policy of the serializer options, as an OpenAPI schema shows them.
+/// </para>
 /// </remarks>
 public readonly record struct Pagination
 {
@@ -65,6 +70,7 @@ public readonly record struct Pagination
 	/// Gets the total number of items across all pages. 
 	/// A null value indicates the total count is unknown.
 	/// </summary>
+	[JsonPropertyName("totalCount")]
 	public required int? TotalCount
 	{
 		get => _totalCount;
@@ -82,6 +88,7 @@ public readonly record struct Pagination
 	/// Gets the number of items to include on each page of results.
 	/// Must be zero or greater.
 	/// </summary>
+	[JsonPropertyName("pageSize")]
 	public required int PageSize
 	{
 		get => _pageSize;
@@ -96,6 +103,7 @@ public readonly record struct Pagination
 	/// Gets the current page number in a paginated collection.
 	/// Must be zero or greater. Page numbers are 1-based; 0 indicates no page is selected.
 	/// </summary>
+	[JsonPropertyName("currentPage")]
 	public required int CurrentPage
 	{
 		get => _currentPage;
@@ -110,6 +118,7 @@ public readonly record struct Pagination
 	/// Gets the continuation token used to retrieve the next set of results in a paginated operation.
 	/// A null or empty value indicates no continuation token is available.
 	/// </summary>
+	[JsonPropertyName("continuationToken")]
 	public required string? ContinuationToken { get; init; }
 
 	/// <summary>
@@ -205,6 +214,40 @@ public readonly record struct Pagination
 		return take is > 0
 			? Create(take.Value, (int)Math.Min(((long)(skip ?? 0) / take.Value) + 1, int.MaxValue), totalCount: total)
 			: Create(total ?? 0, total > 0 ? 1 : 0, totalCount: total);
+	}
+
+	/// <summary>
+	/// Validates the page a client asked for: the one entry point of a handler that pages.
+	/// </summary>
+	/// <param name="pageSize">The page size asked for; <see langword="null"/> gets <see cref="PaginationLimits.DefaultPageSize"/>,
+	/// a size above <see cref="PaginationLimits.MaxPageSize"/> is clamped to it.</param>
+	/// <param name="token">The continuation token the client sent; <see langword="null"/> or empty for the first page.</param>
+	/// <param name="limits">The page sizes the server accepts.</param>
+	/// <param name="protector">Verifies the token's signature; <see langword="null"/> reads an unsigned token.</param>
+	/// <returns>The page size and the token, read.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="limits"/> is null.</exception>
+	/// <exception cref="ArgumentException"><paramref name="limits"/> holds a size that is not positive, or a default above the maximum.</exception>
+	/// <exception cref="PageSizeOutOfRangeException"><paramref name="pageSize"/> is zero or negative.</exception>
+	/// <exception cref="CursorTokenException"><paramref name="token"/> cannot be read (see <see cref="ContinuationToken.Parse"/>).</exception>
+	public static PageRequest FromRequest(int? pageSize, string? token, PaginationLimits limits, ICursorTokenProtector? protector = null)
+	{
+		ArgumentNullException.ThrowIfNull(limits);
+		if (limits.MaxPageSize < 1 || limits.DefaultPageSize < 1 || limits.DefaultPageSize > limits.MaxPageSize)
+		{
+			throw new ArgumentException(
+				$"The pagination limits are not valid: MaxPageSize ({limits.MaxPageSize}) and DefaultPageSize ({limits.DefaultPageSize}) " +
+				"are positive, and DefaultPageSize is at most MaxPageSize.",
+				nameof(limits));
+		}
+
+		int size = pageSize switch
+		{
+			null => limits.DefaultPageSize,
+			<= 0 => throw new PageSizeOutOfRangeException(pageSize.Value),
+			_ => Math.Min(pageSize.Value, limits.MaxPageSize)
+		};
+
+		return new PageRequest(size, string.IsNullOrEmpty(token) ? null : Token.Parse(token, protector));
 	}
 
 	/// <summary>

@@ -12,6 +12,7 @@ using System.Text.Json.Serialization;
 
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Options;
 
 // A minimal API application published Native AOT. Each request below is answered by the published binary itself;
 // the process exits with 0 only when every answer is the expected one.
@@ -24,6 +25,7 @@ builder.Services
 	.AddXResultMiddleware()
 	.AddXResultProblemDetails()
 	.AddXResultEndpointValidator()
+	.AddXAsyncPaged()
 	.AddXAotProbeWebValidators()
 	.AddSingleton<Greeter>()
 	.AddSingleton<CommitLog>()
@@ -156,10 +158,73 @@ using (HttpResponseMessage paged = await http.GetAsync(new Uri("/paged-orders", 
 	string body = await paged.Content.ReadAsStringAsync().ConfigureAwait(false);
 	Expect(paged, HttpStatusCode.OK, "application/json", "paged orders");
 	Check(body.Contains("\"Ada\"", StringComparison.Ordinal) && body.Contains("\"Grace\"", StringComparison.Ordinal), $"paged body '{body}'");
-	Check(body.StartsWith("""{"pagination":{"totalCount":2,"pageSize":0,"currentPage":0,"continuationToken":null},""", StringComparison.Ordinal),
+	Check(body.StartsWith("""{"pagination":{"totalCount":null,"pageSize":0,"currentPage":0,"continuationToken":null},""", StringComparison.Ordinal),
 		$"paged pagination '{body}'");
 	Check(paged.Content.Headers.ContentType?.CharSet == "utf-8", $"paged charset '{paged.Content.Headers.ContentType}'");
 }
+
+// Pagination requests: the next page is linked with a token signed by Data Protection; an unsigned token or a page size
+// of zero is a 400.
+string? next = null;
+using (HttpResponseMessage first = await http.GetAsync(new Uri("/paged-page?pageSize=1&sort=name", UriKind.Relative)).ConfigureAwait(false))
+{
+	Expect(first, HttpStatusCode.OK, "application/json", "first page");
+	string link = first.Headers.TryGetValues("Link", out IEnumerable<string>? values) ? string.Join(",", values) : string.Empty;
+	Check(link.StartsWith("<http://127.0.0.1:5199/paged-page?pageSize=1&sort=name&continuationToken=", StringComparison.Ordinal)
+		&& link.EndsWith(">; rel=\"next\"", StringComparison.Ordinal), $"next link '{link}'");
+	next = link.Length > 2 ? link[1..link.IndexOf('>', StringComparison.Ordinal)] : null;
+	string firstBody = await first.Content.ReadAsStringAsync().ConfigureAwait(false);
+	Check(firstBody.Contains("\"Ada\"", StringComparison.Ordinal) && !firstBody.Contains("\"Grace\"", StringComparison.Ordinal), $"first page holds one row '{firstBody}'");
+}
+
+// The Link token is signed: it does not parse without the protector.
+Check(next is not null && next.Contains("continuationToken=", StringComparison.Ordinal), "the first page links the next page with a token");
+string linkedToken = next is null || !next.Contains("continuationToken=", StringComparison.Ordinal) ? string.Empty : next[(next.IndexOf("continuationToken=", StringComparison.Ordinal) + "continuationToken=".Length)..];
+bool unsignedParse = false;
+try
+{
+	_ = ContinuationToken.Parse(Uri.UnescapeDataString(linkedToken));
+}
+catch (CursorTokenException)
+{
+	unsignedParse = true;
+}
+
+Check(unsignedParse, "the linked token is signed");
+
+using (HttpResponseMessage second = await http.GetAsync(new Uri(next ?? "/missing-link", UriKind.RelativeOrAbsolute)).ConfigureAwait(false))
+{
+	Expect(second, HttpStatusCode.OK, "application/json", "linked page");
+	string secondBody = await second.Content.ReadAsStringAsync().ConfigureAwait(false);
+	Check(secondBody.Contains("\"Grace\"", StringComparison.Ordinal) && !secondBody.Contains("\"Ada\"", StringComparison.Ordinal), $"linked page rows '{secondBody}'");
+	Check(!second.Headers.Contains("Link"), "the last page has no Link");
+}
+
+using (HttpResponseMessage garbage = await http.GetAsync(new Uri("/paged-page?continuationToken=not-a-token", UriKind.Relative)).ConfigureAwait(false))
+{
+	Expect(garbage, HttpStatusCode.BadRequest, "application/problem+json", "garbage token");
+}
+
+using (HttpResponseMessage tampered = await http.GetAsync(new Uri("/paged-page?continuationToken=" + Uri.EscapeDataString(Tamper(Uri.UnescapeDataString(linkedToken))), UriKind.Relative)).ConfigureAwait(false))
+{
+	Expect(tampered, HttpStatusCode.BadRequest, "application/problem+json", "tampered token");
+}
+
+using (HttpResponseMessage forged = await http.GetAsync(new Uri("/paged-page?continuationToken=" + ContinuationToken.ForOffset(1).Format(), UriKind.Relative)).ConfigureAwait(false))
+{
+	Expect(forged, HttpStatusCode.BadRequest, "application/problem+json", "unsigned token");
+}
+
+using (HttpResponseMessage zero = await http.GetAsync(new Uri("/paged-page?pageSize=0", UriKind.Relative)).ConfigureAwait(false))
+{
+	Expect(zero, HttpStatusCode.BadRequest, "application/problem+json", "page size zero");
+}
+
+// The endpoint declares the paged response body to OpenAPI.
+Endpoint pagedEndpoint = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)
+	.First(endpoint => endpoint is RouteEndpoint { RoutePattern.RawText: "/paged-page" });
+Check(pagedEndpoint.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Any(metadata => metadata.StatusCode == 200 && metadata.Type == typeof(AsyncPagedEnvelope<Order>)),
+	"paged metadata describes the envelope");
 
 // The response metadata describes the result's value (WithXResultSupport), not Result<T>.
 Endpoint helloEndpoint = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)
@@ -182,6 +247,8 @@ void Expect(HttpResponseMessage response, HttpStatusCode status, string mediaTyp
 	string actual = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
 	Check(response.StatusCode == status && actual == mediaType, $"{what}: {(int)response.StatusCode} {actual}, expected {(int)status} {mediaType}");
 }
+
+static string Tamper(string token) => (token[0] == 'A' ? 'B' : 'A') + token[1..];
 
 void Check(bool condition, string what)
 {
@@ -220,6 +287,24 @@ internal sealed class ProbeRoutes(Greeter greeter) : IMinimalEndpointRoute
 			.WithXIdempotencySupport()
 			.WithXResultSupport();
 		app.MapGet("/paged-orders", () => Orders().ToAsyncPagedEnumerable()).WithXAsyncPagedSupport<Order>();
+		app.MapGet("/paged-page", (int? pageSize, string? continuationToken, IOptions<PaginationLimits> limits, ICursorTokenProtector protector) =>
+		{
+			PageRequest page = Pagination.FromRequest(pageSize, continuationToken, limits.Value, protector);
+			int offset = page.GetOffset();
+			string? next = offset + page.PageSize < Rows.Length ? ContinuationToken.ForOffset(offset + page.PageSize).Format(protector) : null;
+			return Slice(offset, page.PageSize).ToAsyncPagedEnumerable(Pagination.Create(page.PageSize, 1, next));
+		}).WithXAsyncPagedSupport<Order>();
+	}
+
+	private static readonly Order[] Rows = [new("Ada"), new("Grace")];
+
+	private static async IAsyncEnumerable<Order> Slice(int offset, int count)
+	{
+		await Task.Yield();
+		for (int index = offset; index < Math.Min(Rows.Length, (long)offset + count); index++)
+		{
+			yield return Rows[index];
+		}
 	}
 
 	// The application maps a missing file to 404 (IExceptionStatusMapper); the built-in mapping answers 500.
@@ -396,6 +481,7 @@ internal sealed class ProbeTransaction(CommitLog log) : IDataTransaction
 // The Request Delegate Generator resolves the metadata of every declared return type when it builds the endpoints,
 // even one the paged filter replaces: without it, every endpoint fails.
 [JsonSerializable(typeof(IAsyncPagedEnumerable<Order>))]
+[JsonSerializable(typeof(AsyncPagedEnvelope<Order>))]
 internal sealed partial class ProbeJsonContext : JsonSerializerContext;
 
 /// <summary>The application's mapping: a missing file is a 404 (the built-in mapping answers 500).</summary>

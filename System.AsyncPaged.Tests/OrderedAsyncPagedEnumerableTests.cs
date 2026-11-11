@@ -124,13 +124,13 @@ public sealed class OrderedAsyncPagedEnumerableTests
 	}
 
 	[Fact]
-	public async Task OrderedChain_ForwardsTheRootPagination()
+	public async Task OrderedChain_DropsTheTotal()
 	{
 		var source = new TrackingPagedSource<int>([2, 1, 3]);
 
 		Pagination pagination = await source.OrderBy(x => x).ThenBy(x => x).GetPaginationAsync();
 
-		Assert.Equal(3, pagination.TotalCount);
+		Assert.Null(pagination.TotalCount);
 	}
 
 	[Fact]
@@ -155,7 +155,7 @@ public sealed class OrderedAsyncPagedEnumerableTests
 			.ThenBy((p, ct) => ValueTask.FromResult(p.First), StringComparer.Ordinal);
 
 		Assert.Equal([("A", "a"), ("A", "b"), ("B", "a"), ("B", "c")], await ordered.ToListAsync());
-		Assert.Equal(4, (await ordered.GetPaginationAsync()).TotalCount);
+		Assert.Null((await ordered.GetPaginationAsync()).TotalCount);
 	}
 
 	[Fact]
@@ -256,7 +256,7 @@ public sealed class OrderedAsyncPagedEnumerableTests
 		IOrderedAsyncPagedEnumerable<int> ordered = source.OrderBy((x, ct) => ValueTask.FromResult(x));
 
 		Assert.Equal([1, 3, 4, 5, 7, 9], await ordered.ToListAsync());
-		Assert.Equal(Items.Length, (await ordered.GetPaginationAsync()).TotalCount);
+		Assert.Null((await ordered.GetPaginationAsync()).TotalCount);
 	}
 
 	[Fact]
@@ -268,7 +268,7 @@ public sealed class OrderedAsyncPagedEnumerableTests
 	}
 
 	[Fact]
-	public async Task OrderBy_AsyncKey_ThenByAsyncAndSync_KeepsPaginationAndOrdering()
+	public async Task OrderBy_AsyncKey_ThenByAsyncAndSync_KeepsTheOrdering()
 	{
 		(int Group, int Rank, string Name)[] items =
 			[(2, 1, "d"), (1, 2, "b"), (1, 1, "a2"), (2, 1, "c"), (1, 1, "a1")];
@@ -280,7 +280,7 @@ public sealed class OrderedAsyncPagedEnumerableTests
 			.ThenByDescending(x => x.Name, StringComparer.Ordinal);
 
 		Assert.Equal(["a2", "a1", "b", "d", "c"], await ordered.Select(x => x.Name).ToListAsync());
-		Assert.Equal(items.Length, (await ordered.GetPaginationAsync()).TotalCount);
+		Assert.Null((await ordered.GetPaginationAsync()).TotalCount);
 
 		await ordered.DisposeAsync();
 		Assert.Equal(1, source.DisposeCount);

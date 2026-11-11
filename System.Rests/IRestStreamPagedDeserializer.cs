@@ -70,6 +70,6 @@ public interface IRestStreamPagedDeserializer<TResult> : IRestStreamPagedDeseria
 		return content.ReadFromJsonAsAsyncPagedEnumerable(
 			jsonTypeInfo,
 			PaginationStrategy.Manual,
-			cancellationToken);
+			cancellationToken: cancellationToken);
 	}
 }
