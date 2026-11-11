@@ -17,7 +17,7 @@
 namespace System.Handlers;
 
 /// <summary>
-/// Marker interface for a command that commits at most once per key: a request repeating a stored
+/// Marker interface for a command that commits at most once per key and scope: a request repeating a stored
 /// <see cref="IdempotencyKey"/> returns the stored response without running the handler.
 /// </summary>
 /// <remarks>
