@@ -269,7 +269,8 @@ public sealed partial class HandlerSourceGenerator
 				Implements(requestType, RequiresDataUnitOfWork),
 				idempotent,
 				idempotent ? KeySetter(requestType, compilation) : null,
-				declaration);
+				declaration,
+				requestType.ContainingAssembly?.Name ?? string.Empty);
 		}
 
 		private const string RequiresValidation = "System.ComponentModel.DataAnnotations.IRequiresValidation";
@@ -331,15 +332,17 @@ public sealed partial class HandlerSourceGenerator
 		private const string AspNetCoreRegistrations = "Microsoft.Extensions.DependencyInjection.AspNetCoreBehaviorServiceCollectionExtensions";
 
 		/// <summary>
-		/// Whether the compilation can close the AspNetCore.Net behaviors and, if so, the marked public requests of the
+		/// Whether the compilation can close the AspNetCore.Net behaviors, and the marked public requests of the
 		/// referenced libraries that reference Xpandables.Handlers but not Xpandables.AspNetCore.Net: their own generated
-		/// registration cannot name the behaviors, so the application closes them.
+		/// registration cannot name the behaviors, so the application closes them — or, without AspNetCore.Net, reports
+		/// them (XHG005). A class library without AspNetCore.Net collects nothing.
 		/// </summary>
 		public static BuiltInAvailability Availability(Compilation compilation, CancellationToken cancellationToken)
 		{
 			bool application = compilation.Options.OutputKind != OutputKind.DynamicallyLinkedLibrary;
+			bool aspNetCore = compilation.GetTypeByMetadataName(AspNetCoreRegistrations) is not null;
 
-			if (compilation.GetTypeByMetadataName(AspNetCoreRegistrations) is null)
+			if (!aspNetCore && !application)
 			{
 				return new BuiltInAvailability(false, default, application);
 			}
@@ -357,7 +360,10 @@ public sealed partial class HandlerSourceGenerator
 				}
 			}
 
-			return new BuiltInAvailability(true, new EquatableArray<RequestModel>(imported.ToImmutable()), application);
+			return new BuiltInAvailability(
+				aspNetCore,
+				new EquatableArray<RequestModel>(imported.ToImmutable()),
+				application);
 		}
 
 		private static bool NeedsTheApplication(IAssemblySymbol assembly)

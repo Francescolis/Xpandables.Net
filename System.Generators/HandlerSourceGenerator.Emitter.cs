@@ -54,7 +54,8 @@ public sealed partial class HandlerSourceGenerator
 	private static readonly DiagnosticDescriptor MissingBehaviorPackage = new(
 		"XHG005",
 		"Request marker whose behavior is not referenced",
-		"'{0}' implements {1}, whose behavior is in Xpandables.AspNetCore.Net, which this application does not reference: add a reference to Xpandables.AspNetCore.Net",
+		"'{0}', declared in {2}, implements {1}, whose behavior is in Xpandables.AspNetCore.Net, which this "
+			+ "application does not reference: add a reference to Xpandables.AspNetCore.Net",
 		"Usage",
 		DiagnosticSeverity.Error,
 		isEnabledByDefault: true);
@@ -127,6 +128,7 @@ public sealed partial class HandlerSourceGenerator
 			}
 
 			var looseReported = new HashSet<string>(StringComparer.Ordinal);
+			var missingReported = new HashSet<string>(StringComparer.Ordinal);
 			foreach (RequestModel request in requests.Values.OrderBy(request => request.Key, StringComparer.Ordinal))
 			{
 				string display = Display(request.Request.Name);
@@ -174,10 +176,19 @@ public sealed partial class HandlerSourceGenerator
 				{
 					// A request declared elsewhere is reported where this application handles it.
 					Location location = (request.Declaration ?? handler.Location)?.ToLocation() ?? Location.None;
-					foreach (string missing in AspNetCoreMarkers(request))
-					{
-						context.ReportDiagnostic(Diagnostic.Create(MissingBehaviorPackage, location, display, missing));
-					}
+					ReportMissingPackage(context, missingReported, request, location);
+				}
+			}
+
+			// The same application registers the handlers of its libraries: their marked requests would run
+			// unprotected too. Reported once per request type and marker, without a location in this compilation.
+			if (availability.Application && !availability.AspNetCore)
+			{
+				foreach (RequestModel imported in availability.Imported.Items.OrderBy(
+					static request => request.Key,
+					StringComparer.Ordinal))
+				{
+					ReportMissingPackage(context, missingReported, imported, Location.None);
 				}
 			}
 
@@ -490,9 +501,38 @@ public sealed partial class HandlerSourceGenerator
 			}
 		}
 
+		/// <summary>
+		/// Reports XHG005 for each marker of <paramref name="request"/> whose behavior is in AspNetCore.Net, once per
+		/// request type and marker whatever the number of its shapes.
+		/// </summary>
+		private static void ReportMissingPackage(
+			SourceProductionContext context,
+			HashSet<string> reported,
+			RequestModel request,
+			Location location)
+		{
+			foreach (string missing in AspNetCoreMarkers(request))
+			{
+				if (reported.Add(request.Request.Name + "|" + missing))
+				{
+					context.ReportDiagnostic(Diagnostic.Create(
+						MissingBehaviorPackage,
+						location,
+						Display(request.Request.Name),
+						missing,
+						request.Assembly));
+				}
+			}
+		}
+
 		/// <summary>The markers of <paramref name="request"/> that no built-in behavior serves.</summary>
 		private static IEnumerable<string> Unserved(RequestModel request)
 		{
+			if (request.IsCacheable && request.Shape is RequestShape.Stream or RequestShape.Paged)
+			{
+				yield return "ICacheableRequest";
+			}
+
 			if (request.IsTransactional
 				&& (request.Request.IsValueType || request.Shape is RequestShape.Stream or RequestShape.Paged))
 			{
@@ -550,7 +590,8 @@ public sealed partial class HandlerSourceGenerator
 			source.Indent++;
 			source.Line("/// <summary>");
 			source.Line($"/// Registers the request handlers, pipeline behaviors and exception handlers of the {SecurityElement.Escape(assemblyName)} assembly with");
-			source.Line("/// closed types, and for each of its requests the built-in behaviors its markers ask for. Calling it again registers nothing more.");
+			source.Line("/// closed types, and for each of its requests the built-in behaviors its markers ask for.");
+			source.Line("/// Calling it again registers nothing more.");
 			source.Line("/// </summary>");
 			source.Line("/// <param name=\"services\">The service collection.</param>");
 			source.Line("/// <returns>The service collection.</returns>");

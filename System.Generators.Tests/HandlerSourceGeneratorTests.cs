@@ -562,8 +562,8 @@ public sealed class HandlerSourceGeneratorTests
 			Assert.Contains("NoWeb.CreateOrder", diagnostic.GetMessage(), StringComparison.Ordinal);
 			Assert.Contains("Xpandables.AspNetCore.Net", diagnostic.GetMessage(), StringComparison.Ordinal);
 		});
-		Assert.Contains(missing, diagnostic => diagnostic.GetMessage().Contains("IRequiresValidation", StringComparison.Ordinal));
-		Assert.Contains(missing, diagnostic => diagnostic.GetMessage().Contains("IRequiresDataUnitOfWork", StringComparison.Ordinal));
+		Assert.Contains(missing, diagnostic => Mentions(diagnostic, "IRequiresValidation"));
+		Assert.Contains(missing, diagnostic => Mentions(diagnostic, "IRequiresDataUnitOfWork"));
 		Assert.DoesNotContain("AddXValidationBehavior", run.Output);
 	}
 
@@ -589,7 +589,156 @@ public sealed class HandlerSourceGeneratorTests
 
 		Diagnostic missing = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG005");
 		Assert.True(missing.Location.IsInSource);
-		Assert.Contains("ShipHandler", missing.Location.SourceTree!.GetText().ToString(missing.Location.SourceSpan), StringComparison.Ordinal);
+		string handler = missing.Location.SourceTree!.GetText().ToString(missing.Location.SourceSpan);
+		Assert.Contains("ShipHandler", handler, StringComparison.Ordinal);
+	}
+
+	private const string MarkedLibrary = Usings + """
+		namespace WorkerLib
+		{
+			public sealed record Charge : IRequest<int>, IIdempotentRequest, System.Data.IRequiresDataUnitOfWork
+			{
+				public string IdempotencyKey { get; init; } = "";
+			}
+
+			public sealed record Ping : IRequest<int>, ICacheableRequest
+			{
+				public string CacheKey => "ping";
+			}
+
+			public sealed class ChargeHandler : IRequestHandler<Charge, int>
+			{
+				public ValueTask<int> HandleAsync(Charge request, CancellationToken cancellationToken = default) =>
+					new(1);
+			}
+
+			public sealed class PingHandler : IRequestHandler<Ping, int>
+			{
+				public ValueTask<int> HandleAsync(Ping request, CancellationToken cancellationToken = default) =>
+					new(2);
+			}
+		}
+		""";
+
+	private const string WorkerProgram = """
+		namespace Worker
+		{
+			public static class Program { public static void Main() { } }
+		}
+		""";
+
+	[Fact] // A1: a worker host without the package registers a library's handlers, whose requests would run unprotected
+	public void ApplicationWithoutTheReference_OverALibraryHandlingMarkedRequests_ReportsXHG005()
+	{
+		GeneratorRun lib = Run(MarkedLibrary, "WorkerLib", DataReference());
+		GeneratorRun worker = RunApplication(Usings + WorkerProgram, "Worker", DataReference(), lib.Reference);
+
+		Assert.DoesNotContain(lib.Diagnostics, diagnostic => diagnostic.Id == "XHG005");
+		Diagnostic[] missing = [.. worker.Diagnostics.Where(diagnostic => diagnostic.Id == "XHG005")];
+		Assert.Equal(2, missing.Length);
+		Assert.All(missing, diagnostic =>
+		{
+			Assert.Equal(Location.None, diagnostic.Location);
+			Assert.True(Mentions(diagnostic, "'WorkerLib.Charge', declared in WorkerLib,"));
+		});
+		Assert.Contains(missing, diagnostic => Mentions(diagnostic, "IIdempotentRequest"));
+		Assert.Contains(missing, diagnostic => Mentions(diagnostic, "IRequiresDataUnitOfWork"));
+	}
+
+	[Fact] // A1: the host that references the package closes the library's behaviors instead
+	public void ApplicationWithTheReference_OverTheSameLibrary_ReportsNothing()
+	{
+		GeneratorRun lib = Run(MarkedLibrary, "WorkerLib", DataReference());
+		GeneratorRun host = RunApplication(
+			Usings + AspNetCoreRegistrationStubs + WorkerProgram,
+			"WebHost",
+			DataReference(),
+			ValidationsReference(),
+			lib.Reference);
+
+		Assert.Empty(host.Errors);
+		Assert.Contains(IdempotencyBehavior + "WorkerLib.Charge, int>(services)", host.Output);
+	}
+
+	[Fact] // A1: neither a library over the marked library nor a host over unmarked requests is reported
+	public void LibraryOverMarkedRequests_AndApplicationOverUnmarkedOnes_ReportNothing()
+	{
+		const string unmarked = Usings + """
+			namespace PlainLib
+			{
+				public sealed record Ping : IRequest<int>, ICacheableRequest
+				{
+					public string CacheKey => "ping";
+				}
+
+				public sealed class PingHandler : IRequestHandler<Ping, int>
+				{
+					public ValueTask<int> HandleAsync(Ping request, CancellationToken cancellationToken = default) =>
+						new(2);
+				}
+			}
+			""";
+
+		MetadataReference marked = Run(MarkedLibrary, "WorkerLib", DataReference()).Reference;
+		GeneratorRun library = Run(Usings + "namespace Middle { }", "Middle", DataReference(), marked);
+		GeneratorRun worker = RunApplication(
+			Usings + WorkerProgram, "Worker", DataReference(), Run(unmarked, "PlainLib").Reference);
+
+		Assert.DoesNotContain(library.Diagnostics, diagnostic => diagnostic.Id == "XHG005");
+		Assert.DoesNotContain(worker.Diagnostics, diagnostic => diagnostic.Id == "XHG005");
+	}
+
+	[Fact] // A1: one XHG005 per marker of a request type, whatever the number of its shapes
+	public void TwoShapes_WithoutTheReference_ReportOneXHG005PerMarker()
+	{
+		const string source = Usings + """
+			namespace Dual
+			{
+				public static class Program { public static void Main() { } }
+				public sealed record Both : IRequest, IRequest<int>, System.Data.IRequiresDataUnitOfWork;
+				public sealed class BothHandler : IRequestHandler<Both>, IRequestHandler<Both, int>
+				{
+					public ValueTask HandleAsync(Both request, CancellationToken cancellationToken = default) =>
+						default;
+					ValueTask<int> IRequestHandler<Both, int>.HandleAsync(Both request, CancellationToken token) =>
+						new(1);
+				}
+			}
+			""";
+
+		GeneratorRun run = RunApplication(source, "Dual", DataReference());
+
+		Diagnostic missing = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG005");
+		Assert.Contains("IRequiresDataUnitOfWork", missing.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact] // A1: the caching behavior serves void and response requests only
+	public void CacheableStream_ReportsXHG004()
+	{
+		const string source = Usings + """
+			namespace Cached
+			{
+				public sealed record Numbers : IStreamRequest<int>, ICacheableRequest
+				{
+					public string CacheKey => "n";
+				}
+
+				public sealed record Pages : IStreamPagedRequest<int>, ICacheableRequest
+				{
+					public string CacheKey => "p";
+				}
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Cached");
+
+		Diagnostic[] unserved = [.. run.Diagnostics.Where(diagnostic => diagnostic.Id == "XHG004")];
+		Assert.Equal(2, unserved.Length);
+		Assert.All(unserved, diagnostic => Assert.True(Mentions(diagnostic, "ICacheableRequest")));
+		Assert.Contains(unserved, diagnostic =>
+			Mentions(diagnostic, "'Cached.Numbers'") && Mentions(diagnostic, "stream request"));
+		Assert.Contains(unserved, diagnostic =>
+			Mentions(diagnostic, "'Cached.Pages'") && Mentions(diagnostic, "paged request"));
 	}
 
 	[Fact] // A1: a library declares and handles marked requests without the package; its host closes their behaviors
@@ -819,7 +968,9 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.DoesNotContain("LateHandler", run.Output);
 	}
 
-	[Fact] // handlers in a library without ASP.NET Core get their behaviors from the application that references AspNetCore.Net
+	// Handlers in a library without ASP.NET Core get their behaviors from the application that references
+	// AspNetCore.Net.
+	[Fact]
 	public void Host_ClosesTheBehaviors_OfAReferencedLibrary()
 	{
 		// The real IRequiresValidation (Xpandables.Validations is referenced): a stub in the library would clash with it in
@@ -1165,6 +1316,9 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Equal(1, Occurrences(host.Output, "AddXIdempotencyKey<global::BothLib.Charge>" + KeyWith));
 	}
 
+	private static bool Mentions(Diagnostic diagnostic, string text) =>
+		diagnostic.GetMessage().Contains(text, StringComparison.Ordinal);
+
 	private static int Occurrences(string text, string value) =>
 		text.Split(value, StringSplitOptions.None).Length - 1;
 
@@ -1269,7 +1423,9 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains("AddXCachingBehavior<global::Marked.Cached, int>(services)", run.Output);
 		Assert.Contains("AddXCachingBehavior<global::Marked.Command>(services)", run.Output);
 		Assert.DoesNotContain("AddXCachingBehavior<global::Marked.Plain", run.Output);
-		Assert.Contains("AddXRequestHandlerException<global::Marked.Plain, string, global::Marked.PlainFailure>(services)", run.Output);
+		Assert.Contains(
+			"AddXRequestHandlerException<global::Marked.Plain, string, global::Marked.PlainFailure>(services)",
+			run.Output);
 		Assert.DoesNotContain("ExceptionBehavior", run.Output); // registered with each exception handler
 	}
 
@@ -1617,7 +1773,9 @@ public sealed class HandlerSourceGeneratorTests
 
 		Assert.Empty(run.Errors);
 		Assert.DoesNotContain("Tests.Ping", run.Output);
-		Assert.Contains("AddXRequestHandler<global::Nested.Visible, string, global::Nested.VisibleHandler>(services)", run.Output);
+		Assert.Contains(
+			"AddXRequestHandler<global::Nested.Visible, string, global::Nested.VisibleHandler>(services)",
+			run.Output);
 		Diagnostic skipped = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG001");
 		Assert.Contains("PingHandler", skipped.GetMessage(), StringComparison.Ordinal);
 		Assert.Contains("make it internal or public", skipped.GetMessage(), StringComparison.Ordinal);

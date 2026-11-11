@@ -68,6 +68,7 @@ public sealed partial class HandlerSourceGenerator
 	/// of a record), or null when it cannot.
 	/// </param>
 	/// <param name="Declaration">Where the request is declared, when it is declared in this assembly.</param>
+	/// <param name="Assembly">The name of the assembly that declares the request.</param>
 	private sealed record RequestModel(
 		RequestShape Shape,
 		TypeArgument Request,
@@ -78,14 +79,18 @@ public sealed partial class HandlerSourceGenerator
 		bool IsTransactional,
 		bool IsIdempotent,
 		string? IdempotencyKeySetter,
-		LocationInfo? Declaration)
+		LocationInfo? Declaration,
+		string Assembly)
 	{
 		public string Key => $"{Request.Name}|{Shape}|{Response?.Name}";
 	}
 
 	/// <summary>The built-in behavior registrations the compilation can call.</summary>
 	/// <param name="AspNetCore">Whether AspNetCore.Net's closed behavior registrations are referenced.</param>
-	/// <param name="Imported">The marked requests of referenced libraries that do not reference AspNetCore.Net.</param>
+	/// <param name="Imported">
+	/// The marked requests of referenced libraries that do not reference AspNetCore.Net: closed by a compilation that
+	/// references it, reported (XHG005) by an application that does not.
+	/// </param>
 	/// <param name="Application">
 	/// Whether the compilation is an application (not a class library): only an application must reference
 	/// Xpandables.AspNetCore.Net to handle a marked request (XHG005).
