@@ -110,6 +110,28 @@ public sealed class StreamDeleteTests : IDisposable
 	}
 
 	[Fact]
+	public async Task SoftDelete_SnapshotUpdateFails_RollsBackTheTombstoneAndTheEvents()
+	{
+		await using ServiceProvider provider = _database.CreateProvider();
+		Guid id = await SqliteEventsDatabase.AppendAsync(provider, Guid.CreateVersion7(), 2, expectedVersion: -1);
+
+		// The snapshots' update, the last statement, fails after the tombstone and the events' update succeeded.
+		using (SqliteConnection connection = _database.OpenEventDatabase())
+		using (SqliteCommand drop = connection.CreateCommand())
+		{
+			drop.CommandText = "DROP TABLE \"EventSnapshot\"";
+			drop.ExecuteNonQuery();
+		}
+
+		await Assert.ThrowsAsync<SqliteException>(() =>
+			DeleteAsync(provider, new DeleteStreamRequest { StreamId = id, HardDelete = false }));
+
+		Assert.Equal(
+			new (long, string, string)[] { (0L, "ACTIVE", nameof(SqliteDeposited)), (1L, "ACTIVE", nameof(SqliteDeposited)) },
+			Rows());
+	}
+
+	[Fact]
 	public async Task HardDelete_OfASoftDeletedStream_AtVersionMinusOne_PurgesIt()
 	{
 		await using ServiceProvider provider = _database.CreateProvider();
@@ -149,8 +171,7 @@ public sealed class StreamDeleteTests : IDisposable
 
 		await DeleteAsync(provider, new DeleteStreamRequest { StreamId = id, HardDelete = false, ExpectedVersion = 0 });
 
-		DataCommandContext tombstone = Assert.Single(commands.Contexts, context => context.CommandText.Contains("SELECT", StringComparison.Ordinal)
-			&& context.CommandText.TrimStart().StartsWith("INSERT", StringComparison.OrdinalIgnoreCase));
+		DataCommandContext tombstone = Assert.Single(commands.Contexts, context => context.CommandText.Contains("tombstone_key", StringComparison.Ordinal));
 		Assert.DoesNotContain("@", tombstone.CommandText, StringComparison.Ordinal);
 		string[] placeholders = [.. Regex.Matches(tombstone.CommandText, @":(\w+)").Select(match => match.Groups[1].Value)];
 		Assert.Contains("tombstone_key", placeholders);

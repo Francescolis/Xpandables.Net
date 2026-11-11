@@ -49,11 +49,12 @@ internal interface IEventStoreDialect
 }
 
 /// <summary>SQL Server: the <c>CommitToken</c> <c>rowversion</c> is the position, and <c>MIN_ACTIVE_ROWVERSION()</c> the
-/// lowest rowversion of an open transaction. It is read in a statement of its own before the SELECT, so that a SELECT under
-/// READ_COMMITTED_SNAPSHOT (a snapshot per statement) sees every row below it. Inside a SNAPSHOT transaction the SELECT would
-/// see the transaction's earlier snapshot, without the rows committed since below the mark: the statements refuse it when a transaction is open (<c>@@TRANCOUNT</c>; a pooled connection keeps the level of its last transaction)
-/// (<c>transaction_isolation_level</c> 5; a session sees its own row of <c>sys.dm_exec_sessions</c> without
-/// <c>VIEW SERVER STATE</c>).</summary>
+/// lowest rowversion of an open transaction. It is read in a statement of its own before the SELECT, so that a SELECT
+/// under READ_COMMITTED_SNAPSHOT (a snapshot per statement) sees every row below it. Inside a SNAPSHOT transaction the
+/// SELECT would see the transaction's earlier snapshot, without the rows committed since below the mark: the statements
+/// refuse it when a transaction is open (<c>@@TRANCOUNT</c>; a pooled connection keeps the level of its last
+/// transaction) at that level (<c>transaction_isolation_level</c> 5; a session sees its own row of
+/// <c>sys.dm_exec_sessions</c> without <c>VIEW SERVER STATE</c>).</summary>
 internal sealed class SqlServerEventStoreDialect : IEventStoreDialect
 {
 	public static SqlServerEventStoreDialect Instance { get; } = new();
@@ -166,7 +167,9 @@ internal sealed class SqliteEventStoreDialect : IEventStoreDialect
 /// <param name="Status">The status column.</param>
 /// <param name="Tombstone">The INSERT of a tombstone: a copy of the stream's head row (so that every column of a custom
 /// record is filled) at the next version, under a new key, with the deleted status, an empty payload and the deletion
-/// time; its parameters are marked with the definition's prefix (<see cref="SqlDialectDefinition.ParameterPrefix"/>).</param>
+/// time; its parameters are marked with the definition's prefix (<see cref="SqlDialectDefinition.ParameterPrefix"/>).
+/// Both deletes run it (a soft delete, and a hard delete at an expected version): a custom record with a unique
+/// constraint on another copied column makes them fail with the database's own exception.</param>
 /// <param name="TombstoneParameters">The names of <paramref name="Tombstone"/>'s parameters, in the order of their
 /// placeholders, each written once: a provider that binds by position (<see cref="SqlDialectDefinition.BindsParametersByPosition"/>)
 /// takes them in that order.</param>

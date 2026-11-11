@@ -293,7 +293,7 @@ public sealed partial class EventStore<
 
 			// The delete claims the next version first, as the soft delete does: an append that took it since the check
 			// wins, and nothing is deleted. The claim goes with the stream's other rows.
-			await ClaimNextVersionAsync(request, head, UtcNow, cancellationToken).ConfigureAwait(false);
+			_ = await ClaimNextVersionAsync(request, head, UtcNow, cancellationToken).ConfigureAwait(false);
 		}
 
 		await _domainRepository
@@ -317,14 +317,26 @@ public sealed partial class EventStore<
 		}
 
 		DateTime now = UtcNow;
-		await ClaimNextVersionAsync(request, head, now, cancellationToken).ConfigureAwait(false);
 
-		await _domainRepository
+		// Another soft delete took the version first: the stream is deleted, as asked.
+		if (!await ClaimNextVersionAsync(request, head, now, cancellationToken).ConfigureAwait(false))
+		{
+			return;
+		}
+
+		int hidden = await _domainRepository
 			.UpdateAsync(
 				DataQuery.For<TDataEventDomain>().Where(e => e.StreamId == request.StreamId && e.Status != DeletedStatus).Build(),
 				DataUpdater.For<TDataEventDomain>().SetProperty(e => e.Status, DeletedStatus).SetProperty(e => e.DeletedOn, now),
 				cancellationToken)
 			.ConfigureAwait(false);
+
+		// The events went away since the head was read (a hard delete that did not wait for the tombstone, as PostgreSQL's
+		// does not): the tombstone alone would keep the id the hard delete freed.
+		if (hidden == 0)
+		{
+			throw new EventStreamConcurrencyException(request.StreamId, request.ExpectedVersion ?? head.Version, actualVersion: null);
+		}
 
 		// A visible snapshot would restore the deleted aggregate.
 		await _snapshotRepository
@@ -350,20 +362,31 @@ public sealed partial class EventStore<
 	}
 
 	// A tombstone takes the version after the head row through the unique (StreamId, StreamVersion) index, as an append
-	// does: of the delete and a concurrent append, one fails.
-	private async Task ClaimNextVersionAsync(DeleteStreamRequest request, StreamHead head, DateTime now, CancellationToken cancellationToken)
+	// does: of the delete and a concurrent append, one fails. A soft delete without an expected version that loses to
+	// another soft delete finds the stream deleted, as it asked: it claims nothing and returns false.
+	private async Task<bool> ClaimNextVersionAsync(DeleteStreamRequest request, StreamHead head, DateTime now, CancellationToken cancellationToken)
 	{
-		if (await Savepoints.TryInsertAsync(_unitOfWork, _logger, token => InsertTombstoneAsync(request.StreamId, head.Version, now, token), "2601", cancellationToken)
-			.ConfigureAwait(false) is { } failure)
+		long expected = request.ExpectedVersion ?? head.Version;
+		if (await Savepoints.TryInsertAsync(_unitOfWork, _logger, token => InsertTombstoneAsync(request.StreamId, head.Version, expected, now, token), "2601", cancellationToken)
+			.ConfigureAwait(false) is not { } failure)
 		{
-			await ThrowLostRaceAsync(request.StreamId, request.ExpectedVersion ?? head.Version, head.Version, failure, cancellationToken).ConfigureAwait(false);
+			return true;
 		}
+
+		if (!request.HardDelete && request.ExpectedVersion is null && !failure.TransactionAborted
+			&& await HeadAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false) is { Status: DeletedStatus })
+		{
+			return false;
+		}
+
+		await ThrowLostRaceAsync(request.StreamId, expected, head.Version, failure, cancellationToken).ConfigureAwait(false);
+		throw new Diagnostics.UnreachableException();
 	}
 
 	// The name of a delete's tombstone row (never read: its status is DELETED).
 	private const string TombstoneName = "$StreamDeleted";
 
-	private async Task InsertTombstoneAsync(Guid streamId, long head, DateTime now, CancellationToken cancellationToken)
+	private async Task InsertTombstoneAsync(Guid streamId, long head, long expected, DateTime now, CancellationToken cancellationToken)
 	{
 		EventTable table = Table;
 		Guid key = Guid.CreateVersion7();
@@ -396,7 +419,7 @@ public sealed partial class EventStore<
 		// The head row went away since it was read (a hard delete).
 		if (inserted != 1)
 		{
-			throw new EventStreamConcurrencyException(streamId, head, actualVersion: null);
+			throw new EventStreamConcurrencyException(streamId, expected, actualVersion: null);
 		}
 	}
 
@@ -410,10 +433,13 @@ public sealed partial class EventStore<
 			throw new EventStreamConcurrencyException(streamId, expected, actualVersion: null, failure.Exception);
 		}
 
-		long actual = await GetStreamVersionCoreAsync(streamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
+		// The winner's version is compared as stored, and reported as GetStreamVersionAsync reports it: -1 once the stream
+		// is soft-deleted (the version a retry is checked against).
+		StreamHead? winner = await HeadAsync(streamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
+		long actual = winner?.Version ?? -1;
 		if (actual != current)
 		{
-			throw new EventStreamConcurrencyException(streamId, expected, actual, failure.Exception);
+			throw new EventStreamConcurrencyException(streamId, expected, winner?.Status == DeletedStatus ? -1 : actual, failure.Exception);
 		}
 
 		// A re-read sees the winner, except under a snapshot or while the winner still holds SQLite's write lock (see
@@ -628,7 +654,7 @@ public sealed partial class EventStore<
 		await GetStreamVersionCoreAsync(streamId, includeDeleted: false, cancellationToken).ConfigureAwait(false);
 
 	/// <inheritdoc/>
-	/// <remarks>Reads in pages of at most 1 000 rows, one statement each.</remarks>
+	/// <remarks><inheritdoc path="/remarks"/> Reads in pages of at most 1 000 rows, one statement each.</remarks>
 	/// <exception cref="NotSupportedException">The database is not SQL Server, PostgreSQL or SQLite.</exception>
 	public async IAsyncEnumerable<EnvelopeResult> ReadAllStreamsAsync(
 		ReadAllStreamsRequest request,
@@ -732,7 +758,9 @@ public sealed partial class EventStore<
 	}
 
 	/// <inheritdoc/>
-	/// <remarks>One statement deletes the events, in the active transaction when there is one: the store opens none.</remarks>
+	/// <remarks><inheritdoc path="/remarks"/> One statement deletes the events, in the active transaction when there is
+	/// one: the store opens none. The clamp is read before that statement, so a stream hard-deleted and recreated in
+	/// between would lose the new stream's first events: do not truncate a stream that may be recreated meanwhile.</remarks>
 	/// <exception cref="InvalidOperationException">The stream has events and its latest snapshot is missing or cannot be restored
 	/// (an unknown stream version or business version).</exception>
 	public async Task TruncateStreamAsync(
@@ -759,7 +787,9 @@ public sealed partial class EventStore<
 				$"Stream {request.StreamId} has no restorable snapshot (a known stream version and business version): truncating it would leave a stream that cannot be read back."));
 		}
 
-		// The head row stays: it is the stream's version, the one the next append is checked against.
+		// The head row stays: it is the stream's version, the one the next append is checked against. The clamp is not
+		// computed inside the DELETE: the head's would be a subquery on the table the DELETE writes, which MySQL refuses
+		// (error 1093).
 		long before = Math.Min(Math.Min(request.TruncateBeforeVersion, snapshot.StreamVersion + 1), currentVersion);
 		await _domainRepository
 			.DeleteAsync(
@@ -769,9 +799,9 @@ public sealed partial class EventStore<
 	}
 
 	/// <inheritdoc/>
-	/// <remarks><inheritdoc path="/remarks"/> The subscription polls; each poll runs in its own scope and unit of work when
-	/// a scope factory is available, so the subscription outlives the scope that created it. Failures are logged and
-	/// retried.</remarks>
+	/// <remarks><inheritdoc path="/remarks"/> The subscription polls; each poll runs in its own scope and unit of work
+	/// when a scope factory is available, so the subscription outlives the scope that created it. Failures are logged
+	/// and retried.</remarks>
 	/// <exception cref="ArgumentOutOfRangeException">The polling interval is above <c>uint.MaxValue - 1</c> milliseconds
 	/// (about 49.7 days, the longest <see cref="Task.Delay(TimeSpan)"/>).</exception>
 	public IAsyncDisposable SubscribeToStream(
@@ -798,7 +828,8 @@ public sealed partial class EventStore<
 	/// logged.</remarks>
 	/// <exception cref="ArgumentException">The name is empty, longer than 200 characters or starts with <c>$</c>, or the
 	/// callback is missing.</exception>
-	/// <exception cref="ArgumentNullException"><see cref="SubscriptionOptions.OnError"/> is <see langword="null"/>.</exception>
+	/// <exception cref="ArgumentNullException"><see cref="SubscriptionOptions.OnError"/> is <see langword="null"/>.
+	/// </exception>
 	/// <exception cref="ArgumentOutOfRangeException">The polling interval is above <c>uint.MaxValue - 1</c> milliseconds
 	/// (about 49.7 days, the longest <see cref="Task.Delay(TimeSpan)"/>), <see cref="SubscriptionOptions.BatchSize"/> is
 	/// below 1, or <see cref="SubscriptionOptions.LeaseDuration"/> is below 1 second or above <see cref="int.MaxValue"/>
