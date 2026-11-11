@@ -70,7 +70,7 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 				}
 			}
 
-			return Compose(context, buffer.AsSpan(0, length), CharsetOf(response.Content));
+			return Compose(context, buffer.AsSpan(0, length), RestResponses.Charset(response.Content));
 		}
 		finally
 		{
@@ -81,27 +81,6 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 				buffer.AsSpan().Clear();
 				ArrayPool<byte>.Shared.Return(buffer);
 			}
-		}
-	}
-
-	// The charset of the content when it is not UTF-8 (the built-in encodings and those the application registered with
-	// Encoding.RegisterProvider; an unknown or unsupported one is read as UTF-8), or null.
-	private static Encoding? CharsetOf(HttpContent? content)
-	{
-		string? charset = content?.Headers.ContentType?.CharSet?.Trim('"');
-		if (string.IsNullOrEmpty(charset) || string.Equals(charset, "utf-8", StringComparison.OrdinalIgnoreCase))
-		{
-			return null;
-		}
-
-		try
-		{
-			Encoding encoding = Encoding.GetEncoding(charset);
-			return encoding.CodePage == Encoding.UTF8.CodePage ? null : encoding;
-		}
-		catch (Exception e) when (e is ArgumentException or NotSupportedException)
-		{
-			return null;
 		}
 	}
 

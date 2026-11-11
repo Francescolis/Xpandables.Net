@@ -312,6 +312,7 @@ honoured, and the exception message carries an excerpt of at most `Logging.MaxLo
 
 `SendAsync` never throws for an HTTP outcome. Always dispose the response (`using`): it may own the HTTP response and
 its connection. `IRestClient.HttpClient` exposes the underlying client, owned by `IHttpClientFactory`: do not dispose it.
+The message is sent with the `HttpClient`'s `DefaultRequestVersion` and `DefaultVersionPolicy`.
 
 ### Outcomes
 
@@ -330,6 +331,7 @@ its connection. `IRestClient.HttpClient` exposes the underlying client, owned by
 | Any other exception during the exchange | Failure carrying the exception, with the status it maps to |
 | The caller's token was cancelled | Throws `OperationCanceledException` |
 | A read of a streamed or binary success body waits longer than `ReadIdleTimeout` (30 s) for data | That read throws `TimeoutException` |
+| An `ArgumentException` or `InvalidOperationException` raised while the request is composed (a null, empty, `.` or `..` path value, a placeholder left in the path, a failing composer or request interceptor) | Throws it; nothing is sent |
 | A misconfiguration (no JSON metadata or JSON serializer context, a composer or interceptor the container cannot build, a `Location` that disagrees with the request, several body interfaces, an invalid path, `Accept` or content type, no composer for its values, no response composer for the response, no `IRestAttributeBuilder`, no stream deserializer) | Throws `RestConfigurationException` |
 
 A failure raised by the client because the exchange did not complete (a timeout, a transport or pipeline
@@ -384,7 +386,7 @@ The response composer is chosen by the response and the request:
 | `RestResponseFailureComposer` | A non-success status | Failure result read from the body |
 | `RestResponseNoContentComposer` | A success with `204` or a body of length zero | None |
 | `RestResponseContentComposer` | A success with a body, request without result type | A `Stream` for a binary body (`application/octet-stream`, `image/*`, `audio/*`, `video/*`, PDF, archives, Office documents); otherwise the body as a `string` (none when empty) |
-| `RestResponseResultComposer` | A success with a body, `IRestRequestResult<T>` | `T`, deserialized from the body bytes (`502` when unreadable) |
+| `RestResponseResultComposer` | A success with a body, `IRestRequestResult<T>` | `T`, deserialized from the body bytes, transcoded first when the `Content-Type` charset is not UTF-8 (`502` when unreadable) |
 | `RestResponseStreamComposer` | A success with a body, `IRestRequestStream<T>` | `IAsyncEnumerable<T?>` |
 | `RestResponseStreamPagedComposer` | A success with a body, `IRestRequestStreamPaged<T>` | `IAsyncPagedEnumerable<T?>` |
 

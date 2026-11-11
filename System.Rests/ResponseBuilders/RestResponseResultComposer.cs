@@ -16,6 +16,7 @@
 ********************************************************************************/
 using System.Net;
 using System.Results;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -60,7 +61,13 @@ public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerial
 		try
 		{
 			Stream body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-			object? value = await JsonSerializer.DeserializeAsync(body, jsonTypeInfo, cancellationToken).ConfigureAwait(false);
+
+			// The serializer reads UTF-8: a body in another charset (its Content-Type) is transcoded as it is read.
+			using Stream? transcoded = RestResponses.Charset(response.Content) is { } charset
+				? Encoding.CreateTranscodingStream(body, charset, Encoding.UTF8, leaveOpen: true)
+				: null;
+			object? value = await JsonSerializer.DeserializeAsync(transcoded ?? body, jsonTypeInfo, cancellationToken)
+				.ConfigureAwait(false);
 
 			return RestResponses.Create(context, request.ToSuccess(value, response.StatusCode));
 		}

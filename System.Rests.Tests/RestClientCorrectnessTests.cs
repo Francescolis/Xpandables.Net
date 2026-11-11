@@ -424,9 +424,9 @@ public sealed partial class RestClientCorrectnessTests
 			new RestClientBehaviourTests.StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)),
 			configureServices: services => services.AddSingleton<IRestRequestComposer, FailingAfterBodyComposer>());
 
-		using RestResponse response = await SendAsync(provider, new UploadRequest(body));
+		// A composer that fails is a programming error: thrown, the message it was building disposed.
+		await Assert.ThrowsAsync<InvalidOperationException>(() => SendAsync(provider, new UploadRequest(body)));
 
-		Assert.False(response.Result.IsSuccess);
 		Assert.True(body.Disposed, "The request message holding the body was never disposed.");
 	}
 

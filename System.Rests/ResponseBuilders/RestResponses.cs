@@ -19,6 +19,7 @@ using System.Collections.Frozen;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Results;
+using System.Text;
 
 namespace System.Rests.ResponseBuilders;
 
@@ -103,6 +104,28 @@ internal static class RestResponses
 	/// handed out as a stream, never buffered nor logged as text.</summary>
 	internal static bool HasBinaryContent(HttpResponseMessage message) =>
 		message.Content?.Headers.ContentType?.MediaType is { } mediaType && IsBinaryMediaType(mediaType);
+
+	/// <summary>The charset of <paramref name="content"/> when it is not UTF-8 (a built-in encoding or one the application
+	/// registered with <see cref="Encoding.RegisterProvider"/>; an unknown or unsupported one is read as UTF-8), or
+	/// null.</summary>
+	internal static Encoding? Charset(HttpContent? content)
+	{
+		string? charset = content?.Headers.ContentType?.CharSet?.Trim('"');
+		if (string.IsNullOrEmpty(charset) || string.Equals(charset, "utf-8", StringComparison.OrdinalIgnoreCase))
+		{
+			return null;
+		}
+
+		try
+		{
+			Encoding encoding = Encoding.GetEncoding(charset);
+			return encoding.CodePage == Encoding.UTF8.CodePage ? null : encoding;
+		}
+		catch (Exception e) when (e is ArgumentException or NotSupportedException)
+		{
+			return null;
+		}
+	}
 
 	private static readonly FrozenSet<string> BinaryMediaTypes = FrozenSet.Create(StringComparer.OrdinalIgnoreCase,
 		"application/octet-stream", "application/pdf", "application/zip", "application/x-7z-compressed",

@@ -89,6 +89,11 @@ public partial class RestClient(
 		// here would make every registration on that token throw ObjectDisposedException.
 		CancellationTokenSource? timeoutCts = null;
 
+		// Set while the request is composed: an ArgumentException or InvalidOperationException raised then is a programming
+		// error in the request or the pipeline (an empty path value, a placeholder left in the path, a failing composer or
+		// interceptor), thrown to the caller rather than returned as a failure.
+		bool composing = false;
+
 		try
 		{
 			timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -99,12 +104,18 @@ public partial class RestClient(
 				? _timeProvider.GetUtcNow() + _options.Timeout
 				: null;
 
+			composing = true;
 			RestAttribute attribute = _attributeProvider.GetRestAttribute(sendRequest, _serviceProvider);
 
 			RestRequestContext requestContext = new()
 			{
 				Attribute = attribute,
-				Message = new(),
+				// HttpClient.SendAsync(HttpRequestMessage) applies none of the client's defaults: the message takes them.
+				Message = new()
+				{
+					Version = httpClient.DefaultRequestVersion,
+					VersionPolicy = httpClient.DefaultVersionPolicy,
+				},
 				Request = sendRequest,
 				Options = _options,
 				Services = _serviceProvider
@@ -113,6 +124,7 @@ public partial class RestClient(
 			using RestRequest restRequest = await requestBuilder
 				.CreateRequestAsync(requestContext, timeoutCts.Token)
 				.ConfigureAwait(false);
+			composing = false;
 
 			if (restRequest.Response is { } intercepted)
 			{
@@ -279,10 +291,10 @@ public partial class RestClient(
 			// The caller cancelled: that is theirs to handle, not a failed response.
 			throw;
 		}
-		catch (Exception exception) when (exception is not ArgumentNullException and not RestConfigurationException)
+		catch (Exception exception) when (!IsProgrammingError(exception, composing))
 		{
-			// Not caught: a configuration error, which is a programming error to fix and not an HTTP status
-			// to handle, and the caller's cancellation (above).
+			// Not caught: a programming error, to fix rather than an HTTP status to handle (see IsProgrammingError), and the
+			// caller's cancellation (above).
 			LogRequestFailed(_logger, exception, request.Name);
 
 			return new RestResponse
@@ -327,6 +339,15 @@ public partial class RestClient(
 		TimeoutException => HttpStatusCode.RequestTimeout,
 		_ => exception.GetHttpStatusCode()
 	};
+
+	/// <summary>Whether <paramref name="exception"/> is a programming error, thrown to the caller rather than returned as a
+	/// failure: a configuration error or a null argument anywhere, and an <see cref="ArgumentException"/> or
+	/// <see cref="InvalidOperationException"/> raised while the request is <paramref name="composing"/>. A provider disposed
+	/// under the client (<see cref="ObjectDisposedException"/>) is not: the client outlived its scope, and gets a
+	/// failure.</summary>
+	private static bool IsProgrammingError(Exception exception, bool composing) =>
+		exception is ArgumentNullException or RestConfigurationException
+		|| (composing && exception is ArgumentException or (InvalidOperationException and not ObjectDisposedException));
 
 	/// <summary>The URI as logged: up to its path (no query, no fragment) unless <paramref name="withQuery"/>.</summary>
 	private static string? LoggedUri(Uri? uri, bool withQuery)
