@@ -103,6 +103,19 @@ internal sealed class SqliteEventsDatabase : IDisposable
 		return read;
 	}
 
+	/// <summary>Reads every stream with <paramref name="request"/>, in a scope of its own.</summary>
+	public static async Task<List<EnvelopeResult>> ReadAllAsync(ServiceProvider provider, ReadAllStreamsRequest request)
+	{
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		List<EnvelopeResult> read = [];
+		await foreach (EnvelopeResult envelope in scope.ServiceProvider.GetRequiredService<IEventStore>().ReadAllStreamsAsync(request))
+		{
+			read.Add(envelope);
+		}
+
+		return read;
+	}
+
 	public void Dispose()
 	{
 		SqliteConnection.ClearAllPools();

@@ -785,6 +785,18 @@ internal static class Program
 		var upcast = (ProbeRenamed)provider.GetRequiredService<System.Events.EventSerializer>()
 			.Deserialize("Probe.Renamed.Old", 1, """{"StreamId":"0199b0a4-7c3e-7d2a-9f10-1a2b3c4d5e6f","Value":5}"""u8);
 		Require(upcast.Amount == 5m, "event upcast through an alias");
+
+		// The global read: every committed event after a position, in commit order.
+		List<System.Events.DomainEvents.EnvelopeResult> global = [];
+		await foreach (System.Events.DomainEvents.EnvelopeResult envelope in events
+			.ReadAllStreamsAsync(new System.Events.DomainEvents.ReadAllStreamsRequest())
+			.ConfigureAwait(false))
+		{
+			global.Add(envelope);
+		}
+
+		Require(global.Count == 2 && global[0].Position < global[1].Position, "global read in commit order");
+		Require(System.Events.DomainEvents.EventPosition.Parse(global[1].Position!.Value.ToString()) == global[1].Position, "event position round trip");
 	}
 
 	private static async Task ExerciseDataSqliteAsync()

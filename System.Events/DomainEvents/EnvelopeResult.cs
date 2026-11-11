@@ -47,6 +47,11 @@ public readonly record struct EnvelopeResult
     /// </summary>
     public readonly required long GlobalPosition { get; init; }
     /// <summary>
+    /// Gets the event's position in the store's commit order, given by <see cref="IEventStore.ReadAllStreamsAsync"/> and the
+    /// all-streams subscription; <see langword="null"/> for a read of one stream.
+    /// </summary>
+    public readonly EventPosition? Position { get; init; }
+    /// <summary>
     /// Gets the unique identifier of the stream associated with this instance.
     /// </summary>
     public readonly Guid? StreamId { get; init; }

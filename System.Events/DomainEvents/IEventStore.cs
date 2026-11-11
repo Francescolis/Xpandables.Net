@@ -49,12 +49,15 @@ public interface IEventStore
 	IAsyncEnumerable<EnvelopeResult> ReadStreamAsync(ReadStreamRequest request, CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Asynchronously reads events from all streams according to the specified request parameters.
+	/// Asynchronously reads the events of every stream in commit order, after <see cref="ReadAllStreamsRequest.After"/>.
 	/// </summary>
-	/// <param name="request">The request that specifies the criteria for reading events from all streams. Cannot be null.</param>
+	/// <remarks>A row is returned only once no transaction that could still commit a lower position is open (the database's
+	/// low-water mark), so a reader that continues from the last <see cref="EnvelopeResult.Position"/> never skips a row that
+	/// committed late; a transaction left open holds back every row written after it began. Soft-deleted events are not
+	/// returned. The built-in store supports SQL Server, PostgreSQL and SQLite.</remarks>
+	/// <param name="request">The position to read after and the maximum count.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation.</param>
-	/// <returns>An asynchronous sequence of <see cref="EnvelopeResult"/> objects representing the events read from all streams.
-	/// The sequence may be empty if no events match the request criteria.</returns>
+	/// <returns>The events, each with its <see cref="EnvelopeResult.Position"/>.</returns>
 	IAsyncEnumerable<EnvelopeResult> ReadAllStreamsAsync(ReadAllStreamsRequest request, CancellationToken cancellationToken = default);
 
 	/// <summary>

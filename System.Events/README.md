@@ -311,9 +311,10 @@ await foreach (EnvelopeResult envelope in store.ReadStreamAsync(
     ProcessEvent(envelope.Event);
 }
 
-// Read every stream in global order: FromPosition is inclusive; MaxCount 0 means no limit
+// Read every stream in commit order, after a position (EventPosition.Start, the default, reads from the first event);
+// MaxCount 0 means no limit. Continue from the last envelope's Position.
 await foreach (EnvelopeResult envelope in store.ReadAllStreamsAsync(
-    new ReadAllStreamsRequest { FromPosition = 0, MaxCount = 0 }, ct)) { }
+    new ReadAllStreamsRequest { After = EventPosition.Start, MaxCount = 0 }, ct)) { }
 
 long version = await store.GetStreamVersionAsync(streamId, ct);   // -1 when the stream does not exist
 bool exists = await store.StreamExistsAsync(streamId, ct);
@@ -336,7 +337,7 @@ await store.TruncateStreamAsync(new TruncateStreamRequest { StreamId = streamId,
 ```
 
 An `EnvelopeResult` carries the event and its `EventId`, `EventName`, `GlobalPosition` (the row's sequence),
-`OccurredOn` (when the row was stored, UTC), `StreamId`, `StreamName`, `StreamVersion`, `CausationId` and
+`Position` (a global read's `EventPosition`), `OccurredOn` (when the row was stored, UTC), `StreamId`, `StreamName`, `StreamVersion`, `CausationId` and
 `CorrelationId`.
 
 **Appending.** Only domain events can be appended (`ArgumentException` otherwise). The store stamps each event with the
@@ -366,6 +367,16 @@ catch (EventStreamConcurrencyException)
 soft-deleted stream reports version `-1` and `StreamExistsAsync` false. `ReadStreamRequest.MaxCount` and
 `ReadAllStreamsRequest.MaxCount` read everything when 0 or less. Truncating a soft-deleted or missing stream does
 nothing.
+
+**Global order.** `ReadAllStreamsAsync` and `SubscribeToAllStreams` return the rows of every stream in commit order, and
+only below the database's low-water mark — no transaction that could still commit a lower position is open — so a reader
+that continues from the last `Position` never skips a row that committed late. A position is an `EventPosition`: opaque,
+comparable, written as text by `ToString()` and read back by `EventPosition.Parse`. SQL Server orders by the domain
+table's `CommitToken` (`rowversion`, below `MIN_ACTIVE_ROWVERSION()`), PostgreSQL by `CommitToken` (`xid8`: the writing
+transaction, below `pg_snapshot_xmin(pg_current_snapshot())`) then `Sequence`, and SQLite (one writer at a time) by
+`Sequence`; the scripts create the column and its index. A transaction left open holds back every row written after it
+began. MySQL and Oracle have no global read (`NotSupportedException`). Rows of the domain table are never updated
+except by a delete: an update would give a SQL Server row a new `rowversion`.
 
 **Subscriptions.** Subscriptions poll, 100 events at a time; a `PollingInterval` of zero or less polls every millisecond. Each poll runs in its own DI scope and unit of work (when
 the store was resolved from DI), so a subscription outlives the scope that created it. A failing poll or callback is
@@ -992,7 +1003,7 @@ constraints.
 | Namespace | Types |
 |-----------|-------|
 | `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameAliasAttribute`, `EventTypeInfo`, `EventTypeRegistry`, `UnknownEventTypeException`, `EventSerializer`, `SerializedEvent`, `IEventUpcaster`, `EventUpcastException`, `EventStatus`, `IEventPublisher`, `IEventPublisherExtensions`, `IEventSubscriber`, `IEventConsumer<T>`, `EventPublisherSubscriber`, `CompositeEventPublisher`, `EventBusPublisher`, `EventRegistryMode`, `IEventConsumerRegistry`, `StaticEventConsumerRegistry`, `DynamicEventConsumerRegistry`, `CompositeEventConsumerRegistry`, `IEventConsumerWrapper`, `EventConsumerWrapper<T>`, `HostedScheduler`, `EventStoreServiceKeys` |
-| `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `IEventSourcingExtensions`, `IDomainEventEnricher`, `DefaultDomainEventEnricher`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `ReadStreamRequest`, `ReadAllStreamsRequest`, `SubscribeToStreamRequest`, `SubscribeToAllStreamsRequest`, `DeleteStreamRequest`, `TruncateStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `DomainEventMetaDataJsonStringConverter` |
+| `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `IEventSourcingExtensions`, `IDomainEventEnricher`, `DefaultDomainEventEnricher`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `EventPosition`, `ReadStreamRequest`, `ReadAllStreamsRequest`, `SubscribeToStreamRequest`, `SubscribeToAllStreamsRequest`, `DeleteStreamRequest`, `TruncateStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `DomainEventMetaDataJsonStringConverter` |
 | `System.Events.Domain` | `IAggregate`, `Aggregate`, `IAggregateFactory`, `IAggregateFactory<T>`, `CreateArgs`, `IAggregateStore`, `IAggregateStore<T>`, `AggregateStore<TAggregate>`, `AggregateStateContext<TState>`, `SnapshotOptions` |
 | `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IIntegrationEvent<T>`, `IntegrationEvent`, `IntegrationEvent<T>`, `IIntegrationEventEnricher`, `IntegrationEventEnricher`, `IEventBus`, `IOutboxStore`, `OutboxClaim`, `CompletedOutboxEvent`, `FailedOutboxEvent`, `IInboxStore`, `IInboxConsumer`, `InboxReceiveResult`, `CompletedInboxEvent`, `FailedInboxEvent`, `InboxOptions`, `InboxEventConsumerBehavior<TEvent, TConsumer>`, `InboxEventDeferredException`, `IPendingIntegrationEvents`, `PendingIntegrationEvents`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `EventSchedulerTrigger`, `SchedulerOptions`, `SchedulerBackoff`, `SchedulerHealthCheck` |
 | `System.Events.Integration` | `Scheduler` |

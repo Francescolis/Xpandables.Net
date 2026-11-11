@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Collections.Concurrent;
 using System.Data;
 using System.Events.DomainEvents;
 using System.Runtime.CompilerServices;
@@ -55,6 +56,12 @@ public sealed class EventStore<
 	private readonly TimeProvider _clock;
 	private const string DeletedStatus = nameof(EventStatus.DELETED);
 
+	// A global read is paged: each page is one statement.
+	private const int ReadAllPageSize = 1000;
+
+	// The quoted names of the domain record's table, per database the store runs on.
+	private static readonly ConcurrentDictionary<SqlDialect, EventTable> Tables = new();
+
 	// The statements of a fixed shape are compiled once: their SQL is built once per builder, only the arguments change.
 
 	// The head of a stream (its last row, deleted or not): the version and the status, not the event.
@@ -83,19 +90,6 @@ public sealed class EventStore<
 			.Where(e => e.StreamId == args.Value1 && e.StreamVersion >= args.Value2 && e.Status != DeletedStatus)
 			.OrderBy(e => e.StreamVersion)
 			.Take(args.Value3)
-			.Build());
-
-	private static readonly CompiledDataQuery<TDataEventDomain, long, TDataEventDomain> AllFrom =
-		DataQuery.Compile<TDataEventDomain, long, TDataEventDomain>(args => DataQuery.For<TDataEventDomain>()
-			.Where(e => e.Sequence >= args.Value && e.Status != DeletedStatus)
-			.OrderBy(e => e.Sequence)
-			.Build());
-
-	private static readonly CompiledDataQuery<TDataEventDomain, long, int, TDataEventDomain> AllPage =
-		DataQuery.Compile<TDataEventDomain, long, int, TDataEventDomain>(args => DataQuery.For<TDataEventDomain>()
-			.Where(e => e.Sequence >= args.Value1 && e.Status != DeletedStatus)
-			.OrderBy(e => e.Sequence)
-			.Take(args.Value2)
 			.Build());
 
 	private static readonly CompiledDataQuery<TDataEventDomain, Guid, long, TDataEventDomain> StreamPoll =
@@ -386,19 +380,65 @@ public sealed class EventStore<
 		await GetStreamVersionCoreAsync(streamId, includeDeleted: false, cancellationToken).ConfigureAwait(false);
 
 	/// <inheritdoc/>
+	/// <remarks>Reads in pages of at most 1 000 rows, one statement each.</remarks>
+	/// <exception cref="NotSupportedException">The database is not SQL Server, PostgreSQL or SQLite.</exception>
 	public async IAsyncEnumerable<EnvelopeResult> ReadAllStreamsAsync(
 		ReadAllStreamsRequest request,
 		[EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
-		// MaxCount 0 means no limit.
-		IDataQuery<TDataEventDomain, TDataEventDomain> query = request.MaxCount > 0
-			? AllPage.Bind(request.FromPosition, request.MaxCount)
-			: AllFrom.Bind(request.FromPosition);
-
-		await foreach (TDataEventDomain? entity in _domainRepository.QueryAsync(query, cancellationToken).ConfigureAwait(false))
+		// MaxCount 0 or less means no limit.
+		long remaining = request.MaxCount > 0 ? request.MaxCount : long.MaxValue;
+		EventPosition after = request.After;
+		while (remaining > 0)
 		{
-			yield return ToEnvelope(entity);
+			int take = (int)Math.Min(remaining, ReadAllPageSize);
+			List<GlobalRow<TDataEventDomain>> page = await ReadAllPageAsync(after, take, cancellationToken).ConfigureAwait(false);
+			foreach (GlobalRow<TDataEventDomain> row in page)
+			{
+				yield return ToEnvelope(row.Entity) with { Position = row.Position };
+			}
+
+			if (page.Count < take)
+			{
+				yield break;
+			}
+
+			remaining -= page.Count;
+			after = page[^1].Position;
 		}
+	}
+
+	/// <summary>The quoted names of the domain record's table on the store's database.</summary>
+	internal EventTable Table =>
+		Tables.GetOrAdd(_unitOfWork.ConnectionScope.Dialect, static dialect => EventTable.Of(DataRecords.Get<TDataEventDomain>(), dialect));
+
+	/// <summary>One page of the global read: the committed rows after <paramref name="after"/>, in commit order.</summary>
+	internal async Task<List<GlobalRow<TDataEventDomain>>> ReadAllPageAsync(EventPosition after, int take, CancellationToken cancellationToken)
+	{
+		IEventStoreDialect sql = IEventStoreDialect.For(_unitOfWork.ConnectionScope.Dialect);
+		DataRecordMetadata<TDataEventDomain> metadata = DataRecords.Get<TDataEventDomain>();
+		DataRecordPlan? plan = null;
+
+		var rows = new List<GlobalRow<TDataEventDomain>>(take);
+		await foreach (GlobalRow<TDataEventDomain> row in _domainRepository
+			.QueryRawAsync(
+				sql.ReadAll(Table),
+				reader =>
+				{
+					// The plan is built on the first row; the commit position is the last column.
+					int last = reader.FieldCount - 1;
+					plan ??= DataRecordPlan.Create(metadata, reader, 0, last);
+					TDataEventDomain entity = metadata.Read(reader, plan);
+					return new GlobalRow<TDataEventDomain>(entity, new EventPosition(reader.GetInt64(last), entity.Sequence));
+				},
+				sql.ReadAllParameters(after, take, DeletedStatus),
+				cancellationToken)
+			.ConfigureAwait(false))
+		{
+			rows.Add(row);
+		}
+
+		return rows;
 	}
 
 	/// <inheritdoc/>

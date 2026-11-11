@@ -49,6 +49,7 @@ CREATE TABLE [{{schema}}].[{{eventDomain}}] (
     [DeletedOn] DATETIME2 NULL,
     [EventName] NVARCHAR(500) NOT NULL,
     [EventVersion] INT NOT NULL CONSTRAINT DF_{{eventDomain}}_EventVersion DEFAULT 1,
+    [CommitToken] ROWVERSION NOT NULL,
     [EventData] NVARCHAR(MAX) NOT NULL,
     [Sequence] BIGINT IDENTITY(1,1) NOT NULL
 );
@@ -117,6 +118,8 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventDomain}}_Stream
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventDomain}}_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventDomain}}]'))
     AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE type = 1 AND object_id = OBJECT_ID('[{{schema}}].[{{eventDomain}}]'))
     CREATE UNIQUE CLUSTERED INDEX [IX_{{eventDomain}}_Sequence] ON [{{schema}}].[{{eventDomain}}] ([Sequence]);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventDomain}}_CommitToken' AND object_id = OBJECT_ID('[{{schema}}].[{{eventDomain}}]'))
+    CREATE INDEX [IX_{{eventDomain}}_CommitToken] ON [{{schema}}].[{{eventDomain}}] ([CommitToken]);
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_ClaimId' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
     CREATE INDEX [IX_{{eventInbox}}_ClaimId] ON [{{schema}}].[{{eventInbox}}] ([ClaimId]);

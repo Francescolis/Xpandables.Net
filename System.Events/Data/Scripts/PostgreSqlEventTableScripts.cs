@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS "{{schema}}"."{{eventDomain}}" (
     "DeletedOn" TIMESTAMPTZ NULL,
     "EventName" VARCHAR(500) NOT NULL,
     "EventVersion" INTEGER NOT NULL DEFAULT 1,
+    "CommitToken" XID8 NOT NULL DEFAULT pg_current_xact_id(),
     "EventData" TEXT NOT NULL,
     "Sequence" BIGSERIAL NOT NULL
 );
@@ -107,6 +108,7 @@ CREATE TABLE IF NOT EXISTS "{{schema}}"."{{eventSnapshot}}" (
 CREATE UNIQUE INDEX IF NOT EXISTS "IX_{{eventDomain}}_StreamId_StreamVersion_Unique" ON "{{schema}}"."{{eventDomain}}" ("StreamId", "StreamVersion");
 CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_StreamName" ON "{{schema}}"."{{eventDomain}}" ("StreamName");
 CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_Sequence" ON "{{schema}}"."{{eventDomain}}" ("Sequence");
+CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_CommitToken" ON "{{schema}}"."{{eventDomain}}" ("CommitToken", "Sequence");
 
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_ClaimId" ON "{{schema}}"."{{eventInbox}}" ("ClaimId");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Processing" ON "{{schema}}"."{{eventInbox}}" ("Status", "NextAttemptOn", "Sequence");

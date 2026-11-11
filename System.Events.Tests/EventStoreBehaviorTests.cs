@@ -61,23 +61,6 @@ public sealed class EventStoreBehaviorTests : IDisposable
 	}
 
 	[Fact]
-	public async Task ReadAllStreams_FromPosition_IsInclusive_AndMaxCountZeroMeansNoLimit()
-	{
-		await using Store store = Open();
-		Guid id = Guid.CreateVersion7();
-		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), Deposit(id), Deposit(id)], ExpectedVersion = -1 });
-		long first = (await ReadStreamAsync(store.Events, id, 0))[0].GlobalPosition;
-
-		List<EnvelopeResult> all = [];
-		await foreach (EnvelopeResult envelope in store.Events.ReadAllStreamsAsync(new ReadAllStreamsRequest { FromPosition = first, MaxCount = 0 }))
-		{
-			all.Add(envelope);
-		}
-
-		Assert.Equal(3, all.Count);
-	}
-
-	[Fact]
 	public async Task SoftDelete_HidesTheStream()
 	{
 		await using Store store = Open();

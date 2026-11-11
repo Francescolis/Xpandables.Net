@@ -17,24 +17,25 @@
 namespace System.Events.DomainEvents;
 
 /// <summary>
-/// Represents a request to read events from all streams, specifying the starting position and maximum number of events
-/// to retrieve.
+/// Represents a request to read the events of every stream in commit order, after a position.
 /// </summary>
 public readonly record struct ReadAllStreamsRequest
 {
     /// <summary>
-    /// Initializes a new instance of the ReadAllRequest class.
+    /// Initializes a new instance of the <see cref="ReadAllStreamsRequest"/> struct.
     /// </summary>
     public ReadAllStreamsRequest()
     {
     }
-    /// <summary>
-    /// Gets the starting global position to read from (inclusive).
-    /// </summary>
-    public readonly required long FromPosition { get; init; } = 0;
 
     /// <summary>
-    /// Gets the maximum number of events to read. A value of 0 or less indicates no limit.
+    /// Gets the position after which events are read (exclusive): the <see cref="EnvelopeResult.Position"/> of an earlier
+    /// read, or <see cref="EventPosition.Start"/> (the default) to read from the first event.
     /// </summary>
-    public readonly required int MaxCount { get; init; } = 0;
+    public readonly EventPosition After { get; init; }
+
+    /// <summary>
+    /// Gets the maximum number of events to read; 0 or less reads every event after <see cref="After"/>.
+    /// </summary>
+    public readonly int MaxCount { get; init; }
 }
