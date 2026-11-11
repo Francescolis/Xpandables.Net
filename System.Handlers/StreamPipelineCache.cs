@@ -95,8 +95,8 @@ internal static class StreamPipelineCache<TRequest, TResponse>
 
 	/// <summary>
 	/// Builds the chain, outermost first: the behaviors ordered below
-	/// <see cref="HandlerOptions.PreBehaviorsOrder"/>, the pre-behaviors (run on the first enumeration step: the sequence is
-	/// returned synchronously), the other behaviors, then the handler.
+	/// <see cref="HandlerOptions.PreBehaviorsOrder"/>, the pre-behaviors (run on the first enumeration step: the
+	/// sequence is returned synchronously), the other behaviors, then the handler.
 	/// </summary>
 	private static IAsyncEnumerable<TResponse> InvokeChain(
 		IStreamRequestHandler<TRequest, TResponse> handler,

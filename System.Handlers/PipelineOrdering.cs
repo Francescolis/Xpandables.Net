@@ -30,8 +30,8 @@ internal static class PipelineOrdering
 	/// <param name="types">The run-time types of the behaviors, in registration order.</param>
 	/// <param name="orders">The configured orders to match behavior types, then type names, against.</param>
 	/// <param name="defaults">
-	/// The orders a behavior falls back to when <paramref name="orders"/> does not match it: the built-in behaviors keep
-	/// their relative order (authorization before caching) under options that do not list them.
+	/// The orders a behavior falls back to when <paramref name="orders"/> does not match it: the built-in behaviors
+	/// keep their relative order (authorization before caching) under options that do not list them.
 	/// </param>
 	/// <param name="boundary">
 	/// The order the pre-behaviors run at; <see cref="int.MaxValue"/> for a stage that has none.

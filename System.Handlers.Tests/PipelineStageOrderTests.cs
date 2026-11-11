@@ -22,7 +22,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Handlers.Tests;
 
-/// <summary>A2: exception → authorization → … → caching → pre-behaviors → unit of work → handler → post-behaviors.</summary>
+/// <summary>Pipeline order: exception, authorization, caching, pre-behaviors, unit of work, handler, posts.</summary>
 public sealed class PipelineStageOrderTests
 {
 	[Fact]
@@ -31,7 +31,9 @@ public sealed class PipelineStageOrderTests
 		var log = new StageLog();
 		await using ServiceProvider provider = Build(log, authenticated: true);
 
-		string response = await provider.GetRequiredService<IMediator>().SendAsync<StagedCommand, string>(new StagedCommand());
+		IMediator mediator = provider.GetRequiredService<IMediator>();
+
+		string response = await mediator.SendAsync<StagedCommand, string>(new StagedCommand());
 
 		Assert.Equal("handled+post", response);
 		Assert.Equal(["auth", "pre", "uow-begin", "handler", "post", "uow-end"], log.Entries);
@@ -44,7 +46,9 @@ public sealed class PipelineStageOrderTests
 		await using ServiceProvider provider = Build(log, authenticated: false);
 
 		// The authorization failure reaches the exception behavior, which recovers it.
-		string response = await provider.GetRequiredService<IMediator>().SendAsync<StagedCommand, string>(new StagedCommand());
+		IMediator mediator = provider.GetRequiredService<IMediator>();
+
+		string response = await mediator.SendAsync<StagedCommand, string>(new StagedCommand());
 
 		Assert.Equal("recovered", response);
 		Assert.Equal(["auth"], log.Entries);
@@ -56,7 +60,9 @@ public sealed class PipelineStageOrderTests
 		var log = new StageLog { FailPre = true };
 		await using ServiceProvider provider = Build(log, authenticated: true);
 
-		string response = await provider.GetRequiredService<IMediator>().SendAsync<StagedCommand, string>(new StagedCommand());
+		IMediator mediator = provider.GetRequiredService<IMediator>();
+
+		string response = await mediator.SendAsync<StagedCommand, string>(new StagedCommand());
 
 		Assert.Equal("recovered", response);
 		Assert.DoesNotContain("handler", log.Entries);
@@ -75,7 +81,9 @@ public sealed class PipelineStageOrderTests
 		services.AddXStreamAuthorizationBehavior<StagedStream, int>();
 		await using ServiceProvider provider = services.BuildServiceProvider();
 
-		await foreach (int item in provider.GetRequiredService<IMediator>().CreateStreamAsync<StagedStream, int>(new StagedStream()))
+		IMediator mediator = provider.GetRequiredService<IMediator>();
+
+		await foreach (int item in mediator.CreateStreamAsync<StagedStream, int>(new StagedStream()))
 		{
 			Assert.Equal(1, item);
 		}
@@ -96,7 +104,9 @@ public sealed class PipelineStageOrderTests
 		services.AddXStreamPagedAuthorizationBehavior<StagedPaged, int>();
 		await using ServiceProvider provider = services.BuildServiceProvider();
 
-		await foreach (int item in provider.GetRequiredService<IMediator>().CreateStreamPagedAsync<StagedPaged, int>(new StagedPaged()))
+		IMediator mediator = provider.GetRequiredService<IMediator>();
+
+		await foreach (int item in mediator.CreateStreamPagedAsync<StagedPaged, int>(new StagedPaged()))
 		{
 			Assert.Equal(1, item);
 		}
@@ -110,7 +120,9 @@ public sealed class PipelineStageOrderTests
 		var log = new StageLog();
 		await using ServiceProvider provider = BuildRetry<RetryOuter>(log);
 
-		string response = await provider.GetRequiredService<IMediator>().SendAsync<RetriedCommand, string>(new RetriedCommand());
+		IMediator mediator = provider.GetRequiredService<IMediator>();
+
+		string response = await mediator.SendAsync<RetriedCommand, string>(new RetriedCommand());
 
 		Assert.Equal("handled+post|handled+post", response);
 		Assert.Equal(["pre", "handler", "post", "pre", "handler", "post"], log.Entries);
@@ -122,7 +134,9 @@ public sealed class PipelineStageOrderTests
 		var log = new StageLog();
 		await using ServiceProvider provider = BuildRetry<RetryInner>(log);
 
-		string response = await provider.GetRequiredService<IMediator>().SendAsync<RetriedCommand, string>(new RetriedCommand());
+		IMediator mediator = provider.GetRequiredService<IMediator>();
+
+		string response = await mediator.SendAsync<RetriedCommand, string>(new RetriedCommand());
 
 		Assert.Equal("handled+post|handled+post", response);
 		Assert.Equal(["pre", "handler", "post", "handler", "post"], log.Entries);
@@ -201,7 +215,8 @@ public sealed class LoggingPrincipalAccessor(StageLog log, bool authenticated) :
 		get
 		{
 			log.Add("auth");
-			return authenticated ? new ClaimsPrincipal(new ClaimsIdentity("test")) : new ClaimsPrincipal(new ClaimsIdentity());
+			return authenticated ? new ClaimsPrincipal(new ClaimsIdentity("test"))
+				: new ClaimsPrincipal(new ClaimsIdentity());
 		}
 	}
 }
@@ -220,7 +235,10 @@ public sealed class StagedCommandHandler(StageLog log) : IRequestHandler<StagedC
 /// <summary>Named as the Xpandables.AspNetCore.Net behavior, so the default options give it order 40.</summary>
 public sealed class DataUnitOfWorkBehavior(StageLog log) : IPipelineBehavior<StagedCommand, string>
 {
-	public async ValueTask<string> HandleAsync(StagedCommand request, RequestHandler<string> nextHandler, CancellationToken cancellationToken = default)
+	public async ValueTask<string> HandleAsync(
+		StagedCommand request,
+		RequestHandler<string> nextHandler,
+		CancellationToken cancellationToken = default)
 	{
 		log.Add("uow-begin");
 		string response = await nextHandler();
@@ -240,7 +258,9 @@ public sealed class StagedPre(StageLog log) : IPipelinePreBehavior<StagedCommand
 
 public sealed class StagedPost(StageLog log) : IPipelinePostBehavior<StagedCommand, string>
 {
-	public ValueTask<string> HandleAsync(StagedCommand request, string response, CancellationToken cancellationToken = default)
+	public ValueTask<string> HandleAsync(
+		StagedCommand request, string response,
+		CancellationToken cancellationToken = default)
 	{
 		log.Add("post");
 		return ValueTask.FromResult(response + "+post");
@@ -249,7 +269,10 @@ public sealed class StagedPost(StageLog log) : IPipelinePostBehavior<StagedComma
 
 public sealed class StagedRecovery : IRequestHandlerException<StagedCommand, string>
 {
-	public ValueTask<string> HandleAsync(StagedCommand request, Exception exception, CancellationToken cancellationToken = default) =>
+	public ValueTask<string> HandleAsync(
+		StagedCommand request,
+		Exception exception,
+		CancellationToken cancellationToken = default) =>
 		ValueTask.FromResult("recovered");
 }
 
@@ -257,7 +280,9 @@ public sealed record StagedStream : IStreamRequest<int>, IAuthorizedRequest;
 
 public sealed class StagedStreamHandler(StageLog log) : IStreamRequestHandler<StagedStream, int>
 {
-	public async IAsyncEnumerable<int> HandleAsync(StagedStream request, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+	public async IAsyncEnumerable<int> HandleAsync(
+		StagedStream request,
+		[EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
 		log.Add("handler");
 		await Task.Yield();
@@ -322,7 +347,9 @@ public sealed class RetriedPre(StageLog log) : IPipelinePreBehavior<RetriedComma
 
 public sealed class RetriedPost(StageLog log) : IPipelinePostBehavior<RetriedCommand, string>
 {
-	public ValueTask<string> HandleAsync(RetriedCommand request, string response, CancellationToken cancellationToken = default)
+	public ValueTask<string> HandleAsync(
+		RetriedCommand request, string response,
+		CancellationToken cancellationToken = default)
 	{
 		log.Add("post");
 		return ValueTask.FromResult(response + "+post");
@@ -332,13 +359,19 @@ public sealed class RetriedPost(StageLog log) : IPipelinePostBehavior<RetriedCom
 /// <summary>Calls the rest of the chain twice; the options order it below the pre-behaviors.</summary>
 public sealed class RetryOuter : IPipelineBehavior<RetriedCommand, string>
 {
-	public async ValueTask<string> HandleAsync(RetriedCommand request, RequestHandler<string> nextHandler, CancellationToken cancellationToken = default) =>
+	public async ValueTask<string> HandleAsync(
+		RetriedCommand request,
+		RequestHandler<string> nextHandler,
+		CancellationToken cancellationToken = default) =>
 		$"{await nextHandler()}|{await nextHandler()}";
 }
 
 /// <summary>Calls the rest of the chain twice; it has no order, so it runs after the pre-behaviors.</summary>
 public sealed class RetryInner : IPipelineBehavior<RetriedCommand, string>
 {
-	public async ValueTask<string> HandleAsync(RetriedCommand request, RequestHandler<string> nextHandler, CancellationToken cancellationToken = default) =>
+	public async ValueTask<string> HandleAsync(
+		RetriedCommand request,
+		RequestHandler<string> nextHandler,
+		CancellationToken cancellationToken = default) =>
 		$"{await nextHandler()}|{await nextHandler()}";
 }

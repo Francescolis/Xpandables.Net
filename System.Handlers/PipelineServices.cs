@@ -45,8 +45,8 @@ internal static class PipelineServices
 	/// Resolves the behaviors, pre-behaviors and post-behaviors of one request, in the order each kind runs.
 	/// </summary>
 	/// <remarks>
-	/// With the container's <paramref name="shapes"/>, a kind known to have no behavior is not resolved, and the order is
-	/// the one computed at the first request of the pipeline kind, which keeps the shape. Without them (a provider
+	/// With the container's <paramref name="shapes"/>, a kind known to have no behavior is not resolved, and the order
+	/// is the one computed at the first request of the pipeline kind, which keeps the shape. Without them (a provider
 	/// built without <c>AddXMediator</c>), everything is resolved and ordered for this request.
 	/// </remarks>
 	internal static PipelineStages<TBehavior, TPre, TPost> Stages<TBehavior, TPre, TPost>(
@@ -151,7 +151,10 @@ internal static class PipelineServices
 	/// <param name="provider">The request-scoped provider.</param>
 	/// <param name="state">The state <paramref name="step"/> reads, so that it captures nothing.</param>
 	/// <param name="step">The step to run.</param>
-	internal static async ValueTask InScopeAsync<TState>(IServiceProvider provider, TState state, Func<TState, ValueTask> step)
+	internal static async ValueTask InScopeAsync<TState>(
+		IServiceProvider provider,
+		TState state,
+		Func<TState, ValueTask> step)
 	{
 		IServiceProvider? previous = RequestScopeAccessor.Exchange(provider);
 		ValueTask pending = step(state);

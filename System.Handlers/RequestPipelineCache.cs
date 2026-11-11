@@ -56,7 +56,8 @@ internal static class RequestPipelineCache<TRequest>
 			return handler.HandleAsync(request, cancellationToken);
 		}
 
-		// With no behavior there is no chain to allocate: the pre-behaviors, the handler and the post-behaviors run in turn.
+		// With no behavior there is no chain to allocate: the pre-behaviors, the handler and the post-behaviors run
+		// in turn.
 		if (stages.Behaviors.Length == 0)
 		{
 			return stages.PreCount == 0
@@ -93,11 +94,12 @@ internal static class RequestPipelineCache<TRequest>
 
 	/// <summary>
 	/// The pipeline of one request, outermost first: the behaviors ordered below
-	/// <see cref="HandlerOptions.PreBehaviorsOrder"/>, the pre-behaviors, the other behaviors, then the handler followed
-	/// by the post-behaviors, so the post-behaviors run inside every behavior (a unit of work completes after them, the
-	/// exception behavior receives their failures). The next step a behavior receives is a delegate bound to this
-	/// chain, created when it is handed out: one allocation per link and no closure. A behavior may call it more than
-	/// once (a retry): each call runs the rest of the chain again, the pre-behaviors included when they are part of it.
+	/// <see cref="HandlerOptions.PreBehaviorsOrder"/>, the pre-behaviors, the other behaviors, then the handler
+	/// followed by the post-behaviors, so the post-behaviors run inside every behavior (a unit of work completes after
+	/// them, the exception behavior receives their failures). The next step a behavior receives is a delegate bound to
+	/// this chain, created when it is handed out: one allocation per link and no closure. A behavior may call it more
+	/// than once (a retry): each call runs the rest of the chain again, the pre-behaviors included when they are part
+	/// of it.
 	/// </summary>
 	private sealed class Chain(
 		IRequestHandler<TRequest> handler,
@@ -198,7 +200,8 @@ internal static class RequestPipelineCache<TRequest, TResponse>
 			return handler.HandleAsync(request, cancellationToken);
 		}
 
-		// With no behavior there is no chain to allocate: the pre-behaviors, the handler and the post-behaviors run in turn.
+		// With no behavior there is no chain to allocate: the pre-behaviors, the handler and the post-behaviors run
+		// in turn.
 		if (stages.Behaviors.Length == 0)
 		{
 			return stages.PreCount == 0
@@ -237,11 +240,11 @@ internal static class RequestPipelineCache<TRequest, TResponse>
 
 	/// <summary>
 	/// The pipeline of one request, outermost first: the behaviors ordered below
-	/// <see cref="HandlerOptions.PreBehaviorsOrder"/>, the pre-behaviors, the other behaviors, then the handler followed
-	/// by the post-behaviors, each receiving the response of the previous, inside every behavior. The next step a
-	/// behavior receives is a delegate bound to this chain: one allocation per link and no closure. A behavior may call
-	/// it more than once (a retry): each call runs the rest of the chain again, the pre-behaviors included when they are
-	/// part of it.
+	/// <see cref="HandlerOptions.PreBehaviorsOrder"/>, the pre-behaviors, the other behaviors, then the handler
+	/// followed by the post-behaviors, each receiving the response of the previous, inside every behavior. The next
+	/// step a behavior receives is a delegate bound to this chain: one allocation per link and no closure. A behavior
+	/// may call it more than once (a retry): each call runs the rest of the chain again, the pre-behaviors included
+	/// when they are part of it.
 	/// </summary>
 	private sealed class Chain(
 		IRequestHandler<TRequest, TResponse> handler,
