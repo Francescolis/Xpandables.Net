@@ -87,7 +87,7 @@ public interface IDataTransaction : IDisposable, IAsyncDisposable
     /// <exception cref="InvalidOperationException">
     /// Thrown when the transaction has already been completed.
     /// </exception>
-    /// <exception cref="DataCommitOutcomeUnknownException">The provider's commit failed: the outcome is unknown, nothing was rolled back.</exception>
+    /// <exception cref="DataCommitOutcomeUnknownException">The provider's commit failed: the outcome is unknown. The library does not roll it back; the provider transaction is disposed, which on some providers aborts what the server still holds open.</exception>
     Task CommitAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -96,7 +96,7 @@ public interface IDataTransaction : IDisposable, IAsyncDisposable
     /// <exception cref="InvalidOperationException">
     /// Thrown when the transaction has already been completed.
     /// </exception>
-    /// <exception cref="DataCommitOutcomeUnknownException">The provider's commit failed: the outcome is unknown, nothing was rolled back.</exception>
+    /// <exception cref="DataCommitOutcomeUnknownException">The provider's commit failed: the outcome is unknown. The library does not roll it back; the provider transaction is disposed, which on some providers aborts what the server still holds open.</exception>
     void Commit();
 
     /// <summary>
@@ -123,8 +123,8 @@ public interface IDataTransaction : IDisposable, IAsyncDisposable
     /// the outermost commit. It never runs when that work is rolled back.
     /// </summary>
     /// <remarks>Registered once the outermost transaction has committed, the callback runs at once; a joined or ambient
-    /// handle that reports <see cref="IsCommitted"/> still waits for the outermost commit. Callbacks run synchronously on
-    /// the committing thread, in registration order (an ambient transaction may report its outcome on another thread); one
+    /// handle that reports <see cref="IsCommitted"/> still waits for the outermost commit. Callbacks run after the commit,
+    /// one after the other in registration order (an ambient transaction may report its outcome on another thread); one
     /// that throws neither fails the commit nor stops the others (its failure is logged). A rollback to a savepoint drops
     /// the callbacks registered after that savepoint was set. A commit whose outcome is unknown
     /// (<see cref="DataCommitOutcomeUnknownException"/>) runs none.</remarks>
@@ -139,6 +139,10 @@ public interface IDataTransaction : IDisposable, IAsyncDisposable
     /// registered before it; <see cref="Commit"/> and an ambient transaction's completion wait for it on the committing
     /// thread. A callback that fails is logged and neither fails the commit nor stops the others.
     /// </summary>
+    /// <remarks>A callback run by <see cref="Commit"/>, by an ambient transaction's completion, or registered after the
+    /// outermost commit is waited on synchronously: one that resumes on a single-threaded
+    /// <see cref="SynchronizationContext"/> (a UI thread, for instance) deadlocks there. Write its awaits with
+    /// <c>ConfigureAwait(false)</c>.</remarks>
     /// <param name="callback">The callback to run after the commit.</param>
     /// <exception cref="ArgumentNullException"><paramref name="callback"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">The transaction has been rolled back, or its commit has an unknown outcome.</exception>

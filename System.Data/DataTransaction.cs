@@ -30,8 +30,10 @@ namespace System.Data;
 /// rollback-only, so its commit rolls back and throws instead of committing work an inner part refused. Disposing an
 /// active transaction rolls it back.</para>
 /// <para>The commit is never cancelled by the caller's token: cancelled once sent, its outcome would be unknown. When the
-/// provider's commit fails, <see cref="DataCommitOutcomeUnknownException"/> is thrown, nothing is rolled back and no
-/// callback runs.</para>
+/// provider's commit fails, <see cref="DataCommitOutcomeUnknownException"/> is thrown and no callback runs; the library
+/// does not roll it back: the provider transaction is disposed, which on some providers aborts what the server still holds
+/// open. Once the commit succeeded, a failure while completing (disposing the provider transaction, releasing the
+/// connection) is traced, never thrown: the commit is durable.</para>
 /// </remarks>
 /// <param name="transaction">The provider transaction.</param>
 /// <param name="onCompleted">Called once the transaction commits, rolls back or ends with an unknown outcome.</param>
@@ -227,18 +229,12 @@ public sealed partial class DataTransaction(DbTransaction transaction, Action? o
 		}
 
 		List<Func<CancellationToken, ValueTask>>? callbacks = TakeCallbacks();
-		try
+		// Released before the callbacks run, so a callback may begin the next transaction. The commit is durable: a failed
+		// release is traced, never thrown (a caller would retry committed work), and the callbacks still run.
+		CompleteAfterCommit(State.Committed);
+		if (callbacks is not null)
 		{
-			Complete(State.Committed);
-		}
-		finally
-		{
-			// After the scope released the transaction, so a callback may begin the next one; and even when releasing it
-			// failed, since the commit itself is durable.
-			if (callbacks is not null)
-			{
-				await RunCommittedAsync(callbacks, _logger, cancellationToken).ConfigureAwait(false);
-			}
+			await RunCommittedAsync(callbacks, _logger, cancellationToken).ConfigureAwait(false);
 		}
 	}
 
@@ -274,16 +270,10 @@ public sealed partial class DataTransaction(DbTransaction transaction, Action? o
 		}
 
 		List<Func<CancellationToken, ValueTask>>? callbacks = TakeCallbacks();
-		try
+		CompleteAfterCommit(State.Committed);
+		if (callbacks is not null)
 		{
-			Complete(State.Committed);
-		}
-		finally
-		{
-			if (callbacks is not null)
-			{
-				RunCommitted(callbacks, _logger);
-			}
+			RunCommitted(callbacks, _logger);
 		}
 	}
 
@@ -389,23 +379,29 @@ public sealed partial class DataTransaction(DbTransaction transaction, Action? o
 		ObjectDisposedException.ThrowIf(_isDisposed, this);
 	}
 
-	/// <summary>Ends the transaction whose commit failed and returns the exception to throw: releasing it may fail, but the
-	/// unknown outcome is what the caller must see (a retry must never run the work again).</summary>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
-		Justification = "A failed release must not hide the unknown outcome of the commit; it is traced.")]
+	/// <summary>Ends the transaction whose commit failed and returns the exception to throw: the unknown outcome is what the
+	/// caller must see (a retry must never run the work again), even when releasing the transaction fails.</summary>
 	private DataCommitOutcomeUnknownException EndWithUnknownOutcome(Exception failure)
 	{
 		_committedCallbacks = null;
+		CompleteAfterCommit(State.OutcomeUnknown);
+		return new DataCommitOutcomeUnknownException(DataCommitOutcomeUnknownException.DefaultMessage, failure);
+	}
+
+	/// <summary>Completes a transaction whose commit was sent: releasing it (the scope's <c>onCompleted</c>) may fail, but
+	/// the commit decided the outcome, so the failure is traced and never thrown.</summary>
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "After the commit was sent, a failed release must not be reported as a failed commit; it is traced.")]
+	private void CompleteAfterCommit(State state)
+	{
 		try
 		{
-			Complete(State.OutcomeUnknown);
+			Complete(state);
 		}
 		catch (Exception exception)
 		{
-			Diagnostics.Trace.TraceWarning($"Releasing a transaction whose commit has an unknown outcome failed: {exception}");
+			Diagnostics.Trace.TraceWarning($"Releasing a transaction once its commit was sent failed: {exception}");
 		}
-
-		return new DataCommitOutcomeUnknownException(DataCommitOutcomeUnknownException.DefaultMessage, failure);
 	}
 
 	private List<Func<CancellationToken, ValueTask>>? TakeCallbacks()

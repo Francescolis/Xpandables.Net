@@ -861,10 +861,17 @@ Disposing a transaction that was not committed rolls it back, so `await using` i
 
 A commit is never cancelled by the token passed to `CommitAsync`: once sent, a cancelled commit would have an unknown
 outcome. When the database does not confirm a commit (the connection dropped while committing),
-`DataCommitOutcomeUnknownException` is thrown: the transaction may or may not be committed, nothing is rolled back, no
-after-commit callback runs, and the work must not be run again blindly — read the data back first.
+`DataCommitOutcomeUnknownException` is thrown: the transaction may or may not be committed, no after-commit callback
+runs, and the work must not be run again blindly — read the data back first. The library does not roll it back; the
+provider transaction is disposed, which on some providers aborts what the server still holds open. Once a commit
+succeeded, a failure while completing it (disposing the provider transaction, releasing the connection) is traced and
+never thrown: the commit is durable, and its callbacks still run.
 `OnCommitted(Func<CancellationToken, ValueTask>)` registers asynchronous work after the commit; `CommitAsync` awaits it.
-A callback that fails is logged at `Error` (logger category `System.Data.DataTransaction`) and never fails the commit.
+A callback run by `Commit()`, by an ambient completion, or registered after the outermost commit is waited on
+synchronously: on a single-threaded `SynchronizationContext` (a UI thread) it deadlocks unless its awaits use
+`ConfigureAwait(false)`. A callback that fails is logged at `Error` (logger category `System.Data.DataTransaction`) and
+never fails the commit; scopes created by DI, `IDataConnectionScopeFactoryProvider` included, log through the
+container's `ILoggerFactory`.
 
 Outside DI, build the unit of work from a scope you own, or let `DataUnitOfWorkFactory` create both:
 

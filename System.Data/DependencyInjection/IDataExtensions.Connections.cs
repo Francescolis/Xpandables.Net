@@ -117,7 +117,8 @@ public static partial class IDataExtensions
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
 	/// <remarks>This method is intended for use when configuring dependency injection for database
-	/// connection scope management. It throws an ArgumentNullException if the service collection is null.</remarks>
+	/// connection scope management. It throws an ArgumentNullException if the service collection is null. The scopes it
+	/// creates log their transactions through the container's <see cref="ILoggerFactory"/> unless their options name one.</remarks>
 	/// <typeparam name="TProvider">The type of the database connection scope factory provider to register. Must be a class that implements
 	/// IDataConnectionScopeFactoryProvider and has a public constructor.</typeparam>
 	/// <returns>The IServiceCollection instance, to allow for method chaining.</returns>
@@ -128,6 +129,12 @@ public static partial class IDataExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.TryAddSingleton<IDataConnectionScopeFactoryProvider, TProvider>();
+
+		// The scopes of every name, configured through UseConnectionStringName or not, log their transactions through the
+		// container's logger factory. Idempotent: a second registration sets nothing.
+		services.AddOptions();
+		services.AddSingleton<IPostConfigureOptions<DataConnectionScopeOptions>>(provider =>
+			new PostConfigureOptions<DataConnectionScopeOptions>(null, options => options.LoggerFactory ??= provider.GetService<ILoggerFactory>()));
 		return services;
 	}
 
