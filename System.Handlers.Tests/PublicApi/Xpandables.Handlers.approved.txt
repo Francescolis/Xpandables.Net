@@ -153,6 +153,16 @@ namespace System.Handlers
         string? CacheScope { get; }
         bool ShouldCache(object? response);
     }
+    public interface IIdempotencyStore
+    {
+        System.Threading.Tasks.ValueTask<System.Handlers.IdempotencyEntry?> FindAsync(string key, string requestName, System.Threading.CancellationToken cancellationToken);
+        System.Threading.Tasks.ValueTask<int> PurgeExpiredAsync(int batchSize, System.Threading.CancellationToken cancellationToken);
+        System.Threading.Tasks.ValueTask SaveAsync(System.Handlers.IdempotencyEntry entry, System.Threading.CancellationToken cancellationToken);
+    }
+    public interface IIdempotentRequest
+    {
+        string IdempotencyKey { get; }
+    }
     public interface IMediator
     {
         System.Collections.Generic.IAsyncEnumerable<TResponse> CreateStreamAsync<TResponse>(System.Handlers.IStreamRequest<TResponse> request, System.Threading.CancellationToken cancellationToken = default);
@@ -277,6 +287,16 @@ namespace System.Handlers
     public interface IStreamRequestResolver<TRequest, TResponse> : System.Handlers.IRequestResolver
         where TRequest :  class, System.Handlers.IStreamRequest<TResponse> { }
     public interface IStreamRequest<out TResponse> : System.Handlers.IRequestBase { }
+    public sealed class IdempotencyEntry : System.IEquatable<System.Handlers.IdempotencyEntry>
+    {
+        public IdempotencyEntry() { }
+        public required System.DateTime CreatedOn { get; init; }
+        public required System.DateTime ExpiresOn { get; init; }
+        public required string Key { get; init; }
+        public required string RequestName { get; init; }
+        public string? ResponseJson { get; init; }
+        public required int StatusCode { get; init; }
+    }
     public sealed class PagedAuthorizationBehavior<TRequest, TResponse> : System.Handlers.IStreamPagedPipelineBehavior<TRequest, TResponse>
         where TRequest :  class, System.Handlers.IStreamPagedRequest<TResponse>, System.Handlers.IAuthorizedRequest
     {

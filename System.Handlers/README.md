@@ -170,6 +170,7 @@ public sealed class MaskingPostBehavior : IPipelinePostBehavior<GetOrderQuery, O
 | `ExceptionBehavior<>`, `ExceptionBehavior<,>`, `StreamExceptionBehavior<,>`, `PagedExceptionBehavior<,>` | a request with an exception handler | Hands a failure to the request's `IRequestHandlerException<…>`, whose result becomes the response (streams end with that one item). |
 | `AuthorizationBehavior<>`, `AuthorizationBehavior<,>`, `StreamAuthorizationBehavior<,>`, `PagedAuthorizationBehavior<,>` | `IAuthorizedRequest` | Checks authentication, roles and policy before the handler runs. |
 | `CachingBehavior<>`, `CachingBehavior<,>` | `ICacheableRequest` (void and response) | Caches the response in `IMemoryCache`; de-duplicates a void request. |
+| `IdempotencyBehavior<>`, `IdempotencyBehavior<,>` ([Xpandables.AspNetCore.Net](../AspNetCore.Net/README.md)) | `IIdempotentRequest` with `IRequiresDataUnitOfWork` (void and response) | Runs a command once per key; a repeated key returns the stored response. |
 
 Each is registered per request with closed types: by the generated method for every request carrying its marker (the
 exception behavior with the request's exception handler), or with the `AddX…Behavior` methods listed under
@@ -294,6 +295,21 @@ public sealed class RenameProductHandler(IRequestCache cache, IProductStore stor
 - `AddXCachingBehavior` also calls `AddMemoryCache()` and registers `RequestCache` (singleton) as `IRequestCache`.
 - Authorization (order 10) runs before caching (order 30), so a cached response is never returned to a caller who is
   not authorized.
+
+### Idempotency
+
+```csharp
+public sealed record PlaceOrder(string Sku, int Quantity)
+    : IRequest<Result<Guid>>, IIdempotentRequest, IRequiresDataUnitOfWork
+{
+    public string IdempotencyKey { get; init; } = "";
+}
+```
+
+`IIdempotentRequest.IdempotencyKey` (1 to 200 visible ASCII characters) identifies one execution chosen by the client.
+`IIdempotencyStore` keeps the responses: `FindAsync(key, requestName)`, `SaveAsync(entry)` and
+`PurgeExpiredAsync(batchSize)`; `IdempotencyEntry` holds the key, the request type's full name, the response's status
+and JSON, and its creation and expiry times. The behavior and the Data-backed store are in Xpandables.AspNetCore.Net.
 
 ---
 
@@ -617,7 +633,7 @@ What it collects:
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Handlers` | `IMediator`; `IRequestBase`, `IRequest`, `IRequest<T>`, `IStreamRequest<T>`, `IStreamPagedRequest<T>`; the handler, behavior and exception-handler interfaces; `RequestHandler`, `RequestHandler<T>`, `StreamRequestHandler<T>`, `StreamPagedRequestHandler<T>`; the built-in behaviors; `IAuthorizedRequest`, `IPipelinePrincipalAccessor`, `IPipelinePolicyEvaluator`; `ICacheableRequest`; `HandlerOptions`; `IRequestProvider`, `IRequestResolver`, `IRequestResolver<TRequest, TResponse>`, `IStreamRequestResolver<TRequest, TResponse>`, `IStreamPagedRequestResolver<TRequest, TResponse>` |
+| `System.Handlers` | `IMediator`; `IRequestBase`, `IRequest`, `IRequest<T>`, `IStreamRequest<T>`, `IStreamPagedRequest<T>`; the handler, behavior and exception-handler interfaces; `RequestHandler`, `RequestHandler<T>`, `StreamRequestHandler<T>`, `StreamPagedRequestHandler<T>`; the built-in behaviors; `IAuthorizedRequest`, `IPipelinePrincipalAccessor`, `IPipelinePolicyEvaluator`; `ICacheableRequest`; `IIdempotentRequest`, `IIdempotencyStore`, `IdempotencyEntry`; `HandlerOptions`; `IRequestProvider`, `IRequestResolver`, `IRequestResolver<TRequest, TResponse>`, `IStreamRequestResolver<TRequest, TResponse>`, `IStreamPagedRequestResolver<TRequest, TResponse>` |
 | `Microsoft.Extensions.DependencyInjection` | `HandlerServiceCollectionExtensions` |
 | `System.Handlers.Generated` *(generated)* | `{Assembly}HandlerRegistrations` |
 

@@ -1,0 +1,302 @@
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+using System.ComponentModel.DataAnnotations;
+using System.Data;
+using System.Data.Common;
+using System.Handlers;
+using System.Net;
+using System.Results;
+using System.Text.Json.Serialization;
+
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+
+namespace AspNetCore.Net.Tests;
+
+/// <summary>A5: an idempotent command runs once per key, in its transaction; a concurrent duplicate is 409.</summary>
+public sealed class IdempotencyBehaviorTests
+{
+	private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 10, 12, 0, 0, TimeSpan.Zero));
+	private readonly MemoryIdempotencyStore _store = new();
+	private readonly RecordingUnitOfWork _unitOfWork = new();
+
+	private IdempotencyBehavior<PayInvoice, Result<string>> Behavior()
+	{
+		var json = new Microsoft.AspNetCore.Http.Json.JsonOptions();
+		json.SerializerOptions.TypeInfoResolverChain.Insert(0, IdempotencyTestJsonContext.Default);
+		return new(_unitOfWork, _store, Options.Create(json), Options.Create(new IdempotencyOptions()), _clock);
+	}
+
+	private static RequestHandler<Result<string>> Created(string value) =>
+		() => ValueTask.FromResult(Result.Created(value));
+
+	[Fact]
+	public async Task SameKey_ReturnsTheStoredResponse_WithoutRunningTheHandler()
+	{
+		IdempotencyBehavior<PayInvoice, Result<string>> behavior = Behavior();
+		int runs = 0;
+		RequestHandler<Result<string>> handler = () =>
+		{
+			runs++;
+			return ValueTask.FromResult(Result.Created("receipt-1"));
+		};
+
+		await behavior.HandleAsync(new PayInvoice("inv-1") { IdempotencyKey = "k1" }, handler);
+		Result<string> replay = await behavior.HandleAsync(new PayInvoice("inv-1") { IdempotencyKey = "k1" }, handler);
+
+		Assert.Equal(1, runs);
+		Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+		Assert.Equal("receipt-1", replay.Value);
+		Assert.True(_unitOfWork.Transactions[0].IsCommitted);
+		Assert.False(_unitOfWork.Transactions[1].IsCommitted);
+		IdempotencyEntry entry = Assert.Single(_store.Entries);
+		Assert.Equal(201, entry.StatusCode);
+		Assert.Equal(typeof(PayInvoice).FullName, entry.RequestName);
+		Assert.Equal(_clock.GetUtcNow().UtcDateTime.AddHours(24), entry.ExpiresOn);
+	}
+
+	[Fact]
+	public async Task FailedResult_IsNotStored_AndNotCommitted()
+	{
+		Result<string> failed = await Behavior().HandleAsync(
+			new PayInvoice("inv-2") { IdempotencyKey = "k2" },
+			() => ValueTask.FromResult(Result.Failure<string>(HttpStatusCode.UnprocessableContent)));
+
+		Assert.Equal(HttpStatusCode.UnprocessableContent, failed.StatusCode);
+		Assert.Empty(_store.Entries);
+		Assert.False(_unitOfWork.Transactions[0].IsCommitted);
+	}
+
+	[Fact]
+	public async Task SaveFailure_WithTheKeyTakenMeanwhile_RollsBackAndThrows409()
+	{
+		_store.FailSave = new InvalidOperationException("duplicate key");
+		_store.TakeKeyOnFailure = true;
+
+		ResultException conflict = await Assert.ThrowsAsync<ResultException>(async () =>
+			await Behavior().HandleAsync(new PayInvoice("inv-3") { IdempotencyKey = "k3" }, Created("r")));
+
+		Assert.Equal(HttpStatusCode.Conflict, conflict.Result.StatusCode);
+		Assert.IsType<InvalidOperationException>(conflict.InnerException);
+		Assert.True(_unitOfWork.Transactions[0].IsRolledBack);
+	}
+
+	[Fact]
+	public async Task SaveFailure_WithTheKeyFree_Propagates()
+	{
+		_store.FailSave = new InvalidOperationException("disk full");
+
+		InvalidOperationException failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+			await Behavior().HandleAsync(new PayInvoice("inv-4") { IdempotencyKey = "k4" }, Created("r")));
+
+		Assert.Equal("disk full", failure.Message);
+		Assert.True(_unitOfWork.Transactions[0].IsRolledBack);
+	}
+
+	[Fact]
+	public async Task UnitOfWorkBehaviorInside_JoinsTheTransaction_ThatCommitsWithTheEntry()
+	{
+		var unitOfWork = new DataUnitOfWorkBehavior<PayInvoice, Result<string>>(_unitOfWork);
+		PayInvoice request = new("inv-5") { IdempotencyKey = "k5" };
+
+		await Behavior().HandleAsync(request, () => unitOfWork.HandleAsync(request, Created("r"), default));
+
+		Assert.True(Assert.Single(_unitOfWork.Transactions).IsCommitted);
+		Assert.Equal(1, _unitOfWork.Participants);
+		Assert.Single(_store.Entries);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("has space")]
+	[InlineData("clé")]
+	public async Task InvalidKey_IsAValidationFailure_BeforeAnyTransaction(string key)
+	{
+		await Assert.ThrowsAsync<ValidationException>(async () =>
+			await Behavior().HandleAsync(new PayInvoice("inv") { IdempotencyKey = key }, Created("r")));
+
+		Assert.Empty(_unitOfWork.Transactions);
+	}
+
+	[Fact]
+	public async Task TooLongKey_IsAValidationFailure() =>
+		await Assert.ThrowsAsync<ValidationException>(async () =>
+			await Behavior().HandleAsync(
+				new PayInvoice("inv") { IdempotencyKey = new string('k', IdempotencyOptions.MaxKeyLength + 1) },
+				Created("r")));
+
+	[Fact]
+	public async Task VoidRequest_RunsOncePerKey()
+	{
+		var behavior = new IdempotencyBehavior<ArchiveInvoice>(
+			_unitOfWork, _store, Options.Create(new IdempotencyOptions()), _clock);
+		int runs = 0;
+		RequestHandler handler = () =>
+		{
+			runs++;
+			return ValueTask.CompletedTask;
+		};
+
+		await behavior.HandleAsync(new ArchiveInvoice { IdempotencyKey = "a1" }, handler);
+		await behavior.HandleAsync(new ArchiveInvoice { IdempotencyKey = "a1" }, handler);
+
+		Assert.Equal(1, runs);
+		Assert.Null(Assert.Single(_store.Entries).ResponseJson);
+	}
+}
+
+public sealed record PayInvoice(string Invoice) : IRequest<Result<string>>, IIdempotentRequest, IRequiresDataUnitOfWork
+{
+	public string IdempotencyKey { get; init; } = "";
+}
+
+public sealed record ArchiveInvoice : IRequest, IIdempotentRequest, IRequiresDataUnitOfWork
+{
+	public string IdempotencyKey { get; init; } = "";
+}
+
+[JsonSerializable(typeof(Result<string>))]
+internal sealed partial class IdempotencyTestJsonContext : JsonSerializerContext;
+
+internal sealed class MemoryIdempotencyStore : IIdempotencyStore
+{
+	private readonly Dictionary<(string Key, string Name), IdempotencyEntry> _entries = [];
+
+	public Exception? FailSave { get; set; }
+
+	public bool TakeKeyOnFailure { get; set; }
+
+	public IReadOnlyCollection<IdempotencyEntry> Entries => _entries.Values;
+
+	public ValueTask<IdempotencyEntry?> FindAsync(
+		string key, string requestName, CancellationToken cancellationToken) =>
+		ValueTask.FromResult(_entries.GetValueOrDefault((key, requestName)));
+
+	public ValueTask SaveAsync(IdempotencyEntry entry, CancellationToken cancellationToken)
+	{
+		if (FailSave is { } failure)
+		{
+			if (TakeKeyOnFailure)
+			{
+				_entries[(entry.Key, entry.RequestName)] = entry; // the concurrent winner's row
+			}
+
+			throw failure;
+		}
+
+		_entries.Add((entry.Key, entry.RequestName), entry);
+		return ValueTask.CompletedTask;
+	}
+
+	public ValueTask<int> PurgeExpiredAsync(int batchSize, CancellationToken cancellationToken) =>
+		ValueTask.FromResult(0);
+}
+
+/// <summary>One transaction per begin; a begin while one is active returns a participant whose commit does
+/// nothing.</summary>
+internal sealed class RecordingUnitOfWork : IDataUnitOfWork
+{
+	public List<RecordingTransaction> Transactions { get; } = [];
+
+	public int Participants { get; private set; }
+
+	public IDataConnectionScope ConnectionScope => throw new NotSupportedException();
+
+	public IDataTransaction? CurrentTransaction => Transactions.LastOrDefault(transaction => !transaction.IsCompleted);
+
+	public bool HasActiveTransaction => CurrentTransaction is not null;
+
+	public Task<IDataTransaction> BeginTransactionAsync(
+		IsolationLevel isolationLevel = IsolationLevel.Unspecified,
+		CancellationToken cancellationToken = default)
+	{
+		if (HasActiveTransaction)
+		{
+			// ponytail: the participant's rollback-only veto of the outer commit is not modelled; no test needs it.
+			Participants++;
+			return Task.FromResult<IDataTransaction>(new RecordingTransaction { IsParticipant = true });
+		}
+
+		var transaction = new RecordingTransaction();
+		Transactions.Add(transaction);
+		return Task.FromResult<IDataTransaction>(transaction);
+	}
+
+	public IDataTransaction BeginTransaction(IsolationLevel isolationLevel = IsolationLevel.Unspecified) =>
+		throw new NotSupportedException();
+
+	public IDataRepository<TEntity> GetRepository<TEntity>() where TEntity : class => throw new NotSupportedException();
+
+	public void Dispose()
+	{
+	}
+
+	public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+internal sealed class RecordingTransaction : IDataTransaction
+{
+	public bool IsParticipant { get; init; }
+
+	public bool IsCommitted { get; private set; }
+
+	public bool IsRolledBack { get; private set; }
+
+	public bool IsCompleted => IsCommitted || IsRolledBack;
+
+	public DbTransaction DbTransaction => throw new NotSupportedException();
+
+	public IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
+
+	public Task CommitAsync(CancellationToken cancellationToken = default)
+	{
+		Commit();
+		return Task.CompletedTask;
+	}
+
+	public void Commit() => IsCommitted = !IsParticipant;
+
+	public Task RollbackAsync(CancellationToken cancellationToken = default)
+	{
+		Rollback();
+		return Task.CompletedTask;
+	}
+
+	public void Rollback() => IsRolledBack = true;
+
+	public void OnCommitted(Action callback)
+	{
+	}
+
+	public void OnCommitted(Func<CancellationToken, ValueTask> callback)
+	{
+	}
+
+	public void Dispose()
+	{
+		if (!IsCompleted && !IsParticipant)
+		{
+			IsRolledBack = true;
+		}
+	}
+
+	public ValueTask DisposeAsync()
+	{
+		Dispose();
+		return ValueTask.CompletedTask;
+	}
+}

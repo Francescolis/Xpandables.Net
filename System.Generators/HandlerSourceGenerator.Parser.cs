@@ -272,6 +272,7 @@ public sealed partial class HandlerSourceGenerator
 		private static bool IsBuiltInBehavior(INamedTypeSymbol type) =>
 			type.MetadataName is "ValidationBehavior`1" or "ValidationBehavior`2" or "StreamValidationBehavior`2"
 				or "PagedValidationBehavior`2" or "DataUnitOfWorkBehavior`1" or "DataUnitOfWorkBehavior`2"
+				or "IdempotencyBehavior`1" or "IdempotencyBehavior`2"
 			&& IsHandlersNamespace(type.ContainingNamespace);
 
 		private const string AspNetCoreRegistrations = "Microsoft.Extensions.DependencyInjection.AspNetCoreBehaviorServiceCollectionExtensions";

@@ -123,4 +123,39 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 		services.XTryAddEnumerable(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest>, DataUnitOfWorkBehavior<TRequest>>());
 		return services;
 	}
+
+	/// <summary>Adds the idempotency behavior for <typeparamref name="TRequest"/>.</summary>
+	/// <remarks>The behavior needs an <see cref="IIdempotencyStore"/> (<c>AddXDataIdempotencyStore()</c>) and the
+	/// response type in the HTTP JSON options.</remarks>
+	/// <typeparam name="TRequest">The request type.</typeparam>
+	/// <typeparam name="TResponse">The response type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXIdempotencyBehavior<TRequest, TResponse>(this IServiceCollection services)
+		where TRequest : class, IRequest<TResponse>, IIdempotentRequest, IRequiresDataUnitOfWork
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		services.AddOptions<IdempotencyOptions>();
+		services.XTryAddEnumerable(ServiceDescriptor.Scoped<
+			IPipelineBehavior<TRequest, TResponse>,
+			IdempotencyBehavior<TRequest, TResponse>>());
+		return services;
+	}
+
+	/// <summary>Adds the idempotency behavior for a request without a response.</summary>
+	/// <remarks>The behavior needs an <see cref="IIdempotencyStore"/> (<c>AddXDataIdempotencyStore()</c>).</remarks>
+	/// <typeparam name="TRequest">The request type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXIdempotencyBehavior<TRequest>(this IServiceCollection services)
+		where TRequest : class, IRequest, IIdempotentRequest, IRequiresDataUnitOfWork
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		services.AddOptions<IdempotencyOptions>();
+		services.XTryAddEnumerable(
+			ServiceDescriptor.Scoped<IPipelineBehavior<TRequest>, IdempotencyBehavior<TRequest>>());
+		return services;
+	}
 }

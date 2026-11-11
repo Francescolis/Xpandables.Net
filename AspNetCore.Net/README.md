@@ -429,6 +429,8 @@ application that handles a marked request without this package is error `XHG005`
 | `AddXStreamPagedValidationBehavior<TRequest, TResponse>()` | `IStreamPagedRequest<TResponse>` |
 | `AddXDataUnitOfWorkBehavior<TRequest, TResponse>()` | `IRequest<TResponse>` |
 | `AddXDataUnitOfWorkBehavior<TRequest>()` | `IRequest` (no response) |
+| `AddXIdempotencyBehavior<TRequest, TResponse>()` | `IRequest<TResponse>` |
+| `AddXIdempotencyBehavior<TRequest>()` | `IRequest` (no response) |
 
 - **Validation** (every request shape, reference-type requests): the validation registrations also add the request's
   composite validator, which runs every validator registered with `AddXValidator<TRequest, TValidator>()`. A failure
@@ -443,6 +445,14 @@ application that handles a marked request without this package is error `XHG005`
   commit. The behavior requires a registered `IDataUnitOfWork`: without one, resolving it throws
   `InvalidOperationException`, so a request that requires a unit of work never runs outside one. A stream request gets none —
   a transaction cannot span a lazily enumerated stream — and error `XHG004` says so.
+- **Idempotency** (void and response requests implementing `IIdempotentRequest` and `IRequiresDataUnitOfWork`, order
+  15): opens the request's transaction (the unit-of-work behavior joins it), looks the key up and returns the stored
+  response without running the handler, or runs it and stores the response — serialized with the response's
+  `JsonTypeInfo` from the HTTP JSON options, so an AOT application declares it in its `JsonSerializerContext` — in the
+  same transaction as the handler's writes. A failed `Result` (4xx or 5xx) or an exception stores nothing. A
+  concurrent request with the same key that commits first makes the save fail: the transaction is rolled back and
+  `ResultException` 409 Conflict is thrown. An invalid key is `ValidationException` (400). Entries expire after
+  `IdempotencyOptions.Retention` (24 hours).
 - **Authorization** (Xpandables.Handlers):
   - `AddXHttpContextPrincipalAccessor()` registers `HttpContextPrincipalAccessor` (singleton, TryAdd, with
     `AddHttpContextAccessor()`): the request's `HttpContext.User`. Outside an HTTP request — a background service
@@ -527,6 +537,7 @@ first read of `Lazy<T>.Value`, which must happen while the resolving scope is al
 | `AddXValidationBehavior<TRequest>()` / `<TRequest, TResponse>()` | scoped | Closed validation behavior (void / response request) |
 | `AddXStreamValidationBehavior<TRequest, TResponse>()` / `AddXStreamPagedValidationBehavior<TRequest, TResponse>()` | scoped | Closed validation behavior (stream / paged request) |
 | `AddXDataUnitOfWorkBehavior<TRequest>()` / `<TRequest, TResponse>()` | scoped | Closed unit-of-work behavior (void / response request) |
+| `AddXIdempotencyBehavior<TRequest>()` / `<TRequest, TResponse>()` | scoped | Closed idempotency behavior (void / response request), with `IdempotencyOptions` |
 | `AddXHttpContextPrincipalAccessor()` | singleton | `IPipelinePrincipalAccessor` over `HttpContext.User` (TryAdd) |
 | `AddXAuthorizationPolicyEvaluator()` | scoped | `IPipelinePolicyEvaluator` over `IAuthorizationService` (TryAdd; adds the authorization services) |
 | `AddXEventContextMiddleware()` / `AddXEventContextMiddleware<T>()` | singleton / transient | Registers the event context middleware |
@@ -549,7 +560,7 @@ first read of `Lazy<T>.Value`, which must happen while the resolving scope is al
 | `Microsoft.AspNetCore.Http` | `ResultMiddleware`, `ResultEndpointFilter`, `ResultEndpointValidationFilter`, `ResultHeaderWriter`, `ResultEndpointValidator`, `ResultProblemDetailsService`, `ResultExtensions`, `HttpContextExtensions`, `IResultHeaderWriter`, `IResultEndpointValidator` |
 | `Microsoft.AspNetCore.Routing` | `IMinimalEndpointRoute`, `MinimalEndpointRoute` |
 | `Microsoft.AspNetCore.Builder` | `IUseService`, `UseService` |
-| `System.Handlers` | `ValidationBehavior<TRequest>`, `ValidationBehavior<TRequest, TResponse>`, `StreamValidationBehavior<TRequest, TResponse>`, `PagedValidationBehavior<TRequest, TResponse>`, `DataUnitOfWorkBehavior<TRequest>`, `DataUnitOfWorkBehavior<TRequest, TResponse>`, `HttpContextPrincipalAccessor`, `AuthorizationServicePolicyEvaluator` |
+| `System.Handlers` | `ValidationBehavior<TRequest>`, `ValidationBehavior<TRequest, TResponse>`, `StreamValidationBehavior<TRequest, TResponse>`, `PagedValidationBehavior<TRequest, TResponse>`, `DataUnitOfWorkBehavior<TRequest>`, `DataUnitOfWorkBehavior<TRequest, TResponse>`, `IdempotencyBehavior<TRequest>`, `IdempotencyBehavior<TRequest, TResponse>`, `IdempotencyOptions`, `HttpContextPrincipalAccessor`, `AuthorizationServicePolicyEvaluator` |
 | `Microsoft.Extensions.DependencyInjection` | `AspNetCoreServiceCollectionExtensions`, `AspNetCoreBehaviorServiceCollectionExtensions` |
 
 ---

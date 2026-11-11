@@ -373,6 +373,21 @@ public sealed class HandlerSourceGeneratorTests
 			{
 				public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) => next();
 			}
+
+			public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+				where TRequest : class, IRequest<TResponse>
+			{
+				public ValueTask<TResponse> HandleAsync(
+					TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) =>
+					next();
+			}
+
+			public sealed class IdempotencyBehavior<TRequest> : IPipelineBehavior<TRequest>
+				where TRequest : class, IRequest
+			{
+				public ValueTask HandleAsync(
+					TRequest request, RequestHandler next, CancellationToken cancellationToken = default) => next();
+			}
 			""";
 
 		GeneratorRun run = Run(source, "Builtins");
@@ -380,6 +395,7 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Empty(run.Errors);
 		Assert.DoesNotContain(run.Diagnostics, diagnostic => diagnostic.Id == "XHG002");
 		Assert.DoesNotContain("DataUnitOfWorkBehavior<global::System.Handlers.Query", run.Output);
+		Assert.DoesNotContain("IdempotencyBehavior<global::System.Handlers.Query", run.Output);
 	}
 
 	private const string AspNetCoreBehaviorStubs = """

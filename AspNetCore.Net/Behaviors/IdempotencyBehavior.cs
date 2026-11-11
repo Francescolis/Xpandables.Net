@@ -1,0 +1,319 @@
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+#pragma warning disable IDE0130 // Namespace does not match folder structure
+using System.ComponentModel.DataAnnotations;
+using System.Data;
+using System.Diagnostics.CodeAnalysis;
+using System.Results;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+
+using Microsoft.AspNetCore.Http.Json;
+using Microsoft.Extensions.Options;
+
+namespace System.Handlers;
+#pragma warning restore IDE0130 // Namespace does not match folder structure
+
+/// <summary>Options of the idempotency behavior.</summary>
+public sealed class IdempotencyOptions
+{
+	/// <summary>The longest idempotency key accepted: 200 characters.</summary>
+	public const int MaxKeyLength = 200;
+
+	/// <summary>Gets or sets how long a stored response answers its key; 24 hours by default. Expired entries are
+	/// removed by <see cref="IIdempotencyStore.PurgeExpiredAsync"/>.</summary>
+	public TimeSpan Retention { get; set; } = TimeSpan.FromHours(24);
+}
+
+/// <summary>
+/// Runs an <see cref="IIdempotentRequest"/> at most once per key: a key already answered returns the stored response
+/// without running the handler; otherwise the handler runs and its response is stored in the same transaction as its
+/// writes.
+/// </summary>
+/// <remarks>
+/// <para>The behavior (order 15) opens the request's transaction — the unit-of-work behavior, inside it, joins it —
+/// looks the key up, runs the rest of the pipeline, stores the response with <see cref="IIdempotencyStore.SaveAsync"/>
+/// and commits. A failed <see cref="Result"/> (4xx or 5xx) or an exception stores nothing and rolls back: the key can
+/// be retried.</para>
+/// <para>When the save fails and the key is then found, a concurrent request with the same key committed first: the
+/// transaction is rolled back and a <see cref="ResultException"/> with 409 Conflict is thrown.</para>
+/// <para>The response is serialized with the <see cref="JsonTypeInfo{T}"/> of <typeparamref name="TResponse"/> from the
+/// HTTP JSON options (<c>AddXJsonSerializerOptions</c>): under Native AOT the application's source-generated context
+/// declares it, <c>[JsonSerializable(typeof(Result&lt;OrderId&gt;))]</c> for instance.</para>
+/// <para>A key that is not 1 to 200 visible ASCII characters throws <see cref="ValidationException"/> (400).</para>
+/// </remarks>
+/// <typeparam name="TRequest">The request type.</typeparam>
+/// <typeparam name="TResponse">The response type.</typeparam>
+public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+	where TRequest : class, IRequest<TResponse>, IIdempotentRequest, IRequiresDataUnitOfWork
+{
+	private readonly IDataUnitOfWork _unitOfWork;
+	private readonly IIdempotencyStore _store;
+	private readonly JsonSerializerOptions _json;
+	private readonly TimeSpan _retention;
+	private readonly TimeProvider _clock;
+
+	/// <summary>Creates the behavior.</summary>
+	/// <param name="unitOfWork">The request's unit of work: its transaction holds the handler's writes and the
+	/// entry.</param>
+	/// <param name="store">The idempotency store.</param>
+	/// <param name="jsonOptions">The HTTP JSON options, whose serializer options serialize the response.</param>
+	/// <param name="options">The idempotency options.</param>
+	/// <param name="timeProvider">The clock of the entries; <see cref="TimeProvider.System"/> when
+	/// <see langword="null"/>.</param>
+	/// <exception cref="ArgumentNullException">An argument other than <paramref name="timeProvider"/> is
+	/// <see langword="null"/>.</exception>
+	public IdempotencyBehavior(
+		IDataUnitOfWork unitOfWork,
+		IIdempotencyStore store,
+		IOptions<JsonOptions> jsonOptions,
+		IOptions<IdempotencyOptions> options,
+		TimeProvider? timeProvider = null)
+	{
+		ArgumentNullException.ThrowIfNull(unitOfWork);
+		ArgumentNullException.ThrowIfNull(store);
+		ArgumentNullException.ThrowIfNull(jsonOptions);
+		ArgumentNullException.ThrowIfNull(options);
+
+		_unitOfWork = unitOfWork;
+		_store = store;
+		_json = jsonOptions.Value.SerializerOptions;
+		_retention = options.Value.Retention;
+		_clock = timeProvider ?? TimeProvider.System;
+	}
+
+	/// <inheritdoc/>
+	public ValueTask<TResponse> HandleAsync(
+		TRequest request,
+		RequestHandler<TResponse> nextHandler,
+		CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(request);
+		ArgumentNullException.ThrowIfNull(nextHandler);
+
+		return HandleCoreAsync(IdempotencyKeys.Require(request), nextHandler, cancellationToken);
+	}
+
+	private async ValueTask<TResponse> HandleCoreAsync(
+		string key,
+		RequestHandler<TResponse> nextHandler,
+		CancellationToken cancellationToken)
+	{
+		string name = IdempotencyKeys.Name<TRequest>();
+		var typeInfo = (JsonTypeInfo<TResponse>)_json.GetTypeInfo(typeof(TResponse));
+
+		IDataTransaction transaction = await _unitOfWork
+			.BeginTransactionAsync(cancellationToken: cancellationToken)
+			.ConfigureAwait(false);
+
+		await using (transaction.ConfigureAwait(false))
+		{
+			if (await _store.FindAsync(key, name, cancellationToken).ConfigureAwait(false) is { } stored)
+			{
+				return stored.ResponseJson is null
+					? default!
+					: JsonSerializer.Deserialize(stored.ResponseJson, typeInfo)!;
+			}
+
+			TResponse response = await nextHandler().ConfigureAwait(false);
+
+			if (response is Result { IsFailure: true })
+			{
+				return response;
+			}
+
+			DateTime now = _clock.GetUtcNow().UtcDateTime;
+			IdempotencyEntry entry = new()
+			{
+				Key = key,
+				RequestName = name,
+				StatusCode = response is Result result ? (int)result.StatusCode : 200,
+				ResponseJson = JsonSerializer.Serialize(response, typeInfo),
+				CreatedOn = now,
+				ExpiresOn = now + _retention,
+			};
+
+			await IdempotencyKeys.SaveAsync(_store, transaction, entry, cancellationToken).ConfigureAwait(false);
+			await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+			return response;
+		}
+	}
+}
+
+/// <summary>
+/// Runs an <see cref="IIdempotentRequest"/> without a response at most once per key, as
+/// <see cref="IdempotencyBehavior{TRequest, TResponse}"/> does; the stored entry has no response.
+/// </summary>
+/// <typeparam name="TRequest">The request type.</typeparam>
+public sealed class IdempotencyBehavior<TRequest> : IPipelineBehavior<TRequest>
+	where TRequest : class, IRequest, IIdempotentRequest, IRequiresDataUnitOfWork
+{
+	private readonly IDataUnitOfWork _unitOfWork;
+	private readonly IIdempotencyStore _store;
+	private readonly TimeSpan _retention;
+	private readonly TimeProvider _clock;
+
+	/// <summary>Creates the behavior.</summary>
+	/// <param name="unitOfWork">The request's unit of work: its transaction holds the handler's writes and the
+	/// entry.</param>
+	/// <param name="store">The idempotency store.</param>
+	/// <param name="options">The idempotency options.</param>
+	/// <param name="timeProvider">The clock of the entries; <see cref="TimeProvider.System"/> when
+	/// <see langword="null"/>.</param>
+	/// <exception cref="ArgumentNullException">An argument other than <paramref name="timeProvider"/> is
+	/// <see langword="null"/>.</exception>
+	public IdempotencyBehavior(
+		IDataUnitOfWork unitOfWork,
+		IIdempotencyStore store,
+		IOptions<IdempotencyOptions> options,
+		TimeProvider? timeProvider = null)
+	{
+		ArgumentNullException.ThrowIfNull(unitOfWork);
+		ArgumentNullException.ThrowIfNull(store);
+		ArgumentNullException.ThrowIfNull(options);
+
+		_unitOfWork = unitOfWork;
+		_store = store;
+		_retention = options.Value.Retention;
+		_clock = timeProvider ?? TimeProvider.System;
+	}
+
+	/// <inheritdoc/>
+	public ValueTask HandleAsync(
+		TRequest request,
+		RequestHandler nextHandler,
+		CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(request);
+		ArgumentNullException.ThrowIfNull(nextHandler);
+
+		return HandleCoreAsync(IdempotencyKeys.Require(request), nextHandler, cancellationToken);
+	}
+
+	private async ValueTask HandleCoreAsync(string key, RequestHandler nextHandler, CancellationToken cancellationToken)
+	{
+		string name = IdempotencyKeys.Name<TRequest>();
+
+		IDataTransaction transaction = await _unitOfWork
+			.BeginTransactionAsync(cancellationToken: cancellationToken)
+			.ConfigureAwait(false);
+
+		await using (transaction.ConfigureAwait(false))
+		{
+			if (await _store.FindAsync(key, name, cancellationToken).ConfigureAwait(false) is not null)
+			{
+				return;
+			}
+
+			await nextHandler().ConfigureAwait(false);
+
+			DateTime now = _clock.GetUtcNow().UtcDateTime;
+			IdempotencyEntry entry = new()
+			{
+				Key = key,
+				RequestName = name,
+				StatusCode = 200,
+				CreatedOn = now,
+				ExpiresOn = now + _retention,
+			};
+
+			await IdempotencyKeys.SaveAsync(_store, transaction, entry, cancellationToken).ConfigureAwait(false);
+			await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+		}
+	}
+}
+
+/// <summary>The key rules and the save shared by the idempotency behaviors and the endpoint filter.</summary>
+internal static class IdempotencyKeys
+{
+	/// <summary>The request header the endpoint filter reads the key from.</summary>
+	public const string Header = "Idempotency-Key";
+
+	private static readonly string Invalid =
+		$"The idempotency key must be 1 to {IdempotencyOptions.MaxKeyLength} visible ASCII characters.";
+
+	/// <summary>The message of an invalid key.</summary>
+	public static string InvalidMessage => Invalid;
+
+	/// <summary>Whether <paramref name="key"/> is 1 to 200 visible ASCII characters.</summary>
+	public static bool IsValid([NotNullWhen(true)] string? key)
+	{
+		if (string.IsNullOrEmpty(key) || key.Length > IdempotencyOptions.MaxKeyLength)
+		{
+			return false;
+		}
+
+		foreach (char character in key)
+		{
+			if (character is < '!' or > '~')
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/// <summary>Returns the request's key.</summary>
+	/// <exception cref="ValidationException">The key is not 1 to 200 visible ASCII characters (400).</exception>
+	public static string Require(IIdempotentRequest request) =>
+		IsValid(request.IdempotencyKey) ? request.IdempotencyKey : throw new ValidationException(Invalid);
+
+	/// <summary>The name an entry records for <typeparamref name="TRequest"/>: its full name.</summary>
+	public static string Name<TRequest>() => Names<TRequest>.Value;
+
+	/// <summary>
+	/// Saves <paramref name="entry"/>. A save that fails while the key turns out to be taken — a concurrent duplicate
+	/// committed first — rolls back and becomes 409 Conflict; any other failure propagates.
+	/// </summary>
+	public static async ValueTask SaveAsync(
+		IIdempotencyStore store,
+		IDataTransaction transaction,
+		IdempotencyEntry entry,
+		CancellationToken cancellationToken)
+	{
+		try
+		{
+			await store.SaveAsync(entry, cancellationToken).ConfigureAwait(false);
+		}
+		catch (Exception exception) when (exception is not OperationCanceledException)
+		{
+			// The database may already have aborted the transaction: it is rolled back before the key is read again.
+			if (!transaction.IsCompleted)
+			{
+				await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+			}
+
+			IdempotencyEntry? winner = await store
+				.FindAsync(entry.Key, entry.RequestName, cancellationToken)
+				.ConfigureAwait(false);
+
+			if (winner is not null)
+			{
+				string message = $"A request with the idempotency key '{entry.Key}' was processed concurrently.";
+				throw new ResultException(message, Result.Conflict(Header, message), exception);
+			}
+
+			throw;
+		}
+	}
+
+	private static class Names<TRequest>
+	{
+		public static readonly string Value = typeof(TRequest).FullName ?? typeof(TRequest).Name;
+	}
+}
