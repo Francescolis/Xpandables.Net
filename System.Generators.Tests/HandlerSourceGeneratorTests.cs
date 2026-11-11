@@ -472,6 +472,26 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.DoesNotContain("AddXDataUnitOfWorkBehavior<global::Marked5.Numbers", run.Output);
 	}
 
+	[Fact] // each marker no behavior serves is reported once
+	public void ValueTypeRequestWithBothMarkers_ReportsXHG004ForEachMarker()
+	{
+		const string source = Usings + """
+			namespace ValueMarked
+			{
+				public readonly record struct Ping : IRequest<int>, System.ComponentModel.DataAnnotations.IRequiresValidation, System.Data.IRequiresDataUnitOfWork;
+				public sealed class PingHandler : IRequestHandler<Ping, int> { public ValueTask<int> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new(1); }
+			}
+			""";
+
+		GeneratorRun run = Run(source, "ValueMarked", DataReference(), ValidationsReference());
+
+		string[] markers =
+			[.. run.Diagnostics.Where(diagnostic => diagnostic.Id == "XHG004").Select(d => d.GetMessage())];
+		Assert.Equal(2, markers.Length);
+		Assert.Contains(markers, message => message.Contains("IRequiresValidation", StringComparison.Ordinal));
+		Assert.Contains(markers, message => message.Contains("IRequiresDataUnitOfWork", StringComparison.Ordinal));
+	}
+
 	[Fact] // A1: an application that handles a marked request needs the package of its behavior
 	public void MarkersOfAspNetCoreNet_InAnApplicationWithoutTheReference_ReportXHG005()
 	{

@@ -113,23 +113,32 @@ public sealed partial class HandlerSourceGenerator
 			{
 				string display = request.Request.Name.Replace("global::", string.Empty);
 
-				if (request.Declaration is { } declaration && Unserved(request) is { } marker)
+				ServiceModel? handler = services.FirstOrDefault(service =>
+					service.Kind == ServiceKind.Handler && service.Request.Key == request.Key);
+
+				// A struct is not a candidate declaration of the parser: a value-type request is reported where this
+				// assembly handles it.
+				LocationInfo? declared =
+					request.Declaration ?? (request.Request.IsValueType ? handler?.Location : null);
+				if (declared is not null)
 				{
-					context.ReportDiagnostic(Diagnostic.Create(
-						UnservedMarker,
-						declaration.ToLocation(),
-						display,
-						marker,
-						request.Request.IsValueType ? "value-type" : request.Shape == RequestShape.Paged ? "paged" : "stream"));
+					foreach (string marker in Unserved(request))
+					{
+						context.ReportDiagnostic(Diagnostic.Create(
+							UnservedMarker,
+							declared.ToLocation(),
+							display,
+							marker,
+							request.Request.IsValueType
+								? "value-type"
+								: request.Shape == RequestShape.Paged ? "paged" : "stream"));
+					}
 				}
 
 				// An application that handles a marked request without Xpandables.AspNetCore.Net would run it
 				// unprotected. A library may: the application that references the package closes the behaviors of
 				// its requests.
-				if (availability.Application
-					&& !availability.AspNetCore
-					&& services.FirstOrDefault(service =>
-						service.Kind == ServiceKind.Handler && service.Request.Key == request.Key) is { } handler)
+				if (availability.Application && !availability.AspNetCore && handler is not null)
 				{
 					// A request declared elsewhere is reported where this application handles it.
 					Location location = (request.Declaration ?? handler.Location)?.ToLocation() ?? Location.None;
@@ -137,7 +146,7 @@ public sealed partial class HandlerSourceGenerator
 					{
 						context.ReportDiagnostic(Diagnostic.Create(MissingBehaviorPackage, location, display, missing));
 					}
-					}
+				}
 			}
 
 			// The requests the AspNetCore.Net behaviors are closed for: this assembly's, and those of the referenced
@@ -382,15 +391,20 @@ public sealed partial class HandlerSourceGenerator
 			}
 		}
 
-		/// <summary>The marker of <paramref name="request"/> that no built-in behavior serves, if any.</summary>
-		private static string? Unserved(RequestModel request) =>
-			request switch
+		/// <summary>The markers of <paramref name="request"/> that no built-in behavior serves.</summary>
+		private static IEnumerable<string> Unserved(RequestModel request)
+		{
+			if (request.IsTransactional
+				&& (request.Request.IsValueType || request.Shape is RequestShape.Stream or RequestShape.Paged))
 			{
-				{ IsTransactional: true } when request.Request.IsValueType || request.Shape is RequestShape.Stream or RequestShape.Paged
-					=> "IRequiresDataUnitOfWork",
-				{ IsValidated: true } when request.Request.IsValueType => "IRequiresValidation",
-				_ => null,
-			};
+				yield return "IRequiresDataUnitOfWork";
+			}
+
+			if (request.IsValidated && request.Request.IsValueType)
+			{
+				yield return "IRequiresValidation";
+			}
+		}
 
 		private static void WriteBuiltIn(
 			Source source,
