@@ -85,12 +85,12 @@ internal sealed class RestIdleTimeoutContent : HttpContent
 	}
 }
 
-/// <summary>A read-only, non-seekable stream whose reads fail with a <see cref="TimeoutException"/> when no data arrives
-/// within the idle timeout. Each read restarts the wait.</summary>
-/// <remarks>A read is cancelled when its wait elapses, which aborts the body it reads (an HTTP connection is closed, not
-/// drained): any later failure of a read of that body is a <see cref="TimeoutException"/> too. A synchronous read goes
-/// through the asynchronous one, the only read a token can end. A body whose reads cannot be cancelled (an inner stream
-/// without a cancellable asynchronous read) cannot be timed out.</remarks>
+/// <summary>A read-only, non-seekable stream whose reads fail with a <see cref="TimeoutException"/> when no data
+/// arrives within the idle timeout. Each read restarts the wait.</summary>
+/// <remarks>A read is cancelled when its wait elapses, which aborts the body it reads (an HTTP connection is closed,
+/// not drained): any later failure of a read of that body is a <see cref="TimeoutException"/> too. A synchronous read
+/// goes through the asynchronous one, the only read a token can end. A body whose reads cannot be cancelled (an inner
+/// stream without a cancellable asynchronous read) cannot be timed out.</remarks>
 internal sealed class RestIdleTimeoutStream : Stream
 {
 	private readonly Stream _inner;
@@ -162,8 +162,8 @@ internal sealed class RestIdleTimeoutStream : Stream
 
 	/// <inheritdoc/>
 	public override int Read(byte[] buffer, int offset, int count) =>
-		// A synchronous read takes no token: ending it by disposing the body would drain an HTTP/1.1 connection under the
-		// blocked read. The asynchronous read is cancelled instead, which closes the connection.
+		// A synchronous read takes no token: ending it by disposing the body would drain an HTTP/1.1 connection under
+		// the blocked read. The asynchronous read is cancelled instead, which closes the connection.
 		ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
 
 	/// <inheritdoc/>

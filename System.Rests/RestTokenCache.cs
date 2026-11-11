@@ -32,8 +32,8 @@ internal sealed class RestTokenCache(string clientName, IRestTokenProvider provi
 	// Set by Reject: the next fetch asks the provider for a new token (ForceRefresh), not one it may have cached.
 	private volatile bool _rejected;
 
-	/// <summary>Drops <paramref name="token"/>, which the server refused (<c>401</c>) on a request that is not sent again:
-	/// the next request asks the provider for a new token. A token that already replaced it is kept.</summary>
+	/// <summary>Drops <paramref name="token"/>, which the server refused (<c>401</c>) on a request that is not sent
+	/// again: the next request asks the provider for a new token. A token that already replaced it is kept.</summary>
 	internal void Reject(RestToken token)
 	{
 		if (ReferenceEquals(Interlocked.CompareExchange(ref _token, null, token), token))

@@ -542,8 +542,8 @@ internal static class Program
 
 		Require(pagination.TotalCount == 2 && pagedCount == 2, "rest generated paged request");
 
-		// The production paths an AOT application reaches: a token provider for a secured POST, the correlation headers, an
-		// idempotency key kept across a retry, and a binary body read under the idle timeout.
+		// The production paths an AOT application reaches: a token provider for a secured POST, the correlation
+		// headers, an idempotency key kept across a retry, and a binary body read under the idle timeout.
 		ServiceCollection secured = new();
 		secured.AddSingleton<IJsonSerializerContext>(new ProbeSerializerContext());
 		secured.AddXRestRequestComposers().AddXRestResponseComposers();
@@ -1143,7 +1143,8 @@ internal sealed class ProbeTokenProvider : IRestTokenProvider
 		ValueTask.FromResult(new RestToken(context.Scheme, "probe-token", null));
 }
 
-/// <summary>Answers 503 to the first POST and 201 to the next, recording what every attempt carried; serves a 3-byte download.</summary>
+/// <summary>Answers 503 to the first POST and 201 to the next, recording what every attempt carried; serves a 3-byte
+/// download.</summary>
 internal sealed class ProbeSecuredHandler : HttpMessageHandler
 {
 	public List<string?> Authorizations { get; } = [];

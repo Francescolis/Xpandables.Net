@@ -76,15 +76,16 @@ public class RestAttribute : Attribute
     /// <see cref="RestPutAttribute"/>, <see cref="RestDeleteAttribute"/> and <see cref="RestPatchAttribute"/>).
     /// </summary>
     /// <remarks>A secured request that carries no <c>Authorization</c> header of its own is flagged in its
-    /// <see cref="HttpRequestMessage.Options"/> with <see cref="Scheme"/>; the client's <see cref="IRestTokenProvider"/>
-    /// (registered with <c>AddXRestTokenProvider</c>) then writes the header. Without a token provider the message goes
-    /// out as it is, and the <see cref="HttpClient.DefaultRequestHeaders"/> apply. Credentials the request carries
-    /// (<see cref="IRestBasicAuthentication"/>, <c>RequiresAuthentication</c>, an interceptor) are sent as given.</remarks>
+    /// <see cref="HttpRequestMessage.Options"/> with <see cref="Scheme"/>; the client's
+    /// <see cref="IRestTokenProvider"/> (registered with <c>AddXRestTokenProvider</c>) then writes the header. Without
+    /// a token provider the message goes out as it is, and the <see cref="HttpClient.DefaultRequestHeaders"/> apply.
+    /// Credentials the request carries (<see cref="IRestBasicAuthentication"/>, <c>RequiresAuthentication</c>, an
+    /// interceptor) are sent as given.</remarks>
     public bool IsSecured { get; init; }
 
     /// <summary>
-    /// Gets or sets the authorization scheme of a secured request, passed to the token provider (<see cref="RestTokenContext.Scheme"/>).
-    /// The default value is "Bearer".
+    /// Gets or sets the authorization scheme of a secured request, passed to the token provider
+    /// (<see cref="RestTokenContext.Scheme"/>). The default value is "Bearer".
     /// </summary>
     public string Scheme { get; init; } = "Bearer";
 }

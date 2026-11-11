@@ -27,14 +27,14 @@ namespace System.Rests.ResponseBuilders;
 internal static class RestResponses
 {
 	// Copied into the result: the headers a caller acts on (where the resource is, when to come back, its version, date
-	// and language, a download's name, how to authenticate, related links). Any other header stays on the RestResponse: a
-	// result's headers can reach the application's own HTTP response.
+	// and language, a download's name, how to authenticate, related links). Any other header stays on the RestResponse:
+	// a result's headers can reach the application's own HTTP response.
 	private static readonly string[] s_forwardedHeaders =
 		["Location", "Retry-After", "ETag", "Last-Modified", "Content-Language", "Content-Disposition", "WWW-Authenticate", "Link"];
 
-	/// <summary>The REST response of the context's message carrying <paramref name="result"/>: the allow-listed headers,
-	/// and those of <see cref="RestClientOptions.ForwardedResponseHeaders"/>, are copied into the result; every header stays
-	/// on <see cref="Response.Headers"/>.</summary>
+	/// <summary>The REST response of the context's message carrying <paramref name="result"/>: the allow-listed
+	/// headers, and those of <see cref="RestClientOptions.ForwardedResponseHeaders"/>, are copied into the result;
+	/// every header stays on <see cref="Response.Headers"/>.</summary>
 	internal static RestResponse Create(RestResponseContext context, Result result)
 	{
 		HttpResponseMessage message = context.Message;
@@ -105,9 +105,9 @@ internal static class RestResponses
 	internal static bool HasBinaryContent(HttpResponseMessage message) =>
 		message.Content?.Headers.ContentType?.MediaType is { } mediaType && IsBinaryMediaType(mediaType);
 
-	/// <summary>The charset of <paramref name="content"/> when it is not UTF-8 (a built-in encoding or one the application
-	/// registered with <see cref="Encoding.RegisterProvider"/>; an unknown or unsupported one is read as UTF-8), or
-	/// null.</summary>
+	/// <summary>The charset of <paramref name="content"/> when it is not UTF-8 (a built-in encoding or one the
+	/// application registered with <see cref="Encoding.RegisterProvider"/>; an unknown or unsupported one is read as
+	/// UTF-8), or null.</summary>
 	internal static Encoding? Charset(HttpContent? content)
 	{
 		string? charset = content?.Headers.ContentType?.CharSet?.Trim('"');

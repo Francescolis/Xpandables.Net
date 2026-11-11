@@ -128,8 +128,8 @@ public abstract class Response : Disposable
 	/// (nothing was received).
 	/// </summary>
 	/// <remarks>The live header collection of the received message, still readable after the response is disposed; the
-	/// content headers are not included (they are on the content). The result's headers hold only those meant to travel with it
-	/// (<see cref="RestClientOptions.ForwardedResponseHeaders"/>).</remarks>
+	/// content headers are not included (they are on the content). The result's headers hold only those meant to travel
+	/// with it (<see cref="RestClientOptions.ForwardedResponseHeaders"/>).</remarks>
 	public HttpResponseHeaders? Headers { get; init; }
 
 	/// <summary>

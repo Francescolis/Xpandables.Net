@@ -44,8 +44,8 @@ namespace System.Rests;
 /// root's nor another caller's.</param>
 /// <param name="options">Optional settings for configuring the RestClient's behavior, such as request timeouts.</param>
 /// <param name="logger">An optional logger for logging information, warnings, and errors during request processing.</param>
-/// <param name="timeProvider">The clock of the retry deadline and of the body read timeout; <see cref="TimeProvider.System"/>
-/// when not specified.</param>
+/// <param name="timeProvider">The clock of the retry deadline and of the body read timeout;
+/// <see cref="TimeProvider.System"/> when not specified.</param>
 public partial class RestClient(
 	IRestRequestFactory requestBuilder,
 	IRestResponseFactory responseBuilder,
@@ -89,9 +89,9 @@ public partial class RestClient(
 		// here would make every registration on that token throw ObjectDisposedException.
 		CancellationTokenSource? timeoutCts = null;
 
-		// Set while the request is composed: an ArgumentException or InvalidOperationException raised then is a programming
-		// error in the request or the pipeline (an empty path value, a placeholder left in the path, a failing composer or
-		// interceptor), thrown to the caller rather than returned as a failure.
+		// Set while the request is composed: an ArgumentException or InvalidOperationException raised then is a
+		// programming error in the request or the pipeline (an empty path value, a placeholder left in the path, a
+		// failing composer or interceptor), thrown to the caller rather than returned as a failure.
 		bool composing = false;
 
 		try
@@ -99,7 +99,8 @@ public partial class RestClient(
 			timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 			timeoutCts.CancelAfter(_options.Timeout);
 
-			// The end of the client's budget, read by the retry policy: a server asking to wait past it is answered at once.
+			// The end of the client's budget, read by the retry policy: a server asking to wait past it is answered at
+			// once.
 			DateTimeOffset? deadline = _options.Retry is not null && _options.Timeout != Timeout.InfiniteTimeSpan
 				? _timeProvider.GetUtcNow() + _options.Timeout
 				: null;
@@ -110,7 +111,8 @@ public partial class RestClient(
 			RestRequestContext requestContext = new()
 			{
 				Attribute = attribute,
-				// HttpClient.SendAsync(HttpRequestMessage) applies none of the client's defaults: the message takes them.
+				// HttpClient.SendAsync(HttpRequestMessage) applies none of the client's defaults: the message takes
+				// them.
 				Message = new()
 				{
 					Version = httpClient.DefaultRequestVersion,
@@ -293,8 +295,8 @@ public partial class RestClient(
 		}
 		catch (Exception exception) when (!IsProgrammingError(exception, composing))
 		{
-			// Not caught: a programming error, to fix rather than an HTTP status to handle (see IsProgrammingError), and the
-			// caller's cancellation (above).
+			// Not caught: a programming error, to fix rather than an HTTP status to handle (see IsProgrammingError),
+			// and the caller's cancellation (above).
 			LogRequestFailed(_logger, exception, request.Name);
 
 			return new RestResponse
@@ -349,7 +351,8 @@ public partial class RestClient(
 		exception is ArgumentNullException or RestConfigurationException
 		|| (composing && exception is ArgumentException or (InvalidOperationException and not ObjectDisposedException));
 
-	/// <summary>The URI as logged: up to its path (no query, no fragment) unless <paramref name="withQuery"/>.</summary>
+	/// <summary>The URI as logged: up to its path (no query, no fragment) unless
+	/// <paramref name="withQuery"/>.</summary>
 	private static string? LoggedUri(Uri? uri, bool withQuery)
 	{
 		if (uri is null)

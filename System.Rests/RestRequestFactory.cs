@@ -27,11 +27,12 @@ namespace System.Rests;
 
 /// <summary>
 /// Builds the HTTP request message of a REST request: the request composers, then the request interceptors, both
-/// resolved for each request from the caller's services (<see cref="RestRequestContext.Services"/>, the scope that resolved
-/// the <see cref="RestClient"/>). Nothing request-dependent is held by the factory, which is registered as a singleton.
+/// resolved for each request from the caller's services (<see cref="RestRequestContext.Services"/>, the scope that
+/// resolved the <see cref="RestClient"/>). Nothing request-dependent is held by the factory, which is registered as a
+/// singleton.
 /// </summary>
-/// <remarks>An interceptor sees the message as it is sent, and can answer in place of the server by returning a response.
-/// A request with no part to compose (no parameters, no body) needs no composer.</remarks>
+/// <remarks>An interceptor sees the message as it is sent, and can answer in place of the server by returning a
+/// response. A request with no part to compose (no parameters, no body) needs no composer.</remarks>
 /// <param name="logger">An optional logger; a no-op logger when not specified.</param>
 public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logger = null) : IRestRequestFactory
 {
@@ -44,9 +45,9 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 
 	/// <inheritdoc />
 	/// <remarks>
-	/// <para>The message of the context is configured first (method, URI, Accept), the composers fill it, it is completed
-	/// (content type, authorization flag), and the request interceptors then see it as it is sent. If a composer or an
-	/// interceptor fails, the message and any content already attached to it are disposed.</para>
+	/// <para>The message of the context is configured first (method, URI, Accept), the composers fill it, it is
+	/// completed (content type, authorization flag), and the request interceptors then see it as it is sent. If a
+	/// composer or an interceptor fails, the message and any content already attached to it are disposed.</para>
 	/// </remarks>
 	/// <exception cref="ArgumentException">The context carries no <see cref="RestRequestContext.Services"/>, or a path
 	/// value is null, empty, "." or "..".</exception>
@@ -188,7 +189,8 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 			RequestBuilders.RestComposition.SetContentType(context, content, addCharSet: false);
 		}
 
-		// A POST or PATCH that can be sent again carries one key for all its attempts, so that the server applies it once.
+		// A POST or PATCH that can be sent again carries one key for all its attempts, so that the server applies it
+		// once.
 		if (context.Options?.Retry?.IdempotencyKeyHeader is { Length: > 0 } keyHeader
 			&& (context.Message.Method == HttpMethod.Post || context.Message.Method == HttpMethod.Patch)
 			&& !context.Message.Headers.NonValidated.Contains(keyHeader)
@@ -197,9 +199,9 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 			_ = context.Message.Headers.TryAddWithoutValidation(keyHeader, Guid.NewGuid().ToString("D", CultureInfo.InvariantCulture));
 		}
 
-		// A secured request without an Authorization header of its own is only flagged, with its scheme: the client's token
-		// provider writes the header (RestAuthorizationHandler). Without one the message goes out as it is, and the
-		// HttpClient's default Authorization header applies. Credentials the request carries are sent as given.
+		// A secured request without an Authorization header of its own is only flagged, with its scheme: the client's
+		// token provider writes the header (RestAuthorizationHandler). Without one the message goes out as it is, and
+		// the HttpClient's default Authorization header applies. Credentials the request carries are sent as given.
 		if (context.Attribute.IsSecured && context.Message.Headers.Authorization is null)
 		{
 			context.Message.Options.Set(RestMessageOptions.SecuredScheme, context.Attribute.Scheme);

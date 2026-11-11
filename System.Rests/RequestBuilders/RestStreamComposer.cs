@@ -21,7 +21,8 @@ using static System.Rests.RestSettings;
 namespace System.Rests.RequestBuilders;
 
 /// <summary>
-/// Composes the body of an <see cref="IRestStream"/> request (<see cref="BodyFormat.Stream"/>) from its stream, and records whether it can be sent again.
+/// Composes the body of an <see cref="IRestStream"/> request (<see cref="BodyFormat.Stream"/>) from its stream, and
+/// records whether it can be sent again.
 /// </summary>
 public sealed class RestStreamComposer : IRestRequestComposer
 {

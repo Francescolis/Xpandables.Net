@@ -162,6 +162,41 @@ public sealed class RestCorrelationTests
 		Assert.Equal("corr-1", Assert.Single(sent!.Headers.GetValues("X-Correlation-Id")));
 	}
 
+	[Fact] // A name registered twice has one correlation handler: one header value, the context read once per send
+	public async Task SameNameRegisteredTwice_SendsOneHeader()
+	{
+		HttpRequestMessage? sent = null;
+		var accessor = new CountingAccessor();
+		var services = new ServiceCollection();
+		services.AddXRestResponseComposers().AddXRestRequestComposers();
+		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
+			new JsonSerializerOptions { TypeInfoResolver = RestClientTestsJsonContext.Default }));
+		services.AddSingleton<ICorrelationContextAccessor>(accessor);
+		services.AddXRestClient("billing", (_, http) => http.BaseAddress = new Uri("http://stub/"));
+		services.AddXRestClientWithResilience("billing", (_, http) => http.BaseAddress = new Uri("http://stub/"))
+			.ConfigurePrimaryHttpMessageHandler(() => Capture(request => sent = request));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		using RestResponse response = await provider.GetRequiredKeyedService<IRestClient>("billing").SendAsync(new PingByIdRequest());
+
+		Assert.Equal("counted", Assert.Single(sent!.Headers.GetValues("X-Correlation-Id")));
+		Assert.Equal(1, accessor.Reads);
+	}
+
+	private sealed class CountingAccessor : ICorrelationContextAccessor
+	{
+		public int Reads;
+
+		public CorrelationContext Current
+		{
+			get
+			{
+				_ = Interlocked.Increment(ref Reads);
+				return new() { CorrelationId = "counted" };
+			}
+		}
+	}
+
 	private static RestClientBehaviourTests.StubHandler Capture(Action<HttpRequestMessage> see) => new((request, _) =>
 	{
 		see(request);

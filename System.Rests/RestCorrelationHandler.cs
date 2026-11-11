@@ -18,12 +18,13 @@ namespace System.Rests;
 
 /// <summary>
 /// Sends the correlation context of the caller with every request: <c>X-Correlation-Id</c> and <c>X-Causation-Id</c>,
-/// each when the context holds it as printable ASCII (no whitespace or control character) and the request does not carry the header already.
+/// each when the context holds it as printable ASCII (no whitespace or control character) and the request does not
+/// carry the header already.
 /// </summary>
 /// <remarks>Added to every client by <c>AddXRestClient*</c>. The context is read from the registered
-/// <see cref="ICorrelationContextAccessor"/>, or from the ambient scope (<see cref="AsyncLocalCorrelationContextAccessor"/>)
-/// when none is registered. The trace context (<c>traceparent</c>) is propagated by <see cref="HttpClient"/>
-/// itself.</remarks>
+/// <see cref="ICorrelationContextAccessor"/>, or from the ambient scope
+/// (<see cref="AsyncLocalCorrelationContextAccessor"/>) when none is registered. The trace context (<c>traceparent</c>)
+/// is propagated by <see cref="HttpClient"/> itself.</remarks>
 internal sealed class RestCorrelationHandler(ICorrelationContextAccessor accessor) : DelegatingHandler
 {
 	/// <summary>The header of the correlation id.</summary>

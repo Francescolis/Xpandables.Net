@@ -66,8 +66,9 @@ public static class RestUriExtensions
 
 	/// <summary>Replaces every <c>{key}</c> of <paramref name="path"/> with the encoded value, without building the
 	/// placeholder; the path itself when it has none.</summary>
-	/// <exception cref="ArgumentException">The placeholder is in the path and <paramref name="value"/> is null, empty, "."
-	/// or "..".</exception>
+	/// <exception cref="ArgumentException">The placeholder is in the path and <paramref name="value"/> is null, empty,
+	/// "." or "..".</exception>
+	// pathString is the caller's argument, named by the exception; the values come from key and value.
 	private static string ReplacePlaceholder(string path, string key, string? value, string? requestName, IDictionary<string, string> pathString)
 	{
 		int index = IndexOfPlaceholder(path, key, 0);

@@ -34,8 +34,9 @@ public sealed class RestRequestContext
 	public required HttpRequestMessage Message { get; init; }
 
 	/// <summary>
-	/// Gets the options of the client that sends the request, which <see cref="RestClient"/> sets; <see langword="null"/>
-	/// for a context built by hand, which <see cref="RestRequestFactory"/> reads as no option set.
+	/// Gets the options of the client that sends the request, which <see cref="RestClient"/> sets;
+	/// <see langword="null"/> for a context built by hand, which <see cref="RestRequestFactory"/> reads as no option
+	/// set.
 	/// </summary>
 	public RestClientOptions? Options { get; init; }
 

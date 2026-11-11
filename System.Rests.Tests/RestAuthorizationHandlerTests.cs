@@ -313,6 +313,101 @@ public sealed partial class RestAuthorizationHandlerTests
 		Assert.Equal(2, tokens.Calls);
 	}
 
+	[Fact] // C3 + C4: a seekable stream body is sent again in full with the new token after a 401
+	public async Task Unauthorized_WithASeekableBody_ResendsTheWholeBody()
+	{
+		var tokens = new TokenState();
+		var seen = new List<(string? Token, byte[] Body)>();
+		using ServiceProvider provider = Build(new RestClientBehaviourTests.StubHandler(async (request, token) =>
+		{
+			seen.Add((request.Headers.Authorization?.Parameter, await ReadBodyAsync(request, token)));
+			return new HttpResponseMessage(seen.Count == 1 ? HttpStatusCode.Unauthorized : HttpStatusCode.NoContent);
+		}), tokens);
+
+		using RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(
+			new SecuredUploadRequest(new MemoryStream([1, 2, 3]))).WaitAsync(Patience);
+
+		Assert.Equal(HttpStatusCode.NoContent, response.Result.StatusCode);
+		Assert.Equal(["token-1", "token-2"], seen.Select(send => send.Token));
+		Assert.All(seen, send => Assert.Equal([1, 2, 3], send.Body));
+		Assert.Equal(1, tokens.Refreshes);
+	}
+
+	[Fact] // C3 + C4 + C6 + C12 + resilience: a keyed POST answered 503, then 401, then 201
+	public async Task KeyedSecuredPost_RetriedThenRenewed_KeepsItsKeyBodyAndCorrelation()
+	{
+		var tokens = new TokenState();
+		var seen = new List<(string? Token, string? Key, string? Correlation, byte[] Body)>();
+		using ServiceProvider provider = Build(new RestClientBehaviourTests.StubHandler(async (request, token) =>
+		{
+			seen.Add((
+				request.Headers.Authorization?.Parameter,
+				request.Headers.TryGetValues("Idempotency-Key", out IEnumerable<string>? keys) ? Assert.Single(keys) : null,
+				request.Headers.TryGetValues("X-Correlation-Id", out IEnumerable<string>? ids) ? Assert.Single(ids) : null,
+				await ReadBodyAsync(request, token)));
+			return new HttpResponseMessage(seen.Count switch
+			{
+				1 => HttpStatusCode.ServiceUnavailable,
+				2 => HttpStatusCode.Unauthorized,
+				_ => HttpStatusCode.Created
+			});
+		}), tokens, resilience: options =>
+		{
+			options.Timeout = Timeout.InfiniteTimeSpan;
+			options.Retry = new RestRetryOptions
+			{
+				MaxRetryAttempts = 2, Delay = TimeSpan.Zero, JitterFactor = 0, IdempotencyKeyHeader = "Idempotency-Key"
+			};
+		});
+
+		using (new AsyncLocalCorrelationContextAccessor().BeginScope(new CorrelationContext { CorrelationId = "corr-1" }))
+		{
+			using RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(
+				new SecuredPostStreamRequest(new MemoryStream([1, 2, 3]))).WaitAsync(Patience);
+
+			Assert.Equal(HttpStatusCode.Created, response.Result.StatusCode);
+		}
+
+		Assert.Equal(3, seen.Count);
+		Assert.Equal(["token-1", "token-1", "token-2"], seen.Select(send => send.Token));
+		Assert.True(Guid.TryParse(seen[0].Key, out _));
+		Assert.All(seen, send => Assert.Equal(seen[0].Key, send.Key));
+		Assert.All(seen, send => Assert.Equal("corr-1", send.Correlation));
+		Assert.All(seen, send => Assert.Equal([1, 2, 3], send.Body));
+		Assert.Equal(1, tokens.Refreshes);
+	}
+
+	[Theory] // C3 + C11: a token provider that throws while the request is sent gives a failure result, never a throw
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task TokenProviderThrowing_WhileSending_IsAFailureResult(bool argumentException)
+	{
+		var tokens = new TokenState
+		{
+			FaultOn = 1,
+			Fault = argumentException
+				? () => new ArgumentException("The token request is invalid.")
+				: () => new InvalidOperationException("The token endpoint is down.")
+		};
+		using ServiceProvider provider = Build(Capture(_ => { }), tokens);
+
+		using RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(new SecuredPingRequest())
+			.WaitAsync(Patience);
+
+		// Not composing: ExceptionExtensions.GetHttpStatusCode maps both to 500.
+		Assert.True(response.Result.IsFailure);
+		Assert.Equal(HttpStatusCode.InternalServerError, response.Result.StatusCode);
+		Assert.IsType(argumentException ? typeof(ArgumentException) : typeof(InvalidOperationException), response.Result.Exception);
+	}
+
+	// Reads the body as the transport does (SerializeToStreamAsync), without buffering it in the content.
+	private static async Task<byte[]> ReadBodyAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+	{
+		using var body = new MemoryStream();
+		await request.Content!.CopyToAsync(body, cancellationToken);
+		return body.ToArray();
+	}
+
 	[Fact] // C2: credentials the request carries are sent as given; the provider is not asked
 	public async Task ExplicitCredentials_AreSentAsGiven()
 	{
@@ -409,6 +504,10 @@ public sealed partial class RestAuthorizationHandlerTests
 		/// <summary>The call (1-based) that throws, as a token endpoint that is down; 0 for none.</summary>
 		public int FaultOn { get; init; }
 
+		/// <summary>The exception the faulting call throws; an <see cref="InvalidOperationException"/> when not
+		/// set.</summary>
+		public Func<Exception>? Fault { get; init; }
+
 		/// <summary>Set when the provider is first called.</summary>
 		public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -426,7 +525,7 @@ public sealed partial class RestAuthorizationHandlerTests
 			int call = Interlocked.Increment(ref state.Calls);
 			if (call == state.FaultOn)
 			{
-				throw new InvalidOperationException("The token endpoint is down.");
+				throw state.Fault?.Invoke() ?? new InvalidOperationException("The token endpoint is down.");
 			}
 
 			if (context.ForceRefresh)
@@ -468,6 +567,12 @@ public sealed partial class RestAuthorizationHandlerTests
 
 	[RestPut("/secure/file", BodyFormat = RestSettings.BodyFormat.Stream)]
 	public sealed partial class SecuredUploadRequest(Stream body) : IRestStream
+	{
+		public Stream GetStream() => body;
+	}
+
+	[RestPost("/secure/payments", BodyFormat = RestSettings.BodyFormat.Stream, IsSecured = true)]
+	public sealed partial class SecuredPostStreamRequest(Stream body) : IRestStream
 	{
 		public Stream GetStream() => body;
 	}

@@ -256,6 +256,43 @@ public sealed class RestReadIdleTimeoutTests
 		Assert.Equal(received.ReadAsStream().GetType(), body.GetType());
 	}
 
+	// Resilience + C10: after SendAsync only the idle timeout governs the body, not AttemptTimeout.
+	[Fact(Timeout = 15_000)]
+	public async Task BinaryBody_OnAResilientClient_ReadMoreSlowlyThanTheAttemptTimeout_IsNotCut()
+	{
+		var chunks = Channel.CreateUnbounded<byte[]>();
+		using ServiceProvider provider = RestResilienceTests.ResilientClient(
+			new RestClientBehaviourTests.StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+			{
+				Content = new StreamContent(new ChannelStream(chunks.Reader))
+				{
+					Headers = { ContentType = new("application/octet-stream") }
+				},
+			})),
+			options =>
+			{
+				// A GET is retried: each attempt gets AttemptTimeout = 1 s (2 s over 4 attempts, never below 1 s).
+				options.Timeout = TimeSpan.FromSeconds(2);
+				options.ReadIdleTimeout = TimeSpan.FromSeconds(5);
+				options.Retry = new RestRetryOptions { MaxRetryAttempts = 3, Delay = TimeSpan.Zero, JitterFactor = 0 };
+			});
+		Assert.Equal(TimeSpan.FromSeconds(1), provider.GetRequiredService<IOptions<RestClientOptions>>().Value.AttemptTimeout);
+
+		using RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(new PingByIdRequest());
+		Stream body = Assert.IsAssignableFrom<Stream>(response.Result.GetObjectValue());
+		byte[] buffer = new byte[16];
+
+		// Two reads, each waiting 1.3 s for data: longer than the attempt timeout, and 2.6 s in all, longer than
+		// Timeout.
+		for (int i = 0; i < 2; i++)
+		{
+			ValueTask<int> read = body.ReadAsync(buffer);
+			await Task.Delay(TimeSpan.FromMilliseconds(1300));
+			Assert.True(chunks.Writer.TryWrite([1, 2]));
+			Assert.Equal(2, await read);
+		}
+	}
+
 	private static IRestClient Client(string mediaType) =>
 		Client(new StalledStream(), mediaType, TimeSpan.FromMilliseconds(200));
 

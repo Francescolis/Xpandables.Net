@@ -31,7 +31,8 @@ namespace System.Rests;
 public interface IRestTokenProvider
 {
 	/// <summary>Gets a token for the client named in <paramref name="context"/>.</summary>
-	/// <param name="context">The client, the scheme the request asks for, and whether the token held was rejected.</param>
+	/// <param name="context">The client, the scheme the request asks for, and whether the token held was
+	/// rejected.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The token.</returns>
 	ValueTask<RestToken> GetTokenAsync(RestTokenContext context, CancellationToken cancellationToken);
@@ -40,8 +41,8 @@ public interface IRestTokenProvider
 /// <summary>A token sent as the <c>Authorization</c> header of a secured request: <c>{Scheme} {Value}</c>.</summary>
 /// <param name="Scheme">The authorization scheme, <c>Bearer</c> for example.</param>
 /// <param name="Value">The credentials.</param>
-/// <param name="ExpiresOn">When the token expires; <see langword="null"/> when it does not, and it is then kept until the
-/// server rejects it.</param>
+/// <param name="ExpiresOn">When the token expires; <see langword="null"/> when it does not, and it is then kept until
+/// the server rejects it.</param>
 public sealed record RestToken(string Scheme, string Value, DateTimeOffset? ExpiresOn)
 {
 	/// <summary>Describes the token by its scheme and expiry, never by its value, which is a credential.</summary>
@@ -53,7 +54,8 @@ public sealed record RestToken(string Scheme, string Value, DateTimeOffset? Expi
 /// <summary>What a token is asked for.</summary>
 public sealed class RestTokenContext
 {
-	/// <summary>Gets the name of the client (the name of its <see cref="Microsoft.Extensions.DependencyInjection.IHttpClientBuilder"/>).</summary>
+	/// <summary>Gets the name of the client (the name of its
+	/// <see cref="Microsoft.Extensions.DependencyInjection.IHttpClientBuilder"/>).</summary>
 	public required string ClientName { get; init; }
 
 	/// <summary>Gets the scheme of the request's attribute (<see cref="RestAttribute.Scheme"/>).</summary>

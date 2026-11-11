@@ -308,7 +308,8 @@ else
 
 A failure body is buffered and read once, as bytes, and stays readable for later response interceptors; problem details
 are parsed from UTF-8 without decoding the body whole, other text is decoded once, a non-UTF-8 `Content-Type` charset is
-honoured, and the exception message carries an excerpt of at most `Logging.MaxLoggedBodyLength` characters, then `…[truncated]`.
+honoured, and the exception message carries an excerpt of at most `Logging.MaxLoggedBodyLength` characters, then
+`…[truncated]`.
 
 `SendAsync` never throws for an HTTP outcome. Always dispose the response (`using`): it may own the HTTP response and
 its connection. `IRestClient.HttpClient` exposes the underlying client, owned by `IHttpClientFactory`: do not dispose it.
@@ -376,8 +377,8 @@ converted response. A value that `ToRestResponse<T>` does not carry over (it is 
 `Result.Headers` receives the headers a caller acts on — `Location`, `Retry-After`, `ETag`, `Last-Modified`,
 `Content-Language`, `Content-Disposition`, `WWW-Authenticate`, `Link` — and those named in
 `RestClientOptions.ForwardedResponseHeaders`: a result's headers can be written to the application's own HTTP response,
-and upstream headers (`Set-Cookie`, internal routing headers) must not travel that far. The response headers, not the content headers, stay on
-`RestResponse.Headers`.
+and upstream headers (`Set-Cookie`, internal routing headers) must not travel that far. The response headers, not the
+content headers, stay on `RestResponse.Headers`.
 
 The response composer is chosen by the response and the request:
 
@@ -386,9 +387,9 @@ The response composer is chosen by the response and the request:
 | `RestResponseFailureComposer` | A non-success status | Failure result read from the body |
 | `RestResponseNoContentComposer` | A success with `204` or a body of length zero | None |
 | `RestResponseContentComposer` | A success with a body, request without result type | A `Stream` for a binary body (`application/octet-stream`, `image/*`, `audio/*`, `video/*`, PDF, archives, Office documents); otherwise the body as a `string` (none when empty) |
-| `RestResponseResultComposer` | A success with a body, `IRestRequestResult<T>` | `T`, deserialized from the body bytes, transcoded first when the `Content-Type` charset is not UTF-8 (`502` when unreadable) |
-| `RestResponseStreamComposer` | A success with a body, `IRestRequestStream<T>` | `IAsyncEnumerable<T?>` |
-| `RestResponseStreamPagedComposer` | A success with a body, `IRestRequestStreamPaged<T>` | `IAsyncPagedEnumerable<T?>` |
+| `RestResponseResultComposer` | A success with a body, `IRestRequestResult<T>` | `T`, deserialized from the body bytes, transcoded first when the `Content-Type` charset is not UTF-8; an unknown or unregistered charset is read as UTF-8 (`502` when unreadable) |
+| `RestResponseStreamComposer` | A success with a body, `IRestRequestStream<T>` | `IAsyncEnumerable<T?>`; an unknown charset fails when enumerated |
+| `RestResponseStreamPagedComposer` | A success with a body, `IRestRequestStreamPaged<T>` | `IAsyncPagedEnumerable<T?>`; an unknown charset fails when enumerated |
 
 Every response is read with `HttpCompletionOption.ResponseHeadersRead`. A text, JSON or error body, which its composer
 reads whole, is buffered once within `HttpClient.MaxResponseContentBufferSize`. A binary body is returned as a `Stream`
@@ -443,10 +444,10 @@ public sealed class ApiVersionComposer : IRestRequestComposer
 builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, ApiVersionComposer>());
 ```
 
-`RestRequestContext` carries the `Attribute`, the `Request`, the `Message` being built, the sending client's `Options` and the caller's
-`Services`. An `IRestResponseComposer` has `CanCompose(RestResponseContext)` and `ComposeAsync`; the first registered
-response composer whose `CanCompose` accepts the response composes it, so a custom one registered before
-`AddXRestResponseComposers()` takes precedence. When no response composer accepts the response,
+`RestRequestContext` carries the `Attribute`, the `Request`, the `Message` being built, the sending client's `Options`
+and the caller's `Services`. An `IRestResponseComposer` has `CanCompose(RestResponseContext)` and `ComposeAsync`; the
+first registered response composer whose `CanCompose` accepts the response composes it, so a custom one registered
+before `AddXRestResponseComposers()` takes precedence. When no response composer accepts the response,
 `RestConfigurationException` is thrown.
 
 `RestUriExtensions.AddPathString(path, values)` and `AddQueryString(path, values)` are the helpers the composers use,
@@ -495,10 +496,10 @@ is sent otherwise.
 ### Correlation
 
 Every client registered by `AddXRestClient*` sends the caller's correlation context: `X-Correlation-Id` and
-`X-Causation-Id`, each when the context holds it as printable ASCII (no whitespace or control character) and the request does not carry
-the header already. The context is
-read from the registered `ICorrelationContextAccessor`, or from the ambient scope (`AsyncLocalCorrelationContextAccessor`)
-when none is registered. The W3C trace context (`traceparent`) is propagated by `HttpClient` itself.
+`X-Causation-Id`, each when the context holds it as printable ASCII (no whitespace or control character) and the request
+does not carry the header already. The context is read from the registered `ICorrelationContextAccessor`, or from the
+ambient scope (`AsyncLocalCorrelationContextAccessor`) when none is registered. The W3C trace context (`traceparent`) is
+propagated by `HttpClient` itself.
 
 ---
 
@@ -757,7 +758,8 @@ composer or an `IRestHeader` request before that is kept.
 | `SamplingDuration` | 30 s | Window over which the ratio is computed |
 | `MinimumThroughput` | 10 | Requests needed in the window before the circuit can open |
 
-An open circuit surfaces as a `503` failure and is not retried, a per-attempt timeout as a `504`, and the overall `Timeout` (or the `HttpClient.Timeout`, or a `ConnectTimeout`) as a `408`.
+An open circuit surfaces as a `503` failure and is not retried, a per-attempt timeout as a `504`, and the overall
+`Timeout` (or the `HttpClient.Timeout`, or a `ConnectTimeout`) as a `408`.
 
 ---
 

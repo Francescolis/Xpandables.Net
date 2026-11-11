@@ -64,11 +64,12 @@ public sealed class RestClientOptions
     /// Gets or sets how long a read of a streamed or binary response body may wait for data before it fails with a
     /// <see cref="TimeoutException"/>. Default is 30 seconds.
     /// </summary>
-    /// <remarks>Such a body is read by the caller after <see cref="RestClient.SendAsync{TRestRequest}"/> returned, outside
-    /// <see cref="Timeout"/>: a server that stops sending would otherwise hold the read for ever. Each read restarts the
-    /// wait. <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> removes it.</remarks>
+    /// <remarks>Such a body is read by the caller after <see cref="RestClient.SendAsync{TRestRequest}"/> returned,
+    /// outside <see cref="Timeout"/>: a server that stops sending would otherwise hold the read for ever. Each read
+    /// restarts the wait. <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> removes it.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">The value is neither positive nor
-    /// <see cref="System.Threading.Timeout.InfiniteTimeSpan"/>, or longer than a timer waits (about 49.7 days).</exception>
+    /// <see cref="System.Threading.Timeout.InfiniteTimeSpan"/>, or longer than a timer waits (about 49.7
+    /// days).</exception>
     public TimeSpan ReadIdleTimeout
     {
         get;
@@ -145,8 +146,8 @@ public sealed class RestClientOptions
     /// (<c>Location</c>, <c>Retry-After</c>, <c>ETag</c>, <c>Last-Modified</c>, <c>Content-Language</c>,
     /// <c>Content-Disposition</c>, <c>WWW-Authenticate</c>, <c>Link</c>). Default is empty.
     /// </summary>
-    /// <remarks>A result's headers can be written to an HTTP response of the application: only the headers a caller acts
-    /// on, and those named here, travel that far. Every header received stays readable on
+    /// <remarks>A result's headers can be written to an HTTP response of the application: only the headers a caller
+    /// acts on, and those named here, travel that far. Every header received stays readable on
     /// <see cref="Response.Headers"/>.</remarks>
     public ImmutableArray<string> ForwardedResponseHeaders { get; set; } = [];
 
@@ -155,7 +156,8 @@ public sealed class RestClientOptions
     /// </summary>
     public RestLoggingOptions Logging { get; private init; } = new();
 
-    /// <summary>A copy whose own members, and those of its retry and circuit breaker options, can be set without touching this instance.</summary>
+    /// <summary>A copy whose own members, and those of its retry and circuit breaker options, can be set without
+    /// touching this instance.</summary>
     // Every settable member is copied: a member added to the class is added here.
     internal RestClientOptions Copy() => new()
     {
@@ -309,10 +311,10 @@ public sealed class RestRetryOptions
     /// Gets or sets the name of the idempotency key header, for example <c>Idempotency-Key</c>.
     /// Default is <c>null</c>: no key is sent.
     /// </summary>
-    /// <remarks>When set, a POST or PATCH whose body can be sent again gets this header with a new GUID, the same on every
-    /// attempt, and is retried as the methods of <see cref="RetryableMethods"/> are: the server recognizes a repeated
-    /// attempt by its key and applies the request once. A request that already carries the header keeps its value and is
-    /// retried too.</remarks>
+    /// <remarks>When set, a POST or PATCH whose body can be sent again gets this header with a new GUID, the same on
+    /// every attempt, and is retried as the methods of <see cref="RetryableMethods"/> are: the server recognizes a
+    /// repeated attempt by its key and applies the request once. A request that already carries the header keeps its
+    /// value and is retried too.</remarks>
     public string? IdempotencyKeyHeader { get; set; }
 
     // Every settable member is copied: a member added to the class is added here.

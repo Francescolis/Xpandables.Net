@@ -21,12 +21,13 @@ namespace System.Rests;
 /// <summary>Whether a request body can be sent again: by a retry, or after a <c>401</c> with a new token.</summary>
 internal static class RestReplay
 {
-	/// <summary>Whether the body of <paramref name="message"/> can be serialized again: no body, a buffered one (string,
-	/// bytes, JSON, form), the stream body the composer recorded as seekable (<see cref="RestMessageOptions.SeekableBody"/>),
-	/// or a multipart body whose every part is buffered. Any other content is read once.</summary>
-	/// <remarks>A <see cref="StreamContent"/> does not expose its stream: only the composer, which built it, knows whether
-	/// it can seek. A multipart body comes finished from <see cref="IRestMultipart"/>, so a stream part in it is taken as
-	/// read once.</remarks>
+	/// <summary>Whether the body of <paramref name="message"/> can be serialized again: no body, a buffered one
+	/// (string, bytes, JSON, form), the stream body the composer recorded as seekable
+	/// (<see cref="RestMessageOptions.SeekableBody"/>), or a multipart body whose every part is buffered. Any other
+	/// content is read once.</summary>
+	/// <remarks>A <see cref="StreamContent"/> does not expose its stream: only the composer, which built it, knows
+	/// whether it can seek. A multipart body comes finished from <see cref="IRestMultipart"/>, so a stream part in it
+	/// is taken as read once.</remarks>
 	internal static bool IsReplayable(HttpRequestMessage message) => message.Content switch
 	{
 		null => true,

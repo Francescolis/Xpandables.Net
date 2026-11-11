@@ -24,12 +24,13 @@ internal static class RestMessageOptions
 	/// be serialized again.</summary>
 	internal static readonly HttpRequestOptionsKey<HttpContent> SeekableBody = new("Xpandables.Rests.SeekableBody");
 
-	/// <summary>When the client's <see cref="RestClientOptions.Timeout"/> elapses; set when a retry policy may run, so that
-	/// it does not wait past it.</summary>
+	/// <summary>When the client's <see cref="RestClientOptions.Timeout"/> elapses; set when a retry policy may run, so
+	/// that it does not wait past it.</summary>
 	internal static readonly HttpRequestOptionsKey<DateTimeOffset> Deadline = new("Xpandables.Rests.Deadline");
 
-	/// <summary>The scheme (<see cref="RestAttribute.Scheme"/>) of a secured request that carries no <c>Authorization</c>
-	/// header of its own: the client's token provider, when it has one, writes the header.</summary>
+	/// <summary>The scheme (<see cref="RestAttribute.Scheme"/>) of a secured request that carries no
+	/// <c>Authorization</c> header of its own: the client's token provider, when it has one, writes the
+	/// header.</summary>
 	internal static readonly HttpRequestOptionsKey<string> SecuredScheme = new("Xpandables.Rests.SecuredScheme");
 
 	/// <summary>The token <see cref="RestAuthorizationHandler"/> wrote on the message.</summary>
