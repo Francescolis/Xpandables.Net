@@ -44,11 +44,14 @@ public abstract class EventsFixture : IAsyncLifetime
 
 	protected abstract DbDataSource CreateDataSource(string connectionString);
 
+	/// <summary>Lets a fixture move to a database of its own; returns the connection string the tables are created in.</summary>
+	protected virtual Task<string> PrepareDatabaseAsync(string connectionString) => Task.FromResult(connectionString);
+
 	public async Task InitializeAsync()
 	{
 		_container = CreateContainer();
 		await _container.StartAsync();
-		ConnectionString = GetConnectionString(_container);
+		ConnectionString = await PrepareDatabaseAsync(GetConnectionString(_container));
 
 		await using DbDataSource dataSource = CreateDataSource(ConnectionString);
 		await using DbConnection connection = await dataSource.OpenConnectionAsync();
@@ -143,7 +146,7 @@ public abstract class EventsFixture : IAsyncLifetime
 		WaitUntilAsync(() => Task.FromResult(condition()), seconds);
 }
 
-public sealed class SqlServerEventsFixture : EventsFixture
+public class SqlServerEventsFixture : EventsFixture
 {
 	protected override SqlDialect Dialect => SqlDialect.SqlServer;
 
@@ -186,3 +189,21 @@ public sealed record CountMemento(int Count) : IMemento;
 [JsonSerializable(typeof(IntegrationShipped))]
 [JsonSerializable(typeof(CountMemento))]
 internal sealed partial class IntegrationJsonContext : JsonSerializerContext;
+
+/// <summary>SQL Server with <c>READ_COMMITTED_SNAPSHOT</c> and <c>ALLOW_SNAPSHOT_ISOLATION</c> on, in a database of its own:
+/// a read does not wait for uncommitted rows, so only the low-water mark keeps a global read from skipping them.</summary>
+public sealed class SqlServerSnapshotEventsFixture : SqlServerEventsFixture
+{
+	protected override async Task<string> PrepareDatabaseAsync(string connectionString)
+	{
+		await using (var connection = new SqlConnection(connectionString))
+		{
+			await connection.OpenAsync();
+			await using SqlCommand create = connection.CreateCommand();
+			create.CommandText = "CREATE DATABASE [GlobalReads]; ALTER DATABASE [GlobalReads] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE; ALTER DATABASE [GlobalReads] SET ALLOW_SNAPSHOT_ISOLATION ON;";
+			await create.ExecuteNonQueryAsync();
+		}
+
+		return new SqlConnectionStringBuilder(connectionString) { InitialCatalog = "GlobalReads" }.ConnectionString;
+	}
+}

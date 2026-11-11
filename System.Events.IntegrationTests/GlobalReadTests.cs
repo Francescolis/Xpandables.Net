@@ -19,6 +19,7 @@ using System.Diagnostics;
 using System.Events.DomainEvents;
 using System.Events.IntegrationTests.Support;
 
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Events.IntegrationTests;
@@ -116,6 +117,29 @@ public abstract class GlobalReadTests(EventsFixture fixture)
 	private static IntegrationDeposited Deposit(Guid id) => new() { StreamId = id, Amount = 1m };
 }
 
-public sealed class SqlServerGlobalReadTests(SqlServerEventsFixture fixture) : GlobalReadTests(fixture), IClassFixture<SqlServerEventsFixture>;
+public sealed class SqlServerGlobalReadTests(SqlServerSnapshotEventsFixture fixture) : GlobalReadTests(fixture), IClassFixture<SqlServerSnapshotEventsFixture>
+{
+	[Fact]
+	public async Task AGlobalRead_InASnapshotTransaction_IsRefused()
+	{
+		// Pooling off: a pooled connection keeps the SNAPSHOT level for the next test that takes it.
+		await using ServiceProvider provider = Fixture.CreateProvider(Fixture.ConnectionString + ";Pooling=false");
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		await using IDataTransaction transaction = await scope.ServiceProvider
+			.GetRequiredKeyedService<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork)
+			.BeginTransactionAsync(IsolationLevel.Snapshot);
+
+		Exception thrown = await Record.ExceptionAsync(async () =>
+		{
+			await foreach (EnvelopeResult _ in scope.ServiceProvider.GetRequiredService<IEventStore>()
+				.ReadAllStreamsAsync(new ReadAllStreamsRequest { After = EventPosition.Start, MaxCount = 1 }))
+			{
+			}
+		});
+
+		SqlException refused = Assert.IsType<SqlException>(thrown is SqlException ? thrown : thrown?.InnerException);
+		Assert.Equal(50000, refused.Number);
+	}
+}
 
 public sealed class PostgreSqlGlobalReadTests(PostgreSqlEventsFixture fixture) : GlobalReadTests(fixture), IClassFixture<PostgreSqlEventsFixture>;
