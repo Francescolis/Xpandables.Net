@@ -246,4 +246,14 @@ public interface IOutboxStore
 	Task<DateTimeOffset?> GetNextDueOnAsync(int? maxAttempts = null, CancellationToken cancellationToken = default) =>
 		Task.FromResult<DateTimeOffset?>(null);
 
+	/// <summary>
+	/// Gets the time since which the oldest deliverable pending event waits: its due time
+	/// (<see cref="IIntegrationEvent.NotBefore"/> or retry time), else its enqueue time.
+	/// </summary>
+	/// <param name="maxAttempts">The attempt limit: a parked event is not counted.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+	/// <returns>The time, or <see langword="null"/> when no event waits, or when the store does not tell.</returns>
+	Task<DateTimeOffset?> GetOldestPendingDueOnAsync(int maxAttempts, CancellationToken cancellationToken = default) =>
+		Task.FromResult<DateTimeOffset?>(null);
+
 }

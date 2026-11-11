@@ -14,11 +14,13 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 
 namespace System.Events.Tests;
 
@@ -119,9 +121,82 @@ public sealed class SchedulerHealthCheckTests
         Assert.Equal(HealthStatus.Healthy, (await check.CheckHealthAsync(new HealthCheckContext())).Status);
     }
 
+    private static readonly DateTimeOffset Now = new(2026, 11, 10, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact] // G8: an event pending longer than MaxPendingAge degrades the health
+    public async Task OldPendingEvent_ReportsDegraded()
+    {
+        HealthCheckResult result = await CheckOutboxAsync(new ParkedOutbox(0) { OldestPendingDueOn = Now.AddMinutes(-10) });
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Equal(600d, result.Data["oldestPendingAgeSeconds"]);
+    }
+
+    [Fact]
+    public async Task RecentPendingEvent_StaysHealthy()
+    {
+        HealthCheckResult result = await CheckOutboxAsync(new ParkedOutbox(0) { OldestPendingDueOn = Now.AddMinutes(-1) });
+
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+    }
+
+    [Fact] // G8: a faulted all-streams subscription degrades the health
+    public async Task FaultedSubscription_ReportsDegraded()
+    {
+        HealthCheckResult result = await CheckOutboxAsync(new ParkedOutbox(0), new FaultedSubscriptions("orders-projection"));
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Equal("orders-projection", result.Data["faultedSubscriptions"]);
+    }
+
+    [Fact] // a subscription store that cannot be read is reported as such, not as the outbox
+    public async Task UnreadableSubscriptions_ReportDegraded_NamingTheSubscriptions()
+    {
+        HealthCheckResult result = await CheckOutboxAsync(new ParkedOutbox(0), new FaultedSubscriptions(name: null));
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Equal("The event subscriptions could not be read.", result.Description);
+    }
+
+    private static async Task<HealthCheckResult> CheckOutboxAsync(ParkedOutbox outbox, IEventSubscriptionStore? subscriptions = null)
+    {
+        ServiceCollection services = new();
+        services.AddScoped<IOutboxStore>(_ => outbox);
+        if (subscriptions is not null)
+        {
+            services.AddScoped(_ => subscriptions);
+        }
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var check = new SchedulerHealthCheck(new StubScheduler(0), new StaticMonitor(new SchedulerOptions()),
+            provider.GetRequiredService<IServiceScopeFactory>(), timeProvider: new FakeTimeProvider(Now));
+        return await check.CheckHealthAsync(new HealthCheckContext());
+    }
+
+    // Lists a healthy and a faulted subscription; without a name, it cannot read its rows.
+    private sealed class FaultedSubscriptions(string? name) : IEventSubscriptionStore
+    {
+        public Task<IReadOnlyList<EventSubscriptionInfo>> ListAsync(CancellationToken cancellationToken = default) =>
+            name is null
+                ? throw new InvalidOperationException("unreadable row")
+                : Task.FromResult<IReadOnlyList<EventSubscriptionInfo>>(
+                [
+                    new EventSubscriptionInfo("healthy-projection", EventPosition.Start, EventSubscriptionStatus.Active, null, null, 0, null, Now.UtcDateTime),
+                    new EventSubscriptionInfo(name, EventPosition.Start, EventSubscriptionStatus.Faulted, null, null, 10, "boom", Now.UtcDateTime),
+                ]);
+
+        public Task<bool> ResetPositionAsync(string name, EventPosition position, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<bool> ResumeAsync(string name, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
     private sealed class ParkedOutbox(long parked) : IOutboxStore
     {
         public Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default) => Task.FromResult(parked);
+        public DateTimeOffset? OldestPendingDueOn { get; init; }
+        public Task<DateTimeOffset?> GetOldestPendingDueOnAsync(int maxAttempts, CancellationToken cancellationToken = default) => Task.FromResult(OldestPendingDueOn);
         public Task EnqueueAsync(IEnumerable<IIntegrationEvent> events, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<OutboxClaim> ClaimAsync(int maxEvents, TimeSpan lease, int? maxAttempts = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task ReleaseAsync(Guid claimId, IReadOnlyCollection<Guid> eventIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();

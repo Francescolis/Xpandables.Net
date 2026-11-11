@@ -230,6 +230,24 @@ public sealed class OutboxStore<
 	}
 
 	/// <inheritdoc />
+	/// <remarks>The first pending, unclaimed and due row in enqueue order, on the database's clock.</remarks>
+	public async Task<DateTimeOffset?> GetOldestPendingDueOnAsync(int maxAttempts, CancellationToken cancellationToken = default)
+	{
+		DataQuery<TDataEventOutbox, TDataEventOutbox> query = DataQuery
+			.For<TDataEventOutbox>()
+			.Where(e => e.Status == nameof(EventStatus.PENDING)
+				&& e.ClaimId == null
+				&& e.AttemptCount < maxAttempts
+				&& (e.NextAttemptOn == null || e.NextAttemptOn <= DataFunctions.UtcNow()))
+			.OrderBy(e => e.Sequence)
+			.Take(1)
+			.Build();
+
+		TDataEventOutbox? row = await _outboxRepository.QueryFirstOrDefaultAsync(query, cancellationToken).ConfigureAwait(false);
+		return row is null ? null : StoredTime.ToOffset(row.NextAttemptOn ?? row.CreatedOn);
+	}
+
+	/// <inheritdoc />
 	public async Task CompleteAsync(
 		IEnumerable<CompletedOutboxEvent> successes,
 		CancellationToken cancellationToken = default)

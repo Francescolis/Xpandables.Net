@@ -31,6 +31,19 @@ public sealed class OutboxClaimTests : IDisposable
 		_database.Dispose();
 	}
 
+	[Fact] // G8: the due time of the oldest pending event, for the health check
+	public async Task OldestPendingDueOn_IsTheFirstDueEventsTime()
+	{
+		Assert.Null(await WithOutboxAsync(outbox => outbox.GetOldestPendingDueOnAsync(maxAttempts: 5)));
+		DateTimeOffset before = DateTimeOffset.UtcNow.AddSeconds(-1);
+		await EnqueueAsync();
+
+		DateTimeOffset? dueOn = await WithOutboxAsync(outbox => outbox.GetOldestPendingDueOnAsync(maxAttempts: 5));
+
+		Assert.NotNull(dueOn);
+		Assert.InRange(dueOn.Value, before, DateTimeOffset.UtcNow.AddSeconds(1));
+	}
+
 	[Fact] // G2: the claim reads and marks its rows in one statement
 	public async Task Claim_IsOneStatement()
 	{
