@@ -158,7 +158,12 @@ The key ring signs every token: an application running on several instances shar
 that lost the keys, does not verify and is answered `400`. So is a token whose key has left the ring (deleted or
 revoked).
 
+The endpoint below pages an EF Core query with the `ToAsyncPagedEnumerable(cursorOptions, options)` overload of
+Xpandables.EntityFramework, which counts the total with `LongCountAsync`.
+
 ```csharp
+using Microsoft.EntityFrameworkCore; // Xpandables.EntityFramework: counts with LongCountAsync
+
 builder.Services.AddXAsyncPaged(limits => limits.MaxPageSize = 200);
 
 app.MapGet("/api/orders", (int? pageSize, string? continuationToken, AppDbContext db,

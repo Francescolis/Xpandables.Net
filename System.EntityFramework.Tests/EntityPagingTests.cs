@@ -10,7 +10,7 @@ namespace System.EntityFramework.Tests;
 /// <summary>Paging an EF Core query counts its rows with the provider, asynchronously and cancellably.</summary>
 public sealed class EntityPagingTests
 {
-	private static ShopContext Seeded(SqliteConnection connection, CountRecorder counts)
+	internal static ShopContext Seeded(SqliteConnection connection, CountRecorder counts)
 	{
 		Shop.Seed(connection, new Order { KeyId = 1, Name = "a" }, new Order { KeyId = 2, Name = "b" }, new Order { KeyId = 3, Name = "c" });
 		return new ShopContext(new DbContextOptionsBuilder<ShopContext>().UseSqlite(connection).AddInterceptors(counts).Options);
@@ -62,9 +62,30 @@ public sealed class EntityPagingTests
 			.ToAsyncPagedEnumerable(cursorOptions: cursor).GetPaginationAsync();
 		Pagination byCursorAndStrategy = await context.Orders.OrderBy(order => order.KeyId).Take(2)
 			.ToAsyncPagedEnumerable(cursor, PaginationStrategy.Manual).GetPaginationAsync();
+		Pagination byNamedCursorAndStrategy = await context.Orders.OrderBy(order => order.KeyId).Take(2)
+			.ToAsyncPagedEnumerable(cursorOptions: cursor, PaginationStrategy.Manual).GetPaginationAsync();
+#if false // CS0121: both arguments named also match (strategy = Manual, cursorOptions = null) of System.Collections.Generic
+		_ = context.Orders.Take(2).ToAsyncPagedEnumerable(cursorOptions: cursor, strategy: PaginationStrategy.Manual);
+#endif
 
-		Assert.Equal((3, 3, 3), (byCursor.TotalCount, byNamedCursor.TotalCount, byCursorAndStrategy.TotalCount));
-		Assert.True(counts.Async >= 3);
+		Assert.Equal(
+			(3, 3, 3, 3),
+			(byCursor.TotalCount, byNamedCursor.TotalCount, byCursorAndStrategy.TotalCount, byNamedCursorAndStrategy.TotalCount));
+		Assert.True(counts.Async >= 4);
+		Assert.Equal(0, counts.Sync);
+	}
+
+	[Fact]
+	public async Task ToAsyncPagedEnumerable_OnABareDbSet_CountsAsynchronously()
+	{
+		using SqliteConnection connection = Shop.OpenConnection();
+		var counts = new CountRecorder();
+		using ShopContext context = Seeded(connection, counts);
+
+		Pagination pagination = await context.Orders.ToAsyncPagedEnumerable().GetPaginationAsync();
+
+		Assert.Equal(3, pagination.TotalCount);
+		Assert.True(counts.Async >= 1);
 		Assert.Equal(0, counts.Sync);
 	}
 
@@ -118,7 +139,7 @@ public sealed class EntityPagingTests
 	}
 
 	/// <summary>Counts the COUNT commands EF Core runs synchronously and asynchronously.</summary>
-	private sealed class CountRecorder : DbCommandInterceptor
+	internal sealed class CountRecorder : DbCommandInterceptor
 	{
 		public int Sync { get; private set; }
 

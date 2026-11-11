@@ -83,7 +83,9 @@ public static class AsyncPagedEnumerable
 	/// <c>(q, ct) =&gt; new ValueTask&lt;long&gt;(q.LongCountAsync(ct))</c> with Entity Framework Core (whose
 	/// <c>ToAsyncPagedEnumerable</c> overloads in Xpandables.EntityFramework pass exactly that). It is called on the first
 	/// pagination request, and again after a failed attempt, with a token cancelled when the sequence is disposed; it is not
-	/// called when <see cref="PaginationOptions.SkipTotal"/> is set.</remarks>
+	/// called when <see cref="PaginationOptions.SkipTotal"/> is set. A negative count is an unknown total: the continuation
+	/// token is then offered on every page, an empty one included, so a chain over such a source ends only with
+	/// <see cref="PaginationOptions.SkipTotal"/> or a non-negative count.</remarks>
 	/// <typeparam name="T">The type of elements contained in the query.</typeparam>
 	/// <param name="query">The source query. Cannot be null.</param>
 	/// <param name="totalCountAsync">Counts the query without its page. Cannot be null.</param>

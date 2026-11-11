@@ -42,6 +42,34 @@ public sealed class AsyncPagedOptionsTests
 	}
 
 	[Fact]
+	public async Task WithOptions_PagesAKeysetQuery_CountedAsynchronously_WithASignedToken()
+	{
+		using SqliteConnection connection = Shop.OpenConnection();
+		var counts = new EntityPagingTests.CountRecorder();
+		using ShopContext context = EntityPagingTests.Seeded(connection, counts);
+		var protector = new HmacCursorTokenProtector(new byte[32]);
+		var options = new PaginationOptions { Protector = protector };
+		CursorOptions<Order> cursor = CursorOptions.Create<Order, int>(order => order.KeyId, order => order.KeyId);
+
+		IAsyncPagedEnumerable<Order> first = context.Orders.Take(2)
+			.ToAsyncPagedEnumerable(cursor.WithAppliedToken(null), options);
+		Pagination firstPagination = await first.GetPaginationAsync();
+		List<Order> firstRows = await first.ToListAsync();
+		ContinuationToken? token = cursor.ParseToken(firstPagination.ContinuationToken, protector);
+		List<Order> secondRows = await context.Orders.Take(2)
+			.ToAsyncPagedEnumerable(cursor.WithAppliedToken(token), options)
+			.ToListAsync();
+
+		Assert.Equal(3, firstPagination.TotalCount);
+		Assert.Equal(["a", "b"], firstRows.Select(order => order.Name));
+		Assert.Equal(["c"], secondRows.Select(order => order.Name));
+		Assert.NotNull(token);
+		Assert.Throws<CursorTokenException>(() => cursor.ParseToken(firstPagination.ContinuationToken));
+		Assert.True(counts.Async >= 1);
+		Assert.Equal(0, counts.Sync);
+	}
+
+	[Fact]
 	public void WithOptions_RejectsNullOptions() =>
 		Assert.Throws<ArgumentNullException>(() => Enumerable.Empty<Order>().AsQueryable().ToAsyncPagedEnumerable(null, null!));
 }

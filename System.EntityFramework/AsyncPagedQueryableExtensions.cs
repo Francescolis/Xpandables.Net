@@ -27,7 +27,9 @@ namespace Microsoft.EntityFrameworkCore;
 /// <c>(strategy)</c>, <c>(cursorOptions)</c>, <c>(cursorOptions, strategy)</c> and <c>(cursorOptions, options)</c> bind to
 /// these overloads: every parameter is required, so none needs a default argument. A null cursor with a strategy is passed
 /// by name, <c>(cursorOptions: null, strategy)</c>, or as a typed variable: a bare <see langword="null"/> is ambiguous with
-/// <c>(paginationFactory, strategy)</c>.</remarks>
+/// <c>(paginationFactory, strategy)</c>. A cursor with a strategy is passed by name and the strategy by position,
+/// <c>(cursorOptions: cursor, strategy)</c>: naming both is ambiguous with
+/// <c>(strategy = Manual, cursorOptions = null)</c> of <c>System.Collections.Generic</c>.</remarks>
 public static class AsyncPagedQueryableExtensions
 {
 	/// <summary>Converts an EF Core query to an <see cref="IAsyncPagedEnumerable{T}"/> whose total is counted asynchronously.</summary>

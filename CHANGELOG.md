@@ -125,6 +125,9 @@ None of these libraries falls back to reflection.
   filter.
 - `Entity<TKey>`, `IEntityRepository`/`EntityRepository` and `IEntityUnitOfWork<TContext>` with synchronous and
   asynchronous transactions, external transaction enlistment and execution-strategy support.
+- `ToAsyncPagedEnumerable` over an EF Core query (`Microsoft.EntityFrameworkCore`): `()`, `(strategy)`,
+  `(cursorOptions)`, `(cursorOptions, strategy)` and `(cursorOptions, options)`, which count the total with
+  `LongCountAsync` unless `PaginationOptions.SkipTotal` is set; `PaginationOptions.Protector` signs the continuation token.
 - `AddXDataContext` and the repository and unit-of-work registrations. Not Native AOT compatible: EF Core compiles
   queries at run time; Xpandables.Data is the AOT-compatible alternative.
 
