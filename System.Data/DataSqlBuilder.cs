@@ -654,7 +654,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 			if (query.Source is not null && Definition.RowLockNeedsTable)
 			{
 				throw new NotSupportedException(
-					"ForUpdateSkipLocked on SQL Server hints a table: a query over a source or subquery has none. Lock a query over a table.");
+					$"ForUpdateSkipLocked on {Definition.Dialect} hints a table: a query over a source or subquery has none. Lock a query over a table.");
 			}
 
 			Definition.WriteRowLock(w, SqlRowLockPosition.AfterTable);

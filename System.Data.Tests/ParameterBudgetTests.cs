@@ -187,6 +187,14 @@ public sealed class ParameterBudgetTests
 		_ = Assert.Throws<NotSupportedException>(() => JsonOf(Rows(r => amounts.Contains(r.Amount)), out _));
 	}
 
+	[Fact] // trailing zeros past the tenth decimal change nothing a decimal(38, 10) column holds
+	public void SqlServer_DecimalExactAtTenDecimals_Passes()
+	{
+		decimal[] amounts = [.. Enumerable.Repeat(1.00000000000m, 2200)];
+
+		Assert.StartsWith("[1.00000000000,", JsonOf(Rows(r => amounts.Contains(r.Amount)), out _), StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void SqlServer_TimeSpanOutsideADay_IsRefused()
 	{

@@ -63,13 +63,15 @@ public class SqliteDialect : SqlDialectDefinition
 	/// <c>file:notes?mode=memory</c>, its cache not shared; or <c>Mode=Memory</c> without <c>Cache=Shared</c>) lives only while
 	/// its one connection is open. A shared-cache in-memory database (<c>cache=shared</c> in the URI, or the
 	/// <c>Cache=Shared</c> keyword) lives while any connection to it is open, so its connection goes back to the pool as
-	/// usual. A connection string <see cref="Common.DbConnectionStringBuilder"/> cannot read is not one.
+	/// usual. An empty or absent <c>Data Source</c> (an empty connection string included) opens a private temporary
+	/// database on disk, deleted when its connection closes: its connection is kept too. A connection string
+	/// <see cref="Common.DbConnectionStringBuilder"/> cannot read is not one.
 	/// </remarks>
 	public override bool KeepsConnectionOpen(string? connectionString)
 	{
 		if (string.IsNullOrEmpty(connectionString))
 		{
-			return false;
+			return true;
 		}
 
 		var builder = new Common.DbConnectionStringBuilder();
@@ -87,7 +89,7 @@ public class SqliteDialect : SqlDialectDefinition
 		string path = (builder.TryGetValue("Data Source", out object? source) || builder.TryGetValue("DataSource", out source)
 			|| builder.TryGetValue("Filename", out source)) && source is string text ? text : string.Empty;
 
-		if (path.Equals(":memory:", StringComparison.OrdinalIgnoreCase))
+		if (path.Length == 0 || path.Equals(":memory:", StringComparison.OrdinalIgnoreCase))
 		{
 			return true;
 		}

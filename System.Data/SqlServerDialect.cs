@@ -260,8 +260,8 @@ public class SqlServerDialect : SqlDialectDefinition
 			case long number: json.WriteNumberValue(number); break;
 			case short number: json.WriteNumberValue(number); break;
 			case byte number: json.WriteNumberValue(number); break;
-			case decimal number when number.Scale <= 10: json.WriteNumberValue(number); break;
-			case decimal number: throw new NotSupportedException($"The decimal {number.ToString(CultureInfo.InvariantCulture)} has more than 10 decimals, which a decimal(38, 10) JSON column would round: pass fewer values, or bind a table type (SqlFunctions.InTable).");
+			case decimal number when decimal.Round(number, 10) == number: json.WriteNumberValue(number); break;
+			case decimal number: throw new NotSupportedException($"The decimal {number.ToString(CultureInfo.InvariantCulture)} has a nonzero digit past the tenth decimal, which a decimal(38, 10) JSON column would round: pass fewer values, or bind a table type (SqlFunctions.InTable).");
 			case double number when double.IsFinite(number): json.WriteNumberValue(number); break;
 			case double number: throw new NotSupportedException($"The double {number.ToString(CultureInfo.InvariantCulture)} has no JSON form: pass fewer values, or bind a table type (SqlFunctions.InTable).");
 			case float number when float.IsFinite(number): json.WriteNumberValue(number); break;

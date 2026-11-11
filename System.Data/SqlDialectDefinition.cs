@@ -102,7 +102,7 @@ public abstract class SqlDialectDefinition
 
 	/// <summary>
 	/// Gets whether a connection opened with <paramref name="connectionString"/> must stay open as long as its scope: a
-	/// database that lives only with its connection (an in-memory one) would be lost if the scope gave the connection back
+	/// database that lives only with its connection (an in-memory or temporary one) would be lost if the scope gave the connection back
 	/// between commands. Such a scope behaves as <see cref="DataConnectionRelease.OnDispose"/>. <see langword="false"/> by default.
 	/// </summary>
 	/// <param name="connectionString">The connection's connection string, or <see langword="null"/>.</param>

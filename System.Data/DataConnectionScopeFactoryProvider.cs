@@ -34,12 +34,24 @@ public sealed class DataConnectionScopeFactoryProvider(
 	private readonly IDataConnectionFactoryProvider _factoryProvider = factoryProvider ?? throw new ArgumentNullException(nameof(factoryProvider));
 
 	/// <inheritdoc />
+	/// <exception cref="InvalidOperationException">The database's <c>UseSqlDialect</c> definition writes another dialect than
+	/// the connection's.</exception>
 	public IDataConnectionScopeFactory GetScopeFactory(string name) =>
-		new DataConnectionScopeFactory(_factoryProvider.GetFactory(name), options: scopeOptions?.Get(name));
+		Create(_factoryProvider.GetFactory(name), name);
 
 	/// <inheritdoc />
+	/// <exception cref="InvalidOperationException">The database's <c>UseSqlDialect</c> definition writes another dialect than
+	/// the connection's.</exception>
 	public IDataConnectionScopeFactory GetScopeFactory(string name, string providerInvariantName) =>
-		new DataConnectionScopeFactory(_factoryProvider.GetFactory(name, providerInvariantName), options: scopeOptions?.Get(name));
+		Create(_factoryProvider.GetFactory(name, providerInvariantName), name);
+
+	// The database's own dialect definition (UseSqlDialect) runs the scopes of its named connection: their transient
+	// failures, error codes and connection release follow it.
+	private DataConnectionScopeFactory Create(IDataConnectionFactory factory, string name)
+	{
+		DataConnectionScopeOptions? options = scopeOptions?.Get(name);
+		return new DataConnectionScopeFactory(factory, options?.Definition, options);
+	}
 
 	/// <inheritdoc />
 	public Task<IDataConnectionScope> CreateScopeAsync(string name, CancellationToken cancellationToken = default) =>

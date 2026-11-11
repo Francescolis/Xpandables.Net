@@ -331,7 +331,11 @@ public sealed class DataBuilder
 		if (_connectionName is { } connectionName)
 		{
 			services.AddOptions<DataConnectionScopeOptions>(connectionName)
-				.Configure<IServiceProvider>((options, provider) => scopeOptions.ResolveInto(options, provider));
+				.Configure<IServiceProvider>((options, provider) =>
+				{
+					scopeOptions.ResolveInto(options, provider);
+					options.Definition = sqlDialect;
+				});
 		}
 
 		services.TryAddSingleton<IDataSqlMapper, DataSqlMapper>();
@@ -422,7 +426,8 @@ internal sealed record DataDatabaseDialect(SqlDialectDefinition? Definition);
 /// <summary>The startup check of a database: the options instance the host validates when it starts.</summary>
 internal sealed class DataStartupCheck
 {
-	/// <summary>Builds the factory and creates a connection without opening it: the provider parses the connection string.</summary>
+	/// <summary>Builds the factory and creates a connection without opening it (the provider parses the connection string),
+	/// then the scope factory (a <c>UseSqlDialect</c> definition writes the connection's dialect).</summary>
 	/// <exception cref="Microsoft.Extensions.Options.OptionsValidationException">The database is misconfigured; the message names it.</exception>
 	[SuppressMessage("Design", "CA1031:Do not catch general exception types",
 		Justification = "Any failure of the database's configuration is reported as the startup check's answer.")]
@@ -435,6 +440,11 @@ internal sealed class DataStartupCheck
 				? provider.GetRequiredService<IDataConnectionFactory>()
 				: provider.GetRequiredKeyedService<IDataConnectionFactory>(key);
 			using DbConnection connection = factory.CreateConnection();
+
+			// The scope factory checks the database's UseSqlDialect definition writes the connection's dialect.
+			_ = key is null
+				? provider.GetRequiredService<IDataConnectionScopeFactory>()
+				: provider.GetRequiredKeyedService<IDataConnectionScopeFactory>(key);
 		}
 		catch (Exception exception)
 		{

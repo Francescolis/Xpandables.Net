@@ -82,6 +82,11 @@ public sealed class DataConnectionScopeOptions
 	/// sets the container's <see cref="System.TimeProvider"/> when one is registered.</summary>
 	public TimeProvider TimeProvider { get; set; } = TimeProvider.System;
 
+	/// <summary>The database's own dialect definition (<c>DataBuilder.UseSqlDialect</c>) for the scopes
+	/// <see cref="IDataConnectionScopeFactoryProvider"/> creates for its named connection; <see langword="null"/> for the
+	/// built-in one.</summary>
+	internal SqlDialectDefinition? Definition { get; set; }
+
 	/// <summary>A copy of these options with the services of <paramref name="services"/>.</summary>
 	internal DataConnectionScopeOptions Resolve(IServiceProvider services)
 	{
@@ -106,6 +111,7 @@ public sealed class DataConnectionScopeOptions
 		target.ConnectionRelease = ConnectionRelease;
 		Retry.CopyTo(target.Retry);
 		target.TimeProvider = TimeProvider;
+		target.Definition = Definition;
 	}
 
 	/// <summary>The seconds of <see cref="DbCommand.CommandTimeout"/> for <paramref name="timeout"/>: rounded up; 0 waits without limit.</summary>

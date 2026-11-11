@@ -39,6 +39,13 @@ internal sealed class DataHealthCheck(IServiceProvider provider, object? key) : 
 			SqlDialectDefinition dialect = (key is null
 				? provider.GetService<DataDatabaseDialect>()
 				: provider.GetKeyedService<DataDatabaseDialect>(key))?.Definition ?? SqlDialectDefinition.Of(factory.Dialect);
+			if (dialect.Dialect != factory.Dialect)
+			{
+				// Its ping could answer, but no SQL the database's repositories write would.
+				return new HealthCheckResult(context.Registration.FailureStatus,
+					$"The SQL dialect definition '{dialect.GetType().Name}' writes {dialect.Dialect}, but the database is {factory.Dialect}.");
+			}
+
 			DbConnection connection = await factory.CreateOpenConnectionAsync(cancellationToken).ConfigureAwait(false);
 			await using (connection.ConfigureAwait(false))
 			{

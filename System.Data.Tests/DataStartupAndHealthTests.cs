@@ -149,6 +149,34 @@ public sealed class DataStartupAndHealthTests
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => provider.GetRequiredService<HealthCheckService>().CheckHealthAsync(cancelled.Token));
 	}
 
+	[Fact]
+	public void DialectDefinition_OfAnotherDatabase_FailsStartup()
+	{
+		var services = new ServiceCollection();
+		services.AddXData("mixed", data => data.UseSqlite("Data Source=x.db").UseSqlDialect(SqlDialectDefinition.PostgreSql));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		OptionsValidationException exception = Assert.Throws<OptionsValidationException>(provider.GetRequiredService<IStartupValidator>().Validate);
+		Assert.Contains("'mixed'", exception.Message, StringComparison.Ordinal);
+		Assert.Contains("writes PostgreSql", exception.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task HealthCheck_DialectDefinitionOfAnotherDatabase_ReportsTheFailureStatus()
+	{
+		using var database = new SharedSqliteDatabase();
+		var services = new ServiceCollection();
+		services.AddLogging();
+		services.AddXData(data => data.UseSqlite(database.ConnectionString).UseSqlDialect(SqlDialectDefinition.PostgreSql).ValidateOnStart(false));
+		services.AddXDataHealthCheck(failureStatus: HealthStatus.Degraded);
+		await using ServiceProvider provider = services.BuildServiceProvider();
+
+		HealthReport report = await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync();
+
+		Assert.Equal(HealthStatus.Degraded, report.Entries["data"].Status);
+		Assert.Contains("writes PostgreSql", report.Entries["data"].Description, StringComparison.Ordinal);
+	}
+
 	private sealed class FailingPingDialect : SqliteDialect
 	{
 		public override string PingCommandText => "NOT VALID SQL";
