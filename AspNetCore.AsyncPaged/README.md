@@ -122,8 +122,9 @@ After the endpoint runs, `AsyncPagedEndpointFilter<TResult>` replaces its result
 another item type, passes through unchanged. When the filter cannot build the streaming result (no
 `IJsonSerializerContext`), it disposes the sequence before the exception leaves.
 
-`WithXAsyncPagedSupport` also declares the response to OpenAPI: `200`, `application/json`,
-`AsyncPagedEnvelope<TResult>` (`pagination` and `items`; the pagination members are written in camelCase whatever the serializer options).
+`WithXAsyncPagedSupport` also declares the responses to OpenAPI: `200`, `application/json`,
+`AsyncPagedEnvelope<TResult>` (`pagination` and `items`), and `400`, `application/problem+json`, `ProblemDetails`
+(a continuation token or a page size the client got wrong).
 
 ### Registration overloads
 
@@ -148,7 +149,14 @@ Both return the builder for chaining. They live in `Microsoft.Extensions.Depende
 - an `ICursorTokenProtector` over ASP.NET Core Data Protection (`AddDataProtection()`): continuation tokens are
   authenticated and encrypted with the application's key ring, so a client can neither read nor forge a position (a
   protector registered before the call is kept);
-- `PaginationLimits` as options (`IOptions<PaginationLimits>`; `MaxPageSize` 1000 and `DefaultPageSize` 50 by default).
+- `PaginationLimits` as options (`IOptions<PaginationLimits>`; `MaxPageSize` 1000 and `DefaultPageSize` 50 by default),
+  validated when the host starts: both sizes positive and the default no larger than the maximum, otherwise an
+  `OptionsValidationException`.
+
+The key ring signs every token: an application running on several instances shares one persisted key ring between them
+(`PersistKeysTo…` and the same `SetApplicationName`); otherwise a token issued by another instance, or before a restart
+that lost the keys, does not verify and is answered `400`. So is a token whose key has left the ring (deleted or
+revoked).
 
 ```csharp
 builder.Services.AddXAsyncPaged(limits => limits.MaxPageSize = 200);

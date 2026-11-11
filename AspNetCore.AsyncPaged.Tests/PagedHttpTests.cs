@@ -50,7 +50,7 @@ public sealed class PagedHttpTests
 	}
 
 	[Fact]
-	public void WithXAsyncPagedSupport_DeclaresTheEnvelope_AndAddsTheFilter()
+	public void WithXAsyncPagedSupport_DeclaresTheEnvelopeAndTheProblem_AndAddsTheFilter()
 	{
 		var builder = new ConventionsBuilder();
 		_ = builder.WithXAsyncPagedSupport<ConventionsBuilder, string>();
@@ -61,9 +61,13 @@ public sealed class PagedHttpTests
 			convention(endpoint);
 		}
 
-		IProducesResponseTypeMetadata produces = Assert.Single(endpoint.Metadata.OfType<IProducesResponseTypeMetadata>());
-		Assert.Equal((200, typeof(AsyncPagedEnvelope<string>)), (produces.StatusCode, produces.Type));
-		Assert.Equal(["application/json"], produces.ContentTypes);
+		IProducesResponseTypeMetadata[] produces = [.. endpoint.Metadata.OfType<IProducesResponseTypeMetadata>()];
+		Assert.Equal(2, produces.Length);
+		Assert.Equal((200, typeof(AsyncPagedEnvelope<string>)), (produces[0].StatusCode, produces[0].Type));
+		Assert.Equal(["application/json"], produces[0].ContentTypes);
+		// The filter answers a token or a page size the client got wrong with 400 problem+json.
+		Assert.Equal((400, typeof(Microsoft.AspNetCore.Mvc.ProblemDetails)), (produces[1].StatusCode, produces[1].Type));
+		Assert.Equal(["application/problem+json"], produces[1].ContentTypes);
 		Assert.Single(endpoint.FilterFactories);
 	}
 

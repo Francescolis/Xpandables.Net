@@ -30,6 +30,20 @@ public sealed class PaginationRequestTests
 		Assert.Equal((200, 50), (limits.MaxPageSize, limits.DefaultPageSize));
 	}
 
+	[Theory] // limits Pagination.FromRequest would refuse on every request fail when the host starts
+	[InlineData(0, 10)]
+	[InlineData(10, 0)]
+	[InlineData(10, 11)]
+	public void AddXAsyncPaged_InvalidLimits_FailAtStart(int max, int defaultSize)
+	{
+		using ServiceProvider services = new ServiceCollection()
+			.AddXAsyncPaged(limits => (limits.MaxPageSize, limits.DefaultPageSize) = (max, defaultSize))
+			.BuildServiceProvider();
+
+		Assert.Throws<OptionsValidationException>(() => services.GetRequiredService<IStartupValidator>().Validate());
+		Assert.Throws<OptionsValidationException>(() => services.GetRequiredService<IOptions<PaginationLimits>>().Value);
+	}
+
 	[Fact]
 	public void AddXAsyncPaged_KeepsAProtectorTheApplicationRegistered()
 	{

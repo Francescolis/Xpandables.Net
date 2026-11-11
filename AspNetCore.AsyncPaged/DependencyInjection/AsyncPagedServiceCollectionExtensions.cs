@@ -33,7 +33,9 @@ public static class AsyncPagedServiceCollectionExtensions
 	/// (<c>IOptions&lt;PaginationLimits&gt;</c>).
 	/// </summary>
 	/// <remarks>A protector the application registered before this call is kept. A handler passes both to
-	/// <see cref="Pagination.FromRequest"/> and the protector to <see cref="PaginationOptions.Protector"/>.</remarks>
+	/// <see cref="Pagination.FromRequest"/> and the protector to <see cref="PaginationOptions.Protector"/>. The limits are
+	/// validated when the host starts (and when first read): both sizes positive and the default no larger than the
+	/// maximum, otherwise an <see cref="OptionsValidationException"/>.</remarks>
 	/// <param name="services">The service collection.</param>
 	/// <param name="configureLimits">Configures the limits; the defaults are a maximum of 1000 and a default of 50.</param>
 	/// <returns>The service collection.</returns>
@@ -50,6 +52,13 @@ public static class AsyncPagedServiceCollectionExtensions
 		{
 			_ = limits.Configure(configureLimits);
 		}
+
+		// Limits Pagination.FromRequest would refuse on every request fail once, when the host starts.
+		_ = limits
+			.Validate(
+				static l => l.MaxPageSize >= 1 && l.DefaultPageSize >= 1 && l.DefaultPageSize <= l.MaxPageSize,
+				"PaginationLimits: MaxPageSize and DefaultPageSize must be positive, and DefaultPageSize no larger than MaxPageSize.")
+			.ValidateOnStart();
 
 		return services;
 	}
