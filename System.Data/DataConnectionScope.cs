@@ -424,6 +424,9 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			return;
 		}
 
+		// A send cancelled before it starts must not take the statements: the next command carries them.
+		cancellationToken.ThrowIfCancellationRequested();
+
 		DbCommand pending = NewCommand();
 		await using (pending.ConfigureAwait(false))
 		{

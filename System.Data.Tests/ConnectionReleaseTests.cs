@@ -445,4 +445,26 @@ public sealed class ConnectionReleaseTests
 
 		Assert.Equal(1, database.Count());
 	}
+
+	[Fact] // A procedure sends the waiting statements on their own: cancelled before that send, it leaves them waiting.
+	public async Task CancelledProcedure_KeepsTheDeferredSavepoint()
+	{
+		using var database = new SharedSqliteDatabase();
+		// The PostgreSQL definition defers savepoints and accepts procedures; the connection runs a procedure's name as SQL.
+		await using var scope = new DataConnectionScope(new RetryTests.FailingOpenConnection(database.ConnectionString, failures: 0), SqlDialect.PostgreSql);
+		using var notes = new DataRepository<Note>(scope, Accessor);
+		using var cancelled = new CancellationTokenSource();
+		await cancelled.CancelAsync();
+
+		await using IDataTransaction transaction = await scope.BeginTransactionAsync();
+		await notes.InsertAsync(new Note { Id = 1, Text = "a" });
+		IDataTransaction savepoint = await scope.BeginSavepointAsync();
+		_ = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+			notes.ExecuteAsync(DataCommand.Procedure("INSERT INTO Notes (Id, Text) VALUES (2, 'b')"), cancelled.Token));
+		await notes.InsertAsync(new Note { Id = 3, Text = "c" });
+		await savepoint.RollbackAsync();
+		await transaction.CommitAsync();
+
+		Assert.Equal(1, database.Count());
+	}
 }

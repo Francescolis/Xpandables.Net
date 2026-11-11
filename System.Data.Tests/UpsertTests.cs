@@ -232,7 +232,7 @@ public sealed class UpsertTests
 		}
 	}
 
-	private const string StockTable ="CREATE TABLE StockItems (Sku TEXT PRIMARY KEY, Qty INTEGER NOT NULL, Version INTEGER NOT NULL)";
+	private const string StockTable = "CREATE TABLE StockItems (Sku TEXT PRIMARY KEY, Qty INTEGER NOT NULL, Version INTEGER NOT NULL)";
 
 	private static DataSqlBuilder TinyBuilder() => new(new TinySqliteDialect());
 
