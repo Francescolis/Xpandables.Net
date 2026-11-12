@@ -170,6 +170,11 @@ namespace System.ComponentModel.DataAnnotations
     {
         public static System.ComponentModel.DataAnnotations.IValidator GetRequiredValidator(this System.ComponentModel.DataAnnotations.IValidatorProvider provider, System.Type type) { }
     }
+    [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple=false, Inherited=false)]
+    public sealed class ValidatorResolvedAtRuntimeAttribute : System.Attribute
+    {
+        public ValidatorResolvedAtRuntimeAttribute() { }
+    }
     public sealed class ValidatorResolver<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument> : System.ComponentModel.DataAnnotations.IValidatorResolver, System.ComponentModel.DataAnnotations.IValidatorResolver<TArgument>
         where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation
     {
