@@ -300,6 +300,18 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 			}
 		}
 
+		// The trigger wait still pending ends with the stopping token; it is awaited so that it is no longer queued on the
+		// trigger when the service starts again (the next signal would go to this dead wait), and a signal it took during the
+		// stop is given back for the next start.
+		if (pendingTriggerTask is not null && stoppingToken.IsCancellationRequested)
+		{
+			await pendingTriggerTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+			if (pendingTriggerTask.IsCompletedSuccessfully)
+			{
+				_schedulerTrigger.Signal();
+			}
+		}
+
 		s_logBackgroundServiceStopping(_logger, null);
 
 		// Waits out a backoff, but lets a wake-up signal cut it short: a writer that has just
