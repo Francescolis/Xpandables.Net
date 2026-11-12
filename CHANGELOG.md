@@ -1,6 +1,6 @@
-## v10.1.2
+## v10.1.3
 
-First release of the Xpandables.Net libraries for .NET 10. Every package below is published at version 10.1.2 under
+First release of the Xpandables.Net libraries for .NET 10. Every package below is published at version 10.1.3 under
 the Apache-2.0 license. Each package README is the reference for its API; this entry summarises what each one provides.
 
 Every library except Xpandables.EntityFramework and Xpandables.AspNetCore.Mvc is trimming and Native AOT compatible

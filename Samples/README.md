@@ -2,7 +2,7 @@
 
 ## Social
 
-A Native AOT minimal API — accounts, friendships, blocks, notifications, JWT — on the local Xpandables 10.1.2
+A Native AOT minimal API — accounts, friendships, blocks, notifications, JWT — on the local Xpandables 10.1.3
 packages, and its load test. Design: `docs/superpowers/specs/2026-10-06-social-aot-sample-design.md`.
 
 Everything runs in Docker (the SDK image), from the repository root:

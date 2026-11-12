@@ -204,6 +204,86 @@ public sealed class HostedSchedulerTests
 		Assert.Equal([false, false], scheduler.CancelledAtStart);
 	}
 
+	[Fact] // a trigger wait cancelled by the stop leaves the trigger after its token fires (SemaphoreSlim does so in a continuation)
+	public async Task Stop_ReturnsAfterTheTriggerWaitEnded_SoTheNextSignalWakesTheRestartedLoop()
+	{
+		var scheduler = new RecordingScheduler();
+		var trigger = new LateRemovalTrigger();
+		using var hosted = new HostedScheduler(scheduler, trigger, new Monitor(LongBackoff), NullLogger<HostedScheduler>.Instance);
+
+		await hosted.StartAsync(CancellationToken.None);
+		trigger.Signal();
+		Assert.True(await scheduler.Ran.WaitAsync(TimeSpan.FromSeconds(5)));
+		for (int i = 0; trigger.Waiters == 0 && i < 500; i++)
+		{
+			await Task.Delay(10);   // the loop waits on the trigger again
+		}
+
+		Assert.Equal(1, trigger.Waiters);
+		await hosted.StopAsync(CancellationToken.None);
+
+		Assert.Equal(0, trigger.Waiters);
+
+		await hosted.StartAsync(CancellationToken.None);
+		trigger.Signal();
+		Assert.True(await scheduler.Ran.WaitAsync(TimeSpan.FromSeconds(5)));
+		await hosted.StopAsync(CancellationToken.None);
+	}
+
+	// A trigger whose cancelled waits leave it 100 ms after their token fires; a signal goes to a queued wait first.
+	private sealed class LateRemovalTrigger : IEventSchedulerTrigger
+	{
+		private readonly Lock _gate = new();
+		private readonly List<TaskCompletionSource> _waiters = [];
+		private bool _signaled;
+
+		public int Waiters { get { lock (_gate) { return _waiters.Count; } } }
+
+		public void Signal()
+		{
+			lock (_gate)
+			{
+				if (_waiters.Count > 0)
+				{
+					TaskCompletionSource first = _waiters[0];
+					_waiters.RemoveAt(0);
+					first.TrySetResult();
+				}
+				else
+				{
+					_signaled = true;
+				}
+			}
+		}
+
+		public Task WaitAsync(CancellationToken cancellationToken = default)
+		{
+			lock (_gate)
+			{
+				if (_signaled)
+				{
+					_signaled = false;
+					return Task.CompletedTask;
+				}
+
+				var waiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				_waiters.Add(waiter);
+				cancellationToken.Register(() => _ = Task.Run(async () =>
+				{
+					await Task.Delay(100);
+					lock (_gate)
+					{
+						if (_waiters.Remove(waiter))
+						{
+							waiter.TrySetCanceled(cancellationToken);
+						}
+					}
+				}));
+				return waiter.Task;
+			}
+		}
+	}
+
 	// Records, for each run, whether its run token was already cancelled.
 	private sealed class RecordingScheduler : IScheduler
 	{
