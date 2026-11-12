@@ -15,7 +15,7 @@ services.AddXRestRequestComposers();
 services.AddXRestResponseComposers();
 services.ConfigureXRestClientOptions(o =>
 {
-	o.EnableLogging = false;
+	o.Logging.EnableLogging = false;
 });
 services
 	.AddXRestClient((_, http) =>
