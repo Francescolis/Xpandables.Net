@@ -62,7 +62,7 @@ public sealed partial class ValidatorGenerator : IIncrementalGenerator
 	private static readonly DiagnosticDescriptor NoValidator = new(
 		"XVA004",
 		"Validated type without validator",
-		"'{0}' implements IRequiresValidation but has no validation rule and no validator in this assembly: each validation of this type throws InvalidOperationException. Add DataAnnotations attributes or a validator (an attribute on a positional record parameter applies to the parameter: use [property: …]), or suppress XVA004 when the validator lives in another assembly, a custom IValidatorProvider resolves it, or it is registered by hand in a form the generator cannot relate to the type (an open generic validator closed with AddXValidator, a validator of a base type or interface).",
+		"'{0}', declared in {1}, implements IRequiresValidation but has no validation rule and no validator in the application nor in the assemblies it references: each validation of this type throws InvalidOperationException. Add DataAnnotations attributes or a validator (an attribute on a positional record parameter applies to the parameter: use [property: …]), mark the type [ValidatorResolvedAtRuntime] when a custom IValidatorProvider supplies its validator, or suppress XVA004 when the validator is registered by hand in a form the generator cannot relate to the type (an open generic validator closed with AddXValidator, a validator of a base type or interface).",
 		"Usage",
 		DiagnosticSeverity.Error,
 		isEnabledByDefault: true);
@@ -80,12 +80,25 @@ public sealed partial class ValidatorGenerator : IIncrementalGenerator
 		context.RegisterSourceOutput(types, static (sourceContext, type) => Emitter.EmitValidator(sourceContext, type));
 
 		IncrementalValueProvider<CompilationModel> compilation = context.CompilationProvider
-			.Select(static (compilation, cancellationToken) => new CompilationModel(
-				Pipeline.AssemblyName(compilation),
-				compilation.Options.OutputKind is OutputKind.ConsoleApplication or OutputKind.WindowsApplication,
-				compilation.GetTypeByMetadataName(Parser.RequiresValidationName) is { } contract
-					&& !SymbolEqualityComparer.Default.Equals(contract.ContainingAssembly, compilation.Assembly),
-				GeneratedNames.Colliding(compilation, Emitter.MetadataName(Pipeline.AssemblyName(compilation)), cancellationToken)));
+			.Select(static (compilation, cancellationToken) =>
+			{
+				bool executable = compilation.Options.OutputKind is OutputKind.ConsoleApplication or OutputKind.WindowsApplication;
+				bool contracts = compilation.GetTypeByMetadataName(Parser.RequiresValidationName) is { } contract
+					&& !SymbolEqualityComparer.Default.Equals(contract.ContainingAssembly, compilation.Assembly);
+
+				// Only an application checks XVA004: it sees every project that may declare a validated type or its validator.
+				(EquatableArray<string> validated, EquatableArray<ImportedTypeModel> unvalidated) = executable && contracts
+					? Parser.Imported(compilation, cancellationToken)
+					: (default, default);
+
+				return new CompilationModel(
+					Pipeline.AssemblyName(compilation),
+					executable,
+					contracts,
+					GeneratedNames.Colliding(compilation, Emitter.MetadataName(Pipeline.AssemblyName(compilation)), cancellationToken),
+					validated,
+					unvalidated);
+			});
 
 		context.RegisterSourceOutput(
 			types.Collect().Combine(compilation),

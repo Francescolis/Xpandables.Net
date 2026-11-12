@@ -1681,9 +1681,9 @@ internal sealed class ProbeSerializerContext : IJsonSerializerContext
 		?? throw new InvalidOperationException($"No JsonTypeInfo registered for type '{type.FullName}'.");
 }
 
-#pragma warning disable XVA004 // No validator on purpose: ProbeValidatorProvider supplies the one validator, which rejects the argument.
+// No validator on purpose: ProbeValidatorProvider supplies the one validator, which rejects the argument.
+[ValidatorResolvedAtRuntime]
 internal sealed record ProbeValidatedArgument : IRequiresValidation;
-#pragma warning restore XVA004
 
 internal sealed record ProbeOrder : IRequiresValidation
 {

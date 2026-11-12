@@ -54,7 +54,15 @@ public sealed partial class ValidatorGenerator
 				.Where(static validator => validator.ReplacesAttributes)
 				.Select(static validator => validator.Argument)];
 
-			HashSet<string> validatedByAValidator = [.. types.SelectMany(static type => type.Validators.Items).Select(static validator => validator.Argument)];
+			HashSet<string> validatedByAValidator = new(
+				types.SelectMany(static type => type.Validators.Items).Select(static validator => validator.Argument),
+				StringComparer.Ordinal);
+
+			EmitIndex(context, compilation.AssemblyName, validatedByAValidator, types);
+
+			// XVA004 is checked by the application only: a library cannot see the projects that reference it, where the
+			// validator of one of its types may live.
+			validatedByAValidator.UnionWith(compilation.ValidatedElsewhere.Items);
 			foreach (TypeModel type in types)
 			{
 				if (type.Unbuildable is { } unbuildable && !replaced.Contains(unbuildable.FullName))
@@ -65,9 +73,21 @@ public sealed partial class ValidatorGenerator
 					}
 				}
 
-				if (type.Unvalidated is { } unvalidated && !validatedByAValidator.Contains(unvalidated.FullName))
+				if (compilation.IsExecutable && type.Unvalidated is { } unvalidated && !validatedByAValidator.Contains(unvalidated.FullName))
 				{
 					context.ReportDiagnostic(unvalidated.Diagnostic.ToDiagnostic());
+				}
+			}
+
+			foreach (ImportedTypeModel imported in compilation.UnvalidatedElsewhere)
+			{
+				if (validatedByAValidator.Add(imported.FullName))
+				{
+					context.ReportDiagnostic(Diagnostic.Create(
+						NoValidator,
+						Location.None,
+						imported.FullName.StartsWith(Global, StringComparison.Ordinal) ? imported.FullName.Substring(Global.Length) : imported.FullName,
+						imported.Assembly));
 				}
 			}
 
@@ -118,6 +138,51 @@ public sealed partial class ValidatorGenerator
 			source.AppendLine("}");
 
 			context.AddSource($"{name}.ValidatorRegistrations.g.cs", SourceText.From(GeneratedText.Crlf(source.ToString()), Encoding.UTF8));
+		}
+
+		private const string Global = "global::";
+
+		/// <summary>
+		/// The index the application reads for XVA004 (<c>[assembly: AssemblyMetadata]</c>, kept in reference assemblies):
+		/// the types a validator of this assembly validates, internal ones included, and the types with no rule and no
+		/// validator here.
+		/// </summary>
+		private static void EmitIndex(
+			SourceProductionContext context,
+			string assemblyName,
+			HashSet<string> validatedByAValidator,
+			ImmutableArray<TypeModel> types)
+		{
+			string[] entries = [.. validatedByAValidator
+				.OrderBy(static type => type, StringComparer.Ordinal)
+				.Select(static type => Entry(Parser.ValidatedKey, type))
+				.Concat(types
+					.Select(static type => type.Unvalidated?.FullName)
+					.OfType<string>()
+					.Where(type => !validatedByAValidator.Contains(type))
+					.Distinct(StringComparer.Ordinal)
+					.OrderBy(static type => type, StringComparer.Ordinal)
+					.Select(static type => Entry(Parser.UnvalidatedKey, type)))];
+
+			if (entries.Length == 0)
+			{
+				return;
+			}
+
+			StringBuilder source = new();
+			source.Append(GeneratedText.Header([]));
+			source.AppendLine();
+			foreach (string entry in entries)
+			{
+				source.AppendLine(entry);
+			}
+
+			context.AddSource(
+				$"{Identifiers.Assembly(assemblyName)}.ValidatorIndex.g.cs",
+				SourceText.From(GeneratedText.Crlf(source.ToString()), Encoding.UTF8));
+
+			static string Entry(string key, string type) =>
+				$"[assembly: global::System.Reflection.AssemblyMetadata({SymbolDisplay.FormatLiteral(key, quote: true)}, {SymbolDisplay.FormatLiteral(type, quote: true)})]";
 		}
 
 		public static void EmitValidator(SourceProductionContext context, TypeModel type)

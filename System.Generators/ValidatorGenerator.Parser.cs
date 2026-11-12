@@ -36,6 +36,66 @@ public sealed partial class ValidatorGenerator
 		private const string ReplacesAttributeValidationName = "System.ComponentModel.DataAnnotations.ReplacesAttributeValidationAttribute";
 		private const string RunsAfterFailedAttributesName = "System.ComponentModel.DataAnnotations.RunsAfterFailedAttributesAttribute";
 		private const string JsonPropertyNameAttributeName = "System.Text.Json.Serialization.JsonPropertyNameAttribute";
+		private const string ValidatorResolvedAtRuntimeName = "System.ComponentModel.DataAnnotations.ValidatorResolvedAtRuntimeAttribute";
+		private const string AssemblyMetadataName = "System.Reflection.AssemblyMetadataAttribute";
+
+		/// <summary>The key of the index entries (<c>[assembly: AssemblyMetadata]</c>) naming a type a validator of the
+		/// assembly validates.</summary>
+		internal const string ValidatedKey = "Xpandables.Validations.Validated";
+
+		/// <summary>The key of the index entries naming a type with no rule and no validator in the assembly.</summary>
+		internal const string UnvalidatedKey = "Xpandables.Validations.Unvalidated";
+
+		/// <summary>
+		/// The index of every referenced assembly that references the contracts: the types their validators validate,
+		/// and their types with no rule and no validator (ordinal by assembly, then type). Validators are read from the
+		/// index, not from the types: an internal validator is not in the metadata a reference exposes.
+		/// </summary>
+		public static (EquatableArray<string> Validated, EquatableArray<ImportedTypeModel> Unvalidated) Imported(
+			Compilation compilation,
+			CancellationToken cancellationToken)
+		{
+			string? contracts = compilation.GetTypeByMetadataName(RequiresValidationName)?.ContainingAssembly.Name;
+			SortedSet<string> validated = new(StringComparer.Ordinal);
+			List<ImportedTypeModel> unvalidated = [];
+
+			foreach (IAssemblySymbol assembly in compilation.SourceModule.ReferencedAssemblySymbols)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+
+				if (!assembly.Modules.Any(module => module.ReferencedAssemblies.Any(reference => reference.Name == contracts)))
+				{
+					continue;
+				}
+
+				foreach (AttributeData attribute in assembly.GetAttributes())
+				{
+					if (attribute.ConstructorArguments.Length != 2
+						|| attribute.ConstructorArguments[0].Value is not string key
+						|| attribute.ConstructorArguments[1].Value is not string type
+						|| attribute.AttributeClass?.ToDisplayString() != AssemblyMetadataName)
+					{
+						continue;
+					}
+
+					if (key == ValidatedKey)
+					{
+						validated.Add(type);
+					}
+					else if (key == UnvalidatedKey)
+					{
+						unvalidated.Add(new ImportedTypeModel(type, assembly.Name));
+					}
+				}
+			}
+
+			return (
+				validated.ToEquatableArray(),
+				unvalidated
+					.OrderBy(static type => type.Assembly, StringComparer.Ordinal)
+					.ThenBy(static type => type.FullName, StringComparer.Ordinal)
+					.ToEquatableArray());
+		}
 
 		private static readonly SymbolDisplayFormat NameFormat = SymbolDisplayFormat.FullyQualifiedFormat;
 
@@ -112,15 +172,19 @@ public sealed partial class ValidatorGenerator
 
 					// The diagnostics of a rule that cannot be rebuilt (XVA003) are reported by the registration step: a
 					// validator marked [ReplacesAttributeValidation] makes them moot. With none, a type without a validated
-					// model has no rule at all: reported (XVA004) unless a validator of the assembly validates it.
+					// model has no rule at all: reported (XVA004) by the application unless a validator validates it, or
+					// marked as validated by a validator a custom provider supplies at run time.
 					if (diagnostics.Count > before)
 					{
 						unbuildable = new UnbuildableModel(type.ToDisplayString(NameFormat), diagnostics.Skip(before).ToEquatableArray());
 						diagnostics.RemoveRange(before, diagnostics.Count - before);
 					}
-					else if (validated is null)
+					else if (validated is null
+						&& !type.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == ValidatorResolvedAtRuntimeName))
 					{
-						unvalidated = new UnvalidatedModel(type.ToDisplayString(NameFormat), DiagnosticInfo.Create(NoValidator, location, name));
+						unvalidated = new UnvalidatedModel(
+							type.ToDisplayString(NameFormat),
+							DiagnosticInfo.Create(NoValidator, location, name, Pipeline.AssemblyName(compilation)));
 					}
 				}
 			}

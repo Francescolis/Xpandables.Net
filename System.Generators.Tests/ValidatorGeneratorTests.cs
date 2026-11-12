@@ -80,7 +80,7 @@ public sealed class ValidatorGeneratorTests
 	[Fact]
 	public void TypeWithoutRules_GetsNothing()
 	{
-		GeneratorRun run = Run(Usings + """
+		GeneratorRun run = RunApplication(Usings + """
 			namespace App;
 
 			public sealed class Plain : IRequiresValidation
@@ -98,7 +98,7 @@ public sealed class ValidatorGeneratorTests
 	[Fact]
 	public void ValidatedTypeWithoutRulesOrValidator_ReportsXVA004()
 	{
-		GeneratorRun run = Run(Usings + """
+		GeneratorRun run = RunApplication(Usings + """
 			namespace App;
 
 			public sealed class Order : IRequiresValidation;
@@ -113,7 +113,7 @@ public sealed class ValidatorGeneratorTests
 	[Fact]
 	public void ValidatedTypeWithAValidator_DoesNotReportXVA004()
 	{
-		GeneratorRun run = Run(Usings + """
+		GeneratorRun run = RunApplication(Usings + """
 			namespace App;
 
 			public sealed class Order : IRequiresValidation;
@@ -152,7 +152,7 @@ public sealed class ValidatorGeneratorTests
 	[Fact]
 	public void ExcludedValidator_ValidatesTheType_NoXVA004AndNoRegistration()
 	{
-		GeneratorRun run = Run(Usings + """
+		GeneratorRun run = RunApplication(Usings + """
 			namespace App;
 
 			public sealed class ExcludeFromRegistrationAttribute : System.Attribute;
@@ -255,7 +255,7 @@ public sealed class ValidatorGeneratorTests
 	[Fact]
 	public void RuleOnlyOnAnInternalProperty_ReportsXVA004()
 	{
-		GeneratorRun run = Run(Usings + """
+		GeneratorRun run = RunApplication(Usings + """
 			namespace App;
 
 			public sealed class Order : IRequiresValidation
@@ -270,7 +270,7 @@ public sealed class ValidatorGeneratorTests
 	[Fact]
 	public void PrivateValidatorOfARuleLessType_ReportsXVA001AndXVA004()
 	{
-		GeneratorRun run = Run(Usings + """
+		GeneratorRun run = RunApplication(Usings + """
 			namespace App;
 
 			public sealed class Order : IRequiresValidation;
@@ -772,7 +772,7 @@ public sealed class ValidatorGeneratorTests
 	[Fact]
 	public void GenericValidator_ReportsXVA002()
 	{
-		GeneratorRun run = Run(Usings + """
+		GeneratorRun run = RunApplication(Usings + """
 			namespace App;
 
 			public sealed class Order : IRequiresValidation;
@@ -811,7 +811,7 @@ public sealed class ValidatorGeneratorTests
 	[Fact]
 	public void ExcludedCompositeValidator_DoesNotCountAsValidating()
 	{
-		GeneratorRun run = Run(Usings + """
+		GeneratorRun run = RunApplication(Usings + """
 			namespace App;
 
 			public sealed class ExcludeFromRegistrationAttribute : System.Attribute;
@@ -831,7 +831,7 @@ public sealed class ValidatorGeneratorTests
 	[Fact]
 	public void RuleLessGenericType_DoesNotReportXVA004()
 	{
-		GeneratorRun run = Run(Usings + """
+		GeneratorRun run = RunApplication(Usings + """
 			namespace App;
 
 			public sealed class Box<T> : IRequiresValidation;
@@ -843,7 +843,7 @@ public sealed class ValidatorGeneratorTests
 	[Fact]
 	public void RuleLessPrivateNestedType_DoesNotReportXVA004()
 	{
-		GeneratorRun run = Run(Usings + """
+		GeneratorRun run = RunApplication(Usings + """
 			namespace App;
 
 			public static class Holder
@@ -858,7 +858,7 @@ public sealed class ValidatorGeneratorTests
 	[Fact]
 	public void PositionalRecordParameterAttribute_ReportsXVA004WithThePropertyHint()
 	{
-		GeneratorRun run = Run(Usings + """
+		GeneratorRun run = RunApplication(Usings + """
 			namespace App;
 
 			public sealed record R([Required] string Name) : IRequiresValidation;
@@ -1267,6 +1267,128 @@ public sealed class ValidatorGeneratorTests
 		Assert.Contains("AddXValidator<global::App.Order, global::App.OrderRule>(services);", run.Output, StringComparison.Ordinal);
 		Assert.DoesNotContain("global::App.HiddenRule", run.Output, StringComparison.Ordinal);
 	}
+
+	private const string RequestLibrary = Usings + """
+		namespace Contracts;
+
+		public sealed class CreateOrder : IRequiresValidation
+		{
+			public string? Name { get; set; }
+		}
+		""";
+
+	private const string RequestValidator = """
+
+		internal sealed class CreateOrderRule : Validator<Contracts.CreateOrder>
+		{
+			public override IReadOnlyCollection<ValidationResult> Validate(Contracts.CreateOrder instance) => [];
+		}
+		""";
+
+	[Fact] // a referenced or referencing project may validate it: the library indexes it for the application
+	public void Library_ValidatedTypeWithoutValidator_DoesNotReportXVA004()
+	{
+		GeneratorRun library = Run(RequestLibrary, "Contracts");
+
+		Assert.Empty(library.Errors);
+		Assert.Contains(
+			"[assembly: global::System.Reflection.AssemblyMetadata(\"Xpandables.Validations.Unvalidated\", \"global::Contracts.CreateOrder\")]",
+			library.Output,
+			StringComparison.Ordinal);
+	}
+
+	[Fact] // the validator is internal: only the index of its library tells the application it exists
+	public void Application_ValidatorInAnotherLibrary_DoesNotReportXVA004()
+	{
+		MetadataReference contracts = Image(Run(RequestLibrary, "Contracts"));
+		MetadataReference validators = Image(Run(Usings + "namespace Validators;" + RequestValidator, "Validators", contracts));
+
+		GeneratorRun application = RunApplication(Usings + "namespace App;", "App", contracts, validators);
+
+		Assert.Empty(application.Errors);
+	}
+
+	[Fact]
+	public void Application_ReferencingTheRequestLibraryOnly_ReportsXVA004()
+	{
+		MetadataReference contracts = Image(Run(RequestLibrary, "Contracts"));
+
+		GeneratorRun application = RunApplication(Usings + "namespace App;", "App", contracts);
+
+		Diagnostic diagnostic = Assert.Single(application.Result.Diagnostics, d => d.Id == "XVA004");
+		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Equal(Location.None, diagnostic.Location);
+		Assert.StartsWith("'Contracts.CreateOrder', declared in Contracts,", diagnostic.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Application_OwnValidatorOfAnImportedRequest_DoesNotReportXVA004()
+	{
+		MetadataReference contracts = Image(Run(RequestLibrary, "Contracts"));
+
+		GeneratorRun application = RunApplication(Usings + "namespace App;" + RequestValidator, "App", contracts);
+
+		Assert.Empty(application.Errors);
+	}
+
+	[Fact]
+	public void ValidatorResolvedAtRuntime_IsReportedNeitherInTheLibraryNorInTheApplication()
+	{
+		GeneratorRun library = Run(Usings + """
+			namespace Contracts;
+
+			[ValidatorResolvedAtRuntime]
+			public sealed class CreateOrder : IRequiresValidation;
+			""", "Contracts");
+
+		GeneratorRun application = RunApplication(Usings + """
+			namespace App;
+
+			[ValidatorResolvedAtRuntime]
+			public sealed class Local : IRequiresValidation;
+			""", "App", Image(library));
+
+		Assert.Empty(library.Errors);
+		Assert.DoesNotContain("Xpandables.Validations.Unvalidated", library.Output, StringComparison.Ordinal);
+		Assert.Empty(application.Errors);
+	}
+
+	[Fact] // one diagnostic per type, ordinal by assembly then type, whatever the order of the references
+	public void Application_ReportsImportedTypesInADeterministicOrder()
+	{
+		MetadataReference zeta = Image(Run(Usings + """
+			namespace Zeta;
+
+			public sealed class B : IRequiresValidation;
+			public sealed class A : IRequiresValidation;
+			""", "Zeta"));
+		MetadataReference alpha = Image(Run(Usings + "namespace Alpha; public sealed class C : IRequiresValidation;", "Alpha"));
+
+		string[] Messages() => [.. RunApplication(Usings + "namespace App;", "App", zeta, alpha).Result.Diagnostics
+			.Where(d => d.Id == "XVA004")
+			.Select(d => d.GetMessage())];
+
+		string[] first = Messages();
+		Assert.Equal(first, Messages());
+		Assert.Collection(
+			first,
+			message => Assert.StartsWith("'Alpha.C', declared in Alpha,", message, StringComparison.Ordinal),
+			message => Assert.StartsWith("'Zeta.A', declared in Zeta,", message, StringComparison.Ordinal),
+			message => Assert.StartsWith("'Zeta.B', declared in Zeta,", message, StringComparison.Ordinal));
+	}
+
+	/// <summary>The emitted assembly, as a build references it: its internal types are not imported.</summary>
+	private static MetadataReference Image(GeneratorRun run)
+	{
+		using MemoryStream stream = new();
+		Microsoft.CodeAnalysis.Emit.EmitResult result = run.Compilation.Emit(stream);
+		Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+		return MetadataReference.CreateFromImage(stream.ToArray());
+	}
+
+	/// <summary>An application: where XVA004 is checked.</summary>
+	private static GeneratorRun RunApplication(string source, string assemblyName, params MetadataReference[] references) =>
+		Run(source + "\ninternal static class EntryPoint { private static void Main() { } }\n", assemblyName, OutputKind.ConsoleApplication, references);
 
 	private static GeneratorRun Run(string source, string assemblyName, params MetadataReference[] references) =>
 		Run(source, assemblyName, OutputKind.DynamicallyLinkedLibrary, references);

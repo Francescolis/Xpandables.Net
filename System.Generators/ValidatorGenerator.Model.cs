@@ -65,7 +65,8 @@ public sealed partial class ValidatorGenerator
 	/// <param name="RunsAfterFailedAttributes">Whether the validator is marked <c>[RunsAfterFailedAttributes]</c>.</param>
 	private sealed record ValidatorClassModel(string Argument, string Implementation, EquatableArray<string> SuppressedIds, bool ReplacesAttributes, bool Registered, bool RunsAfterFailedAttributes);
 
-	/// <summary>A validated type with no rule at all: reported (XVA004) unless a validator of the assembly validates it.</summary>
+	/// <summary>A validated type with no rule at all: reported (XVA004) by the application unless a validator of the
+	/// application or of a referenced assembly validates it.</summary>
 	/// <param name="FullName">The fully qualified type name (<c>global::…</c>).</param>
 	/// <param name="Diagnostic">The XVA004 diagnostic.</param>
 	private sealed record UnvalidatedModel(string FullName, DiagnosticInfo Diagnostic);
@@ -93,5 +94,18 @@ public sealed partial class ValidatorGenerator
 	/// <param name="IsExecutable">Whether the compilation is an application (the method is emitted, empty if need be).</param>
 	/// <param name="HasContracts">Whether Xpandables.Validations is referenced (and is not the compilation itself).</param>
 	/// <param name="Colliding">The referenced assemblies that declare the same registration type.</param>
-	private sealed record CompilationModel(string AssemblyName, bool IsExecutable, bool HasContracts, EquatableArray<string> Colliding);
+	/// <param name="ValidatedElsewhere">In an application, the types a validator of a referenced assembly validates (<c>global::…</c>).</param>
+	/// <param name="UnvalidatedElsewhere">In an application, the types of referenced assemblies with no rule and no validator in their assembly.</param>
+	private sealed record CompilationModel(
+		string AssemblyName,
+		bool IsExecutable,
+		bool HasContracts,
+		EquatableArray<string> Colliding,
+		EquatableArray<string> ValidatedElsewhere,
+		EquatableArray<ImportedTypeModel> UnvalidatedElsewhere);
+
+	/// <summary>A type of a referenced assembly with no rule and no validator in its assembly, read from that assembly's index.</summary>
+	/// <param name="FullName">The fully qualified type name (<c>global::…</c>).</param>
+	/// <param name="Assembly">The assembly that declares it.</param>
+	private sealed record ImportedTypeModel(string FullName, string Assembly);
 }
