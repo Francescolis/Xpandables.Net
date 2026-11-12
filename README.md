@@ -8,11 +8,11 @@ Xpandables.Net is a modular .NET 10 library collection for data access, event-dr
 |---|---|---|
 | [System.Net](./System.Net/README.md) | `Xpandables.Net` | Result types, optionals, collections, JSON helpers, caching, states, and shared utilities |
 | [System.Generators](./System.Generators/README.md) | `Xpandables.Generators` | Roslyn source generators and analyzers that give every library its registrations, metadata and plumbing at compile time |
-| [System.Handlers](./System.Handlers/README.md) | `Xpandables.Handlers` | Mediator, request, stream and paged-stream handlers, and pipeline behaviors (exception, authorization, caching) |
+| [System.Handlers](./System.Handlers/README.md) | `Xpandables.Handlers` | Mediator, request, stream and paged-stream handlers, pipeline behaviors (exception, authorization, caching), command idempotency contracts, and tracing and metrics |
 | [System.Validations](./System.Validations/README.md) | `Xpandables.Validations` | DataAnnotations validators generated at compile time, validator resolution, and expression-based specifications |
 | [System.AsyncPaged](./System.AsyncPaged/README.md) | `Xpandables.AsyncPaged` | Async enumerable pagination, cursor pagination, paged LINQ operators, and JSON streaming |
-| [System.Data](./System.Data/README.md) | `Xpandables.Data` | Provider-aware ADO.NET repositories, SQL builders, compiled queries, units of work, transactions, and telemetry |
-| [System.Events](./System.Events/README.md) | `Xpandables.Events` | In-process events, event sourcing, aggregates, outbox/inbox, and a background scheduler |
+| [System.Data](./System.Data/README.md) | `Xpandables.Data` | Provider-aware ADO.NET repositories, SQL builders, compiled queries, stored procedures, units of work, transactions, and telemetry |
+| [System.Events](./System.Events/README.md) | `Xpandables.Events` | In-process events, event sourcing and aggregates with gap-free global reads and durable subscriptions, an ordered outbox relay and an inbox, dead letters, retention, health checks, and tracing and metrics |
 | [System.EntityFramework](./System.EntityFramework/README.md) | `Xpandables.EntityFramework` | Entity Framework Core context with timestamps and soft delete, repositories, and units of work |
 | [System.Rests](./System.Rests/README.md) | `Xpandables.Rests` | Attribute-based REST requests, response composition, JSON Patch, streaming, and resilience |
 | [AspNetCore.Net](./AspNetCore.Net/README.md) | `Xpandables.AspNetCore.Net` | ASP.NET Core minimal API integration: results, problem details, validation, routing, event context, and startup services |
