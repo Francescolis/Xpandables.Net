@@ -2,7 +2,7 @@ using System.Reflection;
 
 namespace Social.Api.Tests;
 
-/// <summary>The samples run on the packed 10.1.2 libraries, with the generators delivered by the packages.</summary>
+/// <summary>The samples run on the packed 10.1.3 libraries, with the generators delivered by the packages.</summary>
 public sealed class PackageConsumptionTests
 {
 	[Theory]
@@ -13,6 +13,6 @@ public sealed class PackageConsumptionTests
 	{
 		Assembly assembly = Assembly.Load(assemblyName);
 
-		Assert.Equal(new Version(10, 1, 2, 0), assembly.GetName().Version);
+		Assert.Equal(new Version(10, 1, 3, 0), assembly.GetName().Version);
 	}
 }
