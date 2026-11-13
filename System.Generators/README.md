@@ -234,7 +234,9 @@ builder.Services.AddXShopOrdersEventConsumers();
   validators validate (internal validators included) and the types it leaves without rule or validator: the
   application reads them to check `XVA004` across the projects it references, and to tell whether it validates at all.
   A validator marked `[ReplacesAttributeValidation]` (inherited by derived validators) replaces the generated
-  attribute validator of the type it validates in the same assembly: that one is not registered.
+  attribute validator of the type it validates: in the same assembly that one is not registered; in a project that
+  references the type's project, the validator is registered with `AddXReplacingValidator<T, TValidator>()`, which
+  removes the attribute validator whichever `AddX{Assembly}Validators()` is called first.
 
 ```csharp
 builder.Services.AddXShopOrdersValidators();

@@ -145,7 +145,7 @@ public sealed class ValidatorGeneratorTests
 			}
 			""", "App");
 
-		Assert.Contains("AddXValidator<global::App.Order, global::App.OrderRules>", run.Output, StringComparison.Ordinal);
+		Assert.Contains("AddXReplacingValidator<global::App.Order, global::App.OrderRules>", run.Output, StringComparison.Ordinal);
 		Assert.DoesNotContain("AddXValidator<global::App.Order, global::System.ComponentModel.DataAnnotations.Generated.", run.Output, StringComparison.Ordinal);
 	}
 
@@ -195,7 +195,7 @@ public sealed class ValidatorGeneratorTests
 
 		Assert.DoesNotContain(run.Result.Diagnostics, d => d.Id == "XVA003");
 		Assert.Empty(run.Errors);
-		Assert.Contains("AddXValidator<global::App.Order, global::App.OrderRules>", run.Output, StringComparison.Ordinal);
+		Assert.Contains("AddXReplacingValidator<global::App.Order, global::App.OrderRules>", run.Output, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -218,7 +218,7 @@ public sealed class ValidatorGeneratorTests
 			}
 			""", "App");
 
-		Assert.Contains("AddXValidator<global::App.Order, global::App.OrderRules>", run.Output, StringComparison.Ordinal);
+		Assert.Contains("AddXReplacingValidator<global::App.Order, global::App.OrderRules>", run.Output, StringComparison.Ordinal);
 		Assert.DoesNotContain("AddXValidator<global::App.Order, global::System.ComponentModel.DataAnnotations.Generated.", run.Output, StringComparison.Ordinal);
 	}
 
@@ -247,9 +247,9 @@ public sealed class ValidatorGeneratorTests
 			}
 			""", "App");
 
-		Assert.Contains("AddXValidator<global::App.Order, global::App.Rules>", run.Output, StringComparison.Ordinal);
-		Assert.Contains("AddXValidator<global::App.Line, global::App.Rules>", run.Output, StringComparison.Ordinal);
-		Assert.DoesNotContain(run.Output.Split('\n').Where(line => line.Contains("AddXValidator<", StringComparison.Ordinal)), line => line.Contains("Generated.", StringComparison.Ordinal));
+		Assert.Contains("AddXReplacingValidator<global::App.Order, global::App.Rules>", run.Output, StringComparison.Ordinal);
+		Assert.Contains("AddXReplacingValidator<global::App.Line, global::App.Rules>", run.Output, StringComparison.Ordinal);
+		Assert.DoesNotContain(run.Output.Split('\n').Where(line => line.Contains("Validator<", StringComparison.Ordinal) && line.Contains(".AddX", StringComparison.Ordinal)), line => line.Contains("Generated.", StringComparison.Ordinal));
 	}
 
 	[Fact]
@@ -1377,13 +1377,63 @@ public sealed class ValidatorGeneratorTests
 			message => Assert.StartsWith("'Zeta.B', declared in Zeta,", message, StringComparison.Ordinal));
 	}
 
+	[Theory] // the request project registers its attribute validator, the domain project its replacing validator
+	[InlineData(true)]
+	[InlineData(false)]
+	public void ReplacingValidator_InAProjectReferencingTheRequest_IsTheOnlyOneRegistered(bool requestFirst)
+	{
+		GeneratorRun contracts = Run(Usings + """
+			namespace Contracts;
+
+			public sealed class CreateOrder : IRequiresValidation
+			{
+				[Required] public string? Name { get; set; }
+			}
+			""", "Contracts");
+		GeneratorRun domain = Run(Usings + """
+			namespace Domain;
+
+			[ReplacesAttributeValidation]
+			internal sealed class CreateOrderRules : Validator<Contracts.CreateOrder>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Contracts.CreateOrder instance) => [];
+			}
+			""", "Domain", Image(contracts));
+
+		System.Runtime.Loader.AssemblyLoadContext context = new(nameof(ReplacingValidator_InAProjectReferencingTheRequest_IsTheOnlyOneRegistered), isCollectible: true);
+		try
+		{
+			Assembly request = context.LoadFromStream(new MemoryStream(Bytes(contracts)));
+			Assembly rules = context.LoadFromStream(new MemoryStream(Bytes(domain)));
+
+			ServiceCollection services = new();
+			void Register(Assembly assembly) => assembly
+				.GetType($"Microsoft.Extensions.DependencyInjection.{assembly.GetName().Name}ValidatorRegistrations", throwOnError: true)!
+				.GetMethod($"AddX{assembly.GetName().Name}Validators")!
+				.Invoke(null, [services]);
+
+			Register(requestFirst ? request : rules);
+			Register(requestFirst ? rules : request);
+
+			Type validator = typeof(IValidator<>).MakeGenericType(request.GetType("Contracts.CreateOrder", throwOnError: true)!);
+			ServiceDescriptor registered = Assert.Single(services, descriptor => descriptor.ServiceType == validator);
+			Assert.Equal("Domain.CreateOrderRules", registered.ImplementationType?.FullName);
+		}
+		finally
+		{
+			context.Unload();
+		}
+	}
+
 	/// <summary>The emitted assembly, as a build references it: its internal types are not imported.</summary>
-	private static MetadataReference Image(GeneratorRun run)
+	private static MetadataReference Image(GeneratorRun run) => MetadataReference.CreateFromImage(Bytes(run));
+
+	private static byte[] Bytes(GeneratorRun run)
 	{
 		using MemoryStream stream = new();
 		Microsoft.CodeAnalysis.Emit.EmitResult result = run.Compilation.Emit(stream);
 		Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
-		return MetadataReference.CreateFromImage(stream.ToArray());
+		return stream.ToArray();
 	}
 
 	private const string Client = Usings + "namespace Client;";

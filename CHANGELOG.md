@@ -76,7 +76,8 @@ None of these libraries falls back to reflection.
   `AddX{Assembly}Validators()`.
 - `IValidationMessageProvider`: the messages of the failed attributes of generated validators, for localization.
 - `[ReplacesAttributeValidation]`: a hand-written validator that replaces the generated attribute validator of its type,
-  so each rule is reported once.
+  so each rule is reported once, also when it is declared in a project that references the type's project
+  (`AddXReplacingValidator<T, TValidator>()` removes the attribute validator whichever project registers first).
 - `[ValidatorResolvedAtRuntime]`: a validated type whose validator a custom `IValidatorProvider` supplies at run time,
   which `XVA004` does not report.
 - The specification pattern: `ISpecification<T>`, `Specification<T>`, factory methods and combinators.

@@ -4,6 +4,9 @@
     {
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXCompositeValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXReplacingValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TValidator>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime = 2)
+            where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation
+            where TValidator :  class, System.ComponentModel.DataAnnotations.IValidator<TArgument> { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TValidator>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime = 2)
             where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation
             where TValidator :  class, System.ComponentModel.DataAnnotations.IValidator<TArgument> { }
