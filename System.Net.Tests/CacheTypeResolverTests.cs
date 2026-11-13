@@ -143,6 +143,37 @@ public sealed class CacheTypeResolverTests
 		Assert.IsType<FixedCacheTypeResolver>(provider.GetRequiredService<ICacheTypeResolver>());
 	}
 
+	[Fact] // each project calls its own AddX{Assembly}CacheTypes(): the contributions add up
+	public void AddXCacheTypes_merges_the_contributions_of_every_assembly()
+	{
+		var services = new ServiceCollection();
+		services.AddXCacheTypes(new CacheTypeRegistration("Ordering", new Dictionary<string, Type> { ["Order"] = typeof(OrderPlaced) }));
+		services.AddXCacheTypes(new CacheTypeRegistration("Shipping", new Dictionary<string, Type> { ["Shipped"] = typeof(OrderShipped) }));
+		services.AddXCacheTypes(new CacheTypeRegistration("Ordering", new Dictionary<string, Type> { ["Ignored"] = typeof(string) }));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		ICacheTypeResolver resolver = provider.GetRequiredService<ICacheTypeResolver>();
+
+		Assert.Equal(typeof(OrderPlaced), resolver.Resolve("Order"));
+		Assert.Equal(typeof(OrderShipped), resolver.Resolve("Shipped"));
+		Assert.Null(resolver.TryResolve("Ignored"));
+		Assert.Single(services, descriptor => descriptor.ServiceType == typeof(ICacheTypeResolver));
+	}
+
+	[Fact]
+	public void AddXCacheTypes_refuses_one_name_for_two_types()
+	{
+		var services = new ServiceCollection();
+		services.AddXCacheTypes(new CacheTypeRegistration("Ordering", new Dictionary<string, Type> { ["Order"] = typeof(OrderPlaced) }));
+		services.AddXCacheTypes(new CacheTypeRegistration("Shipping", new Dictionary<string, Type> { ["Order"] = typeof(OrderShipped) }));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		InvalidOperationException exception =
+			Assert.Throws<InvalidOperationException>(() => provider.GetRequiredService<ICacheTypeResolver>());
+
+		Assert.Contains("'Order'", exception.Message, StringComparison.Ordinal);
+	}
+
 	private sealed class OrderPlaced;
 
 	private sealed class OrderShipped;

@@ -18,7 +18,7 @@ namespace System;
 
 /// <summary>
 /// Registers the decorated type, under a name, in the <see cref="ICacheTypeResolver"/> built by the generated
-/// <c>AddXCacheTypesGenerated()</c> (package <c>Xpandables.Generators</c>).
+/// <c>AddX{Assembly}CacheTypes()</c> of its project (package <c>Xpandables.Generators</c>).
 /// </summary>
 /// <remarks>
 /// <para>The name is what gets persisted in place of the type, so it is a wire contract: once values have been

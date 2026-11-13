@@ -43,6 +43,36 @@ namespace Microsoft.Extensions.DependencyInjection;
 public static class IEventExtensions
 {
 	/// <summary>
+	/// Adds the event types one assembly contributes, and registers the <see cref="EventTypeRegistry"/> that merges every
+	/// contribution unless a registry is already registered.
+	/// </summary>
+	/// <remarks>The generated <c>AddX{Assembly}CacheTypes()</c> of each project (package Xpandables.Generators) calls it
+	/// with the project's own events, internal ones included: each project that declares events calls its own. Calling
+	/// it twice for the same <see cref="EventTypeRegistration.Source"/> adds nothing. Resolving the registry throws
+	/// <see cref="ArgumentException"/> when two contributions claim one name or alias (<c>XCT001</c> and <c>XCT003</c>
+	/// report it at compile time in a project that sees both).</remarks>
+	/// <param name="services">The service collection.</param>
+	/// <param name="registration">The contribution of one assembly.</param>
+	/// <returns>The service collection.</returns>
+	public static IServiceCollection AddXEventTypes(this IServiceCollection services, EventTypeRegistration registration)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		ArgumentNullException.ThrowIfNull(registration);
+
+		if (!services.Any(descriptor => descriptor.ServiceType == typeof(EventTypeRegistration)
+			&& !descriptor.IsKeyedService
+			&& descriptor.ImplementationInstance is EventTypeRegistration registered
+			&& registered.Source == registration.Source))
+		{
+			services.AddSingleton(registration);
+		}
+
+		services.TryAddSingleton(static provider =>
+			new EventTypeRegistry(provider.GetServices<EventTypeRegistration>().SelectMany(static registration => registration.Types)));
+		return services;
+	}
+
+	/// <summary>
 	/// Registers <see cref="ICorrelationContextAccessor"/> as the <see cref="AsyncLocalCorrelationContextAccessor"/>
 	/// singleton, the correlation context the enrichers read.
 	/// <code>
@@ -386,7 +416,7 @@ public static class IEventExtensions
 	/// Registers the singleton <see cref="IIntegrationEventReceiver"/> (<see cref="IntegrationEventReceiver"/>) and the consumer
 	/// registry it reads; an earlier receiver is kept. A broker adapter resolves it to deliver the messages it receives. It
 	/// reads the payloads with the <see cref="EventSerializer"/> of <see cref="AddXEventConverters"/> (and the generated
-	/// <c>AddXCacheTypesGenerated()</c> registry).
+	/// <c>AddX{Assembly}CacheTypes()</c> registry of each project).
 	/// </summary>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
@@ -802,7 +832,7 @@ public static class IEventExtensions
 
 	/// <summary>Registers the four built-in event converters (domain, snapshot, outbox, inbox) and the
 	/// <see cref="EventSerializer"/> they store payloads with. The serializer needs the <see cref="EventTypeRegistry"/>
-	/// (registered by the generated <c>AddXCacheTypesGenerated()</c>), an <see cref="IJsonSerializerContext"/> and the
+	/// (registered by the generated <c>AddX{Assembly}CacheTypes()</c> of each project), an <see cref="IJsonSerializerContext"/> and the
 	/// upcasters of <see cref="AddXEventUpcaster{TUpcaster}"/>.</summary>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>

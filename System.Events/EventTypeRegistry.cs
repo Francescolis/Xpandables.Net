@@ -66,8 +66,8 @@ public sealed record EventTypeInfo
 /// stored row is read back by its name or one of its aliases.
 /// </summary>
 /// <remarks>Xpandables.Generators builds it at compile time from <see cref="EventNameAttribute"/> and
-/// <see cref="EventNameAliasAttribute"/> for every event of the application and of the Xpandables-referencing assemblies,
-/// and the generated <c>AddXCacheTypesGenerated()</c> registers it as a singleton; nothing is read by reflection.</remarks>
+/// <see cref="EventNameAliasAttribute"/>: the generated <c>AddX{Assembly}CacheTypes()</c> of each project adds its own events,
+/// internal ones included, and the singleton registry merges them; nothing is read by reflection.</remarks>
 public sealed class EventTypeRegistry
 {
 	private readonly FrozenDictionary<Type, EventTypeInfo> _byType;
@@ -126,8 +126,8 @@ public sealed class EventTypeRegistry
 		return _byType.TryGetValue(eventType, out EventTypeInfo? info)
 			? info
 			: throw new InvalidOperationException(
-				$"The event type '{eventType.FullName}' is not registered: the generated AddXCacheTypesGenerated() registers " +
-				"every accessible event type of the application; a registry built by hand must list it.");
+				$"The event type '{eventType.FullName}' is not registered: each project registers its own events with its generated " +
+				"AddX{Assembly}CacheTypes(), which must be called; a registry built by hand must list it.");
 	}
 
 	/// <summary>Returns the event type stored under <paramref name="eventName"/> (its name or an alias).</summary>

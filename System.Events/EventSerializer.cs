@@ -58,7 +58,7 @@ public readonly record struct SerializedEvent(string Name, int Version, string D
 /// </summary>
 /// <remarks>Registered as a singleton by <c>AddXEventConverters()</c>; the built-in converters store events through it, and
 /// a broker adapter reads received payloads with it. It needs the <see cref="EventTypeRegistry"/> (registered by the
-/// generated <c>AddXCacheTypesGenerated()</c>), the <see cref="IJsonSerializerContext"/> of the events and the registered
+/// generated <c>AddX{Assembly}CacheTypes()</c> of each project), the <see cref="IJsonSerializerContext"/> of the events and the registered
 /// <see cref="IEventUpcaster"/>s.</remarks>
 public sealed class EventSerializer
 {

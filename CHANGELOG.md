@@ -29,7 +29,9 @@ None of these libraries falls back to reflection.
 - Source-generated JSON contexts (`ElementCollectionContext`, `ElementEntryContext`) and
   `AddXJsonSerializerContext`.
 - Compile-time service discovery: `AddXServicesGenerated` for `IAddService` implementations and
-  `AddXCacheTypesGenerated` for the `ICacheTypeResolver` name-to-type map (`[CacheType]`, `[EventName]`).
+  `AddX{Assembly}CacheTypes` for the `ICacheTypeResolver` name-to-type map and the `EventTypeRegistry` (`[CacheType]`,
+  `[EventName]`): each project adds its own types, `internal` ones included, and the resolver and the registry merge
+  every project's contribution; `XCT001` and `XCT003` are checked across projects.
 
 ### Xpandables.Generators
 

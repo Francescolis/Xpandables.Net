@@ -67,7 +67,7 @@ internal sealed class SqliteEventsDatabase : IDisposable
 		}
 
 		// The test assembly's events, by the generated registry (a memento resolver above is kept: TryAdd).
-		services.AddXCacheTypesGenerated();
+		services.AddXSystemEventsTestsCacheTypes();
 		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
 			new JsonSerializerOptions { TypeInfoResolver = json ?? SqliteEventsJsonContext.Default }));
 		services.AddXEventContextAccessor();

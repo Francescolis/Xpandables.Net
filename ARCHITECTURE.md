@@ -631,7 +631,7 @@ internal sealed partial class AppJsonContext : JsonSerializerContext;
 **3. Generated registrations**
 ```csharp
 builder.Services.AddXServicesGenerated(builder.Configuration);   // IAddService implementations
-builder.Services.AddXCacheTypesGenerated();                      // [CacheType] / [EventName] map
+builder.Services.AddXMyAppCacheTypes();                          // [CacheType] / [EventName] map (each project its own)
 builder.Services.AddXMyAppHandlers();                            // handlers, behaviors, marker built-ins
 ```
 

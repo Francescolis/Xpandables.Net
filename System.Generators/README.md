@@ -23,7 +23,7 @@ libraries a project does not use. No generator references the libraries it serve
 | `HandlerSourceGenerator` | Xpandables.Handlers | classes and records implementing a handler, behavior or exception-handler interface | `AddX{Assembly}Handlers()` |
 | `EventConsumerRegistrationGenerator` | Xpandables.Events | classes and records implementing `IEventConsumer<TEvent>` | `AddX{Assembly}EventConsumers()` |
 | `ValidatorGenerator` | Xpandables.Validations | `IRequiresValidation` types with DataAnnotations rules, `IValidator<T>` classes | one validator per validated type, `AddX{Assembly}Validators()` |
-| `ServiceRegistrationGenerator` | Xpandables.Net, Xpandables.AspNetCore.Net | `IAddService`, `IUseService`, `IMinimalEndpointRoute`, `[CacheType]`, `IEvent` types | `AddXServicesGenerated`, `UseXServicesGenerated(Async)`, `AddXMinimalEndpointRoutesGenerated`, `AddXCacheTypesGenerated` |
+| `ServiceRegistrationGenerator` | Xpandables.Net, Xpandables.AspNetCore.Net | `IAddService`, `IUseService`, `IMinimalEndpointRoute`, `[CacheType]`, `IEvent` types | `AddXServicesGenerated`, `UseXServicesGenerated(Async)`, `AddXMinimalEndpointRoutesGenerated`, `AddX{Assembly}CacheTypes()` |
 | `OptionalJsonConverterGenerator` | Xpandables.Net | every closed `Optional<T>` named in source | a module initializer registering the JSON converters |
 | `RestRequestGenerator` | Xpandables.Rests | classes, structs and records implementing `IRestRequest` | a `partial` declaration implementing `IRestAttributeBuilder` and the stream deserializers |
 | `RestRequestPartialAnalyzer` + "Make partial" code fix | Xpandables.Rests | a request that must be completed but is not `partial` | `XRR005`, fixed by adding `partial` |
@@ -259,7 +259,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services
     .AddXServicesGenerated(builder.Configuration)
     .AddXMinimalEndpointRoutesGenerated()
-    .AddXCacheTypesGenerated();
+    .AddXShopApiCacheTypes()         // this project's cache types and events
+    .AddXShopOrdersCacheTypes();     // and each referenced project's: internal types included, merged
 
 var app = builder.Build();
 await app.UseXServicesGeneratedAsync();
@@ -275,9 +276,10 @@ in an executable, so that the documented call compiles before the first service 
 | `AddXServicesGenerated(this IServiceCollection, IConfiguration)` and `AddXServicesGenerated(this IServiceCollection)` | `GeneratedServiceRegistrationExtensions` (`Microsoft.Extensions.DependencyInjection`) | `System.Composition.IAddService` | Calls `AddServices(services, configuration)` / `AddServices(services)` on a new instance of every discovered `IAddService` |
 | `UseXServicesGenerated(this WebApplication)` and `UseXServicesGeneratedAsync(this WebApplication, CancellationToken)` | `GeneratedApplicationServiceExtensions` (`Microsoft.AspNetCore.Builder`) | `Microsoft.AspNetCore.Builder.IUseService` (Xpandables.AspNetCore.Net) | Calls `UseServices` / awaits `UseServicesAsync` on a new instance of every discovered `IUseService`, in ascending `Order`; equal orders keep the full-name order |
 | `AddXMinimalEndpointRoutesGenerated(this IServiceCollection)` | `GeneratedEndpointRouteExtensions` (`Microsoft.Extensions.DependencyInjection`) | `Microsoft.AspNetCore.Routing.IMinimalEndpointRoute` (Xpandables.AspNetCore.Net) | Registers every discovered route once (`TryAddEnumerable`) as a transient `IMinimalEndpointRoute`, built by the container (constructor injection); `UseXMinimalEndpointRoutes` maps them |
-| `AddXCacheTypesGenerated(this IServiceCollection)` | `GeneratedCacheTypeExtensions` (`Microsoft.Extensions.DependencyInjection`) | `System.CacheTypeAttribute` | Registers a singleton `ICacheTypeResolver` built with `new CacheTypeResolver(map)`, mapping every cache name to its type |
+| `AddX{Assembly}CacheTypes(this IServiceCollection)` | `{Assembly}CacheTypeRegistrations`, public (`Microsoft.Extensions.DependencyInjection`) | `System.CacheTypeAttribute`, `System.Events.IEvent` | Adds the project's own cache types and events, `internal` ones included, with `AddXCacheTypes` (Xpandables.Net) and `AddXEventTypes` (Xpandables.Events): the singleton `ICacheTypeResolver` and `EventTypeRegistry` merge the contributions of every project that calls its own. Calling it twice adds nothing |
 
-The generated classes are `internal`: every assembly running the generator gets its own copy, and the copies of
+The generated classes are `internal`, except `{Assembly}CacheTypeRegistrations`, which is public and named after its
+assembly so that each project can call another's: every assembly running the generator gets its own copy, and the copies of
 referenced assemblies are invisible to it. With `InternalsVisibleTo` between two assemblies that both run the
 generator, the second sees both copies and gets type-conflict warnings (CS0436) and ambiguous calls (CS0121): run the
 generator in only one of them, or do not link them with `InternalsVisibleTo`.
@@ -296,7 +298,8 @@ generator in only one of them, or do not link them with `InternalsVisibleTo`.
 - `IMinimalEndpointRoute` implementations are classes with a public constructor, built by the container; they need not
   be sealed. A concrete base route and its subclass are both mapped (the same routes twice): make a base route
   abstract. The public routes of referenced libraries are mapped too.
-- Cache types are the `[CacheType]` types and the concrete `System.Events.IEvent` implementations, each named by its own rule:
+- Cache types are the `[CacheType]` types and the concrete `System.Events.IEvent` implementations declared in the
+  project, `internal` ones included (each project registers its own), each named by its own rule:
   - non-event cache types: the `[CacheType("name")]` argument, else the simple type name;
   - events: the `[EventName("name")]` argument, else the simple type name; `[CacheType]`'s argument is ignored.
 
@@ -311,9 +314,13 @@ public sealed record CustomerView(string Id);                          // "Custo
 public sealed record OrderPlaced : EventBase;                          // "Ordering.OrderPlaced.v1"
 ```
 
-When two cache types share a name, the first in ordinal full-name order is kept and `XCT001` fails the build.
+When two cache types share a name, the first in ordinal full-name order is kept and `XCT001` fails the build. The check
+spans projects: each project records its cache-type names, event names and aliases as `[assembly: AssemblyMetadata]`
+entries (internal types included); a project reports a clash between its own names and a referenced project's
+(`XCT001`, `XCT003`), and an application also reports clashes between two projects it references. At run time the
+resolver and the registry refuse one name claimed by two types.
 
-Events also get an `EventTypeRegistry` (registered by the same `AddXCacheTypesGenerated()`): each event's name, its `[EventName(…, Version = n)]` version (1 by default) and its `[EventNameAlias]` former names.
+Events also get an `EventTypeRegistry` (added to by the same `AddX{Assembly}CacheTypes()`): each event's name, its `[EventName(…, Version = n)]` version (1 by default) and its `[EventNameAlias]` former names.
 
 | Diagnostic | Severity | Meaning |
 |------------|----------|---------|

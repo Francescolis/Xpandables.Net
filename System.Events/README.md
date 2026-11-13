@@ -59,7 +59,7 @@ builder.Services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerC
     new JsonSerializerOptions { TypeInfoResolver = OrdersJsonContext.Default }));
 
 // Event names (generated): the stores read events back by their persisted name.
-builder.Services.AddXCacheTypesGenerated();
+builder.Services.AddXShopApiCacheTypes();     // and AddXShopOrdersCacheTypes() of each project that declares events
 
 builder.Services
     .AddXEventContextAccessor()          // correlation/causation context
@@ -124,10 +124,11 @@ public sealed record OrderCreatedEvent : DomainEvent
 }
 ```
 
-Names, versions and aliases are read at compile time into the `EventTypeRegistry` that the generated
-`AddXCacheTypesGenerated()` registers; nothing reads them at run time, and an event type the registry does not list
-cannot be stored (`InvalidOperationException`). A row whose name is neither a name nor an alias throws
-`UnknownEventTypeException` (`EventName`). Two event types sharing a name fail the build (`XCT001`), as do an alias that
+Names, versions and aliases are read at compile time into the `EventTypeRegistry`, to which the generated
+`AddX{Assembly}CacheTypes()` of each project adds its own events, `internal` ones included; nothing reads them at run
+time, and an event type the registry does not list cannot be stored (`InvalidOperationException`). A row whose name
+is neither a name nor an alias throws `UnknownEventTypeException` (`EventName`). Two event types sharing a name
+fail the build (`XCT001`), as do an alias that
 repeats the name or an alias of another event (`XCT003`), an empty name or alias (`XCT002`) and a version below 1
 (`XCT004`).
 
@@ -515,7 +516,7 @@ version and the business version it was taken at. Reading restores the memento, 
 identity and versions (on an `Aggregate`; an `IAggregate` of your own sets them in `Restore`) and replays the events
 after it. A snapshot whose stream version (`-1`) or business version (`0`)
 is unknown is ignored and the stream is replayed in full. The memento type must therefore be registered with the type
-resolver (mark it `[CacheType]`: the generated `AddXCacheTypesGenerated()` registers it) and be known to the JSON
+resolver (mark it `[CacheType]`: the generated `AddX{Assembly}CacheTypes()` of its project registers it) and be known to the JSON
 serializer context. When an aggregate is read (`IAggregateStore.ReadAsync`, `IEventStore.ReadFromLatestSnapshotAsync`),
 a latest snapshot that cannot be read — an unregistered memento, a payload that no longer deserializes — is logged
 (Warning) and the stream is replayed in full: a memento's shape can change freely, the next snapshot replaces it.
@@ -1204,7 +1205,7 @@ All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtension
 | `AddXEventRetention(configure)` | `EventRetentionService` (hosted), the built-in `IRetentionPurge`s and the validated `EventRetentionOptions` |
 
 The stores also need Xpandables.Data (`AddXData`), an `IJsonSerializerContext` and an `ICacheTypeResolver`
-(Xpandables.Net), and an `EventTypeRegistry`: the generated `AddXCacheTypesGenerated()` registers both. `SnapshotOptions`,
+(Xpandables.Net), and an `EventTypeRegistry`: the generated `AddX{Assembly}CacheTypes()` of each project adds to both. `SnapshotOptions`,
 `SchedulerOptions` and `InboxOptions` are bound with `services.Configure<T>(...)`.
 
 ---
@@ -1258,7 +1259,7 @@ time, and no member requires unreferenced or dynamic code.
 - Consumers are registered by the generated `AddX{Assembly}EventConsumers()` or by hand with the closed methods.
 - `AddXAggregateStore<TAggregate>()` registers a closed store. The open generic `AddXAggregateStore()` and
   `AddXAggregateStore(Type)` leave the container to close `AggregateStore<>` for each aggregate when it is resolved.
-- Event names, versions and aliases come from the generated `EventTypeRegistry` (`AddXCacheTypesGenerated()`); upcasters work on the JSON (`Utf8JsonReader`, `Utf8JsonWriter`, `JsonNode`).
+- Event names, versions and aliases come from the generated `EventTypeRegistry` (`AddX{Assembly}CacheTypes()` of each project); upcasters work on the JSON (`Utf8JsonReader`, `Utf8JsonWriter`, `JsonNode`).
 - The built-in entities (`DataEventDomain`, `DataEventSnapshot`, `DataEventInbox`, `DataEventOutbox`) are
   `[DataRecord]`s, mapped by generated code.
 - Events and mementos are serialized through the registered `JsonSerializerContext`.

@@ -27,7 +27,8 @@ namespace System;
 /// state: two instances built from different maps are independent.</para>
 /// <para>Applications normally let the <c>Xpandables.Generators</c> package build the map at compile time from the
 /// types marked with <see cref="CacheTypeAttribute"/> (and from <c>System.Events.IEvent</c> implementations) and
-/// register the resolver with the generated <c>AddXCacheTypesGenerated()</c>. No reflection is involved, so the
+/// register it with the generated <c>AddX{Assembly}CacheTypes()</c> of each project, which merges every project's map
+/// (internal types included). No reflection is involved, so the
 /// resolver is trimming- and Native AOT-safe.</para>
 /// </remarks>
 public sealed class CacheTypeResolver : ICacheTypeResolver

@@ -30,7 +30,7 @@ namespace System.Events;
 /// <see cref="EventNameAliasAttribute"/>. When the payload's shape changes, raise <see cref="Version"/> and register an
 /// upcaster that reads the previous version (<c>IEventUpcaster</c>, <c>AddXEventUpcaster</c>).</para>
 /// <para>The name, the version and the aliases are read at compile time by Xpandables.Generators into the
-/// <see cref="EventTypeRegistry"/> that <c>AddXCacheTypesGenerated()</c> registers; nothing reads them by reflection. A
+/// <see cref="EventTypeRegistry"/> that the generated <c>AddX{Assembly}CacheTypes()</c> of each project registers; nothing reads them by reflection. A
 /// version below 1 fails the build (<c>XCT004</c>).</para>
 /// </remarks>
 /// <example>

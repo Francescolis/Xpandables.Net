@@ -58,7 +58,7 @@ application needs them. All registration methods live in `Microsoft.Extensions.D
 takes your implementation (`AddXJsonSerializerContext<TContext>()`, `AddXHttpStatusCodeExtension<TExtension>()`,
 `AddXCacheTypeResolver<TResolver>()` / `(Type)`) replaces any earlier registration of the service, whatever the order;
 the default ones (`AddXJsonSerializerContext()`, `AddXHttpStatusCodeExtension()`) and the generated
-`AddXCacheTypesGenerated()` register only when the service is not registered yet. The default
+`AddX{Assembly}CacheTypes()` of each project register only when the service is not registered yet. The default
 `IJsonSerializerContext` reads the registered `JsonSerializerOptions`, and says so when there is none.
 
 | Method | Registers |
@@ -69,7 +69,7 @@ the default ones (`AddXJsonSerializerContext()`, `AddXHttpStatusCodeExtension()`
 | `AddXHttpStatusCodeExtension<TExtension>()` | `IHttpStatusCodeExtension` → your implementation (singleton) |
 | `AddXCacheTypeResolver<TResolver>()` / `AddXCacheTypeResolver(Type)` | `ICacheTypeResolver` → your implementation (singleton) |
 | `AddXServicesGenerated(configuration)` / `AddXServicesGenerated()` | every `IAddService` module (source-generated) |
-| `AddXCacheTypesGenerated()` | `ICacheTypeResolver` → `CacheTypeResolver` over the generated name map (source-generated) |
+| `AddXCacheTypes(CacheTypeRegistration)` | Adds one assembly's cache types; `ICacheTypeResolver` → `CacheTypeResolver` over the merged maps of every assembly. Called by the generated `AddX{Assembly}CacheTypes()` of each project |
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
@@ -126,7 +126,7 @@ Every concrete `IAddService` in the application, and in referenced assemblies th
 `Xpandables.*` assembly, is discovered at compile time. The generated code calls `new T()` on each module (in ordinal
 order of their full names), so no reflection or assembly scanning is involved.
 
-- The generated `AddXServicesGenerated` and `AddXCacheTypesGenerated` always exist in an application (an executable
+- The generated `AddXServicesGenerated` and `AddX{Assembly}CacheTypes` always exist in an application (an executable
   project), so the call compiles before the first module or `[CacheType]` is declared. A library gets them only when
   it declares something to register.
 - The generated extension classes are `internal`: call them from the application project itself.
@@ -665,18 +665,24 @@ through the `JsonNamingPolicy` passed (`null`: camelCase), a JSON path (`$.name`
 
 `ICacheTypeResolver` maps a persisted name back to a CLR type: `Resolve(name)` throws `InvalidOperationException`
 for an unknown name, `TryResolve(name)` returns `null`. Mark the types with `[CacheType]` (or implement
-`System.Events.IEvent`, named by `[EventName]`) and register the generated map:
+`System.Events.IEvent`, named by `[EventName]`) and register the generated map of each project that declares some:
 
 ```csharp
 [CacheType("Ordering.OrderPlaced.v1")]
 public sealed record OrderPlaced(Guid OrderId);
 
-builder.Services.AddXCacheTypesGenerated();
+builder.Services.AddXShopApiCacheTypes();     // this project's cache types, internal ones included
+builder.Services.AddXShopOrdersCacheTypes();  // and each referenced project's: the resolver merges them
 ```
 
 - The name is a wire contract: once values are stored under it, keep it even if the type is renamed or moved. Without
   a name, the type's simple name is used.
+- Each project registers its own types, `internal` ones included, with its generated `AddX{Assembly}CacheTypes()`
+  (class `{Assembly}CacheTypeRegistrations`): a domain can keep its events internal. Calling it twice adds nothing.
 - Two types sharing a name are a compile-time error (**`XCT001`**); an empty or whitespace name is **`XCT002`**.
+  The check spans projects: each project records its names as `[assembly: AssemblyMetadata]` entries, and a project
+  that references another reports a clash with its own names; an application reports clashes between any two
+  projects it references.
 - An `IEvent` type is registered under its `[EventName]` (or its type name); `[CacheType]` names every other type.
 - `CacheTypeResolver` copies its map into a `FrozenDictionary` with ordinal comparison; it holds no static state.
   Register a hand-built one with `services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(map))`.
@@ -928,7 +934,7 @@ The package contains no `RequiresUnreferencedCode` or `RequiresDynamicCode` API 
 application behaves the same whether or not it is trimmed or published with Native AOT. Xpandables.Generators
 generates at compile time:
 
-- the `IAddService` registration (`AddXServicesGenerated`) and the cache-type map (`AddXCacheTypesGenerated`);
+- the `IAddService` registration (`AddXServicesGenerated`) and the project's part of the cache-type map (`AddX{Assembly}CacheTypes`);
 - the JSON converter of every `Optional<T>` your code names (a property, a field, a parameter, a local, a generic
   argument or a `[JsonSerializable(typeof(Optional<X>))]`), registered from a module initializer. The built-in value
   types (`int`, `long`, `Guid`, `DateTime`, …) need nothing. An `Optional<T>` your code never names closed — the
