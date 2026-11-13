@@ -544,6 +544,11 @@ internal static class Program
 		Require(validator.Validate(new ProbeOrder { Name = "probe", Quantity = 7 }).Count == 1, "the rule runs once the attributes pass");
 		Require(validator.Validate(new ProbeOrder { Name = "probe", Quantity = 3 }).Count == 0, "valid order");
 
+		// Registered with AddXReplacingValidator: the validator reports, the attribute validator does not.
+		IValidator line = scope.ServiceProvider.GetRequiredService<IValidatorProvider>().GetRequiredValidator(typeof(ProbeLine));
+		IReadOnlyCollection<ValidationResult> lineErrors = line.Validate(new ProbeLine());
+		Require(lineErrors.Count == 1 && lineErrors.Single().ErrorMessage == "line rule", "the replacing validator alone reports");
+
 		Specification<ProbeRow> positive = new(row => row.Id > 0);
 		Require(positive.IsSatisfiedBy(new ProbeRow { Id = 1, Name = "probe" }), "query satisfied");
 		Require(!positive.IsSatisfiedBy(new ProbeRow { Id = 0, Name = "probe" }), "query not satisfied");
@@ -1689,6 +1694,19 @@ internal sealed record ProbeOrder : IRequiresValidation
 {
 	[Required] public string? Name { get; init; }
 	[Range(1, 10)] public int Quantity { get; init; }
+}
+
+internal sealed record ProbeLine : IRequiresValidation
+{
+	[Required] public string? Sku { get; init; }
+}
+
+/// <summary>Replaces ProbeLine's attribute validator.</summary>
+[ReplacesAttributeValidation]
+internal sealed class ProbeLineRule : Validator<ProbeLine>
+{
+	public override IReadOnlyCollection<ValidationResult> Validate(ProbeLine instance) =>
+		instance.Sku is null ? [new ValidationResult("line rule")] : [];
 }
 
 /// <summary>Runs once ProbeOrder's attributes pass; it rejects a quantity the attributes allow.</summary>

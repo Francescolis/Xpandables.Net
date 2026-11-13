@@ -103,7 +103,8 @@ public sealed partial class ValidatorGenerator
 						? [new ValidatorClassModel(validated.FullName, $"global::System.ComponentModel.DataAnnotations.Generated.{validated.ClassName}", validated.SuppressedIds, false, true, false)]
 						: []))
 				.Where(static validator => validator.Registered)
-				.Select(validator => $"{Extensions}.AddXValidator<{validator.Argument}, {validator.Implementation}>(services);")
+				// A replacing validator removes the attribute validator another project registers for its type, in any order.
+				.Select(validator => $"{Extensions}.{(validator.ReplacesAttributes ? "AddXReplacingValidator" : "AddXValidator")}<{validator.Argument}, {validator.Implementation}>(services);")
 				.Distinct()
 				.OrderBy(line => line, StringComparer.Ordinal)];
 

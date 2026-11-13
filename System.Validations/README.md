@@ -116,7 +116,7 @@ for generic or inaccessible validated types.
 
 A validator marked `[ReplacesAttributeValidation]` replaces the generated attribute validator of its type: the attributes
 stay for OpenAPI and model metadata, the validator checks what they declare, and each rule is reported once. The
-generated validator is then not registered by `AddX{Assembly}Validators()` (see Registration).
+generated validator is then not registered, whichever project declares the validator (see Registration).
 
 A validator marked `[RunsAfterFailedAttributes]` (inherited) runs even when the attribute rules failed. The mark is compiled
 into the generated attribute validator: it applies to the validators `AddX{Assembly}Validators()` of the type's assembly
@@ -216,8 +216,10 @@ decorator from Xpandables.Net wrapped it):
   are left out;
 - every generated attribute validator, except that of a type whose validator in the same assembly is marked
   `[ReplacesAttributeValidation]` (the attribute is inherited by derived validators, and a validator of several types
-  replaces each; it has no effect in another assembly than the validated type, and holds on a validator also marked
-  `[ExcludeFromRegistration]`).
+  replaces each, and holds on a validator also marked `[ExcludeFromRegistration]`). A marked validator of another
+  project than the type is registered with `AddXReplacingValidator<T, TValidator>()`: it removes the attribute validator
+  the type's project registers and keeps it from being added later, so the projects' methods can be called in any
+  order. Register a marked validator excluded from registration the same way.
 
 The registrations are closed types; calling the method twice registers nothing more. `{Assembly}` is the assembly name
 as an identifier: dots dropped with each segment capitalized (`My.App` → `AddXMyAppValidators()`). The method is
@@ -349,6 +351,7 @@ compiled predicate.
 |--------|-----------|----------|
 | `AddX{Assembly}Validators()` | (generated) Every validator of the assembly and its generated attribute validators | — |
 | `AddXValidator<T, TValidator>()` | `IValidator<T>` → `TValidator`, the `ValidatorResolver<T>`, the composite and the default provider; idempotent (`TryAddEnumerable` / `TryAdd`) | Validator transient, resolver singleton |
+| `AddXReplacingValidator<T, TValidator>()` | As `AddXValidator`, for a validator marked `[ReplacesAttributeValidation]`: removes the generated attribute validator of `T` registered before, and keeps one registered after from being added | Validator transient, resolver singleton |
 | `AddXCompositeValidator<T>()` | `ICompositeValidator<T>` → `CompositeValidator<T>`, unless one is registered | Scoped |
 | `AddXValidatorProvider()` | The default `IValidatorProvider`, unless one is registered | Scoped |
 | `AddXValidatorProvider<TProvider>()` | `TProvider` as the `IValidatorProvider`, replacing any earlier one | Scoped |

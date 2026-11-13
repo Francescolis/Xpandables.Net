@@ -48,6 +48,13 @@ public static class ValidatorServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
+		// The attribute validator of a type whose validator replaces it, registered first by another project.
+		if (typeof(AttributeValidator<TArgument>).IsAssignableFrom(typeof(TValidator))
+			&& services.Any(static descriptor => descriptor.ServiceType == typeof(AttributeValidationReplaced<TArgument>)))
+		{
+			return services;
+		}
+
 		// A validator a decorator wraps (Xpandables.Net's XTryDecorate) is kept under a DecoratedServiceKey, which
 		// TryAddEnumerable does not see: registering it again would run it twice, once undecorated.
 		if (!services.Any(static descriptor =>
@@ -61,6 +68,51 @@ public static class ValidatorServiceCollectionExtensions
 
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidatorResolver, ValidatorResolver<TArgument>>());
 		return services.AddXCompositeValidator<TArgument>().AddXValidatorProvider();
+	}
+
+	/// <summary>
+	/// Registers <typeparamref name="TValidator"/>, a validator marked <see cref="ReplacesAttributeValidationAttribute"/>, as
+	/// <see cref="AddXValidator{TArgument, TValidator}(IServiceCollection, ServiceLifetime)"/> does, in place of the
+	/// generated attribute validator of <typeparamref name="TArgument"/>: the attribute validator registered before is
+	/// removed, and one registered after is not added, so the order of the projects' <c>AddX{Assembly}Validators()</c>
+	/// calls does not matter. The generated registration calls it for a marked validator.
+	/// </summary>
+	/// <typeparam name="TArgument">The validated type.</typeparam>
+	/// <typeparam name="TValidator">The validator type.</typeparam>
+	/// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
+	/// <param name="lifetime">The validator's lifetime (transient by default).</param>
+	/// <returns>The updated <see cref="IServiceCollection"/> instance.</returns>
+	public static IServiceCollection AddXReplacingValidator<
+		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TArgument,
+		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TValidator>(this IServiceCollection services,
+		ServiceLifetime lifetime = ServiceLifetime.Transient)
+		where TArgument : class, IRequiresValidation
+		where TValidator : class, IValidator<TArgument>
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		if (!services.Any(static descriptor => descriptor.ServiceType == typeof(AttributeValidationReplaced<TArgument>)))
+		{
+			services.Add(new ServiceDescriptor(typeof(AttributeValidationReplaced<TArgument>), AttributeValidationReplaced<TArgument>.Instance));
+			for (int index = services.Count - 1; index >= 0; index--)
+			{
+				if (services[index] is { IsKeyedService: false } descriptor
+					&& descriptor.ServiceType == typeof(IValidator<TArgument>)
+					&& descriptor.ImplementationType is { } implementation
+					&& typeof(AttributeValidator<TArgument>).IsAssignableFrom(implementation))
+				{
+					services.RemoveAt(index);
+				}
+			}
+		}
+
+		return services.AddXValidator<TArgument, TValidator>(lifetime);
+	}
+
+	/// <summary>The mark, in the service collection, that the attribute validator of <typeparamref name="TArgument"/> is replaced.</summary>
+	private sealed class AttributeValidationReplaced<TArgument>
+	{
+		public static readonly AttributeValidationReplaced<TArgument> Instance = new();
 	}
 
 	/// <summary>
