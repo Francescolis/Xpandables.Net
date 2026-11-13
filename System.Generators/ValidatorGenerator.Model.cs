@@ -96,13 +96,17 @@ public sealed partial class ValidatorGenerator
 	/// <param name="Colliding">The referenced assemblies that declare the same registration type.</param>
 	/// <param name="ValidatedElsewhere">In an application, the types a validator of a referenced assembly validates (<c>global::…</c>).</param>
 	/// <param name="UnvalidatedElsewhere">In an application, the types of referenced assemblies with no rule and no validator in their assembly.</param>
+	/// <param name="ForcedCheck">The value of the <c>XpandablesValidationCheck</c> MSBuild property, when set.</param>
+	/// <param name="ReferencesEndpointValidation">Whether the compilation references Xpandables.AspNetCore.Net, whose endpoint filters validate requests.</param>
 	private sealed record CompilationModel(
 		string AssemblyName,
 		bool IsExecutable,
 		bool HasContracts,
 		EquatableArray<string> Colliding,
 		EquatableArray<string> ValidatedElsewhere,
-		EquatableArray<ImportedTypeModel> UnvalidatedElsewhere);
+		EquatableArray<ImportedTypeModel> UnvalidatedElsewhere,
+		bool? ForcedCheck,
+		bool ReferencesEndpointValidation);
 
 	/// <summary>A type of a referenced assembly with no rule and no validator in its assembly, read from that assembly's index.</summary>
 	/// <param name="FullName">The fully qualified type name (<c>global::…</c>).</param>

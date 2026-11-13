@@ -1309,7 +1309,7 @@ public sealed class ValidatorGeneratorTests
 	}
 
 	[Fact]
-	public void Application_ReferencingTheRequestLibraryOnly_ReportsXVA004()
+	public void ValidatingApplication_ReferencingTheRequestLibraryOnly_ReportsXVA004()
 	{
 		MetadataReference contracts = Image(Run(RequestLibrary, "Contracts"));
 
@@ -1386,19 +1386,113 @@ public sealed class ValidatorGeneratorTests
 		return MetadataReference.CreateFromImage(stream.ToArray());
 	}
 
-	/// <summary>An application: where XVA004 is checked.</summary>
+	private const string Client = Usings + "namespace Client;";
+
+	private const string UnrelatedValidator = """
+
+		public sealed class Ping : IRequiresValidation;
+
+		internal sealed class PingRule : Validator<Ping>
+		{
+			public override IReadOnlyCollection<ValidationResult> Validate(Ping instance) => [];
+		}
+		""";
+
+	[Fact] // a client that only sends the shared requests never validates them: nothing would throw
+	public void Client_ReferencingOnlyTheRequests_IsNotChecked()
+	{
+		MetadataReference contracts = Image(Run(RequestLibrary, "Contracts"));
+
+		GeneratorRun client = RunClient(Client, "Client", null, contracts);
+
+		Assert.Empty(client.Errors);
+	}
+
+	[Fact]
+	public void Application_DeclaringAValidator_IsChecked()
+	{
+		MetadataReference contracts = Image(Run(RequestLibrary, "Contracts"));
+
+		GeneratorRun application = RunClient(Usings + "namespace App;" + UnrelatedValidator, "App", null, contracts);
+
+		Assert.Single(application.Result.Diagnostics, d => d.Id == "XVA004" && d.GetMessage().StartsWith("'Contracts.CreateOrder'", StringComparison.Ordinal));
+	}
+
+	[Fact] // the validator is internal: the index of its project says it validates
+	public void Application_ReferencingAProjectWithAValidator_IsChecked()
+	{
+		MetadataReference contracts = Image(Run(RequestLibrary, "Contracts"));
+		MetadataReference domain = Image(Run(Usings + "namespace Domain;" + UnrelatedValidator, "Domain"));
+
+		GeneratorRun application = RunClient(Client, "Client", null, contracts, domain);
+
+		Assert.Single(application.Result.Diagnostics, d => d.Id == "XVA004" && d.GetMessage().StartsWith("'Contracts.CreateOrder'", StringComparison.Ordinal));
+	}
+
+	[Fact] // its endpoint filters validate the requests
+	public void Application_ReferencingAspNetCoreNet_IsChecked()
+	{
+		MetadataReference contracts = Image(Run(RequestLibrary, "Contracts"));
+		MetadataReference endpoints = Image(Run("namespace Endpoints { public static class Marker; }", "Xpandables.AspNetCore.Net"));
+
+		GeneratorRun application = RunClient(Client + "\npublic static class Uses { public static System.Type T => typeof(Endpoints.Marker); }", "Client", null, contracts, endpoints);
+
+		Assert.Single(application.Result.Diagnostics, d => d.Id == "XVA004");
+	}
+
+	[Fact]
+	public void Property_ForcesTheCheckEitherWay()
+	{
+		MetadataReference contracts = Image(Run(RequestLibrary, "Contracts"));
+
+		GeneratorRun forcedOn = RunClient(Client, "Client", "true", contracts);
+		GeneratorRun forcedOff = RunClient(Usings + "namespace App;" + UnrelatedValidator, "App", "False", contracts);
+		GeneratorRun library = Run(RequestLibrary, "Contracts", OutputKind.DynamicallyLinkedLibrary, "true");
+
+		Assert.Single(forcedOn.Result.Diagnostics, d => d.Id == "XVA004");
+		Assert.Empty(forcedOff.Errors);
+		Assert.Single(library.Result.Diagnostics, d => d.Id == "XVA004");
+	}
+
+	/// <summary>A validating application (<c>XpandablesValidationCheck=true</c>): where XVA004 is checked.</summary>
 	private static GeneratorRun RunApplication(string source, string assemblyName, params MetadataReference[] references) =>
-		Run(source + "\ninternal static class EntryPoint { private static void Main() { } }\n", assemblyName, OutputKind.ConsoleApplication, references);
+		RunClient(source, assemblyName, "true", references);
+
+	/// <summary>An application, with the <c>XpandablesValidationCheck</c> property set to <paramref name="check"/> or unset.</summary>
+	private static GeneratorRun RunClient(string source, string assemblyName, string? check, params MetadataReference[] references) =>
+		Run(source + "\ninternal static class EntryPoint { private static void Main() { } }\n", assemblyName, OutputKind.ConsoleApplication, check, references);
 
 	private static GeneratorRun Run(string source, string assemblyName, params MetadataReference[] references) =>
 		Run(source, assemblyName, OutputKind.DynamicallyLinkedLibrary, references);
 
-	private static GeneratorRun Run(string source, string assemblyName, OutputKind kind, params MetadataReference[] references)
+	private static GeneratorRun Run(string source, string assemblyName, OutputKind kind, params MetadataReference[] references) =>
+		Run(source, assemblyName, kind, null, references);
+
+	private static GeneratorRun Run(string source, string assemblyName, OutputKind kind, string? check, params MetadataReference[] references)
 	{
 		CSharpCompilation compilation = Compile(source, assemblyName, references).WithOptions(new CSharpCompilationOptions(kind, nullableContextOptions: NullableContextOptions.Enable));
-		GeneratorDriver driver = CSharpGeneratorDriver.Create(new ValidatorGenerator())
+		GeneratorDriver driver = CSharpGeneratorDriver.Create([new ValidatorGenerator().AsSourceGenerator()], optionsProvider: new CheckOptions(check))
 			.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
 		return new GeneratorRun(output, driver.GetRunResult());
+	}
+
+	/// <summary>The MSBuild property <c>XpandablesValidationCheck</c>, as the compiler sees it.</summary>
+	private sealed class CheckOptions(string? check) : Microsoft.CodeAnalysis.Diagnostics.AnalyzerConfigOptionsProvider
+	{
+		public override Microsoft.CodeAnalysis.Diagnostics.AnalyzerConfigOptions GlobalOptions { get; } = new Values(check);
+
+		public override Microsoft.CodeAnalysis.Diagnostics.AnalyzerConfigOptions GetOptions(SyntaxTree tree) => new Values(null);
+
+		public override Microsoft.CodeAnalysis.Diagnostics.AnalyzerConfigOptions GetOptions(AdditionalText textFile) => new Values(null);
+
+		private sealed class Values(string? check) : Microsoft.CodeAnalysis.Diagnostics.AnalyzerConfigOptions
+		{
+			public override bool TryGetValue(string key, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? value)
+			{
+				value = key == "build_property.XpandablesValidationCheck" ? check : null;
+				return value is not null;
+			}
+		}
 	}
 
 	private static GeneratorRun Run(string[] sources, string assemblyName)

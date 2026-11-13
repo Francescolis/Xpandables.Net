@@ -67,6 +67,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- buildTransitive: the generator reaches applications through the libraries that depend on this package, and
+         the property must be visible to the compiler there too. -->
+    <None Include="buildTransitive\Xpandables.Generators.props" Pack="true" PackagePath="buildTransitive" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- PrivateAssets="all": Roslyn is a compile-time dependency of the generator itself and must not
          flow to consumers of the package. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
