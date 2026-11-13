@@ -35,6 +35,13 @@ public sealed partial class ValidatorGenerator : IIncrementalGenerator
 	/// <summary>The tracking name of the step that turns one type declaration into its model.</summary>
 	internal const string TypesStep = "ValidatorTypes";
 
+	/// <summary>The MSBuild property (<c>XpandablesValidationCheck</c>, made visible by the package's props) that forces
+	/// XVA004 on (<c>true</c>) or off (<c>false</c>) instead of the detection.</summary>
+	private const string CheckProperty = "build_property.XpandablesValidationCheck";
+
+	/// <summary>The assembly whose endpoint filters validate requests: an application that references it validates.</summary>
+	private const string EndpointValidationAssembly = "Xpandables.AspNetCore.Net";
+
 	private static readonly DiagnosticDescriptor NotRegistered = new(
 		"XVA001",
 		"Validator or validated type not accessible from generated code",
@@ -62,7 +69,7 @@ public sealed partial class ValidatorGenerator : IIncrementalGenerator
 	private static readonly DiagnosticDescriptor NoValidator = new(
 		"XVA004",
 		"Validated type without validator",
-		"'{0}', declared in {1}, implements IRequiresValidation but has no validation rule and no validator in the application nor in the assemblies it references: each validation of this type throws InvalidOperationException. Add DataAnnotations attributes or a validator (an attribute on a positional record parameter applies to the parameter: use [property: …]), mark the type [ValidatorResolvedAtRuntime] when a custom IValidatorProvider supplies its validator, or suppress XVA004 when the validator is registered by hand in a form the generator cannot relate to the type (an open generic validator closed with AddXValidator, a validator of a base type or interface).",
+		"'{0}', declared in {1}, implements IRequiresValidation but has no validation rule and no validator in the application nor in the assemblies it references: each validation of this type throws InvalidOperationException. Add DataAnnotations attributes or a validator (an attribute on a positional record parameter applies to the parameter: use [property: …]), mark the type [ValidatorResolvedAtRuntime] when a custom IValidatorProvider supplies its validator, set the MSBuild property XpandablesValidationCheck to false in an application that never validates it, or suppress XVA004 when the validator is registered by hand in a form the generator cannot relate to the type (an open generic validator closed with AddXValidator, a validator of a base type or interface).",
 		"Usage",
 		DiagnosticSeverity.Error,
 		isEnabledByDefault: true);
@@ -79,15 +86,24 @@ public sealed partial class ValidatorGenerator : IIncrementalGenerator
 
 		context.RegisterSourceOutput(types, static (sourceContext, type) => Emitter.EmitValidator(sourceContext, type));
 
+		IncrementalValueProvider<bool?> forced = context.AnalyzerConfigOptionsProvider
+			.Select(static (options, _) => options.GlobalOptions.TryGetValue(CheckProperty, out string? value)
+				&& bool.TryParse(value?.Trim(), out bool check)
+					? check
+					: (bool?)null);
+
 		IncrementalValueProvider<CompilationModel> compilation = context.CompilationProvider
-			.Select(static (compilation, cancellationToken) =>
+			.Combine(forced)
+			.Select(static (input, cancellationToken) =>
 			{
+				(Compilation compilation, bool? check) = input;
 				bool executable = compilation.Options.OutputKind is OutputKind.ConsoleApplication or OutputKind.WindowsApplication;
 				bool contracts = compilation.GetTypeByMetadataName(Parser.RequiresValidationName) is { } contract
 					&& !SymbolEqualityComparer.Default.Equals(contract.ContainingAssembly, compilation.Assembly);
 
-				// Only an application checks XVA004: it sees every project that may declare a validated type or its validator.
-				(EquatableArray<string> validated, EquatableArray<ImportedTypeModel> unvalidated) = executable && contracts
+				// XVA004 is checked by an application, which sees every project that may declare a validated type or its
+				// validator (or by any project the MSBuild property turns it on for).
+				(EquatableArray<string> validated, EquatableArray<ImportedTypeModel> unvalidated) = contracts && (check ?? executable)
 					? Parser.Imported(compilation, cancellationToken)
 					: (default, default);
 
@@ -97,7 +113,9 @@ public sealed partial class ValidatorGenerator : IIncrementalGenerator
 					contracts,
 					GeneratedNames.Colliding(compilation, Emitter.MetadataName(Pipeline.AssemblyName(compilation)), cancellationToken),
 					validated,
-					unvalidated);
+					unvalidated,
+					check,
+					compilation.ReferencedAssemblyNames.Any(static assembly => assembly.Name == EndpointValidationAssembly));
 			});
 
 		context.RegisterSourceOutput(

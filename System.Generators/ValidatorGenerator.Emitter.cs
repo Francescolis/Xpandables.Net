@@ -60,8 +60,14 @@ public sealed partial class ValidatorGenerator
 
 			EmitIndex(context, compilation.AssemblyName, validatedByAValidator, types);
 
-			// XVA004 is checked by the application only: a library cannot see the projects that reference it, where the
-			// validator of one of its types may live.
+			// XVA004 is checked by an application that validates: one that declares a validator, references a project that
+			// does, or references the endpoint validation. A library cannot see the projects that reference it, where the
+			// validator of one of its types may live; a client that only sends the shared requests never validates them.
+			// The MSBuild property forces the check either way.
+			bool check = compilation.ForcedCheck
+				?? (compilation.IsExecutable
+					&& (validatedByAValidator.Count > 0 || compilation.ValidatedElsewhere.Length > 0 || compilation.ReferencesEndpointValidation));
+
 			validatedByAValidator.UnionWith(compilation.ValidatedElsewhere.Items);
 			foreach (TypeModel type in types)
 			{
@@ -73,7 +79,7 @@ public sealed partial class ValidatorGenerator
 					}
 				}
 
-				if (compilation.IsExecutable && type.Unvalidated is { } unvalidated && !validatedByAValidator.Contains(unvalidated.FullName))
+				if (check && type.Unvalidated is { } unvalidated && !validatedByAValidator.Contains(unvalidated.FullName))
 				{
 					context.ReportDiagnostic(unvalidated.Diagnostic.ToDiagnostic());
 				}
@@ -81,7 +87,7 @@ public sealed partial class ValidatorGenerator
 
 			foreach (ImportedTypeModel imported in compilation.UnvalidatedElsewhere)
 			{
-				if (validatedByAValidator.Add(imported.FullName))
+				if (check && validatedByAValidator.Add(imported.FullName))
 				{
 					context.ReportDiagnostic(Diagnostic.Create(
 						NoValidator,

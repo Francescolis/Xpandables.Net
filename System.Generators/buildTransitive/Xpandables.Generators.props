@@ -1,0 +1,10 @@
+<Project>
+  <!--
+    XpandablesValidationCheck forces XVA004 (a validated type with no rule and no validator) on (true) or off (false).
+    Unset, the generator checks an application that validates: one that declares a validator, references a project
+    that does, or references Xpandables.AspNetCore.Net. A client that only sends the shared requests is not checked.
+  -->
+  <ItemGroup>
+    <CompilerVisibleProperty Include="XpandablesValidationCheck" />
+  </ItemGroup>
+</Project>

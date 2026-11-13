@@ -40,10 +40,12 @@ None of these libraries falls back to reflection.
   converters and the paged LINQ operators of Xpandables.AsyncPaged.
 - Build-time diagnostics for every shape the generated code cannot handle (`XCT`, `XDQ`, `XDR`, `XDV`, `XEC`, `XGN`,
   `XHG`, `XOJ`, `XPG`, `XRR`, `XSR` and `XVA` families), and a "Make partial" code fix for REST requests (`XRR005`).
-- `XVA004` (error), checked in the application across the projects it references: an `IRequiresValidation` type with
+- `XVA004` (error), checked in an application that validates (it declares a validator, references a project that
+  does, or references Xpandables.AspNetCore.Net), across the projects it references: an `IRequiresValidation` type with
   no rule and no validator in the application nor in a referenced project, which would throw
   `InvalidOperationException` at each validation. A contracts project whose validators live in a project that
-  references it builds without it.
+  references it builds without it, and so does a client that shares the contracts only to send the requests. The
+  MSBuild property `XpandablesValidationCheck` (`true` or `false`) forces the check either way.
 - Analyzers for the data queries: a discarded `DataQueryBuilder<T>` result (`XDQ004`, an error: any call returning
   the builder, including an extension, a helper, an awaited helper or `?.`), with an "Assign the result" code fix and
   Fix All, offered when the receiver at the root of the chain is an assignable local, field, settable property or
