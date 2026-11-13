@@ -919,7 +919,7 @@ internal static class Program
 		services.AddOptions();
 		services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
 		services.AddXData(data => data.UseDataSource(SqliteFactory.Instance.CreateDataSource(ConnectionString), SqlDialect.SQLite));
-		services.AddXCacheTypesGenerated();
+		services.AddXAotProbeCacheTypes();
 		services.AddXEventUpcaster<ProbeRenamedFromVersionOne>();
 		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
 			new JsonSerializerOptions { TypeInfoResolver = ProbeEventsJsonContext.Default }));
@@ -1093,7 +1093,7 @@ internal static class Program
 		services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
 		services.AddSingleton<ProbeShippedLog>();
 		services.AddXData(data => data.UseDataSource(SqliteFactory.Instance.CreateDataSource(ConnectionString), SqlDialect.SQLite));
-		services.AddXCacheTypesGenerated();
+		services.AddXAotProbeCacheTypes();
 		services.AddXDataIdempotencyStore();   // registers the idempotency entries' retention purge
 		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
 			new JsonSerializerOptions { TypeInfoResolver = ProbeEventsJsonContext.Default }));

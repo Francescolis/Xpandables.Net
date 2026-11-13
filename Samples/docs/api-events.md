@@ -22,7 +22,7 @@ projects add `<ProjectReference Include="..\System.Generators\System.Generators.
 | `System.Events.Data` | `EventStore<TDomain,TSnapshot>`, `OutboxStore<T>`, `InboxStore<T>`, `DataEventDomain/Snapshot/Outbox/Inbox`, `JsonEventConverter<,>` |
 | `System.Events.Data.Scripts` | `IEventTableScriptProvider`, `EventTableScriptProviders`, `PostgreSqlEventTableScripts`, `EventTableScriptExporter` |
 | `System.Events.Generated` | generated `{Assembly}EventConsumerRegistrations.AddX{Assembly}EventConsumers()` |
-| `Microsoft.Extensions.DependencyInjection` | all `AddX...` (class `IEventExtensions`), `AddXData`/`DataBuilder`, generated `AddXCacheTypesGenerated()` |
+| `Microsoft.Extensions.DependencyInjection` | all `AddX...` (class `IEventExtensions`), `AddXData`/`DataBuilder`, generated `AddX{Assembly}CacheTypes()` (each project its own) |
 | `System` (Xpandables.Net) | `IJsonSerializerContext`, `DefaultJsonSerializerContext`, `ICacheTypeResolver`, `CacheTypeResolver`, `CacheTypeAttribute`, `RequestScopeAccessor` |
 | `System.States` (Xpandables.Net) | `State<TContext>`, `IState`, `IOriginator`, `IMemento` |
 | `System.Data` (Xpandables.Data) | `SqlDialect` (enum: `SqlDialect.PostgreSql`), `IDataUnitOfWork`, `IDataTransaction` |
@@ -90,7 +90,7 @@ public abstract record IntegrationEvent<TDomainEvent> : IntegrationEvent, IInteg
 
 The persisted name is the `[EventName]` value, else the simple type name, stored with the `Version` (1 by default). It is
 the wire contract (stores read events back by it, or by a former name kept in `[EventNameAlias]`) — declare it on every
-persisted event. The names come from the generated `EventTypeRegistry` (`AddXCacheTypesGenerated()`); a row stored at an
+persisted event. The names come from the generated `EventTypeRegistry` (`AddX{Assembly}CacheTypes()` of each project); a row stored at an
 older version is upcast by the `IEventUpcaster`s registered with `AddXEventUpcaster<T>()`. Two event types with the same
 name: build error `XCT001`.
 
@@ -359,7 +359,7 @@ builder.Services.Configure<SnapshotOptions>(o => o.SnapshotFrequency = 100);   /
 Snapshots apply only when `TAggregate : IOriginator`. Taken in the append's transaction whenever the append crosses a
 multiple of `SnapshotFrequency` (`(expected+1)/f != (StreamVersion+1)/f`). `ReadAsync` loads the newest snapshot,
 calls `Restore`, sets id/versions, replays the tail. The memento must be resolvable by name (`[CacheType]` +
-`AddXCacheTypesGenerated()`) and be in the JSON context, else `InvalidOperationException` on read.
+`AddX{Assembly}CacheTypes()` of its project) and be in the JSON context, else `InvalidOperationException` on read.
 Low-level: `IEventStore.AppendSnapshotAsync(ISnapshotEvent, ct)` / `GetLatestSnapshotAsync(Guid ownerId, ct)`.
 
 ### Raw event store (if you skip aggregates) — `IEventStore` (copied)
@@ -502,7 +502,7 @@ builder.Services.AddXData(data => data.UseDataSource(dataSource, SqlDialect.Post
 builder.Services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
     new JsonSerializerOptions { TypeInfoResolver = EventsJsonContext.Default }));
 // Event-name -> Type registry (generated, internal, per assembly)
-builder.Services.AddXCacheTypesGenerated();
+builder.Services.AddXSocialApiCacheTypes();
 
 builder.Services
     .AddXEventContextAccessor()          // ICorrelationContextAccessor (singleton)
@@ -691,7 +691,7 @@ schema `Event` / these table names; other names need your own entities + convert
 - **Reading back**: events are written and read by `EventSerializer` (`System.Events`, registered by
   `AddXEventConverters()`) through the `EventTypeRegistry`: written under their name and version, read back by their
   stored name or an `[EventNameAlias]`, and upcast from the stored version by the registered `IEventUpcaster`s
-  (`AddXEventUpcaster<T>()`). `AddXCacheTypesGenerated()` is generated (internal class `GeneratedCacheTypeExtensions`,
+  (`AddXEventUpcaster<T>()`). `AddX{Assembly}CacheTypes()` is generated (public class `{Assembly}CacheTypeRegistrations`,
   namespace `Microsoft.Extensions.DependencyInjection`) for executables; it registers (`TryAddSingleton`) the
   `EventTypeRegistry` of every concrete, accessible, non-generic `IEvent` type (name = `[EventName]` else type name,
   `Version`, aliases) and an `ICacheTypeResolver` of the `[CacheType]` types, of the app and of referenced assemblies
@@ -703,7 +703,7 @@ schema `Event` / these table names; other names need your own entities + convert
 - **Aggregate store**: prefer closed `AddXAggregateStore<TAggregate>()`; the open generic overloads leave MS.DI to close
   `AggregateStore<>` at run time. Aggregates construct via static abstract `Create(CreateArgs)` (no `Activator`).
 - **Entities**: `DataEventDomain/Snapshot/Outbox/Inbox` are `[DataRecord]` with generated mapping; nothing to declare.
-- AotProbe (`PublishAot=true`, `TrimmerSingleWarn=false`) passes with exactly: `AddXData`, `AddXCacheTypesGenerated()`,
+- AotProbe (`PublishAot=true`, `TrimmerSingleWarn=false`) passes with exactly: `AddXData`, `AddXAotProbeCacheTypes()`,
   `AddXEventUpcaster<ProbeRenamedFromVersionOne>()`, `IJsonSerializerContext`, `AddXEventContextAccessor`, `AddXEventConverterProvider`, `AddXEventConverters`, `AddXEventStore`
   — plus `services.AddOptions()` and an `ILogger<>` (it uses a bare `ServiceCollection`; a web host provides both).
 

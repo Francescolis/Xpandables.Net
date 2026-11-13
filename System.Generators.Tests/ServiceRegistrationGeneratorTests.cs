@@ -64,6 +64,20 @@ public sealed class ServiceRegistrationGeneratorTests
 			{
 				public int Count => types.Count;
 			}
+
+			public sealed class CacheTypeRegistration(string source, System.Collections.Generic.IReadOnlyDictionary<string, Type> types)
+			{
+				public string Source { get; } = source;
+				public System.Collections.Generic.IReadOnlyDictionary<string, Type> Types { get; } = types;
+			}
+		}
+
+		namespace Microsoft.Extensions.DependencyInjection
+		{
+			public static class NetServiceCollectionExtensions
+			{
+				public static IServiceCollection AddXCacheTypes(this IServiceCollection services, System.CacheTypeRegistration registration) => services;
+			}
 		}
 		""";
 
@@ -92,6 +106,20 @@ public sealed class ServiceRegistrationGeneratorTests
 			public sealed class EventTypeRegistry(System.Collections.Generic.IEnumerable<EventTypeInfo> types)
 			{
 				public System.Collections.Generic.IEnumerable<EventTypeInfo> Types { get; } = types;
+			}
+
+			public sealed class EventTypeRegistration(string source, System.Collections.Generic.IReadOnlyList<EventTypeInfo> types)
+			{
+				public string Source { get; } = source;
+				public System.Collections.Generic.IReadOnlyList<EventTypeInfo> Types { get; } = types;
+			}
+		}
+
+		namespace Microsoft.Extensions.DependencyInjection
+		{
+			public static class IEventExtensions
+			{
+				public static IServiceCollection AddXEventTypes(this IServiceCollection services, System.Events.EventTypeRegistration registration) => services;
 			}
 		}
 		""";
@@ -992,7 +1020,10 @@ public sealed class ServiceRegistrationGeneratorTests
 		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, EventStubs, source);
 		string generated = GetSource(result, CacheTypesHint);
 
-		Assert.Contains("internal static class GeneratedCacheTypeExtensions", generated, StringComparison.Ordinal);
+		Assert.Contains("public static class TestCacheTypeRegistrations", generated, StringComparison.Ordinal);
+		Assert.Contains("AddXTestCacheTypes(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)", generated, StringComparison.Ordinal);
+		Assert.Contains("[assembly: global::System.Reflection.AssemblyMetadata(\"Xpandables.Event:ignored\", \"global::App.Both\")]", generated, StringComparison.Ordinal);
+		Assert.Contains("[assembly: global::System.Reflection.AssemblyMetadata(\"Xpandables.CacheType:Money\", \"global::App.Money\")]", generated, StringComparison.Ordinal);
 		Assert.Contains("[\"orders.placed\"] = typeof(global::App.OrderPlaced),", generated, StringComparison.Ordinal);
 		Assert.Contains("[\"Customer\"] = typeof(global::App.Customer),", generated, StringComparison.Ordinal);
 		Assert.Contains("[\"Money\"] = typeof(global::App.Money),", generated, StringComparison.Ordinal);
@@ -1003,7 +1034,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		Assert.Contains("[\"from.event\"] = typeof(global::App.EventNamed),", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("AbstractEvent", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("NotCached", generated, StringComparison.Ordinal);
-		Assert.Contains("global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<global::System.ICacheTypeResolver>(services, new global::System.CacheTypeResolver(types));", generated, StringComparison.Ordinal);
+		Assert.Contains("global::Microsoft.Extensions.DependencyInjection.NetServiceCollectionExtensions.AddXCacheTypes(services, new global::System.CacheTypeRegistration(\"test\", types));", generated, StringComparison.Ordinal);
 		Assert.Empty(result.Diagnostics);
 		AssertCompiles(result, output);
 	}
@@ -1098,7 +1129,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, EventStubs, source);
 		string generated = GetSource(result, CacheTypesHint);
 
-		Assert.Contains("TryAddSingleton<global::System.Events.EventTypeRegistry>(services, new global::System.Events.EventTypeRegistry(new global::System.Events.EventTypeInfo[]", generated, StringComparison.Ordinal);
+		Assert.Contains("global::Microsoft.Extensions.DependencyInjection.IEventExtensions.AddXEventTypes(services, new global::System.Events.EventTypeRegistration(\"test\", new global::System.Events.EventTypeInfo[]", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::System.Events.EventTypeInfo(typeof(global::App.Invoiced), \"billing.invoiced\", 3, new string[] { \"billing.invoiced.v1\", \"Invoiced\" }),", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::System.Events.EventTypeInfo(typeof(global::App.Shipped), \"Shipped\", 1, global::System.Array.Empty<string>()),", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("EventTypeInfo(typeof(global::App.OrderView)", generated, StringComparison.Ordinal);
@@ -1337,20 +1368,23 @@ public sealed class ServiceRegistrationGeneratorTests
 	}
 
 	[Fact]
-	public void Referenced_Events_Should_Reach_The_Registry_With_Their_Versions_And_Aliases()
+	public void Each_Project_Registers_Its_Own_Events_And_Aliases_Are_Checked_Across_Projects()
 	{
 		CSharpCompilation contracts = CreateCompilation("Xpandables.Net", [CacheStubs, EventStubs]);
 
+		// Internal: only the plugin can name it, so only the plugin's own registration lists it.
 		const string pluginSource = """
 			using System.Events;
 
 			namespace Plugin;
 
 			[EventName("plugin.shipped", Version = 2), EventNameAlias("plugin.sent"), EventNameAlias("shared.old")]
-			public sealed record PluginShipped : IEvent { }
+			internal sealed record PluginShipped : IEvent { }
 			""";
 
-		(_, Compilation plugin) = Run(CreateCompilation("Plugin", [pluginSource], contracts.ToMetadataReference()));
+		(GeneratorDriverRunResult pluginResult, Compilation plugin) = Run(CreateCompilation("Plugin", [pluginSource], contracts.ToMetadataReference()));
+		Assert.Contains("public static class PluginCacheTypeRegistrations", GetSource(pluginResult, CacheTypesHint), StringComparison.Ordinal);
+		Assert.Contains("new global::System.Events.EventTypeInfo(typeof(global::Plugin.PluginShipped), \"plugin.shipped\", 2, new string[] { \"plugin.sent\", \"shared.old\" }),", GetSource(pluginResult, CacheTypesHint), StringComparison.Ordinal);
 
 		const string appSource = """
 			using System.Events;
@@ -1362,17 +1396,52 @@ public sealed class ServiceRegistrationGeneratorTests
 			""";
 
 		(GeneratorDriverRunResult result, Compilation output) = Run(
-			CreateCompilation("App", [appSource], contracts.ToMetadataReference(), plugin.ToMetadataReference()));
+			CreateCompilation("App", [appSource], contracts.ToMetadataReference(), EmitToImageReference(plugin)));
 
-		// The application's types come first: its claim on "shared.old" is kept, the referenced one is left out.
+		// The plugin's index records its internal event's names: the claim on "shared.old" is reported here.
 		Diagnostic duplicate = Assert.Single(result.Diagnostics, d => d.Id == "XCT003");
 		Assert.Contains("'global::App.AppPlaced' and 'global::Plugin.PluginShipped' both resolve the event name 'shared.old'", duplicate.GetMessage(), StringComparison.Ordinal);
 		Assert.Equal(Location.None, duplicate.Location);
 
 		string generated = GetSource(result, CacheTypesHint);
-		Assert.Contains("new global::System.Events.EventTypeInfo(typeof(global::Plugin.PluginShipped), \"plugin.shipped\", 2, new string[] { \"plugin.sent\" }),", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("PluginShipped", generated.Substring(generated.IndexOf("namespace", StringComparison.Ordinal)), StringComparison.Ordinal);
 		Assert.Contains("new global::System.Events.EventTypeInfo(typeof(global::App.AppPlaced), \"app.placed\", 1, new string[] { \"shared.old\" }),", generated, StringComparison.Ordinal);
 		AssertCompiles(result, output);
+	}
+
+	[Fact] // two projects that do not see each other: the application that references both reports the clash
+	public void Cache_Name_Shared_By_Two_References_Should_Report_XCT001_In_The_Application_Only()
+	{
+		CSharpCompilation contracts = CreateCompilation("Xpandables.Net", [CacheStubs]);
+		MetadataReference contractsImage = EmitToImageReference(contracts);
+
+		static string Plugin(string name) => $$"""
+			namespace {{name}};
+
+			[System.CacheType("order")]
+			internal sealed class Order { }
+			""";
+
+		(GeneratorDriverRunResult first, Compilation a) = Run(CreateCompilation("PluginA", [Plugin("PluginA")], contractsImage));
+		(GeneratorDriverRunResult second, Compilation b) = Run(CreateCompilation("PluginB", [Plugin("PluginB")], contractsImage));
+		Assert.DoesNotContain(first.Diagnostics.Concat(second.Diagnostics), d => d.Id == "XCT001");
+
+		// The library has cache types of its own, so it runs the check: only against its own names.
+		CSharpCompilation library = CreateCompilation(
+			"Lib",
+			["namespace Lib; [System.CacheType(\"lib.thing\")] internal sealed class Thing { }"],
+			contractsImage,
+			EmitToImageReference(a),
+			EmitToImageReference(b));
+		CSharpCompilation application = library
+			.WithAssemblyName("App")
+			.WithOptions(library.Options.WithOutputKind(OutputKind.ConsoleApplication))
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText("internal static class EntryPoint { private static void Main() { } }"));
+
+		Assert.DoesNotContain(Run(library).Result.Diagnostics, d => d.Id == "XCT001");
+		Diagnostic diagnostic = Assert.Single(Run(application).Result.Diagnostics, d => d.Id == "XCT001");
+		Assert.Contains("'order'", diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("'global::PluginA.Order' and 'global::PluginB.Order'", diagnostic.GetMessage(), StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -1415,9 +1484,9 @@ public sealed class ServiceRegistrationGeneratorTests
 			internal sealed class HiddenOrder { }
 			""";
 
-		// The plugin runs the generator as well. Its generated classes are internal, so they neither clash with the
-		// application's (CS0436) nor make the application's extension calls ambiguous (CS0121).
-		(_, Compilation plugin) = Run(CreateCompilation("Plugin", [pluginSource], contracts.ToMetadataReference()));
+		// The plugin runs the generator as well. Its service classes are internal and its cache-type class is named after it
+		// (PluginCacheTypeRegistrations): none clashes with the application's (CS0436) or makes a call ambiguous (CS0121).
+		(GeneratorDriverRunResult pluginResult, Compilation plugin) = Run(CreateCompilation("Plugin", [pluginSource], contracts.ToMetadataReference()));
 
 		const string appSource = """
 			using System.Composition;
@@ -1432,10 +1501,13 @@ public sealed class ServiceRegistrationGeneratorTests
 				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
 			}
 
+			[System.CacheType("app.order")]
+			public sealed class AppOrder { }
+
 			public static class Startup
 			{
 				public static IServiceCollection Configure(IServiceCollection services) =>
-					services.AddXServicesGenerated().AddXCacheTypesGenerated();
+					services.AddXServicesGenerated().AddXAppCacheTypes();
 			}
 			""";
 
@@ -1453,8 +1525,12 @@ public sealed class ServiceRegistrationGeneratorTests
 		Assert.Equal(Location.None, diagnostic.Location);
 
 		string cacheTypes = GetSource(result, CacheTypesHint);
-		Assert.Contains("[\"plugin.order\"] = typeof(global::Plugin.PluginOrder),", cacheTypes, StringComparison.Ordinal);
-		Assert.DoesNotContain("HiddenOrder", cacheTypes, StringComparison.Ordinal);
+		// Each project registers its own cache types, internal ones included: the plugin's are not the application's.
+		Assert.Contains("[\"app.order\"] = typeof(global::App.AppOrder),", cacheTypes, StringComparison.Ordinal);
+		Assert.DoesNotContain("PluginOrder", cacheTypes, StringComparison.Ordinal);
+		string pluginCacheTypes = GetSource(pluginResult, CacheTypesHint);
+		Assert.Contains("[\"plugin.order\"] = typeof(global::Plugin.PluginOrder),", pluginCacheTypes, StringComparison.Ordinal);
+		Assert.Contains("[\"HiddenOrder\"] = typeof(global::Plugin.HiddenOrder),", pluginCacheTypes, StringComparison.Ordinal);
 		AssertCompiles(result, output);
 	}
 
@@ -1604,10 +1680,13 @@ public sealed class ServiceRegistrationGeneratorTests
 				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
 			}
 
+			[System.CacheType("app.order")]
+			public sealed class AppOrder { }
+
 			public static class Startup
 			{
 				public static IServiceCollection Configure(IServiceCollection services) =>
-					services.AddXServicesGenerated().AddXCacheTypesGenerated();
+					services.AddXServicesGenerated().AddXAppCacheTypes();
 			}
 			""";
 
@@ -1619,7 +1698,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		string[] cacheEntries = [.. System.Text.RegularExpressions.Regex
 			.Matches(GetSource(result, CacheTypesHint), @"\[""[^""]*""\] = typeof\([^)]*\),")
 			.Select(static m => m.Value)];
-		Assert.Equal(["[\"plugin.order\"] = typeof(global::Plugin.PluginOrder),"], cacheEntries);
+		Assert.Equal(["[\"app.order\"] = typeof(global::App.AppOrder),"], cacheEntries);
 		AssertCompiles(result, output);
 	}
 

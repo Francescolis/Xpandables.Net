@@ -41,7 +41,7 @@ builder.Services.AddSingleton<TokenService>();
 // HTTP JSON, and the IJsonSerializerContext the event store and the paged results serialize through.
 builder.Services
 	.AddXJsonSerializerOptions(options => options.SerializerOptions.TypeInfoResolverChain.Insert(0, SocialJsonContext.Default))
-	.AddXCacheTypesGenerated();
+	.AddXSocialApiCacheTypes();
 
 // Data: one connection per request, shared by the read tables and the event store.
 builder.Services.AddXData(data => data

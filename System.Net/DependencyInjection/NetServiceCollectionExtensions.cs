@@ -97,13 +97,64 @@ public static class NetServiceCollectionExtensions
 	}
 
 	/// <summary>
+	/// Adds the cache types one assembly contributes, and registers the <see cref="ICacheTypeResolver"/> that merges every
+	/// contribution unless a resolver is already registered.
+	/// </summary>
+	/// <remarks>The generated <c>AddX{Assembly}CacheTypes()</c> of each project (package Xpandables.Generators) calls it
+	/// with the project's own types, internal ones included: each project that declares cache types or events calls its
+	/// own. Calling it twice for the same <see cref="CacheTypeRegistration.Source"/> adds nothing. Resolving the
+	/// <see cref="ICacheTypeResolver"/> throws <see cref="InvalidOperationException"/> when two contributions map one name to
+	/// two types (<c>XCT001</c> reports it at compile time in a project that sees both).</remarks>
+	/// <param name="services">The service collection.</param>
+	/// <param name="registration">The contribution of one assembly.</param>
+	/// <returns>The service collection.</returns>
+	public static IServiceCollection AddXCacheTypes(this IServiceCollection services, CacheTypeRegistration registration)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		ArgumentNullException.ThrowIfNull(registration);
+
+		if (!services.Any(descriptor => descriptor.ServiceType == typeof(CacheTypeRegistration)
+			&& !descriptor.IsKeyedService
+			&& descriptor.ImplementationInstance is CacheTypeRegistration registered
+			&& registered.Source == registration.Source))
+		{
+			services.AddSingleton(registration);
+		}
+
+		services.TryAddSingleton<ICacheTypeResolver>(static provider =>
+			new CacheTypeResolver(Merge(provider.GetServices<CacheTypeRegistration>())));
+		return services;
+	}
+
+	private static Dictionary<string, Type> Merge(IEnumerable<CacheTypeRegistration> registrations)
+	{
+		Dictionary<string, Type> types = new(StringComparer.Ordinal);
+		foreach (CacheTypeRegistration registration in registrations)
+		{
+			foreach (KeyValuePair<string, Type> entry in registration.Types)
+			{
+				if (types.TryGetValue(entry.Key, out Type? owner) && owner != entry.Value)
+				{
+					throw new InvalidOperationException(
+						$"'{owner.FullName}' and '{entry.Value.FullName}' ({registration.Source}) share the cache type name " +
+						$"'{entry.Key}'; give one of them a distinct name ([EventName] for events, [CacheType] otherwise).");
+				}
+
+				types[entry.Key] = entry.Value;
+			}
+		}
+
+		return types;
+	}
+
+	/// <summary>
 	/// Registers a custom <see cref="ICacheTypeResolver"/> implementation as a singleton.
 	/// </summary>
-	/// <remarks>Does not overwrite an existing <see cref="ICacheTypeResolver"/> registration. The container constructs
+	/// <remarks>Replaces an existing <see cref="ICacheTypeResolver"/> registration. The container constructs
 	/// the implementation, so its constructor dependencies must be registered. The default
-	/// <see cref="CacheTypeResolver"/> needs its name → type map: register it with the generated
-	/// <c>AddXCacheTypesGenerated()</c> (package Xpandables.Generators), or as
-	/// <c>services.AddSingleton&lt;ICacheTypeResolver&gt;(new CacheTypeResolver(map))</c>.</remarks>
+	/// <see cref="CacheTypeResolver"/> needs its name → type map: each project registers its part with its generated
+	/// <c>AddX{Assembly}CacheTypes()</c> (package Xpandables.Generators), or
+	/// <c>services.AddSingleton&lt;ICacheTypeResolver&gt;(new CacheTypeResolver(map))</c> registers a whole map.</remarks>
 	/// <typeparam name="TCacheTypeResolver">The cache type resolver to register. Must implement
 	/// <see cref="ICacheTypeResolver"/> and have a public constructor.</typeparam>
 	/// <param name="services">The service collection.</param>

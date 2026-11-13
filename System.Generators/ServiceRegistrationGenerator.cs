@@ -228,7 +228,8 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			return;
 		}
 
-		if (known.CacheTypeAttribute is null)
+		// Each project registers its own cache types (AddX{Assembly}CacheTypes): a referenced one is read from its index.
+		if (known.CacheTypeAttribute is null || !declaredHere)
 		{
 			return;
 		}
@@ -432,7 +433,118 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 
 		if (known.CacheTypeAttribute is not null && (executable || all.Any(static t => t.Kind == ServiceKind.CacheType)))
 		{
-			context.AddSource("Services.CacheTypes.g.cs", EmitCacheTypes(SelectCacheTypes(all, context), known.EventTypeRegistry is not null));
+			string assemblyName = Pipeline.AssemblyName(compilation);
+			string metadataName = CacheTypesMetadataName(assemblyName);
+			List<ServiceTypeInfo> selected = SelectCacheTypes(all, context);
+
+			ReportAcrossProjects(compilation, selected, executable, context);
+			GeneratedNames.Report(context, metadataName, GeneratedNames.Colliding(compilation, metadataName, context.CancellationToken));
+			context.AddSource("Services.CacheTypes.g.cs", EmitCacheTypes(selected, known.EventTypeRegistry is not null, assemblyName));
+		}
+	}
+
+	private const string CacheTypeKey = "Xpandables.CacheType:";
+	private const string EventKey = "Xpandables.Event:";
+	private const string EventAliasKey = "Xpandables.EventAlias:";
+
+	private static string CacheTypesMetadataName(string assemblyName) =>
+		"Microsoft.Extensions.DependencyInjection." + Identifiers.Assembly(assemblyName) + "CacheTypeRegistrations";
+
+	/// <summary>
+	/// XCT001 and XCT003 across projects: the names this project registers against those the index of each referenced
+	/// project records (<c>[assembly: AssemblyMetadata]</c>, internal types included), and, in an application, the
+	/// referenced projects' names against each other. A conflict inside this project is reported by
+	/// <see cref="SelectCacheTypes"/>; the resolver and the registry merge every project's names at run time.
+	/// </summary>
+	private static void ReportAcrossProjects(
+		Compilation compilation,
+		List<ServiceTypeInfo> selected,
+		bool executable,
+		SourceProductionContext context)
+	{
+		var names = new List<(string Name, string Type, bool Own)>();
+		var claims = new List<(string Name, string Type, bool Own, bool Alias)>();
+		foreach (ServiceTypeInfo entry in selected)
+		{
+			names.Add((entry.Name, entry.FullyQualifiedName, true));
+			if (entry.EventVersion > 0)
+			{
+				claims.Add((entry.Name, entry.FullyQualifiedName, true, false));
+				claims.AddRange(entry.Aliases.Items.Select(alias => (alias, entry.FullyQualifiedName, true, true)));
+			}
+		}
+
+		foreach (IAssemblySymbol assembly in compilation.SourceModule.ReferencedAssemblySymbols)
+		{
+			context.CancellationToken.ThrowIfCancellationRequested();
+			if (!IsXpandables(assembly.Name) && !assembly.Modules.Any(static m => m.ReferencedAssemblies.Any(static r => IsXpandables(r.Name))))
+			{
+				continue;
+			}
+
+			foreach (AttributeData attribute in assembly.GetAttributes())
+			{
+				if (attribute.ConstructorArguments.Length != 2
+					|| attribute.ConstructorArguments[0].Value is not string key
+					|| attribute.ConstructorArguments[1].Value is not string type
+					|| !Symbols.IsNamed(attribute.AttributeClass, "System.Reflection.AssemblyMetadataAttribute"))
+				{
+					continue;
+				}
+
+				if (key.StartsWith(CacheTypeKey, StringComparison.Ordinal))
+				{
+					names.Add((key.Substring(CacheTypeKey.Length), type, false));
+				}
+				else if (key.StartsWith(EventKey, StringComparison.Ordinal))
+				{
+					names.Add((key.Substring(EventKey.Length), type, false));
+					claims.Add((key.Substring(EventKey.Length), type, false, false));
+				}
+				else if (key.StartsWith(EventAliasKey, StringComparison.Ordinal))
+				{
+					claims.Add((key.Substring(EventAliasKey.Length), type, false, true));
+				}
+			}
+		}
+
+		foreach (var group in names.GroupBy(static n => n.Name, StringComparer.Ordinal).OrderBy(static g => g.Key, StringComparer.Ordinal))
+		{
+			(string Type, bool Own)[] types = [.. group
+				.GroupBy(static n => n.Type, StringComparer.Ordinal)
+				.Select(static g => (g.Key, g.Any(static n => n.Own)))
+				.OrderBy(static t => t.Key, StringComparer.Ordinal)];
+			Report(_duplicateCacheName, group.Key, types, executable, context);
+		}
+
+		// An alias that repeats the name or an alias of another event; two event names alone are XCT001.
+		foreach (var group in claims.GroupBy(static c => c.Name, StringComparer.Ordinal).OrderBy(static g => g.Key, StringComparer.Ordinal))
+		{
+			if (group.Any(static c => c.Alias))
+			{
+				(string Type, bool Own)[] types = [.. group
+					.GroupBy(static c => c.Type, StringComparer.Ordinal)
+					.Select(static g => (g.Key, g.Any(static c => c.Own)))
+					.OrderBy(static t => t.Key, StringComparer.Ordinal)];
+				Report(_duplicateEventAlias, group.Key, types, executable, context);
+			}
+		}
+
+		static void Report(DiagnosticDescriptor descriptor, string name, (string Type, bool Own)[] types, bool executable, SourceProductionContext context)
+		{
+			for (int i = 0; i < types.Length; i++)
+			{
+				for (int j = i + 1; j < types.Length; j++)
+				{
+					// Both here: reported by SelectCacheTypes. Neither here: reported by an application only.
+					if ((types[i].Own && types[j].Own) || (!types[i].Own && !types[j].Own && !executable))
+					{
+						continue;
+					}
+
+					context.ReportDiagnostic(Diagnostic.Create(descriptor, Location.None, name, types[i].Type, types[j].Type));
+				}
+			}
 		}
 	}
 
@@ -731,19 +843,35 @@ internal static class GeneratedApplicationServiceExtensions
 		return selected;
 	}
 
-	private static string EmitCacheTypes(List<ServiceTypeInfo> cacheTypes, bool eventRegistry)
+	private static string EmitCacheTypes(List<ServiceTypeInfo> cacheTypes, bool eventRegistry, string assemblyName)
 	{
 		StringBuilder sb = Header(cacheTypes);
+		string name = Identifiers.Assembly(assemblyName);
+		string source = SymbolDisplay.FormatLiteral(assemblyName, quote: true);
 
-		sb.Append("""
+		// The index the other projects read for XCT001 and XCT003 (kept in reference assemblies, internal types included).
+		sb.AppendLine();
+		foreach (ServiceTypeInfo cacheType in cacheTypes)
+		{
+			AppendIndex(sb, (cacheType.EventVersion > 0 ? EventKey : CacheTypeKey) + cacheType.Name, cacheType.FullyQualifiedName);
+			foreach (string alias in cacheType.Aliases)
+			{
+				AppendIndex(sb, EventAliasKey + alias, cacheType.FullyQualifiedName);
+			}
+		}
+
+		sb.Append($$"""
 
 namespace Microsoft.Extensions.DependencyInjection;
 
-/// <summary>Registers the cache types discovered at compile time.</summary>
-internal static class GeneratedCacheTypeExtensions
+/// <summary>Registers the cache types and events of the assembly, internal ones included.</summary>
+{{GeneratedText.GeneratedCodeAttribute}}
+public static class {{name}}CacheTypeRegistrations
 {
-    /// <summary>Registers a singleton <c>ICacheTypeResolver</c> mapping every discovered cache type name to its type, and the <c>EventTypeRegistry</c> of the discovered events, unless they are already registered.</summary>
-    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddXCacheTypesGenerated(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+    /// <summary>Adds the cache types of the assembly to the <c>ICacheTypeResolver</c>, and its events to the <c>EventTypeRegistry</c>; the resolver and the registry merge the contributions of every project that calls its own method. Calling it twice adds nothing more.</summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The service collection.</returns>
+    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddX{{name}}CacheTypes(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)
     {
         global::System.ArgumentNullException.ThrowIfNull(services);
 
@@ -763,17 +891,17 @@ internal static class GeneratedCacheTypeExtensions
 		sb.Append("""
         };
 
-        global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<global::System.ICacheTypeResolver>(services, new global::System.CacheTypeResolver(types));
+        global::Microsoft.Extensions.DependencyInjection.NetServiceCollectionExtensions.AddXCacheTypes(services, new global::System.CacheTypeRegistration({{source}}, types));
 
-""");
+""".Replace("{{source}}", source));
 
 		if (eventRegistry)
 		{
 			sb.Append("""
-        global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<global::System.Events.EventTypeRegistry>(services, new global::System.Events.EventTypeRegistry(new global::System.Events.EventTypeInfo[]
+        global::Microsoft.Extensions.DependencyInjection.IEventExtensions.AddXEventTypes(services, new global::System.Events.EventTypeRegistration({{source}}, new global::System.Events.EventTypeInfo[]
         {
 
-""");
+""".Replace("{{source}}", source));
 			foreach (ServiceTypeInfo entry in cacheTypes.Where(static t => t.EventVersion > 0))
 			{
 				sb.Append("            new global::System.Events.EventTypeInfo(typeof(")
@@ -803,6 +931,13 @@ internal static class GeneratedCacheTypeExtensions
 """);
 		return GeneratedText.Crlf(sb.ToString());
 	}
+
+	private static void AppendIndex(StringBuilder sb, string key, string type) =>
+		sb.Append("[assembly: global::System.Reflection.AssemblyMetadata(")
+			.Append(SymbolDisplay.FormatLiteral(key, quote: true))
+			.Append(", ")
+			.Append(SymbolDisplay.FormatLiteral(type, quote: true))
+			.AppendLine(")]");
 
 	/// <summary>The contract types of the compilation; null when the defining assembly is not referenced.</summary>
 	private sealed class KnownTypes

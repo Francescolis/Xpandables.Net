@@ -66,7 +66,7 @@ public sealed class EventNameTests
 	private static EventTypeRegistry CreateGenerated()
 	{
 		var services = new ServiceCollection();
-		services.AddXCacheTypesGenerated();
+		services.AddXSystemEventsTestsCacheTypes();
 		return services.BuildServiceProvider().GetRequiredService<EventTypeRegistry>();
 	}
 }

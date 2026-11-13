@@ -99,7 +99,7 @@ public sealed class EventTypeRegistryTests
 	public void GeneratedRegistration_RegistersTheAssemblyEvents_WithTheirVersionsAndAliases()
 	{
 		var services = new ServiceCollection();
-		services.AddXCacheTypesGenerated();
+		services.AddXSystemEventsTestsCacheTypes();
 		using ServiceProvider provider = services.BuildServiceProvider();
 
 		EventTypeRegistry registry = provider.GetRequiredService<EventTypeRegistry>();
@@ -111,6 +111,24 @@ public sealed class EventTypeRegistryTests
 		EventTypeInfo plain = registry.GetInfo(typeof(RegistryPlain));
 		Assert.Equal((nameof(RegistryPlain), 1), (plain.Name, plain.Version));
 	}
+
+	[Fact] // each project calls its own AddX{Assembly}CacheTypes(): the registry merges every project's events
+	public void AddXEventTypes_MergesTheContributionsOfEveryAssembly()
+	{
+		var services = new ServiceCollection();
+		services.AddXSystemEventsTestsCacheTypes();
+		services.AddXEventTypes(new EventTypeRegistration("Shipping", [new EventTypeInfo(typeof(ShippedElsewhere), "Tests.Registry.Shipped", 1, [])]));
+		services.AddXEventTypes(new EventTypeRegistration("Shipping", [new EventTypeInfo(typeof(string), "Ignored", 1, [])]));
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		EventTypeRegistry registry = provider.GetRequiredService<EventTypeRegistry>();
+
+		Assert.Equal(typeof(ShippedElsewhere), registry.Resolve("Tests.Registry.Shipped").Type);
+		Assert.Equal(typeof(RegistryRenamed), registry.Resolve("Tests.Registry.Old").Type);
+		Assert.False(registry.TryResolve("Ignored", out _));
+	}
+
+	private sealed record ShippedElsewhere;
 }
 
 [EventName("Tests.Registry.Renamed", Version = 3)]

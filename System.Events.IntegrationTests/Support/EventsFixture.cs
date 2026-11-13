@@ -91,7 +91,7 @@ public abstract class EventsFixture : IAsyncLifetime
 			configureData?.Invoke(data);
 		});
 		// The events and the memento of this assembly, by the generated registrations.
-		services.AddXCacheTypesGenerated();
+		services.AddXSystemEventsIntegrationTestsCacheTypes();
 		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
 			new JsonSerializerOptions { TypeInfoResolver = IntegrationJsonContext.Default }));
 		services.AddXEventContextAccessor();
