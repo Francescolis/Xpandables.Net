@@ -1,0 +1,584 @@
+{
+  "uid": "xpandables-sagas",
+  "title": "Xpandables Sagas",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "10s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "tags": [
+    "xpandables",
+    "sagas"
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "job",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(xpandables_sagas_started_total, job)",
+          "refId": "job"
+        },
+        "includeAll": true,
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "refresh": 2
+      },
+      {
+        "name": "saga",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(xpandables_sagas_started_total, xpandables_saga_name)",
+          "refId": "saga"
+        },
+        "includeAll": true,
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "refresh": 2
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Failed",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "sum(xpandables_sagas_instances{job=~\"$job\",xpandables_saga_status=\"failed\"})",
+          "legendFormat": "failed",
+          "instant": true,
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "description": "Instances that need an operator (runbook: A saga failed)."
+    },
+    {
+      "id": 2,
+      "title": "Overdue",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "sum(xpandables_sagas_overdue{job=~\"$job\"})",
+          "legendFormat": "overdue",
+          "instant": true,
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "description": "Instances past their deadline whose deadline message did not apply."
+    },
+    {
+      "id": 3,
+      "title": "Orphans",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "sum(xpandables_sagas_orphans{job=~\"$job\"})",
+          "legendFormat": "orphans",
+          "instant": true,
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "description": "Instances on a definition version that is no longer registered."
+    },
+    {
+      "id": 4,
+      "title": "Running",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "sum(xpandables_sagas_instances{job=~\"$job\",xpandables_saga_status=~\"running|compensating\"})",
+          "legendFormat": "running",
+          "instant": true,
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Sagas per minute",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (xpandables_saga_name) (rate(xpandables_sagas_started_total{job=~\"$job\",xpandables_saga_name=~\"$saga\"}[1m])) * 60",
+          "legendFormat": "started {{xpandables_saga_name}}",
+          "range": true,
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "sum by (xpandables_saga_name) (rate(xpandables_sagas_completed_total{job=~\"$job\",xpandables_saga_name=~\"$saga\"}[1m])) * 60",
+          "legendFormat": "completed {{xpandables_saga_name}}",
+          "range": true,
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "sum by (xpandables_saga_name) (rate(xpandables_sagas_compensated_total{job=~\"$job\",xpandables_saga_name=~\"$saga\"}[1m])) * 60",
+          "legendFormat": "compensated {{xpandables_saga_name}}",
+          "range": true,
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "sum by (xpandables_saga_name) (rate(xpandables_sagas_failed_total{job=~\"$job\",xpandables_saga_name=~\"$saga\"}[1m])) * 60",
+          "legendFormat": "failed {{xpandables_saga_name}}",
+          "range": true,
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "sum by (xpandables_saga_name) (rate(xpandables_sagas_timed_out_total{job=~\"$job\",xpandables_saga_name=~\"$saga\"}[1m])) * 60",
+          "legendFormat": "deadline {{xpandables_saga_name}}",
+          "range": true,
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "title": "Saga duration (p50, p95)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.5, sum by (le, xpandables_saga_end) (rate(xpandables_sagas_duration_seconds_bucket{job=~\"$job\",xpandables_saga_name=~\"$saga\"}[5m])))",
+          "legendFormat": "p50 {{xpandables_saga_end}}",
+          "range": true,
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, xpandables_saga_end) (rate(xpandables_sagas_duration_seconds_bucket{job=~\"$job\",xpandables_saga_name=~\"$saga\"}[5m])))",
+          "legendFormat": "p95 {{xpandables_saga_end}}",
+          "range": true,
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "title": "Instances by status",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (xpandables_saga_status) (xpandables_sagas_instances{job=~\"$job\"})",
+          "legendFormat": "{{xpandables_saga_status}}",
+          "range": true,
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "title": "Step failures and retries per minute",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 12,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (xpandables_saga_step) (rate(xpandables_sagas_steps_failed_total{job=~\"$job\",xpandables_saga_name=~\"$saga\"}[1m])) * 60",
+          "legendFormat": "failed {{xpandables_saga_step}}",
+          "range": true,
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "sum by (xpandables_saga_step) (rate(xpandables_sagas_steps_retried_total{job=~\"$job\",xpandables_saga_name=~\"$saga\"}[1m])) * 60",
+          "legendFormat": "retried {{xpandables_saga_step}}",
+          "range": true,
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "sum by (xpandables_saga_step) (rate(xpandables_sagas_steps_compensated_total{job=~\"$job\",xpandables_saga_name=~\"$saga\"}[1m])) * 60",
+          "legendFormat": "compensated {{xpandables_saga_step}}",
+          "range": true,
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "title": "Step duration p95",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 12,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, xpandables_saga_step) (rate(xpandables_sagas_step_duration_seconds_bucket{job=~\"$job\",xpandables_saga_name=~\"$saga\"}[5m])))",
+          "legendFormat": "{{xpandables_saga_step}}",
+          "range": true,
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "title": "Ignored messages and concurrency conflicts per minute",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(xpandables_sagas_messages_ignored_total{job=~\"$job\",xpandables_saga_name=~\"$saga\"}[1m])) * 60",
+          "legendFormat": "ignored",
+          "range": true,
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "sum(rate(xpandables_sagas_concurrency_conflicts_total{job=~\"$job\",xpandables_saga_name=~\"$saga\"}[1m])) * 60",
+          "legendFormat": "conflicts (retried)",
+          "range": true,
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Ignored: unexpected, late or for an ended instance. Conflicts: two messages for one instance at once; the loser is retried by the inbox."
+    },
+    {
+      "id": 11,
+      "title": "Failed and overdue instances",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "sagas-db"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT \"KeyId\" AS id, \"Name\" AS saga, \"Status\" AS status, \"CurrentState\" AS state, \"EndReason\" AS reason, \"EndDetail\" AS detail, \"DeadlineOn\" AS deadline, \"UpdatedOn\" AS updated FROM \"Saga\".\"SagaInstance\" WHERE \"Status\" = 'Failed' OR (\"Status\" IN ('Running','Compensating') AND \"DeadlineOn\" < now()) ORDER BY \"UpdatedOn\" DESC LIMIT 100",
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "sagas-db"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {},
+      "description": "From the saga tables: act on them with POST /_ops/sagas/{id}/retry or /cancel."
+    }
+  ]
+}

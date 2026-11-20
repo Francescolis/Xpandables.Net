@@ -1,0 +1,65 @@
+# Alert rules of Xpandables.Sagas and Xpandables.Events. Route them with Alertmanager (or Grafana alerting).
+# Every metric name here is checked against the instruments the libraries emit (System.Sagas.Tests, ObservabilityTests).
+groups:
+  - name: xpandables-sagas
+    rules:
+      - alert: XpandablesSagaFailed
+        expr: max by (job, xpandables_saga_status) (xpandables_sagas_instances{xpandables_saga_status="failed"}) > 0
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "Failed saga instances need an operator"
+          description: "{{ $value }} saga instance(s) are failed in {{ $labels.job }}: see the runbook 'A saga failed' (Xpandables.Sagas README), then GET /_ops/sagas?status=failed."
+      - alert: XpandablesSagaOverdue
+        expr: max by (job) (xpandables_sagas_overdue) > 0
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: "Saga instances are past their deadline"
+          description: "{{ $value }} saga instance(s) in {{ $labels.job }} are past their deadline: their deadline message was not applied (parked outbox event or suspended inbox receipt)."
+      - alert: XpandablesSagaOrphans
+        expr: max by (job) (xpandables_sagas_orphans) > 0
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Saga instances run on an unregistered definition version"
+          description: "{{ $value }} saga instance(s) in {{ $labels.job }} run on a version whose class is no longer registered: register it again until they end."
+      - alert: XpandablesSagaCompensationRateHigh
+        expr: |
+          sum by (job, xpandables_saga_name) (rate(xpandables_sagas_compensated_total[15m]))
+            / sum by (job, xpandables_saga_name) (rate(xpandables_sagas_started_total[15m])) > 0.2
+        for: 15m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "More than 20 % of the sagas compensate"
+          description: "{{ $labels.xpandables_saga_name }} in {{ $labels.job }}: {{ $value | humanizePercentage }} of the started instances compensate."
+
+  - name: xpandables-events
+    rules:
+      - alert: XpandablesOutboxParked
+        expr: max by (job) (xpandables_events_outbox_rows{xpandables_events_status="parked"}) > 0
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "Outbox events are parked"
+          description: "{{ $value }} outbox event(s) in {{ $labels.job }} failed every attempt: see the runbook 'Parked or suspended messages', then GET /_ops/events/outbox/parked."
+      - alert: XpandablesInboxSuspended
+        expr: sum by (job, xpandables_event_consumer) (increase(xpandables_events_inbox_suspended_total[15m])) > 0
+        labels:
+          severity: page
+        annotations:
+          summary: "Inbox receipts were suspended"
+          description: "Consumer {{ $labels.xpandables_event_consumer }} in {{ $labels.job }} suspended {{ $value }} event(s): GET /_ops/events/inbox/suspended?consumer=…"
+      - alert: XpandablesOutboxLagHigh
+        expr: histogram_quantile(0.95, sum by (job, le) (rate(xpandables_events_outbox_lag_seconds_bucket[5m]))) > 60
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "The outbox relay is behind"
+          description: "The p95 delay from enqueue to delivery in {{ $labels.job }} is {{ $value | humanizeDuration }}."

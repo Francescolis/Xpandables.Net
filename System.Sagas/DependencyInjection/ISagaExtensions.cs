@@ -58,6 +58,7 @@ public static class ISagaExtensions
 		services.TryAddScoped<ISagaManager, SagaManager>();
 		services.TryAddScoped<ISagaAuditStore, SagaAuditStore>();
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, SagaRegistryValidator>());
+		_ = services.AddOptions<SagaHealthOptions>();
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, SagaMonitorService>());
 
 		_ = services

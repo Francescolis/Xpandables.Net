@@ -233,6 +233,7 @@ public sealed partial class SagaHealthCheck(
 				long orphans = (await store.CountActiveByVersionAsync(cancellationToken).ConfigureAwait(false))
 					.Where(version => !registry.TryGet(version.Name, version.Version, out _))
 					.Sum(version => version.Count);
+				SagasTelemetry.ReportAttention(overdue, orphans);
 
 				var data = new Dictionary<string, object>
 				{
@@ -294,8 +295,14 @@ internal sealed class SagaRetentionPurge(ISagaStore store, IOptions<SagaRetentio
 	}
 }
 
-/// <summary>Refreshes the counts of the <c>xpandables.sagas.instances</c> gauge every 30 seconds while it is observed.</summary>
-internal sealed partial class SagaMonitorService(IServiceScopeFactory scopeFactory, ILogger<SagaMonitorService> logger, TimeProvider? timeProvider = null)
+/// <summary>Refreshes the counts of the <c>xpandables.sagas.instances</c>, <c>xpandables.sagas.overdue</c> and
+/// <c>xpandables.sagas.orphans</c> gauges every 30 seconds while they are observed.</summary>
+internal sealed partial class SagaMonitorService(
+	IServiceScopeFactory scopeFactory,
+	ISagaRegistry registry,
+	IOptionsMonitor<SagaHealthOptions> options,
+	ILogger<SagaMonitorService> logger,
+	TimeProvider? timeProvider = null)
 	: BackgroundService
 {
 	private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
@@ -316,9 +323,13 @@ internal sealed partial class SagaMonitorService(IServiceScopeFactory scopeFacto
 				AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
 				await using (scope.ConfigureAwait(false))
 				{
-					SagasTelemetry.ReportCounts(await scope.ServiceProvider.GetRequiredService<ISagaStore>()
-						.CountByStatusAsync(null, stoppingToken)
-						.ConfigureAwait(false));
+					ISagaStore store = scope.ServiceProvider.GetRequiredService<ISagaStore>();
+					SagasTelemetry.ReportCounts(await store.CountByStatusAsync(null, stoppingToken).ConfigureAwait(false));
+					long overdue = await store.CountOverdueAsync(_clock.GetUtcNow() - options.CurrentValue.OverdueGrace, stoppingToken).ConfigureAwait(false);
+					long orphans = (await store.CountActiveByVersionAsync(stoppingToken).ConfigureAwait(false))
+						.Where(version => !registry.TryGet(version.Name, version.Version, out _))
+						.Sum(version => version.Count);
+					SagasTelemetry.ReportAttention(overdue, orphans);
 				}
 			}
 			catch (Exception exception) when (exception is not OperationCanceledException)

@@ -1,0 +1,74 @@
+# The reference observability stack of Xpandables.Events and Xpandables.Sagas, fed by the Marketplace sample:
+#   Prometheus (native OTLP receiver), Grafana (provisioned dashboards and data sources), the Aspire dashboard (traces).
+# From the repository root, after `bash Samples/build/pack.sh`:
+#   docker compose -f Samples/observability/docker-compose.yml up --build
+#   curl -X POST "http://localhost:8090/demo/load?orders=500"
+# Grafana: http://localhost:3000 (anonymous viewer) · Prometheus: http://localhost:9090 · Aspire: http://localhost:18888
+name: xpandables-observability
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: marketplace
+      POSTGRES_PASSWORD: marketplace
+      POSTGRES_DB: marketplace
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U marketplace -d marketplace"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  marketplace:
+    build:
+      context: ..
+      dockerfile: Marketplace.Api/Dockerfile
+      additional_contexts:
+        nugets: ${XPANDABLES_NUGETS:-../../../Nugets}
+    environment:
+      ConnectionStrings__Marketplace: "Host=db;Database=marketplace;Username=marketplace;Password=marketplace"
+      Operations__Key: "${OPS_KEY:-local-ops-key}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://aspire:18889"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+      OTEL_METRIC_EXPORT_INTERVAL: "5000"
+      PROMETHEUS_OTLP_ENDPOINT: "http://prometheus:9090/api/v1/otlp/v1/metrics"
+    ports:
+      - "${API_PORT:-8090}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      prometheus:
+        condition: service_started
+
+  prometheus:
+    image: prom/prometheus:v3.15.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-otlp-receiver
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:13.2.5
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Viewer"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: "/var/lib/grafana/dashboards/xpandables-sagas.json"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+      - db
+
+  aspire:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:13.6.2
+    environment:
+      DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
+    ports:
+      - "18888:18888"

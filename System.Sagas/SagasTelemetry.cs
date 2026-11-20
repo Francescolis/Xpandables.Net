@@ -33,6 +33,8 @@ internal static class SagasTelemetry
 
 	private static readonly string? _version = typeof(SagasTelemetry).Assembly.GetName().Version?.ToString();
 	private static IReadOnlyDictionary<SagaStatus, long> _counts = new Dictionary<SagaStatus, long>();
+	private static long _overdue;
+	private static long _orphans;
 	private static long _observedTicks;
 
 	internal static readonly ActivitySource Source = new(Name, _version);
@@ -54,11 +56,30 @@ internal static class SagasTelemetry
 	internal static readonly ObservableGauge<long> Instances = Meter.CreateObservableGauge(
 		"xpandables.sagas.instances", ObserveInstances, "{saga}", "Saga instances by status, as last counted (at most every 30 s while observed).");
 
+	internal static readonly ObservableGauge<long> Overdue = Meter.CreateObservableGauge(
+		"xpandables.sagas.overdue", () => Observe(ref _overdue), "{saga}",
+		"Running or compensating instances past their deadline plus a grace (their deadline message did not apply), as last counted.");
+	internal static readonly ObservableGauge<long> Orphans = Meter.CreateObservableGauge(
+		"xpandables.sagas.orphans", () => Observe(ref _orphans), "{saga}",
+		"Instances not ended whose definition version is not registered, as last counted.");
+
 	/// <summary>Gets whether the instances gauge was read in the last minute: the counts are refreshed only then.</summary>
 	internal static bool IsInstancesGaugeObserved(TimeProvider clock) =>
 		clock.GetUtcNow().UtcTicks - Interlocked.Read(ref _observedTicks) < TimeSpan.TicksPerMinute;
 
 	internal static void ReportCounts(IReadOnlyDictionary<SagaStatus, long> counts) => Volatile.Write(ref _counts, counts);
+
+	internal static void ReportAttention(long overdue, long orphans)
+	{
+		Interlocked.Exchange(ref _overdue, overdue);
+		Interlocked.Exchange(ref _orphans, orphans);
+	}
+
+	private static long Observe(ref long value)
+	{
+		Interlocked.Exchange(ref _observedTicks, DateTimeOffset.UtcNow.UtcTicks);
+		return Interlocked.Read(ref value);
+	}
 
 	private static IEnumerable<Measurement<long>> ObserveInstances()
 	{
