@@ -1,46 +1,3 @@
-## Unreleased
-
-Distributed sagas, designed in [RFC 0001](docs/rfc/0001-xpandables-sagas.md). No breaking change to the existing
-packages.
-
-### Xpandables.Sagas (new)
-
-- `Saga<TData>` and its fluent builder: steps (`Step`, reusable `SagaStep<TData>`), parallel groups joined on every
-  branch (`Parallel`), explicit state machines (`During/On/When/Then/TransitionTo`), observed events (`Observe`,
-  `CorrelateBy`), start events with idempotent business keys, deadlines and published outcomes.
-- Compensation in reverse order with optional confirmation, the step in flight compensated when its outcome is unknown,
-  late successes compensated again, pivot and retriable steps; timeouts and business retries as scheduled outbox
-  messages; `ISagaFailurePolicy`.
-- The engine applies each message in the inbox's transaction (events unit of work): instance, history, correlation keys
-  and outgoing messages commit with the inbox receipt; optimistic concurrency; the relay is signalled after the commit.
-- ADO.NET store (`SagaStore`) and scripts for SQL Server, PostgreSQL and SQLite (`SagaTableScriptProviders`);
-  `ISagaManager` (cancel, retry), `ISagaAuditStore` and `ISagaAuditSink`, `SagaHealthCheck` (failed, overdue, orphan
-  instances), retention through `EventRetentionService`, OpenTelemetry (`Xpandables.Sagas`: spans, counters, durations,
-  instance gauges), `SagaTestHarness<TSaga, TData>`; Native AOT compatible.
-
-### Xpandables.AspNetCore.Sagas (new)
-
-- `MapXSagaOperations(policy)`: list, count and read instances, their history, the definitions and their Mermaid
-  diagram; cancel and retry with the operator recorded. An authorization policy is required.
-
-### Xpandables.AspNetCore.Net
-
-- `MapXEventOperations(policy)`: the outbox and inbox dead letters over HTTP (counts, parked outbox events, suspended
-  inbox receipts: list, requeue one or all, purge), behind a required authorization policy.
-
-### Xpandables.Generators
-
-- `SagaRegistrationGenerator`: `AddX{Assembly}Sagas()` registers every saga of an assembly; `XSG001` reports a saga
-  that generated code cannot register.
-
-### Samples and tooling
-
-- `Samples/Marketplace.Api`: an order saga over PostgreSQL, Native AOT, exported with OpenTelemetry.
-- `Samples/observability`: Prometheus (OTLP receiver), Grafana dashboards and alert rules, the Aspire dashboard; a test
-  checks that the dashboards and the rules query only emitted metrics.
-- AotProbe: `sagas-sqlite` and `sagas-operations` stages; the `data-sqlite` stage uses `IAsyncStartupValidator`.
-- READMEs: the .NET badge shows 11.0.
-
 ## v11.0.0
 
 The Xpandables.Net libraries for .NET 11. Every package is published at version 11.0.0, targets `net11.0` only (an
@@ -113,6 +70,49 @@ reference for its API; this entry lists what changed since 10.1.3.
 - An application generating its OpenAPI document with `Microsoft.AspNetCore.OpenApi` gets OpenAPI 3.2 by default; keep
   3.1 (`options.OpenApiVersion = OpenApiSpecVersion.OpenApi3_1`) for client generators that do not read 3.2 yet
   (openapi-generator, its Dart generators included).
+
+### Sagas
+
+Distributed sagas, designed in [RFC 0001](docs/rfc/0001-xpandables-sagas.md): two new packages, operations endpoints in
+Xpandables.AspNetCore.Net and a registration generator. No breaking change to the other packages.
+
+### Xpandables.Sagas (new)
+
+- `Saga<TData>` and its fluent builder: steps (`Step`, reusable `SagaStep<TData>`), parallel groups joined on every
+  branch (`Parallel`), explicit state machines (`During/On/When/Then/TransitionTo`), observed events (`Observe`,
+  `CorrelateBy`), start events with idempotent business keys, deadlines and published outcomes.
+- Compensation in reverse order with optional confirmation, the step in flight compensated when its outcome is unknown,
+  late successes compensated again, pivot and retriable steps; timeouts and business retries as scheduled outbox
+  messages; `ISagaFailurePolicy`.
+- The engine applies each message in the inbox's transaction (events unit of work): instance, history, correlation keys
+  and outgoing messages commit with the inbox receipt; optimistic concurrency; the relay is signalled after the commit.
+- ADO.NET store (`SagaStore`) and scripts for SQL Server, PostgreSQL and SQLite (`SagaTableScriptProviders`);
+  `ISagaManager` (cancel, retry), `ISagaAuditStore` and `ISagaAuditSink`, `SagaHealthCheck` (failed, overdue, orphan
+  instances), retention through `EventRetentionService`, OpenTelemetry (`Xpandables.Sagas`: spans, counters, durations,
+  instance gauges), `SagaTestHarness<TSaga, TData>`; Native AOT compatible.
+
+### Xpandables.AspNetCore.Sagas (new)
+
+- `MapXSagaOperations(policy)`: list, count and read instances, their history, the definitions and their Mermaid
+  diagram; cancel and retry with the operator recorded. An authorization policy is required.
+
+### Xpandables.AspNetCore.Net (operations endpoints)
+
+- `MapXEventOperations(policy)`: the outbox and inbox dead letters over HTTP (counts, parked outbox events, suspended
+  inbox receipts: list, requeue one or all, purge), behind a required authorization policy.
+
+### Xpandables.Generators (saga registration)
+
+- `SagaRegistrationGenerator`: `AddX{Assembly}Sagas()` registers every saga of an assembly; `XSG001` reports a saga
+  that generated code cannot register.
+
+### Samples and tooling (sagas)
+
+- `Samples/Marketplace.Api`: an order saga over PostgreSQL, Native AOT, exported with OpenTelemetry.
+- `Samples/observability`: Prometheus (OTLP receiver), Grafana dashboards and alert rules, the Aspire dashboard; a test
+  checks that the dashboards and the rules query only emitted metrics.
+- AotProbe: `sagas-sqlite` and `sagas-operations` stages; the `data-sqlite` stage uses `IAsyncStartupValidator`.
+- READMEs: the .NET badge shows 11.0.
 
 ## v10.1.3
 

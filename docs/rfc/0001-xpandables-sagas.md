@@ -4,7 +4,7 @@
 |---|---|
 | Status | **Implemented** (2026-11-21) — see section 32.2 for where the implementation departs from the sketches |
 | Date | 2026-11-20 |
-| Target | Xpandables 11.x (additive: a new package, no breaking change to existing ones) |
+| Target | Xpandables 11.0.0 (additive: new packages, no breaking change to existing ones) |
 | Builds on | Xpandables.Events 11.0.0, Xpandables.Data 11.0.0, Xpandables.Net 11.0.0, Xpandables.Generators 11.0.0 |
 | Out of scope | A RabbitMQ (or any broker) transport: separate RFC (see [ADR-9](#adr-9--the-transport-is-out-of-scope)) |
 
@@ -1646,7 +1646,7 @@ After phase 0 (section 32.1), none is breaking and none is needed in Xpandables.
 | 1 — Core | `Saga<TData>`, builder (linear steps, parallel groups), registry and validation, Decide/Apply engine, ADO.NET store (SQLite, PostgreSQL, SQL Server), correlation (saga id, causation, business key), compensation, step timeouts, step retries, history | **Done**: 34 unit and SQLite tests, 12 PostgreSQL and SQL Server tests; AOT probe 0 warnings |
 | 2 — Machine and operations | `During/On/When/Then`, observing sagas, unexpected-event policies, deadline, heartbeat, `ISagaManager` (cancel, retry), health check, metrics, retention, audit sinks, test harness, `ToMermaid()`, orphan versions | **Done** (same tests) |
 | 2b — Operations | `MapXEventOperations` (Xpandables.AspNetCore.Net), `Xpandables.AspNetCore.Sagas` (`MapXSagaOperations`), spike (e): Native AOT of minimal API endpoints declared in a library; `Samples/observability/` (dashboards, alert rules, consistency test); runbooks | **Done**: TestHost tests; AOT probe stage on Kestrel; dashboards and alert rules fed by `Samples/Marketplace.Api` and checked against Prometheus (section 32.2) |
-| 3 — Release | README, samples (marketplace order in `Samples/`), benchmarks, generator `AddX{Assembly}Sagas()`, CHANGELOG | **Done**, except the package version, which is the maintainer's release decision (CHANGELOG: Unreleased) |
+| 3 — Release | README, samples (marketplace order in `Samples/`), benchmarks, generator `AddX{Assembly}Sagas()`, CHANGELOG | **Done**: released with 11.0.0 (CHANGELOG) |
 | Later | First-branch-wins joins, sub-sagas; RabbitMQ transport (separate RFC); other monitoring backends on demand | — |
 
 ### 32.1 Phase 0 results

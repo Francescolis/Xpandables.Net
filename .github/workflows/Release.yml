@@ -68,7 +68,7 @@ jobs:
           dotnet pack Xpandables.Net.slnx -c Release -p:GeneratePackageOnBuild=false -o ./artifacts
           find ./artifacts -maxdepth 1 -type f | sort
           count=$(find ./artifacts -maxdepth 1 -name '*.nupkg' | wc -l)
-          if [ "$count" -ne 12 ]; then echo "::error::Expected 12 packages, found $count."; exit 1; fi
+          if [ "$count" -ne 14 ]; then echo "::error::Expected 14 packages, found $count."; exit 1; fi
           bad=$(find ./artifacts -maxdepth 1 -name '*.nupkg' ! -name "*.$VERSION.nupkg")
           if [ -n "$bad" ]; then echo "$bad"; echo "::error::A package is not version $VERSION."; exit 1; fi
 
