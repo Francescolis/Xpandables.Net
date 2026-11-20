@@ -276,7 +276,7 @@ User? user = await users.QuerySingleOrDefaultAsync(DataQuery.For<User>().Where(u
 
 // stream + project into a ctor (AOT friendly)
 IAsyncEnumerable<ProbeDocView> views = docs.QueryAsync(DataQuery.For<ProbeDoc>().Select(doc => new ProbeDocView(doc.Id, doc.Title)), ct);
-List<ProbeDocView> list = await views.ToListAsync(ct);     // System.Linq.AsyncEnumerable (.NET 10)
+List<ProbeDocView> list = await views.ToListAsync(ct);     // System.Linq.AsyncEnumerable (.NET 11)
 
 // filter + order + page (README)
 DataQuery<Order, OrderSummary> query = DataQuery.For<Order>()

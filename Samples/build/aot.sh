@@ -5,7 +5,7 @@ set -uo pipefail
 source "$(dirname "$0")/env.sh"
 docker run --rm \
   -v "$REPO_HOST:/work/repo" -v "$NUGETS_HOST:/work/Nugets" -v xnet-art-samples-aot:/artifacts -w /work/repo/Samples \
-  mcr.microsoft.com/dotnet/sdk:10.0 bash -c "
+  mcr.microsoft.com/dotnet/sdk:11.0 bash -c "
 apt-get update -qq >/dev/null && apt-get install -y -qq clang zlib1g-dev >/dev/null 2>&1 || exit 2
 dotnet publish Social.Api/Social.Api.csproj -r linux-x64 -c Release -p:TreatWarningsAsErrors=false --artifacts-path /artifacts > .aot.log 2>&1; rc=\$?
 grep -E 'warning (IL[23][0-9]{3}|X[A-Z]{2}[0-9]{3}|RDG[0-9]{3})' .aot.log | sed 's/ \[.*//' | sort -u > .aot-warnings.log

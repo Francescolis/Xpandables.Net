@@ -1,6 +1,6 @@
 ﻿# System.Data
 
-`Xpandables.Data` is a provider-aware ADO.NET data access package for .NET 10.
+`Xpandables.Data` is a provider-aware ADO.NET data access package for .NET 11.
 
 ## Installation
 

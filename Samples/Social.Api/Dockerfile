@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 RUN apt-get update -qq && apt-get install -y -qq clang zlib1g-dev >/dev/null
 WORKDIR /src
 COPY --from=nugets . /nugets
@@ -6,7 +6,7 @@ COPY . .
 RUN cp nuget.docker.config nuget.config \
  && dotnet publish Social.Api/Social.Api.csproj -r linux-x64 -c Release -p:TreatWarningsAsErrors=false -o /app
 
-FROM mcr.microsoft.com/dotnet/runtime-deps:10.0
+FROM mcr.microsoft.com/dotnet/runtime-deps:11.0
 WORKDIR /app
 COPY --from=build /app/Social.Api .
 COPY --from=build /app/appsettings.json .

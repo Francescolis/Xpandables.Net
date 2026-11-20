@@ -50,12 +50,12 @@ dotnet add package Xpandables.Generators
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Xpandables.Generators" Version="10.1.3" PrivateAssets="all" />
+  <PackageReference Include="Xpandables.Generators" Version="11.0.0" PrivateAssets="all" />
 </ItemGroup>
 ```
 
 The generators are built against Roslyn 5.9, the compiler of the .NET SDK 10.0.400 and later. An older SDK cannot load
-them (warning CS8032) and nothing is generated, so a solution using these libraries builds with the latest .NET 10 SDK;
+them (warning CS8032) and nothing is generated; the libraries target .NET 11, so a solution using them builds with the .NET 11 SDK;
 a `global.json` keeps every machine on it:
 
 ```json
@@ -602,7 +602,7 @@ Apache License 2.0 — see the [LICENSE](../LICENSE.txt) file for details.
 
 <div align="center">
 
-**Built with ❤️ using .NET 10**
+**Built with ❤️ using .NET 11**
 
 [⬆ back to top](#-systemgenerators-xpandablesgenerators)
 

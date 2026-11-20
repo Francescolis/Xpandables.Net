@@ -1,4 +1,4 @@
-# Xpandables 10.1.3 — Native AOT minimal API cheat sheet
+# Xpandables 11.0.0 — Native AOT minimal API cheat sheet
 
 Source of truth: `AotProbe.Web/Program.cs` (published Native AOT in CI, zero IL2xxx/IL3xxx/generator warnings) plus the
 library sources/READMEs. Signatures below are copied from source. Items marked **[ASP.NET]** are plain ASP.NET Core,
@@ -14,7 +14,7 @@ Handlers, Validations, Data, Events, AsyncPaged transitively), `Xpandables.AspNe
 
 ```xml
 <PropertyGroup>
-  <TargetFramework>net10.0</TargetFramework>
+  <TargetFramework>net11.0</TargetFramework>
   <PublishAot>true</PublishAot>                 <!-- also turns on the Request Delegate Generator (RDG) -->
   <InvariantGlobalization>true</InvariantGlobalization>
   <ImplicitUsings>enable</ImplicitUsings>
