@@ -213,6 +213,28 @@ builder.Services.AddXShopOrdersEventConsumers();
 
 ---
 
+## 🔁 Saga Registration (Xpandables.Sagas)
+
+`SagaRegistrationGenerator` writes, for each assembly that declares sagas,
+`{Assembly}SagaRegistrations.AddX{Assembly}Sagas(this IServiceCollection)` in the namespace `System.Sagas.Generated`:
+
+```csharp
+using System.Sagas.Generated;
+
+builder.Services.AddXSagas().AddXShopOrdersSagas();
+```
+
+- Every accessible, non-abstract, non-generic class deriving from `Saga<TData>` with a public parameterless constructor
+  is registered with `AddXSaga<TSaga>()`; `[ExcludeFromRegistration]` leaves one out (a previous version registered by
+  hand, a test saga).
+- Nothing is generated without Xpandables.Sagas, nor in the assembly that declares it, nor for an assembly with no saga.
+
+| Diagnostic | Severity | Meaning |
+|------------|----------|---------|
+| `XSG001` | Warning | A saga is not registered: it is generic, inaccessible to generated code, `[Obsolete]` as an error, or has no public parameterless constructor; the message says which. |
+
+---
+
 ## ✔️ Validators (Xpandables.Validations)
 
 `ValidatorGenerator` runs in every project that references Xpandables.Validations:
@@ -538,6 +560,7 @@ All diagnostics are in the `Usage` category and enabled by default.
 | `XHG007` | Error | Idempotent request without a unit of work | `HandlerSourceGenerator` |
 | `XEC001` | Warning | Event consumer cannot be referenced by generated code | `EventConsumerRegistrationGenerator` |
 | `XEC002` | Warning | Open-generic event consumer matches no event | `EventConsumerRegistrationGenerator` |
+| `XSG001` | Warning | Saga cannot be registered by generated code | `SagaRegistrationGenerator` |
 | `XVA001` | Warning | Validator or validated type not accessible from generated code | `ValidatorGenerator` |
 | `XVA002` | Warning | Generic validator or validated type | `ValidatorGenerator` |
 | `XVA003` | Error | Validation attribute cannot be rebuilt by generated code | `ValidatorGenerator` |
@@ -582,6 +605,7 @@ All diagnostics are in the `Usage` category and enabled by default.
 |-----------|------|
 | `System.Handlers` | `HandlerSourceGenerator` |
 | `System.Events` | `EventConsumerRegistrationGenerator` |
+| `System.Sagas` | `SagaRegistrationGenerator` |
 | `System.ComponentModel.DataAnnotations` | `ValidatorGenerator` |
 | `System.Composition` | `ServiceRegistrationGenerator` |
 | `System.Optionals` | `OptionalJsonConverterGenerator` |
