@@ -161,6 +161,32 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 		}
 	}
 
+	/// <summary>Wraps the composed body in the compressed content of <see cref="RestAttribute.ContentEncoding"/>, which
+	/// carries the body's headers (its content type) and sets <c>Content-Encoding</c>; the uncompressed body is kept in the
+	/// message options for a retry and the body log.</summary>
+	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+		Justification = "The compressed content becomes the message content, which the message disposes (and, through it, the body it wraps).")]
+	private static void Compress(RestRequestContext context)
+	{
+		RestSettings.ContentEncoding encoding = context.Attribute!.ContentEncoding;
+		if (encoding == RestSettings.ContentEncoding.None || context.Message.Content is not { } body)
+		{
+			return;
+		}
+
+		HttpContent compressed = encoding switch
+		{
+			RestSettings.ContentEncoding.GZip => new GZipCompressedContent(body, IO.Compression.CompressionLevel.Fastest),
+			RestSettings.ContentEncoding.Brotli => new BrotliCompressedContent(body, IO.Compression.CompressionLevel.Fastest),
+			RestSettings.ContentEncoding.Zstandard => new ZstandardCompressedContent(body, IO.Compression.CompressionLevel.Fastest),
+			_ => throw new RestConfigurationException(
+				$"The content encoding '{encoding}' of the request '{context.Request.GetType().Name}' is not one of RestSettings.ContentEncoding."),
+		};
+
+		context.Message.Content = compressed;
+		context.Message.Options.Set(RestMessageOptions.UncompressedBody, body);
+	}
+
 	private static void FinalizeHttpRequestMessage(RestRequestContext context)
 	{
 		// A placeholder no value replaced would be sent as it is, to a resource the server does not have. Only the
@@ -188,6 +214,8 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 		{
 			RequestBuilders.RestComposition.SetContentType(context, content, addCharSet: false);
 		}
+
+		Compress(context);
 
 		// A POST or PATCH that can be sent again carries one key for all its attempts, so that the server applies it
 		// once.

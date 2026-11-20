@@ -54,7 +54,7 @@ public sealed class RestResponseStreamPagedComposer(
 				$"{nameof(ComposeAsync)}: The paged stream request '{context.Request.GetType().Name}' does not implement " +
 				$"{nameof(IRestStreamPagedDeserializer)}<T>: declare it partial so that the RestRequestGenerator adds it (XRR005), or implement it.");
 
-		object sequence = deserializer.DeserializeAsAsyncPagedEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken);
+		object sequence = deserializer.DeserializeAsAsyncPagedEnumerable(response, jsonSerializerContext.SerializerOptions, cancellationToken);
 
 		return new(RestResponses.Create(context, Result.Success(sequence, response.StatusCode)));
 	}

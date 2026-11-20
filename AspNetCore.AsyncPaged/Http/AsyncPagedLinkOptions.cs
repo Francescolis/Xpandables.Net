@@ -25,7 +25,7 @@ namespace Microsoft.AspNetCore.Http;
 public sealed class AsyncPagedLinkOptions
 {
 	/// <summary>The default name of the parameter: <c>continuationToken</c>.</summary>
-	public const string DefaultContinuationTokenParameter = "continuationToken";
+	public const string DefaultContinuationTokenParameter = System.Text.Json.PagedJsonLines.ContinuationTokenParameter;
 
 	/// <summary>Gets or sets the name of the query-string parameter of the token (matched case-insensitively when replaced).</summary>
 	public string ContinuationTokenParameter { get; set; } = DefaultContinuationTokenParameter;

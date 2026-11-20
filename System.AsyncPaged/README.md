@@ -486,6 +486,29 @@ method's own `cancellationToken`, the sequence's token for its whole life, and t
 to an earlier `GetPaginationAsync(token)` and cancelled later does not cancel the enumeration. `GetPaginationAsync`
 observes its own token only.
 
+### Reading a response in either form (`System.Net.Http.Json.HttpResponseMessageExtensions`)
+
+A server running Xpandables.AspNetCore.AsyncPaged answers a client that asks for JSON Lines (`Accept: application/jsonl`)
+with the items one per line and the pagination in headers (`System.Text.Json.PagedJsonLines`). Read the response, not its
+content, to get both forms:
+
+```csharp
+using HttpRequestMessage request = new(HttpMethod.Get, "api/orders");
+request.Headers.Accept.ParseAdd(PagedJsonLines.MediaType);
+using HttpResponseMessage response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+
+await using IAsyncPagedEnumerable<Order?> orders = response.ReadFromJsonAsAsyncPagedEnumerable(AppJsonContext.Default.Order);
+Pagination pagination = await orders.GetPaginationAsync(); // X-Total-Count, X-Page-Size, X-Current-Page, Link
+```
+
+- JSON Lines (`application/jsonl` or `application/x-ndjson`) is read with .NET 11
+  `JsonSerializer.DeserializeAsyncEnumerable(…, topLevelValues: true)`; its pagination is read from the headers by
+  `PagedJsonLines.ReadPagination` (`Pagination.Empty` when they carry none; a malformed value is left unknown). Any other
+  content type is the paged JSON body, read as above.
+- The building blocks are public: `JsonSerializer.DeserializeAsyncPagedLines(stream, jsonTypeInfo, pagination)`,
+  `HttpContent.ReadFromJsonLinesAsAsyncPagedEnumerable` and `HttpContent.ReadFromJsonLinesAsAsyncEnumerable`. The items
+  of a JSON Lines stream can be enumerated once; the sequence owns the stream.
+
 ---
 
 ## 🎫 Continuation Tokens

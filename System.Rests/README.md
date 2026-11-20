@@ -159,6 +159,7 @@ All attributes derive from `RestAttribute`, take the path in their constructor, 
 | `Method` | `POST` | `RestSettings.Method` (set by each attribute) |
 | `Location` | `Body` | `RestSettings.Location` flags: `Body`, `Query`, `Path`, `Header`, `Cookie`, `BasicAuth` |
 | `BodyFormat` | `String` | `RestSettings.BodyFormat`: `String`, `ByteArray`, `Multipart`, `Stream`, `FormUrlEncoded` |
+| `ContentEncoding` | `None` | `RestSettings.ContentEncoding`: `None`, `GZip`, `Brotli`, `Zstandard` — compresses the body (.NET 11, see below) |
 | `ContentType` | `application/json` | Content type of the body; parameters are accepted (`application/json; charset=utf-8`) |
 | `Accept` | `application/json` | `Accept` header; a list with qualities is accepted (`application/json, text/plain;q=0.5`) |
 | `IsSecured` | `false` | Marks the request for authorization (see [Authentication](#-authentication-and-authorization)) |
@@ -178,6 +179,24 @@ All attributes derive from `RestAttribute`, take the path in their constructor, 
 
 `RestAttribute` is immutable. Media types come from `System.Net.Mime.MediaTypeNames`; `RestSettings.ContentType` adds
 `Apng` and the `JsonHeader` / `XmlHeader` accept lists.
+
+#### Compressed request bodies
+
+`ContentEncoding` sends the composed body compressed (the .NET 11 `GZipCompressedContent`, `BrotliCompressedContent` or
+`ZstandardCompressedContent`, fastest level) with `Content-Encoding: gzip`, `br` or `zstd`; the content type is kept:
+
+```csharp
+[RestPost("/imports", ContentEncoding = RestSettings.ContentEncoding.Zstandard)]
+public sealed partial class ImportRowsRequest(IReadOnlyList<Row> rows) : IRestString
+{
+    public object GetStringContent() => rows;
+}
+```
+
+- The server must accept the encoding: ASP.NET Core does with `app.UseRequestDecompression()` (gzip, br and, from
+  .NET 11, zstd). Set it per request, for the endpoints known to accept it.
+- A compressed body is sent again by a retry when its uncompressed body can be (a string, byte array or seekable
+  stream body), and the request body log shows it uncompressed.
 
 ### Value interfaces
 
@@ -640,6 +659,17 @@ if (paged.Result.GetObjectValue() is IAsyncPagedEnumerable<Event?> items)
 - A `204` or a body declared empty has no value at all: test the value before using it. A stream request whose empty
   body has no `Content-Length` throws `JsonException` on enumeration.
 - Response bodies of stream requests are never logged.
+- **JSON Lines.** With `Accept = RestSettings.ContentType.JsonLines` (`application/jsonl`), a server running
+  Xpandables.AspNetCore.AsyncPaged answers a paged request with the items one per line and the pagination in headers:
+  the paged result is read from them (`X-Total-Count`, `X-Page-Size`, `X-Current-Page`, the token of the
+  `Link: <…>; rel="next"` URL), `Pagination.Empty` when the server sent none. A stream request reads a JSON Lines answer
+  (`application/jsonl` or `application/x-ndjson`) as well. The form read follows the response's content type, so a
+  server that answers JSON is read as before.
+
+```csharp
+[RestGet("/api/events/paged", Accept = RestSettings.ContentType.JsonLines)]
+public sealed partial record PagedEventLinesRequest : IRestRequestStreamPaged<Event>;
+```
 
 ---
 

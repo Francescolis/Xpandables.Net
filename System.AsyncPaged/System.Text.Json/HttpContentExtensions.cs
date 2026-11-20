@@ -100,6 +100,72 @@ public static class HttpContentExtensions
 		});
 	}
 
+	/// <summary>
+	/// Reads JSON Lines content (one JSON value per line) as an asynchronous paged enumerable whose pagination is
+	/// <paramref name="pagination"/>.
+	/// </summary>
+	/// <remarks>JSON Lines carries no pagination: <c>HttpResponseMessage.ReadFromJsonAsAsyncPagedEnumerable</c> reads it from
+	/// the response headers. The body is opened by the first use, transcoded to UTF-8 when its charset is another, and owned
+	/// by the sequence.</remarks>
+	/// <typeparam name="TValue">The type of the items.</typeparam>
+	/// <param name="content">The content.</param>
+	/// <param name="jsonTypeInfo">The metadata of the items.</param>
+	/// <param name="pagination">The pagination of the sequence; <see langword="null"/> for <see cref="Pagination.Empty"/>.</param>
+	/// <param name="strategy">The pagination strategy of the sequence.</param>
+	/// <param name="cancellationToken">The token of the sequence's whole life.</param>
+	/// <returns>The items, as they are read.</returns>
+	public static IAsyncPagedEnumerable<TValue?> ReadFromJsonLinesAsAsyncPagedEnumerable<TValue>(this HttpContent content,
+		JsonTypeInfo<TValue> jsonTypeInfo,
+		Pagination? pagination = null,
+		PaginationStrategy strategy = PaginationStrategy.Manual,
+		CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(content);
+		ArgumentNullException.ThrowIfNull(jsonTypeInfo);
+
+		return AsyncPagedEnumerable.Create<TValue?>(async ct =>
+		{
+			Stream contentStream = await GetContentStreamAsync(content, ct).ConfigureAwait(false);
+			return JsonSerializer.DeserializeAsyncPagedLines(contentStream, jsonTypeInfo, pagination, strategy, cancellationToken);
+		});
+	}
+
+	/// <summary>
+	/// Reads JSON Lines content (one JSON value per line) as an asynchronous enumerable, through the .NET 11 top-level
+	/// values of <see cref="JsonSerializer.DeserializeAsyncEnumerable{TValue}(Stream, JsonTypeInfo{TValue}, bool, CancellationToken)"/>.
+	/// </summary>
+	/// <remarks>The body is opened when the enumeration starts, transcoded to UTF-8 when its charset is another, and closed
+	/// when it ends.</remarks>
+	/// <typeparam name="TValue">The type of the items.</typeparam>
+	/// <param name="content">The content.</param>
+	/// <param name="jsonTypeInfo">The metadata of the items.</param>
+	/// <param name="cancellationToken">The token of the enumeration.</param>
+	/// <returns>The items, as they are read.</returns>
+	public static IAsyncEnumerable<TValue?> ReadFromJsonLinesAsAsyncEnumerable<TValue>(this HttpContent content,
+		JsonTypeInfo<TValue> jsonTypeInfo,
+		CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(content);
+		ArgumentNullException.ThrowIfNull(jsonTypeInfo);
+
+		return ReadLinesAsync(content, jsonTypeInfo, cancellationToken);
+
+		static async IAsyncEnumerable<TValue?> ReadLinesAsync(
+			HttpContent content,
+			JsonTypeInfo<TValue> jsonTypeInfo,
+			[System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+		{
+			Stream contentStream = await GetContentStreamAsync(content, cancellationToken).ConfigureAwait(false);
+			await using (contentStream.ConfigureAwait(false))
+			{
+				await foreach (TValue? item in JsonSerializer.DeserializeAsyncEnumerable(contentStream, jsonTypeInfo, topLevelValues: true, cancellationToken).ConfigureAwait(false))
+				{
+					yield return item;
+				}
+			}
+		}
+	}
+
 	private static ValueTask<Stream> GetContentStreamAsync(HttpContent content, CancellationToken cancellationToken)
 	{
 		Task<Stream> task = content.ReadAsStreamAsync(cancellationToken);

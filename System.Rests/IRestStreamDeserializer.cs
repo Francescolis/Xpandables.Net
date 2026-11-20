@@ -67,6 +67,9 @@ public interface IRestStreamDeserializer<TResult> : IRestStreamDeserializer
 		ArgumentNullException.ThrowIfNull(content);
 		ArgumentNullException.ThrowIfNull(jsonTypeInfo);
 
-		return content.ReadFromJsonAsAsyncEnumerable(jsonTypeInfo, cancellationToken);
+		// A server that answers JSON Lines (one value per line) is read as such; a JSON array otherwise.
+		return PagedJsonLines.IsJsonLines(content.Headers.ContentType?.MediaType)
+			? content.ReadFromJsonLinesAsAsyncEnumerable(jsonTypeInfo, cancellationToken)
+			: content.ReadFromJsonAsAsyncEnumerable(jsonTypeInfo, cancellationToken);
 	}
 }

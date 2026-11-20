@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Globalization;
 using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -31,7 +32,13 @@ namespace Microsoft.AspNetCore.Http;
 /// response to a request.
 /// </summary>
 /// <remarks>This result is intended for use in ASP.NET Core endpoints that return large or paged datasets,
-/// enabling efficient streaming of JSON data to the client. The item metadata comes from the
+/// enabling efficient streaming of JSON data to the client. The body is one JSON object, <c>{"pagination": …, "items": […]}</c>,
+/// unless the client asks for JSON Lines (<c>Accept: application/jsonl</c> or <c>application/x-ndjson</c>, with a quality no
+/// lower than any JSON it also accepts): the items are then written one per line through the .NET 11 top-level values of
+/// <c>JsonSerializer.SerializeAsyncEnumerable</c>, as <c>application/jsonl</c>, and the pagination known when the response
+/// starts travels in the <c>X-Total-Count</c>, <c>X-Page-Size</c> and <c>X-Current-Page</c> headers (each when known) and
+/// the <c>Link</c> header (see <see cref="System.Text.Json.PagedJsonLines"/>). Every answer carries <c>Vary: Accept</c>.
+/// The item metadata comes from the
 /// <see cref="IJsonSerializerContext"/>. The response content type, when not already set, is the one the endpoint
 /// declares for the response status, with "charset=utf-8" when it has no charset, otherwise
 /// "application/json; charset=utf-8". The serializer flushes every 16 KB and before waiting for an item the sequence has
@@ -98,13 +105,67 @@ public sealed class AsyncPagedResult<TResult>(
 		return $"<{url}>; rel=\"next\"";
 	}
 
+	private static readonly MediaTypeHeaderValue s_json = new("application/json");
+
+	// JSON Lines when the client names it (application/jsonl or application/x-ndjson, not through a wildcard) with a
+	// quality no lower than the JSON it also accepts (application/json, application/*, */*: matched by the framework's
+	// IsSubsetOf); the paged JSON body otherwise, and without an Accept.
+	private static bool AcceptsJsonLines(HttpRequest request)
+	{
+		if (!MediaTypeHeaderValue.TryParseList(request.Headers.Accept, out IList<MediaTypeHeaderValue>? accepted))
+		{
+			return false;
+		}
+
+		double lines = 0;
+		double json = 0;
+		foreach (MediaTypeHeaderValue mediaType in accepted)
+		{
+			double quality = mediaType.Quality ?? 1;
+			if (PagedJsonLines.IsJsonLines(mediaType.MediaType.Value))
+			{
+				lines = Math.Max(lines, quality);
+			}
+			else if (s_json.IsSubsetOf(mediaType))
+			{
+				json = Math.Max(json, quality);
+			}
+		}
+
+		return lines > 0 && lines >= json;
+	}
+
+	private static void WritePaginationHeaders(IHeaderDictionary headers, Pagination pagination)
+	{
+		if (pagination.TotalCount is { } total)
+		{
+			headers[PagedJsonLines.TotalCountHeader] = total.ToString(CultureInfo.InvariantCulture);
+		}
+
+		if (pagination.PageSize > 0)
+		{
+			headers[PagedJsonLines.PageSizeHeader] = pagination.PageSize.ToString(CultureInfo.InvariantCulture);
+		}
+
+		if (pagination.CurrentPage > 0)
+		{
+			headers[PagedJsonLines.CurrentPageHeader] = pagination.CurrentPage.ToString(CultureInfo.InvariantCulture);
+		}
+	}
+
 	/// <inheritdoc/>
 	public async Task ExecuteAsync(HttpContext httpContext)
 	{
 		ArgumentNullException.ThrowIfNull(httpContext);
 
 		string? contentType = httpContext.Response.ContentType;
-		httpContext.Response.ContentType ??= Utf8ContentType(httpContext.GetContentType());
+		bool lines = AcceptsJsonLines(httpContext.Request);
+
+		// The body depends on the Accept header: a cache keeps the two forms apart.
+		httpContext.Response.Headers.Append(HeaderNames.Vary, HeaderNames.Accept);
+		httpContext.Response.ContentType = lines
+			? PagedJsonLines.MediaType
+			: contentType ?? Utf8ContentType(httpContext.GetContentType());
 		CancellationToken cancellationToken = httpContext.RequestAborted;
 		PipeWriter pipeWriter = httpContext.Response.BodyWriter;
 
@@ -122,9 +183,20 @@ public sealed class AsyncPagedResult<TResult>(
 				httpContext.Response.Headers.Link = NextLink(httpContext, pagination.ContinuationToken);
 			}
 
-			await JsonSerializer
-				.SerializeAsyncPaged(pipeWriter, _results, typeInfo, cancellationToken)
-				.ConfigureAwait(false);
+			if (lines)
+			{
+				// JSON Lines carries the items only: the pagination known now travels in headers, the token in Link.
+				WritePaginationHeaders(httpContext.Response.Headers, pagination);
+				await JsonSerializer
+					.SerializeAsyncEnumerable(pipeWriter, _results, typeInfo, topLevelValues: true, cancellationToken)
+					.ConfigureAwait(false);
+			}
+			else
+			{
+				await JsonSerializer
+					.SerializeAsyncPaged(pipeWriter, _results, typeInfo, cancellationToken)
+					.ConfigureAwait(false);
+			}
 		}
 		catch (CursorTokenException exception)
 			when (!cancellationToken.IsCancellationRequested && PaginationProblem.CanAnswer(httpContext))
@@ -151,7 +223,7 @@ public sealed class AsyncPagedResult<TResult>(
 			{
 				httpContext.Response.ContentType = contentType;
 				httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
-				httpContext.Response.Headers.Remove(HeaderNames.Link);
+				PaginationProblem.RemovePaginationHeaders(httpContext.Response.Headers);
 			}
 
 			throw;

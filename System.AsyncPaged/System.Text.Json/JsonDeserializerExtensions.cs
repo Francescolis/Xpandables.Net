@@ -40,6 +40,37 @@ public static class JsonDeserializerExtensions
 	/// </summary>
 	extension(JsonSerializer)
 	{
+		/// <summary>
+		/// Deserializes a UTF-8 JSON Lines stream (one JSON value per line, .NET 11
+		/// <see cref="JsonSerializer.DeserializeAsyncEnumerable{TValue}(Stream, JsonTypeInfo{TValue}, bool, CancellationToken)"/>
+		/// with top-level values) into an asynchronous paged enumerable whose pagination is <paramref name="pagination"/>.
+		/// </summary>
+		/// <remarks>JSON Lines carries no pagination: pass the one the response headers carry
+		/// (<see cref="PagedJsonLines.ReadPagination"/>), <see cref="Pagination.Empty"/> when it is unknown. The items can be
+		/// enumerated once. The returned enumerable owns the stream: it is closed when the enumeration of the items ends (at
+		/// the end, on a failure, or when the enumerator is disposed early) or when the enumerable is disposed, whichever
+		/// comes first.</remarks>
+		/// <typeparam name="TValue">The type of the items.</typeparam>
+		/// <param name="utf8JsonLines">The UTF-8 JSON Lines stream.</param>
+		/// <param name="jsonTypeInfo">The metadata of the items.</param>
+		/// <param name="pagination">The pagination of the sequence; <see langword="null"/> for <see cref="Pagination.Empty"/>.</param>
+		/// <param name="strategy">The pagination strategy of the sequence.</param>
+		/// <param name="cancellationToken">The token of the sequence's whole life.</param>
+		/// <returns>The items, as they are read.</returns>
+		/// <exception cref="ArgumentNullException"><paramref name="utf8JsonLines"/> or <paramref name="jsonTypeInfo"/> is null.</exception>
+		public static IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedLines<TValue>(
+			Stream utf8JsonLines,
+			JsonTypeInfo<TValue> jsonTypeInfo,
+			Pagination? pagination = null,
+			PaginationStrategy strategy = PaginationStrategy.Manual,
+			CancellationToken cancellationToken = default)
+		{
+			ArgumentNullException.ThrowIfNull(utf8JsonLines);
+			ArgumentNullException.ThrowIfNull(jsonTypeInfo);
+
+			return DeserializeAsyncPagedLinesCore(utf8JsonLines, jsonTypeInfo, pagination ?? Pagination.Empty, strategy, cancellationToken);
+		}
+
 
 		/// <summary>
 		/// Deserializes a UTF-8 encoded JSON stream into an asynchronous paged enumerable of values.
@@ -188,6 +219,63 @@ public static class JsonDeserializerExtensions
 		PagedJsonReader<TValue> reader = new(utf8Json, jsonTypeInfo, topLevelValues,
 			(readerOptions ?? PagedJsonReaderOptions.Default).MaxHeaderBytes, cancellationToken);
 		return new AsyncPagedEnumerable<TValue?>(reader, reader.ReadPaginationAsync, strategy, owner: reader);
+	}
+
+	[Diagnostics.CodeAnalysis.SuppressMessage(
+		"Reliability",
+		"CA2000:Dispose objects before losing scope",
+		Justification = "Ownership passes to the returned sequence, whose disposal disposes the reader.")]
+	private static AsyncPagedEnumerable<TValue?> DeserializeAsyncPagedLinesCore<TValue>(
+		Stream utf8JsonLines,
+		JsonTypeInfo<TValue> jsonTypeInfo,
+		Pagination pagination,
+		PaginationStrategy strategy,
+		CancellationToken cancellationToken)
+	{
+		JsonLinesReader<TValue> reader = new(utf8JsonLines, jsonTypeInfo, cancellationToken);
+		return new AsyncPagedEnumerable<TValue?>(reader, _ => ValueTask.FromResult(pagination), strategy, owner: reader);
+	}
+
+	/// <summary>Reads JSON Lines once, through the .NET 11 top-level values of
+	/// <see cref="JsonSerializer.DeserializeAsyncEnumerable{TValue}(Stream, JsonTypeInfo{TValue}, bool, CancellationToken)"/>,
+	/// and owns the stream: released when the enumeration ends or when the reader is disposed.</summary>
+	private sealed class JsonLinesReader<TValue>(
+		Stream utf8JsonLines,
+		JsonTypeInfo<TValue> jsonTypeInfo,
+		CancellationToken creationToken) : IAsyncEnumerable<TValue?>, IAsyncDisposable
+	{
+		private int _enumerated;
+		private int _released;
+
+		public async IAsyncEnumerator<TValue?> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+		{
+			if (Interlocked.Exchange(ref _enumerated, 1) != 0)
+			{
+				throw new InvalidOperationException("The items of a JSON Lines stream can be enumerated once.");
+			}
+
+			ObjectDisposedException.ThrowIf(Volatile.Read(ref _released) != 0, this);
+
+			using CancellationTokenSource? linked = cancellationToken.CanBeCanceled && creationToken.CanBeCanceled
+				? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, creationToken)
+				: null;
+			CancellationToken token = linked?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : creationToken);
+
+			try
+			{
+				await foreach (TValue? item in JsonSerializer.DeserializeAsyncEnumerable(utf8JsonLines, jsonTypeInfo, topLevelValues: true, token).ConfigureAwait(false))
+				{
+					yield return item;
+				}
+			}
+			finally
+			{
+				await DisposeAsync().ConfigureAwait(false);
+			}
+		}
+
+		public ValueTask DisposeAsync() =>
+			Interlocked.Exchange(ref _released, 1) == 0 ? utf8JsonLines.DisposeAsync() : ValueTask.CompletedTask;
 	}
 
 	private static ReadOnlySpan<byte> JsonWhitespace => " \t\r\n"u8;

@@ -26,7 +26,15 @@ namespace System.ComponentModel.DataAnnotations;
 /// <see langword="null"/>); an attribute with its own message keeps it; a custom attribute without them is asked too,
 /// even if it overrides <c>FormatErrorMessage</c> (return <see langword="null"/> to keep its own text). It is resolved
 /// from the <see cref="ValidationContext"/>'s services, the request's scope, on failure only.
-/// An exception thrown by the provider propagates to the caller. Hand-written validators write their own messages.</remarks>
+/// An exception thrown by the provider propagates to the caller. Hand-written validators write their own messages.
+/// <para>A provider that holds templates rather than finished messages lets the attribute fill its own placeholders with
+/// <see cref="ValidationAttribute.FormatMessage(string, string)"/> (.NET 11), so it needs no per-attribute formatting:</para>
+/// <code>
+/// public string? GetMessage(ValidationAttribute attribute, ValidationContext context) =>
+///     _templates.TryGetValue(attribute.GetType(), out string? template)
+///         ? attribute.FormatMessage(template, context.DisplayName) // "{0} doit être entre {1} et {2}." for [Range]
+///         : null;
+/// </code></remarks>
 public interface IValidationMessageProvider
 {
 	/// <summary>Gets the message of a failed attribute.</summary>

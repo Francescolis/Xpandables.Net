@@ -168,6 +168,40 @@ reflection:
 - The generated validators are `internal sealed` classes in `System.ComponentModel.DataAnnotations.Generated`; they
   call `GeneratedValidation`, a public helper that is not meant to be called directly.
 
+### Asynchronous rules (.NET 11)
+
+A rule that needs I/O — a database lookup, a remote check — is an `AsyncValidationAttribute` (override `IsValidAsync`) or
+an `IAsyncValidatableObject` (`ValidateAsync`). For a type with such a rule, the generated validator also implements
+`ValidateAsync` with the semantics of `Validator.TryValidateObjectAsync(…, validateAllProperties: true)`:
+
+1. the properties: `[Required]` first and, when it fails, nothing else for that property; then the synchronous
+   attributes; then the asynchronous ones, awaited in declaration order;
+2. only when step 1 found nothing: the type's attributes, synchronous then asynchronous;
+3. only when steps 1–2 found nothing: `IAsyncValidatableObject.ValidateAsync` — not `IValidatableObject.Validate` —
+   or `IValidatableObject.Validate` for a type that implements only the synchronous interface.
+
+```csharp
+public sealed class UniqueEmailAttribute : AsyncValidationAttribute
+{
+    protected override ValidationResult? IsValid(object? value, ValidationContext context) =>
+        throw new InvalidOperationException("Validate this attribute with IsValidAsync.");
+
+    protected override async Task<ValidationResult?> IsValidAsync(object? value, ValidationContext context, CancellationToken cancellationToken) =>
+        await context.GetRequiredService<IUserStore>().EmailExistsAsync((string?)value, cancellationToken)
+            ? new ValidationResult("That e-mail is already registered.", [context.MemberName!])
+            : ValidationResult.Success;
+}
+```
+
+- The mediator's `ValidationBehavior` and the endpoint validation (Xpandables.AspNetCore.Net) call `ValidateAsync`: the
+  asynchronous rules run there with the request's cancellation token.
+- `Validate` keeps the synchronous path: an asynchronous rule's synchronous form runs there, and by .NET's convention it
+  throws. Call `ValidateAsync` for a type with asynchronous rules.
+- Unlike `TryValidateObjectAsync`, which may overlap the asynchronous rules of different properties, the generated
+  validator awaits them one after the other: the errors keep the declaration order.
+- A type without an asynchronous rule gets no `ValidateAsync` of its own: its asynchronous form is its synchronous
+  validation, completed at once.
+
 ### Error keys
 
 The keys of validation errors are the JSON names the client sent. The generated attribute validator names a property
@@ -203,6 +237,9 @@ services.AddSingleton<IValidationMessageProvider, FrenchMessages>();
 - The provider is resolved from the `ValidationContext`'s services, the request's scope, and only when an attribute
   fails. One that throws propagates to the caller.
 - Hand-written validators write their own messages.
+- A provider that holds templates rather than finished messages lets the attribute fill its own placeholders with
+  `ValidationAttribute.FormatMessage` (.NET 11):
+  `RangeAttribute => attribute.FormatMessage("{0} doit être entre {1} et {2}.", context.DisplayName)`.
 
 ### Registration
 

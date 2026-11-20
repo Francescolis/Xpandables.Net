@@ -90,15 +90,14 @@ public sealed class EndpointValidatorPassTests
 	[Fact]
 	public async Task ArgumentWithoutValidator_Throws_BeforeAnyValidatorRuns()
 	{
-		using ServiceProvider services = new ServiceCollection().AddXResultEndpointValidator().AddXValidator<Order, OrderValidator>().BuildServiceProvider();
+		using ServiceProvider services = new ServiceCollection().AddXResultEndpointValidator().AddXValidator<Order, CountingOrderValidator>().BuildServiceProvider();
 		using IServiceScope scope = services.CreateScope();
 		var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
-		OrderValidator.Runs = 0;
 
 		await Assert.ThrowsAsync<InvalidOperationException>(async () =>
 			await scope.ServiceProvider.GetRequiredService<IResultEndpointValidator>().ValidateAsync(
 				new DefaultEndpointFilterInvocationContext(context, new Order { Id = 1 }, new Customer { Name = "x" }), Next));
-		Assert.Equal(0, OrderValidator.Runs);
+		Assert.Equal(0, CountingOrderValidator.Runs);
 	}
 
 	private static async Task<long> LeastCostAsync(Func<ValueTask<object?>> run)
@@ -128,14 +127,22 @@ public sealed class EndpointValidatorPassTests
 
 	public sealed class OrderValidator : Validator<Order>
 	{
-		internal static int Runs;
-
 		private static readonly IReadOnlyCollection<ValidationResult> Valid = [];
+
+		public override IReadOnlyCollection<ValidationResult> Validate(Order instance) =>
+			instance.Id > 0 ? Valid : [new ValidationResult("The Id field is required.", ["Id"])];
+	}
+
+	/// <summary>Counts its runs for the one test that reads the count: OrderValidator is shared with tests of other classes,
+	/// which run in parallel and would move a shared count.</summary>
+	public sealed class CountingOrderValidator : Validator<Order>
+	{
+		internal static int Runs;
 
 		public override IReadOnlyCollection<ValidationResult> Validate(Order instance)
 		{
-			Runs++;
-			return instance.Id > 0 ? Valid : [new ValidationResult("The Id field is required.", ["Id"])];
+			Interlocked.Increment(ref Runs);
+			return [];
 		}
 	}
 

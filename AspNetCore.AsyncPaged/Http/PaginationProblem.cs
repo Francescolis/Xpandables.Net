@@ -34,10 +34,20 @@ internal static class PaginationProblem
 			&& (!response.BodyWriter.CanGetUnflushedBytes || response.BodyWriter.UnflushedBytes == 0);
 	}
 
+	/// <summary>Removes the pagination a failed answer must not carry: the next link and the JSON Lines pagination
+	/// headers.</summary>
+	internal static void RemovePaginationHeaders(IHeaderDictionary headers)
+	{
+		headers.Remove(HeaderNames.Link);
+		headers.Remove(System.Text.Json.PagedJsonLines.TotalCountHeader);
+		headers.Remove(System.Text.Json.PagedJsonLines.PageSizeHeader);
+		headers.Remove(System.Text.Json.PagedJsonLines.CurrentPageHeader);
+	}
+
 	internal static async Task WriteAsync(HttpContext httpContext, Exception exception)
 	{
 		HttpResponse response = httpContext.Response;
-		response.Headers.Remove(HeaderNames.Link); // a refused request links nowhere
+		RemovePaginationHeaders(response.Headers); // a refused request links nowhere and has no pagination
 		response.StatusCode = StatusCodes.Status400BadRequest;
 		response.ContentType = "application/problem+json; charset=utf-8";
 

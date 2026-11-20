@@ -160,8 +160,12 @@ public partial class RestClient(
 			bool logResponseBody = logging.LogResponseBody && !isStreaming && _logger.IsEnabled(logLevel);
 
 			// A body of unknown length (a stream, chunked) is never read for a log: that would load the whole upload.
+			// A compressed body is logged as it was composed (RestAttribute.ContentEncoding).
+			HttpContent? loggedContent = restRequest.HttpRequestMessage.Options.TryGetValue(RestMessageOptions.UncompressedBody, out HttpContent? uncompressed)
+				? uncompressed
+				: restRequest.HttpRequestMessage.Content;
 			if (logRequestBody
-				&& restRequest.HttpRequestMessage.Content is { Headers.ContentLength: not null } requestContent
+				&& loggedContent is { Headers.ContentLength: not null } requestContent
 				&& await ReadBodyForLoggingAsync(requestContent, logging.MaxLoggedBodyLength, timeoutCts.Token)
 					.ConfigureAwait(false) is { } requestBody)
 			{

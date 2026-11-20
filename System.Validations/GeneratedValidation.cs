@@ -57,6 +57,106 @@ public static class GeneratedValidation
 		}
 	}
 
+	/// <summary>Validates a value against its attributes asynchronously, as
+	/// <see cref="Validator.TryValidateObjectAsync(object, ValidationContext, ICollection{ValidationResult}?, CancellationToken)"/>
+	/// does: the first <see cref="RequiredAttribute"/> first and, when it fails, nothing else; then every other synchronous
+	/// attribute; then each <see cref="AsyncValidationAttribute"/>, in declaration order. Without an
+	/// <see cref="AsyncValidationAttribute"/> it completes at once.</summary>
+	/// <param name="value">The value.</param>
+	/// <param name="context">The context of the member.</param>
+	/// <param name="attributes">The attributes of the member.</param>
+	/// <param name="errors">The failures so far, or <see langword="null"/> when there are none.</param>
+	/// <param name="cancellationToken">The token passed to the asynchronous attributes.</param>
+	/// <returns>The failures, or <see langword="null"/> when there are none.</returns>
+	public static ValueTask<ICollection<ValidationResult>?> ValidateAsync(
+		object? value,
+		ValidationContext context,
+		ValidationAttribute[] attributes,
+		ICollection<ValidationResult>? errors,
+		CancellationToken cancellationToken)
+	{
+		ArgumentNullException.ThrowIfNull(context);
+		ArgumentNullException.ThrowIfNull(attributes);
+
+		RequiredAttribute? required = null;
+		bool hasAsync = false;
+		foreach (ValidationAttribute attribute in attributes)
+		{
+			if (required is null && attribute is RequiredAttribute found)
+			{
+				required = found;
+			}
+
+			hasAsync |= attribute is AsyncValidationAttribute;
+		}
+
+		if (required?.GetValidationResult(value, context) is { } missing)
+		{
+			(errors ??= new List<ValidationResult>()).Add(Localized(missing, required, context));
+			return new ValueTask<ICollection<ValidationResult>?>(errors);
+		}
+
+		foreach (ValidationAttribute attribute in attributes)
+		{
+			if (!ReferenceEquals(attribute, required)
+				&& attribute is not AsyncValidationAttribute
+				&& attribute.GetValidationResult(value, context) is { } failure)
+			{
+				(errors ??= new List<ValidationResult>()).Add(Localized(failure, attribute, context));
+			}
+		}
+
+		return hasAsync
+			? ValidateAsynchronousAttributesAsync(value, context, attributes, errors, cancellationToken)
+			: new ValueTask<ICollection<ValidationResult>?>(errors);
+	}
+
+	/// <summary>Adds the failures of <see cref="IAsyncValidatableObject.ValidateAsync(ValidationContext, CancellationToken)"/>,
+	/// which the asynchronous path calls instead of <see cref="IValidatableObject.Validate(ValidationContext)"/>, as
+	/// .NET's asynchronous validation does.</summary>
+	/// <param name="instance">The object.</param>
+	/// <param name="context">The context of the object.</param>
+	/// <param name="errors">The failures so far, or <see langword="null"/> when there are none.</param>
+	/// <param name="cancellationToken">The token passed to the object.</param>
+	/// <returns>The failures, or <see langword="null"/> when there are none.</returns>
+	public static async ValueTask<ICollection<ValidationResult>?> ValidateObjectAsync(
+		IAsyncValidatableObject instance,
+		ValidationContext context,
+		ICollection<ValidationResult>? errors,
+		CancellationToken cancellationToken)
+	{
+		ArgumentNullException.ThrowIfNull(instance);
+
+		await foreach (ValidationResult? result in instance.ValidateAsync(context, cancellationToken).WithCancellation(cancellationToken).ConfigureAwait(false))
+		{
+			if (result != ValidationResult.Success)
+			{
+				(errors ??= new List<ValidationResult>()).Add(result!);
+			}
+		}
+
+		return errors;
+	}
+
+	private static async ValueTask<ICollection<ValidationResult>?> ValidateAsynchronousAttributesAsync(
+		object? value,
+		ValidationContext context,
+		ValidationAttribute[] attributes,
+		ICollection<ValidationResult>? errors,
+		CancellationToken cancellationToken)
+	{
+		foreach (ValidationAttribute attribute in attributes)
+		{
+			if (attribute is AsyncValidationAttribute asynchronous
+				&& await asynchronous.GetValidationResultAsync(value, context, cancellationToken).ConfigureAwait(false) is { } failure)
+			{
+				(errors ??= new List<ValidationResult>()).Add(Localized(failure, attribute, context));
+			}
+		}
+
+		return errors;
+	}
+
 	/// <summary>Adds the failures of <see cref="IValidatableObject.Validate(ValidationContext)"/>.</summary>
 	public static void ValidateObject(IValidatableObject instance, ValidationContext context, ref ICollection<ValidationResult>? errors)
 	{

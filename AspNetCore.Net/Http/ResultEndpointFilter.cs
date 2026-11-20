@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Net;
 using System.Results;
 
 using Microsoft.Extensions.Logging;
@@ -26,7 +27,10 @@ namespace Microsoft.AspNetCore.Http;
 /// <remarks>A failure (4xx, 5xx) is written as problem details and <see cref="Results.Empty"/> is returned; any other
 /// result has its status, location and headers written, then its value is returned when its status carries a body (a 2xx
 /// other than 204), else <see cref="Results.Empty"/>: a redirect, a 304 and a 204 have no body. Any other return value
-/// passes through unchanged. A 499 result on a request that was not aborted is written as 500. Added by
+/// passes through unchanged. A 499 result on a request that was not aborted is written as 500. A request whose parameter
+/// binding failed (a route, query or header value that does not parse, a missing required parameter: the framework sets
+/// a 4xx status and runs the filters without the handler when <c>RouteHandlerOptions.ThrowOnBadRequest</c> is false, the
+/// default outside development) is written as problem details with that status. Added by
 /// <c>WithXResultSupport()</c>.</remarks>
 public sealed class ResultEndpointFilter : IEndpointFilter
 {
@@ -59,6 +63,15 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(next);
 
+		// A route, query or header value that does not parse, or a missing required parameter: with ThrowOnBadRequest
+		// false (the default outside development) the framework sets the status and runs the filters without the
+		// handler. The arguments may be partly bound, so nothing reads them: the failure is written here, as the
+		// BadHttpRequestException that development throws is.
+		if (context.HttpContext.Response.StatusCode >= StatusCodes.Status400BadRequest)
+		{
+			return WriteBindingFailureAsync(context.HttpContext);
+		}
+
 		ValueTask<object?> pending = next(context);
 		if (pending.IsCompletedSuccessfully)
 		{
@@ -66,6 +79,26 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 		}
 
 		return pending.IsCompleted ? pending : AwaitThenWriteAsync(context.HttpContext, pending);
+	}
+
+	/// <summary>Writes the parameter-binding failure the framework set as the response status: problem details with the
+	/// status and its texts, as <see cref="ResultExtensions.ToResult(BadHttpRequestException, HttpContext)"/> writes a
+	/// failure whose message names no parameter outside development.</summary>
+	private ValueTask<object?> WriteBindingFailureAsync(HttpContext httpContext)
+	{
+		if (httpContext.Response.HasStarted)
+		{
+			return new ValueTask<object?>(Results.Empty);
+		}
+
+		var statusCode = (HttpStatusCode)httpContext.Response.StatusCode;
+		IHttpStatusCodeExtension texts = HttpResultContext.StatusCodeExtension(httpContext);
+
+		return WriteAsync(
+			httpContext,
+			Result.Failure(statusCode)
+				.WithTitle(texts.GetTitle(statusCode))
+				.WithDetail(texts.GetDetail(statusCode)));
 	}
 
 	private async ValueTask<object?> AwaitThenWriteAsync(HttpContext httpContext, ValueTask<object?> pending) =>

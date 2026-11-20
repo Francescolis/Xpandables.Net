@@ -34,6 +34,13 @@ public sealed class ResultEndpointValidationFilter : IEndpointFilter
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(next);
 
+		// Parameter binding failed (the framework set the status and runs the filters without the handler): the
+		// arguments may be partly bound, so they are not validated; the result filter writes the failure.
+		if (context.HttpContext.Response.StatusCode >= StatusCodes.Status400BadRequest)
+		{
+			return next(context);
+		}
+
 		IResultEndpointValidator validator = context
 			.HttpContext
 			.RequestServices
