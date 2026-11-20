@@ -65,6 +65,7 @@
     <ProjectReference Include="..\System.Validations\System.Validations.csproj" />
     <ProjectReference Include="..\AspNetCore.Net\AspNetCore.Net.csproj" />
     <ProjectReference Include="..\AspNetCore.AsyncPaged\AspNetCore.AsyncPaged.csproj" />
+    <ProjectReference Include="..\AspNetCore.Sagas\AspNetCore.Sagas.csproj" />
   </ItemGroup>
 
 </Project>

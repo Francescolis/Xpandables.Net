@@ -77,6 +77,7 @@ internal static class Program
 			await StageAsync("events-sqlite", ExerciseEventStoreSqliteAsync).ConfigureAwait(false);
 			await StageAsync("events-relay-sqlite", ExerciseRelaySqliteAsync).ConfigureAwait(false);
 			await StageAsync("sagas-sqlite", SagaProbe.ExerciseAsync).ConfigureAwait(false);
+			await StageAsync("sagas-operations", SagaProbe.ExerciseOperationsEndpointsAsync).ConfigureAwait(false);
 
 			Console.WriteLine("AOT probe: all exercises completed.");
 			return 0;
