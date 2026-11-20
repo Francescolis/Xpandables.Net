@@ -146,7 +146,7 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
 		CancellationToken cancellationToken)
 	{
 		string name = IdempotencyKeys.Name<TRequest>();
-		var typeInfo = (JsonTypeInfo<TResponse>)_json.GetTypeInfo(typeof(TResponse));
+		JsonTypeInfo<TResponse> typeInfo = _json.GetTypeInfo<TResponse>();
 		bool owner = !_unitOfWork.HasActiveTransaction;
 
 		IDataTransaction transaction = await _unitOfWork

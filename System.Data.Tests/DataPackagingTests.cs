@@ -15,9 +15,12 @@ public sealed class DataPackagingTests
 
 		Assert.DoesNotContain("\"Microsoft.Extensions.Configuration\"", project, StringComparison.Ordinal);
 		Assert.DoesNotContain("\"Microsoft.Extensions.Logging\"", project, StringComparison.Ordinal);
-		Assert.Contains("\"Microsoft.Extensions.Configuration.Abstractions\"", project, StringComparison.Ordinal);
-		Assert.Contains("\"Microsoft.Extensions.Logging.Abstractions\"", project, StringComparison.Ordinal);
-		Assert.Contains("\"Microsoft.Extensions.Options\"", project, StringComparison.Ordinal);
+
+		// From .NET 11 the abstractions are part of the shared framework: the project gets them without a package
+		// reference, and an explicit one is reported as redundant (NU1510).
+		Assert.DoesNotContain("\"Microsoft.Extensions.Configuration.Abstractions\"", project, StringComparison.Ordinal);
+		Assert.DoesNotContain("\"Microsoft.Extensions.Logging.Abstractions\"", project, StringComparison.Ordinal);
+		Assert.DoesNotContain("\"Microsoft.Extensions.Options\"", project, StringComparison.Ordinal);
 	}
 
 	/// <summary>

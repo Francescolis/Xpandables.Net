@@ -13,30 +13,30 @@ public sealed class DataStartupAndHealthTests
 	public DataStartupAndHealthTests() => DbProviders.RegisterIfNotExists("Microsoft.Data.Sqlite", SqliteFactory.Instance);
 
 	[Fact]
-	public void UnregisteredProvider_FailsStartup()
+	public async Task UnregisteredProvider_FailsStartup()
 	{
 		var services = new ServiceCollection();
 		services.AddXData(data => data.UseSqlServer("Server=db.example;Database=Shop"));
 		using ServiceProvider provider = services.BuildServiceProvider();
 
-		OptionsValidationException exception = Assert.Throws<OptionsValidationException>(provider.GetRequiredService<IStartupValidator>().Validate);
+		OptionsValidationException exception = await Assert.ThrowsAsync<OptionsValidationException>(() => provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync());
 		Assert.Contains("Microsoft.Data.SqlClient", exception.Message, StringComparison.Ordinal);
 		Assert.Contains("The database 'default'", exception.Message, StringComparison.Ordinal);
 	}
 
 	[Fact]
-	public void MalformedConnectionString_FailsStartup()
+	public async Task MalformedConnectionString_FailsStartup()
 	{
 		var services = new ServiceCollection();
 		services.AddXData("reporting", data => data.UseSqlite("Data Source=x.db;Bogus Keyword=1"));
 		using ServiceProvider provider = services.BuildServiceProvider();
 
-		OptionsValidationException exception = Assert.Throws<OptionsValidationException>(provider.GetRequiredService<IStartupValidator>().Validate);
+		OptionsValidationException exception = await Assert.ThrowsAsync<OptionsValidationException>(() => provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync());
 		Assert.Contains("'reporting'", exception.Message, StringComparison.Ordinal);
 	}
 
 	[Fact]
-	public void ValidDatabase_PassesStartup_AndValidationCanBeTurnedOff()
+	public async Task ValidDatabase_PassesStartup_AndValidationCanBeTurnedOff()
 	{
 		using var database = new SharedSqliteDatabase();
 		var services = new ServiceCollection();
@@ -44,7 +44,7 @@ public sealed class DataStartupAndHealthTests
 		services.AddXData("off", data => data.UseSqlServer("Server=db.example").ValidateOnStart(false));
 		using ServiceProvider provider = services.BuildServiceProvider();
 
-		provider.GetRequiredService<IStartupValidator>().Validate();
+		await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync();
 	}
 
 	[Fact]
@@ -67,38 +67,38 @@ public sealed class DataStartupAndHealthTests
 	}
 
 	[Fact]
-	public void EveryMisconfiguredDatabase_IsReported()
+	public async Task EveryMisconfiguredDatabase_IsReported()
 	{
 		var services = new ServiceCollection();
 		services.AddXData("first", data => data.UseSqlite("Data Source=x.db;Bogus Keyword=1"));
 		services.AddXData("second", data => data.UseSqlServer("Server=db.example"));
 		using ServiceProvider provider = services.BuildServiceProvider();
 
-		AggregateException aggregate = Assert.Throws<AggregateException>(provider.GetRequiredService<IStartupValidator>().Validate);
+		AggregateException aggregate = await Assert.ThrowsAsync<AggregateException>(() => provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync());
 		string messages = string.Join('|', aggregate.InnerExceptions.Select(e => e.Message));
 		Assert.Contains("'first'", messages, StringComparison.Ordinal);
 		Assert.Contains("'second'", messages, StringComparison.Ordinal);
 	}
 
 	[Fact]
-	public void Validation_OpensNoConnection()
+	public async Task Validation_OpensNoConnection()
 	{
 		var services = new ServiceCollection();
 		services.AddXData(data => data.UseSqlite("Data Source=/no/such/directory/x.db;Mode=ReadOnly"));
 		using ServiceProvider provider = services.BuildServiceProvider();
 
-		provider.GetRequiredService<IStartupValidator>().Validate();
+		await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync();
 	}
 
 	[Fact]
-	public void MissingConnectionStringName_IsReportedWithTheDatabase()
+	public async Task MissingConnectionStringName_IsReportedWithTheDatabase()
 	{
 		var services = new ServiceCollection();
 		services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
 		services.AddXData("cfg", data => data.UseConnectionStringName("absent"));
 		using ServiceProvider provider = services.BuildServiceProvider();
 
-		OptionsValidationException exception = Assert.Throws<OptionsValidationException>(provider.GetRequiredService<IStartupValidator>().Validate);
+		OptionsValidationException exception = await Assert.ThrowsAsync<OptionsValidationException>(() => provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync());
 		Assert.Contains("'cfg'", exception.Message, StringComparison.Ordinal);
 	}
 
@@ -150,13 +150,13 @@ public sealed class DataStartupAndHealthTests
 	}
 
 	[Fact]
-	public void DialectDefinition_OfAnotherDatabase_FailsStartup()
+	public async Task DialectDefinition_OfAnotherDatabase_FailsStartup()
 	{
 		var services = new ServiceCollection();
 		services.AddXData("mixed", data => data.UseSqlite("Data Source=x.db").UseSqlDialect(SqlDialectDefinition.PostgreSql));
 		using ServiceProvider provider = services.BuildServiceProvider();
 
-		OptionsValidationException exception = Assert.Throws<OptionsValidationException>(provider.GetRequiredService<IStartupValidator>().Validate);
+		OptionsValidationException exception = await Assert.ThrowsAsync<OptionsValidationException>(() => provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync());
 		Assert.Contains("'mixed'", exception.Message, StringComparison.Ordinal);
 		Assert.Contains("writes PostgreSql", exception.Message, StringComparison.Ordinal);
 	}

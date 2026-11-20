@@ -33,7 +33,7 @@ introduces it.
 
 ```powershell
 dotnet publish AotProbe/AotProbe.csproj -r win-x64 -c Release -p:TrimmerSingleWarn=false
-.\AotProbe\bin\Release\net10.0\win-x64\publish\AotProbe.exe
+.\AotProbe\bin\Release\net11.0\win-x64\publish\AotProbe.exe
 ```
 
 Check the exit code of the publish itself, not just the warning list — see below.

@@ -236,7 +236,7 @@ internal static partial class DataTelemetry
 					address = address[..slash];
 				}
 
-				int colon = address.LastIndexOf(':');
+				int colon = address.LastIndexOf(':', StringComparison.Ordinal);
 				return colon >= 0 && int.TryParse(address.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int easyPort)
 					? (address[..colon], easyPort, null)
 					: (address, 1521, null);

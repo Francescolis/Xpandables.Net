@@ -1,8 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-
     <Title>Xpandables.AspNetCore.Mvc</Title>
     <Description>ASP.NET Core MVC integration of Xpandables results: controller result filters and options. Not Native AOT compatible, as ASP.NET Core MVC.</Description>
     <AssemblyName>Xpandables.AspNetCore.Mvc</AssemblyName>

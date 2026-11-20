@@ -1,8 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-
     <Title>Xpandables.Data</Title>
     <Description>Provider-aware ADO.NET data access: repositories, unit of work and transactions, a typed SQL builder for SQL Server, PostgreSQL, MySQL, Oracle and SQLite, and data records mapped by source generation; Native AOT compatible.</Description>
     <AssemblyName>Xpandables.Data</AssemblyName>
@@ -12,12 +10,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <!-- The database health check (AddXDataHealthCheck) registers with the health check service. -->
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
-    <PackageReference Include="Microsoft.Extensions.Options" />
   </ItemGroup>
 
   <ItemGroup>
