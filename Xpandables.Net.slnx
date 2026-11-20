@@ -69,6 +69,15 @@
   <Project Path="System.Events/System.Events.csproj" Id="b323f772-3ce6-48f5-b4a7-082c86e162ae">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
+  <Project Path="System.Sagas.IntegrationTests/System.Sagas.IntegrationTests.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
+  <Project Path="System.Sagas.Tests/System.Sagas.Tests.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
+  <Project Path="System.Sagas/System.Sagas.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
   <Project Path="System.Generators.CodeFixes/System.Generators.CodeFixes.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
