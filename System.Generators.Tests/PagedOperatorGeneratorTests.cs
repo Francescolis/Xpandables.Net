@@ -428,7 +428,7 @@ public sealed class PagedOperatorGeneratorTests
 				[OwnsPagedOperators("AggregateBy", "CountBy", "Index", "Shuffle")] public static partial class AggregationExtensions { }
 				[OwnsPagedOperators("GroupBy")] public static partial class GroupingExtensions { }
 				[OwnsPagedOperators("GroupJoin", "Join")] public static partial class JoinExtensions { }
-				[OwnsPagedOperators("LeftJoin", "RightJoin")] public static partial class OuterJoinExtensions { }
+				[OwnsPagedOperators("LeftJoin", "RightJoin", "FullJoin")] public static partial class OuterJoinExtensions { }
 				[OwnsPagedOperators("Chunk", "Skip", "SkipLast", "SkipWhile", "Take", "TakeLast", "TakeWhile", "Where")] public static partial class PaginationExtensions { }
 				[OwnsPagedOperators("Select")] public static partial class ProjectionExtensions { }
 				[OwnsPagedOperators("ExceptBy", "IntersectBy", "UnionBy")] public static partial class SetByExtensions { }
@@ -475,7 +475,8 @@ public sealed class PagedOperatorGeneratorTests
 			.Select(declaration => output.GetSemanticModel(declaration.SyntaxTree).GetDeclaredSymbol(declaration)!.ToDisplayString(SignatureFormat))
 			.OrderBy(static s => s, StringComparer.Ordinal)];
 
-		Assert.Equal(89, actual.Length);
+		// 89 in the .NET 10 reference pack; .NET 11 adds 12 (FullJoin, and tuple-returning Join, GroupJoin, LeftJoin and RightJoin).
+		Assert.Equal(101, actual.Length);
 		Assert.Equal(expected, actual);
 	}
 

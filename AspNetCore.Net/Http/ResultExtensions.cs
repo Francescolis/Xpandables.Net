@@ -60,7 +60,7 @@ public static class ResultExtensions
 
 		string message = exception.Message;
 		int startParameterNameIndex = message.IndexOf('"', StringComparison.Ordinal) + 1;
-		int endParameterNameIndex = startParameterNameIndex > 0 ? message.IndexOf('"', startParameterNameIndex) : -1;
+		int endParameterNameIndex = startParameterNameIndex > 0 ? message.IndexOf('"', startParameterNameIndex, StringComparison.Ordinal) : -1;
 
 		// The quoted text is "<type> <name>": the error is keyed by the name, as validation errors are by member,
 		// and the type stays on the server.
@@ -68,7 +68,7 @@ public static class ResultExtensions
 		if (endParameterNameIndex > startParameterNameIndex)
 		{
 			string quoted = message[startParameterNameIndex..endParameterNameIndex].Trim();
-			parameterName = quoted[(quoted.LastIndexOf(' ') + 1)..];
+			parameterName = quoted[(quoted.LastIndexOf(' ', StringComparison.Ordinal) + 1)..];
 		}
 
 		if (string.IsNullOrWhiteSpace(parameterName))

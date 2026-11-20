@@ -1,8 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-
     <Title>Xpandables.Rests</Title>
     <Description>Declarative REST client: requests described by attributes and completed by source generation, composable request and response pipelines, resilience through Microsoft.Extensions.Http.Resilience; Native AOT compatible.</Description>
     <AssemblyName>Xpandables.Rests</AssemblyName>

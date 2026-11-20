@@ -40,7 +40,7 @@ internal sealed class EventSubscriptionStore([FromKeyedServices(EventStoreServic
 			.ConfigureAwait(false))
 		{
 			// '$' names are the library's own leases.
-			if (!row.Name.StartsWith('$'))
+			if (!row.Name.StartsWith('$', StringComparison.Ordinal))
 			{
 				list.Add(new EventSubscriptionInfo(
 					row.Name,
@@ -92,7 +92,7 @@ internal sealed class EventSubscriptionStore([FromKeyedServices(EventStoreServic
 	private static void ThrowIfReserved(string name)
 	{
 		ArgumentNullException.ThrowIfNull(name);
-		if (name.StartsWith('$'))
+		if (name.StartsWith('$', StringComparison.Ordinal))
 		{
 			throw new ArgumentException("Subscription names starting with '$' are reserved for the library's own leases.", nameof(name));
 		}

@@ -31,7 +31,7 @@ internal static class RestJsonMetadata
 	{
 		try
 		{
-			return (JsonTypeInfo<T>)options.GetTypeInfo(typeof(T));
+			return options.GetTypeInfo<T>();
 		}
 		catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException)
 		{

@@ -2,7 +2,6 @@
 
   <PropertyGroup>
     <!-- A test project: the Directory.Build.props rule matches names ending in ".Tests" only. -->
-    <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 

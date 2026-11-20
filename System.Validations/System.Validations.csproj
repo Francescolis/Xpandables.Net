@@ -1,8 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-
     <Title>Xpandables.Validations</Title>
     <Description>Validation and specifications over DataAnnotations: validators generated at compile time, composite validators, one validator lookup, and ISpecification&lt;T&gt; combinators translated by IQueryable providers; Native AOT compatible.</Description>
     <AssemblyName>Xpandables.Validations</AssemblyName>

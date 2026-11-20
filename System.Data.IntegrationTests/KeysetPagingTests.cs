@@ -138,8 +138,6 @@ public sealed class SqlServerKeysetPagingTests(SqlServerFixture db) : KeysetPagi
 		options.UseSqlServer(connectionString);
 }
 
-public sealed class PostgreSqlKeysetPagingTests(PostgreSqlFixture db) : KeysetPagingTests<PostgreSqlFixture>(db)
-{
-	protected override void UseProvider(DbContextOptionsBuilder<KeysetContext> options, string connectionString) =>
-		options.UseNpgsql(connectionString);
-}
+// The PostgreSQL variant (PostgreSqlKeysetPagingTests, options.UseNpgsql) is out until Npgsql.EntityFrameworkCore.PostgreSQL
+// ships 11.0.0: its release candidate pins Microsoft.EntityFrameworkCore to 11.0.0-rc.3 exactly, which NuGet cannot
+// reconcile with EF Core 11.0.0 (NU1107). See docs/superpowers/pending-adjustments.md.

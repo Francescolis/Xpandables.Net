@@ -1,8 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-
     <Title>Xpandables.AspNetCore.Net</Title>
     <Description>ASP.NET Core minimal API integration of the Xpandables libraries: Result to HTTP responses and problem details, endpoint filters, routes, request context, pipeline behaviors and DI extensions; Native AOT compatible.</Description>
     <AssemblyName>Xpandables.AspNetCore.Net</AssemblyName>

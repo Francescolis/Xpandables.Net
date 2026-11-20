@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <!-- PragmaSuppressionTests: a generator warning must be suppressible by #pragma (the build fails otherwise). -->
     <WarningsAsErrors>$(WarningsAsErrors);XVA001</WarningsAsErrors>
     <IsPackable>false</IsPackable>

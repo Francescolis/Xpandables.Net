@@ -1,8 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-
     <Title>Xpandables.Events</Title>
     <Description>Event-driven architecture: in-process publish/subscribe, event-sourced aggregates and an event store, outbox and inbox with a hosted scheduler, over Xpandables.Data; Native AOT compatible.</Description>
     <AssemblyName>Xpandables.Events</AssemblyName>

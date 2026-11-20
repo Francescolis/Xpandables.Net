@@ -97,12 +97,12 @@ jobs:
       - name: Run the published native binary
         shell: pwsh
         run: |
-          ./AotProbe/bin/Release/net10.0/win-x64/publish/AotProbe.exe
+          ./AotProbe/bin/Release/net11.0/win-x64/publish/AotProbe.exe
           if ($LASTEXITCODE -ne 0) {
             Write-Error "AOT probe exited with $LASTEXITCODE."
             exit 1
           }
-          ./AotProbe.Web/bin/Release/net10.0/win-x64/publish/AotProbe.Web.exe
+          ./AotProbe.Web/bin/Release/net11.0/win-x64/publish/AotProbe.Web.exe
           if ($LASTEXITCODE -ne 0) {
             Write-Error "Web AOT probe exited with $LASTEXITCODE."
             exit 1

@@ -1,8 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-
     <Title>Xpandables.AsyncPaged</Title>
     <Description>IAsyncPagedEnumerable&lt;T&gt;: async enumeration that carries its pagination (offset or cursor), LINQ operators aligned with System.Linq.AsyncEnumerable, IQueryable paging and JSON streaming; Native AOT compatible.</Description>
     <AssemblyName>Xpandables.AsyncPaged</AssemblyName>

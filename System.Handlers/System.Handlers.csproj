@@ -1,8 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-
     <Title>Xpandables.Handlers</Title>
     <Description>Mediator, request handlers and pipeline behaviors (pre, post, exception, authorization, caching) for requests, streams and paged streams; Native AOT compatible with Xpandables.Generators.</Description>
     <AssemblyName>Xpandables.Handlers</AssemblyName>
@@ -12,7 +10,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Caching.Abstractions" />
     <!-- Needed so AddXCachingBehavior can register a working IMemoryCache rather than leaving the
          behavior unresolvable until the first request that uses it. -->
     <PackageReference Include="Microsoft.Extensions.Caching.Memory" />

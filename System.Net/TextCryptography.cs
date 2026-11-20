@@ -244,7 +244,7 @@ public static class TextCryptography
 		string[] parts = passwordHash.Split('$');
 		if (parts.Length != 4
 			|| parts[0] != HashPrefix
-			|| parts[1].StartsWith('0')
+			|| parts[1].StartsWith('0', StringComparison.Ordinal)
 			|| !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int iterations)
 			|| iterations is < 1 or > MaxIterations)
 		{

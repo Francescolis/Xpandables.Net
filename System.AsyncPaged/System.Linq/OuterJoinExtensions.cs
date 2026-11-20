@@ -23,15 +23,16 @@ namespace System.Linq;
 /// Provides outer join operations for <see cref="IAsyncPagedEnumerable{TSource}"/>.
 /// </summary>
 /// <remarks>
-/// These mirror the <c>LeftJoin</c> and <c>RightJoin</c> operators of <see cref="AsyncEnumerable"/>.
+/// These mirror the <c>LeftJoin</c>, <c>RightJoin</c> and <c>FullJoin</c> (.NET 11) operators of <see cref="AsyncEnumerable"/>.
 /// As in the BCL, the unmatched side is passed to the result selector as <see langword="default"/>,
 /// so a result selector must be prepared to receive a null (or default) element.
 /// <para>
 /// <b>Pagination Note:</b> the results report the source's page size and current page only, without a total count or a
-/// continuation token: a left join yields one row per outer element and a right join is driven by the inner sequence.
+/// continuation token: a left join yields one row per outer element, a right join is driven by the inner sequence and a
+/// full join adds the unmatched elements of both.
 /// </para>
 /// </remarks>
-[OwnsPagedOperators("LeftJoin", "RightJoin")]
+[OwnsPagedOperators("LeftJoin", "RightJoin", "FullJoin")]
 public static partial class OuterJoinExtensions
 {
 }

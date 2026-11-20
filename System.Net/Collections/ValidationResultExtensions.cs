@@ -115,7 +115,7 @@ public static class ValidationResultExtensions
 			return member[2..];
 		}
 
-		if (member.StartsWith('$'))
+		if (member.StartsWith('$', StringComparison.Ordinal))
 		{
 			return member;
 		}
@@ -146,7 +146,7 @@ public static class ValidationResultExtensions
 
 			if (member[index] == '[')
 			{
-				int close = member.IndexOf(']', index);
+				int close = member.IndexOf(']', index, StringComparison.Ordinal);
 				if (close < 0)
 				{
 					// Not an index: the rest is kept as written.

@@ -34,13 +34,13 @@ public sealed class PaginationRequestTests
 	[InlineData(0, 10)]
 	[InlineData(10, 0)]
 	[InlineData(10, 11)]
-	public void AddXAsyncPaged_InvalidLimits_FailAtStart(int max, int defaultSize)
+	public async Task AddXAsyncPaged_InvalidLimits_FailAtStart(int max, int defaultSize)
 	{
 		using ServiceProvider services = new ServiceCollection()
 			.AddXAsyncPaged(limits => (limits.MaxPageSize, limits.DefaultPageSize) = (max, defaultSize))
 			.BuildServiceProvider();
 
-		Assert.Throws<OptionsValidationException>(() => services.GetRequiredService<IStartupValidator>().Validate());
+		await Assert.ThrowsAsync<OptionsValidationException>(() => services.GetRequiredService<IAsyncStartupValidator>().ValidateAsync());
 		Assert.Throws<OptionsValidationException>(() => services.GetRequiredService<IOptions<PaginationLimits>>().Value);
 	}
 

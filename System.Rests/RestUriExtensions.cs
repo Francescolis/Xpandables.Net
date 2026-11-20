@@ -103,7 +103,7 @@ public static class RestUriExtensions
 
 	private static int IndexOfPlaceholder(string path, string key, int from)
 	{
-		for (int index = path.IndexOf('{', from); index >= 0 && index + key.Length + 1 < path.Length; index = path.IndexOf('{', index + 1))
+		for (int index = path.IndexOf('{', from, StringComparison.Ordinal); index >= 0 && index + key.Length + 1 < path.Length; index = path.IndexOf('{', index + 1, StringComparison.Ordinal))
 		{
 			if (path[index + key.Length + 1] == '}'
 				&& path.AsSpan(index + 1, key.Length).Equals(key, StringComparison.OrdinalIgnoreCase))

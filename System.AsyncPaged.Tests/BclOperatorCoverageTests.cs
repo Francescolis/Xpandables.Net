@@ -55,14 +55,14 @@ public sealed class BclOperatorCoverageTests
 	[Fact]
 	public void DeferredOverloadDiscovery_FindsTheKnownSurface()
 	{
-		// Guards the reflection filter itself: 93 overloads over 41 names in the .NET 10 ref packs
-		// (10.0.10 and 10.0.12). A new BCL operator changes these numbers on purpose: update them
-		// together with the regenerated paged overloads.
+		// Guards the reflection filter itself: 105 overloads over 42 names in the .NET 11 ref pack (11.0.0). .NET 10 had
+		// 93 over 41: .NET 11 adds FullJoin and tuple-returning Join, GroupJoin, LeftJoin and RightJoin. A new BCL operator
+		// changes these numbers on purpose: update them together with the regenerated paged overloads.
 		List<MethodInfo> discovered = [.. DeferredBclOverloads()];
 
-		Assert.Equal(93, discovered.Count);
-		Assert.Equal(41, discovered.Select(method => method.Name).Distinct().Count());
-		Assert.Equal(93, discovered.Select(Key).Distinct().Count());
+		Assert.Equal(105, discovered.Count);
+		Assert.Equal(42, discovered.Select(method => method.Name).Distinct().Count());
+		Assert.Equal(105, discovered.Select(Key).Distinct().Count());
 	}
 
 	private static IEnumerable<MethodInfo> DeferredBclOverloads() =>
