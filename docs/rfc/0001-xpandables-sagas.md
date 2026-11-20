@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Draft** — for review |
+| Status | **Accepted** — implementation in progress |
 | Date | 2026-11-20 |
 | Target | Xpandables 11.x (additive: a new package, no breaking change to existing ones) |
 | Builds on | Xpandables.Events 11.0.0, Xpandables.Data 11.0.0, Xpandables.Net 11.0.0, Xpandables.Generators 11.0.0 |
@@ -113,7 +113,7 @@ consistency with explicit compensation**.
   execution history to replay; see section 30 for the trade-off.
 - N4. Distributed transactions, 2PC, `System.Transactions` escalation to a distributed coordinator.
 - N5. A visual designer, BPMN, or a hosted workflow server.
-- N6. In v1: parallel steps (fork/join), sub-sagas, an Entity Framework saga store (section 32).
+- N6. In v1: sub-sagas, an Entity Framework saga store (section 32). Parallel steps are in v1 (section 13.6).
 
 ---
 
@@ -484,6 +484,7 @@ public interface ISagaBuilder<TData> where TData : class, new()
     // Linear orchestration: steps run in declaration order
     ISagaStepBuilder<TData> Step(string name);
     ISagaBuilder<TData> Step<TStep>() where TStep : SagaStep<TData>, new();
+    ISagaBuilder<TData> Parallel(string name, Action<ISagaParallelBuilder<TData>> branches);   // fork/join (section 13.6)
 
     // Explicit state machine (non-linear processes)
     ISagaStateBuilder<TData> During(string state);
@@ -571,6 +572,7 @@ public interface ISagaDefinition
     IReadOnlyCollection<string> StartEventNames { get; }
     IReadOnlyCollection<string> HandledEventNames { get; }
     TimeSpan? Deadline { get; }
+    string ToMermaid();   // the state machine as a Mermaid diagram (operations, documentation)
 }
 
 /// Every saga definition of the process, by name and version, and by the event names they handle.
@@ -639,6 +641,7 @@ version, instead of racing them.
 ```csharp
 public enum SagaStatus { Running, Compensating, Completed, Compensated, Failed }
 
+public sealed record SagaActiveStep(string Step, int Attempt, Guid TimeoutToken);
 public sealed record SagaFailure(string Reason, bool IsTransient = false);
 public sealed record SagaEnd(SagaEndReason Reason, string? Detail);
 public enum SagaEndReason { Completed, StepFailed, TimedOut, DeadlineExceeded, Cancelled, CompensationFailed }
@@ -690,9 +693,7 @@ public sealed record SagaInstance
     public required string CorrelationId { get; init; }          // the flow's correlation id (tracing, logs)
     public required SagaStatus Status { get; init; }
     public required string CurrentState { get; init; }
-    public string? CurrentStep { get; init; }
-    public int StepAttempt { get; init; }
-    public Guid? TimeoutToken { get; init; }
+    public required IReadOnlyList<SagaActiveStep> ActiveSteps { get; init; } // steps awaiting a reply: step, attempt, timeout token (several in a parallel group)
     public DateTimeOffset? DeadlineOn { get; init; }
     public required IReadOnlyList<string> CompletedSteps { get; init; }  // the compensation stack
     public required string Data { get; init; }                   // TData as JSON
@@ -706,7 +707,8 @@ public sealed record SagaInstance
 }
 ```
 
-It covers the required minimum (Id, CorrelationId, Name, Status, CurrentStep, CreatedAt, ModifiedAt, CompletedAt,
+It covers the required minimum (Id, CorrelationId, Name, Status, CurrentStep — `ActiveSteps`, several in a parallel
+group —, CreatedAt, ModifiedAt, CompletedAt,
 Version, Metadata) and adds what the engine needs (definition version, state, attempt, timeout token, deadline,
 compensation stack, end reason).
 
@@ -832,6 +834,27 @@ ordinary consumer), `ISagaContext<TData>`, and the step's retry policy.
 
 ---
 
+### 13.6 Parallel steps (fork/join)
+
+```csharp
+saga.Parallel("Fulfilment", parallel =>
+{
+    parallel.Step<ReserveInventory>();
+    parallel.Step<BookCarrier>();
+});   // joins when every branch completed
+```
+
+- **Fork.** Entering the group sends every branch's command in the same transaction; each branch has its own entry in
+  `ActiveSteps` (attempt count, timeout token) and its command its own causation correlation key.
+- **Join: all branches.** The saga leaves the group when every branch completed. A "first branch wins" join is not in
+  v1: it compensates the other branches by design, and no scenario of section 29 needs it.
+- **A branch fails** (no retry left): the saga enters `Compensating`, sends no new command, and waits for the reply or
+  the timeout of every branch still in flight. Then it compensates every completed branch, including those completed
+  after the failure, and the steps before the group, in reverse order of completion.
+- **Concurrent replies** of two branches: the instance version lets one commit; the other rolls back to its savepoint
+  and is retried by the inbox (correct, at the cost of a retry delay).
+- A parallel group contains neither a pivot nor a nested group (checked by the registry).
+
 ## 14. Timeout management
 
 | Timeout | Declared with | Mechanism |
@@ -877,7 +900,7 @@ saga.Step("Payment")
     .Retry(new SagaRetryPolicy(MaxAttempts: 3, BaseDelay: TimeSpan.FromMinutes(1), MaxDelay: TimeSpan.FromMinutes(10)));
 ```
 
-- A transient failure or a timeout increments `StepAttempt` and **schedules** the resend (`NotBefore = now + delay`),
+- A transient failure or a timeout increments the step's attempt count (`SagaActiveStep.Attempt`) and **schedules** the resend (`NotBefore = now + delay`),
   the delay computed by the existing `SchedulerBackoff.GetRetryDelay(attempt, baseDelay, maxDelay)` and
   `SchedulerBackoff.Jitter`. No in-memory wait: the retry survives a restart.
 - A non-transient failure, or attempts exhausted: `ISagaFailurePolicy` decides — compensate (before the pivot), fail
@@ -1126,10 +1149,34 @@ conflict (debug: it is retried).
 
 ### Dashboards
 
-The RFC defines the panels; shipping a dashboard file is an open question (section 33): sagas started/completed/
-compensated per minute by saga; p50/p95 duration; step failure rate and retries by step; instances by status;
-failed and overdue instances (table from `ISagaStore.QueryAsync`); outbox lag and parked/suspended counts (existing
-metrics).
+A dashboard depends on the metrics backend (its query language and the metric names its OTLP translation produces).
+The repository ships a **tested reference** for Prometheus and Grafana, and a zero-configuration development option:
+
+| Deliverable | Content |
+|---|---|
+| `Samples/observability/` | `docker-compose` with Prometheus 3 (native OTLP receiver, `--web.enable-otlp-receiver`), Grafana (provisioned data sources and dashboards) and the standalone Aspire dashboard (`mcr.microsoft.com/dotnet/aspire-dashboard`) for development |
+| Export from applications | OTLP with `OpenTelemetry.Exporter.OpenTelemetryProtocol` (the Prometheus exporter for .NET is still prerelease, and its documentation recommends OTLP in production) |
+| Grafana dashboards | *Xpandables Sagas*: started/completed/compensated/failed per minute by saga, p50/p95 duration, step failures and retries by step, instances by status, failed and overdue instances (SQL panel on `SagaInstance`). *Xpandables Events*: outbox delivered/failed/parked, lag p95, pending and parked rows, inbox completed/duplicates/suspended |
+| Prometheus alert rules | Failed sagas, overdue sagas, parked outbox events, suspended inbox receipts, outbox lag above a threshold |
+| Consistency test | A unit test reads the dashboards and the rules and checks that every metric they query is one the libraries emit, after the backend's name translation (`.` → `_`, type and unit suffixes) |
+
+Other backends (Azure Monitor, Datadog) need their own artifacts (a KQL workbook, …): produced when a platform uses
+them.
+
+### Operations
+
+| Capability | Where |
+|---|---|
+| Event operations endpoints: parked outbox events and suspended inbox receipts (list, requeue one or all, purge) | `Xpandables.AspNetCore.Net`, `MapXEventOperations(policy)` (it already references Xpandables.Events) |
+| Saga operations endpoints: query (status, name, deadline), detail, history, cancel, retry, definition diagram | `Xpandables.AspNetCore.Sagas` (new, like `Xpandables.AspNetCore.AsyncPaged`), `MapXSagaOperations(policy)` |
+| Authorization | Both mappers **require** an authorization policy name: no anonymous operations endpoint can be mapped |
+| Operator audit | Cancel and retry record the operator (the `ClaimsPrincipal` name) in the saga history |
+| Idempotency | The POST endpoints take the existing `Idempotency-Key` filter of Xpandables.AspNetCore.Net |
+| Definition diagram | `ISagaDefinition.ToMermaid()`: the state machine as a Mermaid diagram, from the registered definition |
+| Orphan versions | Running instances whose definition version is no longer registered: `SagaHealthCheck` reports `Degraded` (`orphanSagas`) and the engine logs an error when one receives a message |
+| Runbooks | README section: failed saga, compensation failed, parked/suspended messages, draining an old saga version, inbox retention vs redelivery window |
+
+An administration UI (a product of its own) is out of scope.
 
 ---
 
@@ -1239,7 +1286,7 @@ public sealed class ProcessPaymentHandler(IPaymentGateway gateway, IOutboxStore 
 
 | Table | Key | Columns | Indexes |
 |---|---|---|---|
-| `SagaInstance` | `Id` | Name, DefinitionVersion, CorrelationId, Status, CurrentState, CurrentStep, StepAttempt, TimeoutToken, DeadlineOn, CompletedSteps (JSON), Data (JSON), Version, CreatedOn, ModifiedOn, CompletedOn, EndReason, Error, Metadata (JSON), `Sequence` identity | `(Status, Name)`, `(Status, DeadlineOn)`, `(CompletedOn)` for retention |
+| `SagaInstance` | `Id` | Name, DefinitionVersion, CorrelationId, Status, CurrentState, ActiveSteps (JSON: step, attempt, timeout token per step), DeadlineOn, CompletedSteps (JSON), Data (JSON), Version, CreatedOn, ModifiedOn, CompletedOn, EndReason, Error, Metadata (JSON), `Sequence` identity | `(Status, Name)`, `(Status, DeadlineOn)`, `(CompletedOn)` for retention |
 | `SagaCorrelation` | `(SagaName, CorrelationKey)` unique | SagaId, CreatedOn | `(SagaId)` |
 | `SagaHistory` | `(SagaId, Sequence)` | Kind, FromState, ToState, Step, EventId, EventName, CorrelationId, CausationId, Detail (JSON), CreatedOn | `(CreatedOn)` for retention |
 
@@ -1299,7 +1346,7 @@ same saga (only the newest starts instances).
   harness.AdvanceTime(TimeSpan.FromMinutes(16));   // fires due timeouts
   ```
 
-  It ships in the main package (no extra dependency) or a `Xpandables.Sagas.Testing` package: open question.
+  It ships in `Xpandables.Sagas` (no extra dependency; no Xpandables library has a `.Testing` package).
 - **Integration**: the real store on SQLite (in memory) and on SQL Server / PostgreSQL with Testcontainers, as
   `System.Events.IntegrationTests` does; crash and concurrency tests (two messages for one instance, a lease expiring
   mid-message, commit outcome unknown).
@@ -1335,6 +1382,7 @@ The requested split, and the decision under the repository's conventions (ADR-8)
 | `Xpandables.Sagas.EntityFramework` | Not created: phase 0 showed EF Core joins the saga's transaction with the existing API (sections 17.3, 32.1) |
 | `Xpandables.Sagas.PostgreSql` | Not created: dialects are built in (SQL Server, PostgreSQL, SQLite) |
 | `Xpandables.Sagas.RabbitMQ` | Not created: transport, separate RFC (ADR-9) |
+| (not requested) `Xpandables.AspNetCore.Sagas` | **Created**: saga operations endpoints (section 22, Operations), so that neither ASP.NET Core is imposed on saga workers nor Sagas on Xpandables.AspNetCore.Net users |
 
 Project layout: `System.Sagas/` (package `Xpandables.Sagas`, namespace `System.Sagas`), `System.Sagas.Tests/`,
 `System.Sagas.IntegrationTests/`, `System.Sagas.Benchmarks/` (handling throughput, contention). The generated
@@ -1405,7 +1453,8 @@ Persistence: one `SagaInstance`, correlation keys `order:{id}` and the causation
 | `Ending` | `AccessEnds` | → `RevokeAccessRequested` | `Completed` |
 
 Note: a subscription lives for years; its history is long. `SagaRetentionOptions.History` may prune the history of a
-running instance older than a horizon (open question).
+running instance older than a horizon: `SagaRetentionOptions.RunningHistoryHorizon` (off by default) keeps the creation
+record and the most recent records.
 
 ### 29.3 Service booking
 
@@ -1583,6 +1632,8 @@ After phase 0 (section 32.1), none is breaking and none is needed in Xpandables.
 | Xpandables.EntityFramework | None (a `DbContext` on the unit of work's connection joins its transaction) | Phase 0 (c) |
 | Xpandables.Generators | Skip the saga consumer type (`SagaEventConsumer<TSaga, TEvent>`) in the consumer registration generator: today it reports `XEC002` for it (two type parameters); the saga registration closes it itself | Phase 0 (d) |
 | Xpandables.Generators | `AddX{Assembly}Sagas()` generator | Section 23.2 |
+| Xpandables.AspNetCore.Net | `MapXEventOperations(policy)`: endpoints for parked outbox events and suspended inbox receipts | Section 22, Operations |
+| Samples | `observability/`: Prometheus, Grafana (dashboards, alert rules), Aspire dashboard | Section 22 |
 | AotProbe | A saga scenario | Section 26 |
 
 ---
@@ -1592,10 +1643,11 @@ After phase 0 (section 32.1), none is breaking and none is needed in Xpandables.
 | Phase | Content | Exit criteria |
 |---|---|---|
 | 0 — Spikes | Saga consumer inside the inbox transaction with the events unit of work; relay wake-up after a consumer's enqueue; EF Core `DbContext` on the same transaction; closed consumer registration from builder generics under Native AOT | **Done** (2026-11-20): section 32.1 |
-| 1 — Core | `Saga<TData>`, builder (linear steps), registry and validation, Decide/Apply engine, ADO.NET store (SQLite, PostgreSQL, SQL Server), correlation (saga id, causation, business key), compensation, step timeouts, step retries, history | Unit + integration tests green; AOT probe 0 warnings |
-| 2 — Machine and operations | `During/On/When/Then`, observing sagas, unexpected-event policies, deadline, heartbeat, `ISagaManager` (cancel, retry), health check, metrics, retention, audit sinks, test harness | Reliability scenarios of section 20 covered by tests |
+| 1 — Core | `Saga<TData>`, builder (linear steps, parallel groups), registry and validation, Decide/Apply engine, ADO.NET store (SQLite, PostgreSQL, SQL Server), correlation (saga id, causation, business key), compensation, step timeouts, step retries, history | Unit + integration tests green; AOT probe 0 warnings |
+| 2 — Machine and operations | `During/On/When/Then`, observing sagas, unexpected-event policies, deadline, heartbeat, `ISagaManager` (cancel, retry), health check, metrics, retention, audit sinks, test harness, `ToMermaid()`, orphan versions | Reliability scenarios of section 20 covered by tests |
+| 2b — Operations | `MapXEventOperations` (Xpandables.AspNetCore.Net), `Xpandables.AspNetCore.Sagas` (`MapXSagaOperations`), spike (e): Native AOT of minimal API endpoints declared in a library; `Samples/observability/` (dashboards, alert rules, consistency test); runbooks | Endpoints tested with TestHost; AOT probe; dashboards fed by the sample's load test |
 | 3 — Release | README, samples (marketplace order in `Samples/`), benchmarks, generator `AddX{Assembly}Sagas()`, CHANGELOG | Package `Xpandables.Sagas` 11.x |
-| Later | Parallel steps (fork/join), sub-sagas, dashboard file; RabbitMQ transport (separate RFC) | — |
+| Later | First-branch-wins joins, sub-sagas; RabbitMQ transport (separate RFC); other monitoring backends on demand | — |
 
 ### 32.1 Phase 0 results
 
@@ -1614,12 +1666,15 @@ throwaway code, not committed; each item below states what was executed and obse
 ## 33. Open questions
 
 1. ~~**Persistence model** (ADR-3)~~ — resolved 2026-11-20: state-based row.
-2. **Test harness packaging**: in `Xpandables.Sagas` or a `Xpandables.Sagas.Testing` package.
-3. **History of long-lived sagas** (subscriptions): prune the history of running instances past a horizon?
-4. **Dashboards**: ship a Grafana dashboard file, or document the panels only.
-5. **Parallel steps** in v1, or later as proposed.
-6. **Operations endpoints**: minimal API endpoints for `ISagaManager` and monitoring queries in Xpandables.AspNetCore.Net,
-   or left to applications.
+2. ~~Test harness packaging~~ — resolved: in `Xpandables.Sagas`.
+3. ~~History of long-lived sagas~~ — resolved: optional horizon, off by default (section 29.2).
+4. ~~Dashboards~~ — resolved: Prometheus + Grafana reference with alert rules and a consistency test, Aspire dashboard
+   for development (section 22).
+5. ~~Parallel steps~~ — resolved: in v1, join on all branches (section 13.6).
+6. ~~Operations endpoints~~ — resolved: `MapXEventOperations` in Xpandables.AspNetCore.Net, `MapXSagaOperations` in
+   Xpandables.AspNetCore.Sagas, authorization policy required (section 22).
+
+No question is open.
 
 ---
 
