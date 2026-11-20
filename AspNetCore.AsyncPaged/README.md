@@ -99,6 +99,33 @@ await result.ExecuteAsync(httpContext);
 The item type's own JSON metadata applies to the items; the `pagination` object is written without metadata, its four
 members always present in camelCase whatever the options (`totalCount`, `pageSize`, `currentPage`, `continuationToken`).
 
+#### JSON Lines (`Accept: application/jsonl`)
+
+A client that asks for JSON Lines — `Accept: application/jsonl` (or `application/x-ndjson`) with a quality no lower than
+any JSON it also accepts — gets the items one per line instead of the paged object, written with .NET 11
+`JsonSerializer.SerializeAsyncEnumerable(…, topLevelValues: true)` (the first item leaves while the sequence still
+works; a client that goes away stops the serialization):
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/jsonl
+X-Total-Count: 42
+X-Page-Size: 10
+X-Current-Page: 1
+Link: <https://api.example.test/orders?continuationToken=…>; rel="next"
+Vary: Accept
+
+{"id":1,"name":"first"}
+{"id":2,"name":"second"}
+```
+
+- The pagination known when the response starts travels in headers, each sent when its value is known: `X-Total-Count`,
+  `X-Page-Size`, `X-Current-Page`, and the token in `Link` as above. Without them the client's pagination is empty.
+- Without an `Accept`, or with one that prefers JSON, the paged object is written as before. Every answer carries
+  `Vary: Accept`; a 400 or 500 answer carries no pagination header.
+- Xpandables.Rests (`Accept = RestSettings.ContentType.JsonLines` on a paged stream request) and
+  `HttpResponseMessage.ReadFromJsonAsAsyncPagedEnumerable` (Xpandables.AsyncPaged) read both forms.
+
 ---
 
 ## 🔧 Endpoint Filter

@@ -134,6 +134,27 @@ public static class RestSettings
 	}
 
 	/// <summary>
+	/// Represents the compression of the body content of an HTTP request (.NET 11 compressed contents), sent with the
+	/// matching <c>Content-Encoding</c> header.
+	/// </summary>
+	/// <remarks>The server must accept the encoding: ASP.NET Core does with the request decompression middleware
+	/// (<c>UseRequestDecompression</c>), which handles gzip, br and zstd.</remarks>
+	public enum ContentEncoding
+	{
+		/// <summary>The body is sent as it is.</summary>
+		None,
+
+		/// <summary>The body is compressed with gzip (<c>Content-Encoding: gzip</c>).</summary>
+		GZip,
+
+		/// <summary>The body is compressed with Brotli (<c>Content-Encoding: br</c>).</summary>
+		Brotli,
+
+		/// <summary>The body is compressed with Zstandard (<c>Content-Encoding: zstd</c>).</summary>
+		Zstandard
+	}
+
+	/// <summary>
 	/// Represents the format of the body content in an HTTP request.
 	/// </summary>
 	[SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "String names the body format (a string body); the member is public API.")]
@@ -184,6 +205,13 @@ public static class RestSettings
 		/// Represents the APNG image content type.
 		/// </summary>
 		public const string Apng = "image/apng";
+
+		/// <summary>
+		/// Represents the JSON Lines content type, <c>application/jsonl</c>: as <see cref="RestAttribute.Accept"/> of a
+		/// paged stream request, it asks a server that supports it (Xpandables.AspNetCore.AsyncPaged) for the items one
+		/// per line, with the pagination in headers.
+		/// </summary>
+		public const string JsonLines = System.Text.Json.PagedJsonLines.MediaType;
 
 		/// <summary>
 		/// Represents the JSON accept headers.

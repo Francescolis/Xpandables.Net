@@ -334,8 +334,59 @@ public sealed partial class ValidatorGenerator
 			source.AppendLine();
 			source.AppendLine($"\t\treturn {Returned(renames)};");
 			source.AppendLine("\t}");
+
+			if (type.HasAsyncAttributes || type.IsAsyncValidatableObject)
+			{
+				WriteAsync(source, type, typeDisplayName, renames);
+			}
+
 			source.AppendLine("}");
 			return source.ToString();
+		}
+
+		/// <summary>The asynchronous form, for a type with an asynchronous rule (.NET 11): the same steps as
+		/// <c>Validate</c>, through the helper's asynchronous ones, and <c>IAsyncValidatableObject.ValidateAsync</c> in
+		/// place of <c>IValidatableObject.Validate</c>, as .NET's asynchronous validation does.</summary>
+		private static void WriteAsync(StringBuilder source, ValidatedTypeModel type, string typeDisplayName, bool renames)
+		{
+			const string Token = "global::System.Threading.CancellationToken";
+
+			source.AppendLine();
+			source.AppendLine("\t/// <inheritdoc/>");
+			source.AppendLine($"\tpublic override async global::System.Threading.Tasks.ValueTask<{Results}> ValidateAsync({type.FullName} instance, {Token} cancellationToken = default)");
+			source.AppendLine("\t{");
+			source.AppendLine("\t\tglobal::System.ArgumentNullException.ThrowIfNull(instance);");
+			source.AppendLine($"\t\tglobal::System.Collections.Generic.ICollection<{DataAnnotations}.ValidationResult> errors = null;");
+
+			for (int index = 0; index < type.Properties.Length; index++)
+			{
+				PropertyModel property = type.Properties[index];
+				string name = SymbolDisplay.FormatLiteral(property.Name, quote: true);
+				string displayName = property.Display is not null ? $"s_display_p{index}.GetName() ?? {name}" : name;
+				string access = Identifiers.Member(property.Name);
+				source.AppendLine($"\t\terrors = await {Helper}.ValidateAsync(instance.{access}, {Helper}.CreateContext(instance, {displayName}, {name}, services), s_p{index}, errors, cancellationToken).ConfigureAwait(false);");
+			}
+
+			if (type.TypeAttributes.Length > 0)
+			{
+				ReturnIfErrors(source, renames);
+				source.AppendLine($"\t\terrors = await {Helper}.ValidateAsync(instance, {Helper}.CreateContext(instance, {typeDisplayName}, null, services), s_type, errors, cancellationToken).ConfigureAwait(false);");
+			}
+
+			if (type.IsAsyncValidatableObject)
+			{
+				ReturnIfErrors(source, renames);
+				source.AppendLine($"\t\terrors = await {Helper}.ValidateObjectAsync(instance, {Helper}.CreateContext(instance, {typeDisplayName}, null, services), errors, cancellationToken).ConfigureAwait(false);");
+			}
+			else if (type.IsValidatableObject)
+			{
+				ReturnIfErrors(source, renames);
+				source.AppendLine($"\t\t{Helper}.ValidateObject(instance, {Helper}.CreateContext(instance, {typeDisplayName}, null, services), ref errors);");
+			}
+
+			source.AppendLine();
+			source.AppendLine($"\t\treturn {Returned(renames)};");
+			source.AppendLine("\t}");
 		}
 
 		private static void ReturnIfErrors(StringBuilder source, bool renames)

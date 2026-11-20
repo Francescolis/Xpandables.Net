@@ -28,13 +28,19 @@ internal static class RestReplay
 	/// <remarks>A <see cref="StreamContent"/> does not expose its stream: only the composer, which built it, knows
 	/// whether it can seek. A multipart body comes finished from <see cref="IRestMultipart"/>, so a stream part in it
 	/// is taken as read once.</remarks>
-	internal static bool IsReplayable(HttpRequestMessage message) => message.Content switch
+	internal static bool IsReplayable(HttpRequestMessage message) => IsReplayable(message, message.Content);
+
+	// A compressed body (RestAttribute.ContentEncoding) compresses its body again on each send: it is replayable when
+	// that body is.
+	private static bool IsReplayable(HttpRequestMessage message, HttpContent? content) => content switch
 	{
 		null => true,
+		GZipCompressedContent or BrotliCompressedContent or ZstandardCompressedContent =>
+			message.Options.TryGetValue(RestMessageOptions.UncompressedBody, out HttpContent? body) && IsReplayable(message, body),
 		StreamContent stream => message.Options.TryGetValue(RestMessageOptions.SeekableBody, out HttpContent? seekable)
 			&& ReferenceEquals(seekable, stream),
 		MultipartContent multipart => AllBuffered(multipart),
-		HttpContent content => IsBuffered(content),
+		_ => IsBuffered(content),
 	};
 
 	private static bool IsBuffered(HttpContent content) => content is ByteArrayContent or ReadOnlyMemoryContent or JsonContent;

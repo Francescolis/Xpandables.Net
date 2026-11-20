@@ -59,6 +59,16 @@ public class RestAttribute : Attribute
     public BodyFormat BodyFormat { get; init; } = BodyFormat.String;
 
     /// <summary>
+    /// Gets or sets the compression of the request body.
+    /// The default value is <see cref="ContentEncoding.None" />.
+    /// </summary>
+    /// <remarks>The composed body is wrapped in the .NET compressed content of the encoding (fastest level), which sets
+    /// <c>Content-Encoding</c> and compresses as the request is sent; the content type is kept. A compressed body is
+    /// sent again by a retry when its uncompressed body can be, and the request body is logged uncompressed. Set it only
+    /// for a server that accepts the encoding.</remarks>
+    public ContentEncoding ContentEncoding { get; init; } = ContentEncoding.None;
+
+    /// <summary>
     /// Gets or sets the content type.
     /// The default value is <c>application/json</c>.
     /// </summary>

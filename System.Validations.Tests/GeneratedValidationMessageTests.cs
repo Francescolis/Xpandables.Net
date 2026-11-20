@@ -30,6 +30,27 @@ public sealed class GeneratedValidationMessageTests
 		Assert.Equal(["PageSize"], error.MemberNames);
 	}
 
+	/// <summary>Holds templates: the attribute fills its own placeholders (.NET 11 FormatMessage).</summary>
+	private sealed class FrenchTemplates : IValidationMessageProvider
+	{
+		public string? GetMessage(ValidationAttribute attribute, ValidationContext context) => attribute switch
+		{
+			RangeAttribute => attribute.FormatMessage("Le champ {0} doit être compris entre {1} et {2}.", context.DisplayName),
+			_ => null,
+		};
+	}
+
+	[Fact]
+	public void TemplateProvider_LetsTheAttributeFillItsPlaceholders()
+	{
+		using ServiceProvider services = new ServiceCollection().AddSingleton<IValidationMessageProvider, FrenchTemplates>().BuildServiceProvider();
+		ICollection<ValidationResult>? errors = null;
+
+		GeneratedValidation.Validate(500, GeneratedValidation.CreateContext(new object(), "PageSize", "PageSize", services), [new RangeAttribute(1, 100)], ref errors);
+
+		Assert.Equal("Le champ PageSize doit être compris entre 1 et 100.", Assert.Single(errors!).ErrorMessage);
+	}
+
 	[Fact]
 	public void AttributeWithItsOwnMessage_KeepsIt()
 	{

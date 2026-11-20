@@ -43,6 +43,9 @@ public sealed partial class ValidatorGenerator
 	/// <param name="Properties">The properties with validation attributes, in validation order.</param>
 	/// <param name="TypeAttributes">The C# expressions that build the type's validation attributes.</param>
 	/// <param name="IsValidatableObject">Whether the type implements <c>IValidatableObject</c>.</param>
+	/// <param name="IsAsyncValidatableObject">Whether the type implements <c>IAsyncValidatableObject</c> (.NET 11): the
+	/// asynchronous path calls its <c>ValidateAsync</c> instead of <c>Validate</c>.</param>
+	/// <param name="HasAsyncAttributes">Whether a property or the type has an <c>AsyncValidationAttribute</c> (.NET 11).</param>
 	/// <param name="SuppressedIds">The ids a reference to the type raises (see <c>Usage.SuppressedIds</c>).</param>
 	/// <param name="JsonNames">The properties named otherwise in JSON: their members are renamed to <c>$.json_name</c>.</param>
 	private sealed record ValidatedTypeModel(
@@ -53,6 +56,8 @@ public sealed partial class ValidatorGenerator
 		EquatableArray<PropertyModel> Properties,
 		EquatableArray<string> TypeAttributes,
 		bool IsValidatableObject,
+		bool IsAsyncValidatableObject,
+		bool HasAsyncAttributes,
 		EquatableArray<string> SuppressedIds,
 		EquatableArray<JsonNameModel> JsonNames);
 

@@ -24,6 +24,10 @@ internal static class RestMessageOptions
 	/// be serialized again.</summary>
 	internal static readonly HttpRequestOptionsKey<HttpContent> SeekableBody = new("Xpandables.Rests.SeekableBody");
 
+	/// <summary>The body before its compression (<see cref="RestAttribute.ContentEncoding"/>): what a retry decides on and
+	/// what the request body log shows.</summary>
+	internal static readonly HttpRequestOptionsKey<HttpContent> UncompressedBody = new("Xpandables.Rests.UncompressedBody");
+
 	/// <summary>When the client's <see cref="RestClientOptions.Timeout"/> elapses; set when a retry policy may run, so
 	/// that it does not wait past it.</summary>
 	internal static readonly HttpRequestOptionsKey<DateTimeOffset> Deadline = new("Xpandables.Rests.Deadline");

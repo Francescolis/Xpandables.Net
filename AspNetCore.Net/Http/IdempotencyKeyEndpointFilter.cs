@@ -50,6 +50,13 @@ public sealed class IdempotencyKeyEndpointFilter : IEndpointFilter
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(next);
 
+		// Parameter binding failed (the framework set the status and runs the filters without the handler): the
+		// arguments may be partly bound, and a missing header must not hide the failure; the result filter writes it.
+		if (context.HttpContext.Response.StatusCode >= StatusCodes.Status400BadRequest)
+		{
+			return next(context);
+		}
+
 		IList<object?> arguments = context.Arguments;
 		IdempotencyKeySetters? setters = null;
 

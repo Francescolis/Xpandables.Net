@@ -32,6 +32,9 @@ public sealed partial class ValidatorGenerator
 		private const string CompositeValidatorName = "System.ComponentModel.DataAnnotations.ICompositeValidator`1";
 		private const string ValidationAttributeName = "System.ComponentModel.DataAnnotations.ValidationAttribute";
 		private const string ValidatableObjectName = "System.ComponentModel.DataAnnotations.IValidatableObject";
+		// .NET 11 asynchronous validation: absent from an older framework, where no type can have an asynchronous rule.
+		private const string AsyncValidationAttributeName = "System.ComponentModel.DataAnnotations.AsyncValidationAttribute";
+		private const string AsyncValidatableObjectName = "System.ComponentModel.DataAnnotations.IAsyncValidatableObject";
 		private const string DisplayAttributeName = "System.ComponentModel.DataAnnotations.DisplayAttribute";
 		private const string ReplacesAttributeValidationName = "System.ComponentModel.DataAnnotations.ReplacesAttributeValidationAttribute";
 		private const string RunsAfterFailedAttributesName = "System.ComponentModel.DataAnnotations.RunsAfterFailedAttributesAttribute";
@@ -137,7 +140,9 @@ public sealed partial class ValidatorGenerator
 				validationAttribute,
 				compilation.GetTypeByMetadataName(ValidatableObjectName),
 				compilation.GetTypeByMetadataName(DisplayAttributeName),
-				compilation.GetTypeByMetadataName(JsonPropertyNameAttributeName));
+				compilation.GetTypeByMetadataName(JsonPropertyNameAttributeName),
+				compilation.GetTypeByMetadataName(AsyncValidationAttributeName),
+				compilation.GetTypeByMetadataName(AsyncValidatableObjectName));
 
 			ImmutableArray<DiagnosticInfo>.Builder diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
 			Location? location = type.Locations.FirstOrDefault();
@@ -337,6 +342,7 @@ public sealed partial class ValidatorGenerator
 			List<PropertyModel> properties = [];
 			HashSet<string> seen = new(StringComparer.Ordinal);
 			List<JsonNameModel> jsonNames = [];
+			bool asynchronous = false;
 
 			// The most derived type first, declaration order within a type, each name once (the most derived
 			// declaration): the properties Validator.TryValidateObject sees through TypeDescriptor (a parity test checks it).
@@ -365,6 +371,7 @@ public sealed partial class ValidatorGenerator
 						if (TypedConstants.Construction(attribute, compilation) is { } creation)
 						{
 							rules.Add(creation);
+							asynchronous |= IsAsync(attribute, known);
 						}
 						else
 						{
@@ -387,6 +394,7 @@ public sealed partial class ValidatorGenerator
 				if (TypedConstants.Construction(attribute, compilation) is { } creation)
 				{
 					typeRules.Add(creation);
+					asynchronous |= IsAsync(attribute, known);
 				}
 				else
 				{
@@ -399,6 +407,8 @@ public sealed partial class ValidatorGenerator
 
 			bool validatable = known.ValidatableObject is not null
 				&& type.AllInterfaces.Contains(known.ValidatableObject, SymbolEqualityComparer.Default);
+			bool asyncValidatable = known.AsyncValidatableObject is not null
+				&& type.AllInterfaces.Contains(known.AsyncValidatableObject, SymbolEqualityComparer.Default);
 
 			if (!rebuilt || (properties.Count == 0 && typeRules.Count == 0 && !validatable))
 			{
@@ -413,9 +423,15 @@ public sealed partial class ValidatorGenerator
 				properties.ToEquatableArray(),
 				typeRules.ToEquatableArray(),
 				validatable,
+				asyncValidatable,
+				asynchronous,
 				Usage.SuppressedIds(type),
 				jsonNames.ToEquatableArray());
 		}
+
+		/// <summary>Whether <paramref name="attribute"/> is an <c>AsyncValidationAttribute</c> (.NET 11).</summary>
+		private static bool IsAsync(AttributeData attribute, Known known) =>
+			known.AsyncValidationAttribute is not null && Symbols.DerivesFrom(attribute.AttributeClass, known.AsyncValidationAttribute);
 
 		/// <summary>The JSON name of a property's <c>[JsonPropertyName]</c>, if it has one.</summary>
 		private static string? JsonName(List<AttributeData> attributes, Known known)
@@ -523,6 +539,8 @@ public sealed partial class ValidatorGenerator
 			INamedTypeSymbol ValidationAttribute,
 			INamedTypeSymbol? ValidatableObject,
 			INamedTypeSymbol? DisplayAttribute,
-			INamedTypeSymbol? JsonPropertyNameAttribute);
+			INamedTypeSymbol? JsonPropertyNameAttribute,
+			INamedTypeSymbol? AsyncValidationAttribute,
+			INamedTypeSymbol? AsyncValidatableObject);
 	}
 }

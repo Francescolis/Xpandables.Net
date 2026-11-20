@@ -27,10 +27,11 @@ namespace System.Rests;
 public interface IRestStreamPagedDeserializer
 {
 	/// <summary>
-	/// Deserializes HTTP content into an async paged stream result.
+	/// Deserializes an HTTP response into an async paged stream result: the paged JSON body, or JSON Lines with the
+	/// pagination of the response headers (<see cref="PagedJsonLines"/>).
 	/// </summary>
 	object DeserializeAsAsyncPagedEnumerable(
-		HttpContent content,
+		HttpResponseMessage response,
 		JsonSerializerOptions options,
 		CancellationToken cancellationToken = default);
 }
@@ -44,30 +45,32 @@ public interface IRestStreamPagedDeserializer<TResult> : IRestStreamPagedDeseria
 {
 	/// <inheritdoc/>
 	object IRestStreamPagedDeserializer.DeserializeAsAsyncPagedEnumerable(
-		HttpContent content,
+		HttpResponseMessage response,
 		JsonSerializerOptions options,
 		CancellationToken cancellationToken)
 	{
-		ArgumentNullException.ThrowIfNull(content);
+		ArgumentNullException.ThrowIfNull(response);
 		ArgumentNullException.ThrowIfNull(options);
 
 		JsonTypeInfo<TResult> typeInfo = RestJsonMetadata.Resolve<TResult>(options);
 
-		return DeserializeAsAsyncPagedEnumerable(content, typeInfo, cancellationToken);
+		return DeserializeAsAsyncPagedEnumerable(response, typeInfo, cancellationToken);
 	}
 
 	/// <summary>
-	/// Deserializes HTTP content into an async paged stream using explicit JSON metadata.
+	/// Deserializes an HTTP response into an async paged stream using explicit JSON metadata: JSON Lines when its content
+	/// type is <see cref="PagedJsonLines.MediaType"/> or <see cref="PagedJsonLines.NdjsonMediaType"/> (the pagination is
+	/// then the one its headers carry, <see cref="Pagination.Empty"/> when they carry none), otherwise the paged JSON body.
 	/// </summary>
 	IAsyncPagedEnumerable<TResult?> DeserializeAsAsyncPagedEnumerable(
-		HttpContent content,
+		HttpResponseMessage response,
 		JsonTypeInfo<TResult> jsonTypeInfo,
 		CancellationToken cancellationToken = default)
 	{
-		ArgumentNullException.ThrowIfNull(content);
+		ArgumentNullException.ThrowIfNull(response);
 		ArgumentNullException.ThrowIfNull(jsonTypeInfo);
 
-		return content.ReadFromJsonAsAsyncPagedEnumerable(
+		return response.ReadFromJsonAsAsyncPagedEnumerable(
 			jsonTypeInfo,
 			PaginationStrategy.Manual,
 			cancellationToken: cancellationToken);
