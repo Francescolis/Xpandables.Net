@@ -1,5 +1,44 @@
 <Project>
 
+  <!--
+    Runtime async (.NET 11): the runtime, not the compiler, suspends and resumes async methods - no state machine
+    classes, fewer allocations per await, real call stacks. Set here, after the project body, where the target framework
+    of the generator projects (netstandard2.0) is known. UseRuntimeAsync=false opts a build out, as the SDK documents.
+  -->
+  <PropertyGroup Condition="
+    '$(XpandablesShipped)' == 'true'
+    And '$(TargetFramework)' == 'net11.0'
+    And '$(UseRuntimeAsync)' != 'false'">
+    <Features>$(Features);runtime-async=on</Features>
+  </PropertyGroup>
+
+  <!--
+    The client libraries (XpandablesBrowserAsset, Directory.Build.props) are also used in browser applications, whose Mono
+    runtime cannot execute runtime-async methods (dotnet/runtime#137984). Their package carries a second build of the
+    assembly without runtime async under runtimes/browser-wasm/lib/<tfm>/: NuGet selects it for an application restored
+    for the browser-wasm runtime identifier (Blazor WebAssembly) and lib/<tfm>/ everywhere else. Same sources, same public
+    API; only the async code generation differs.
+  -->
+  <PropertyGroup Condition="
+    '$(XpandablesBrowserAsset)' == 'true'
+    And '$(XpandablesBrowserBuild)' != 'true'
+    And '$(IsPackable)' != 'false'">
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);XpandablesPackBrowserAsset</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <Target Name="XpandablesPackBrowserAsset">
+    <MSBuild
+      Projects="$(MSBuildProjectFullPath)"
+      Targets="Build"
+      Properties="XpandablesBrowserBuild=true;Configuration=$(Configuration);TargetFramework=$(TargetFramework)">
+      <Output TaskParameter="TargetOutputs" ItemName="_XpandablesBrowserAssembly" />
+    </MSBuild>
+
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="@(_XpandablesBrowserAssembly)" PackagePath="runtimes/browser-wasm/lib/$(TargetFramework)/" />
+    </ItemGroup>
+  </Target>
+
   <!-- Items of the packed projects: after the project body, where the SDK's default items (README.md) exist to update. -->
   <ItemGroup Condition="'$(XpandablesShipped)' == 'true' And '$(IsPackable)' != 'false'">
     <None Include="$(MSBuildThisFileDirectory)Xpandables.Net.png" Pack="true" PackagePath="\" Visible="false" />

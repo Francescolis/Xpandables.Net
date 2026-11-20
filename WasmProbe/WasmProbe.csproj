@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <!--
+    The browser acceptance gate of the client libraries: a .NET WebAssembly application on the Mono runtime, the runtime
+    of Blazor WebAssembly. It consumes the packages, not the projects, because what it checks is a packaging decision:
+    restored for browser-wasm, NuGet must select runtimes/browser-wasm/lib/<tfm>/ (built without runtime async, which
+    Mono cannot execute) over lib/<tfm>/. See README.md.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <InvariantGlobalization>true</InvariantGlobalization>
+
+    <!-- The packages under test come from the repository's pack output, ../../Nugets (nuget.config). Own package folder: a re-packed 11.0.0 is never shadowed by an earlier copy of the same version. -->
+    <RestorePackagesPath>$(MSBuildThisFileDirectory)obj\packages</RestorePackagesPath>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Xpandables.AsyncPaged" Version="11.0.0" />
+    <PackageReference Include="Xpandables.Generators" Version="11.0.0" />
+    <PackageReference Include="Xpandables.Handlers" Version="11.0.0" />
+    <PackageReference Include="Xpandables.Net" Version="11.0.0" />
+    <PackageReference Include="Xpandables.Rests" Version="11.0.0" />
+    <PackageReference Include="Xpandables.Validations" Version="11.0.0" />
+  </ItemGroup>
+
+</Project>

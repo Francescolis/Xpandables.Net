@@ -107,3 +107,35 @@ jobs:
             Write-Error "Web AOT probe exited with $LASTEXITCODE."
             exit 1
           }
+
+  # The browser acceptance gate. The client libraries (Xpandables.Net, AsyncPaged, Handlers, Rests, Validations) are
+  # compiled with runtime async, which the Mono runtime of Blazor WebAssembly cannot execute: their packages carry a
+  # second build without it under runtimes/browser-wasm/. WasmProbe consumes the packages as a browser application does
+  # and runs on Mono WebAssembly under Node.js: a wrong asset selection hangs or fails it. See WasmProbe/README.md.
+  wasm:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # WasmProbe/nuget.config reads the Xpandables packages from ../../Nugets, the repository's pack output folder.
+      - name: Pack the client libraries
+        run: |
+          for project in System.Net System.AsyncPaged System.Handlers System.Rests System.Validations System.Generators; do
+            dotnet pack "$project/$project.csproj" -c Release -p:GeneratePackageOnBuild=false -o "$GITHUB_WORKSPACE/../Nugets"
+          done
+
+      - name: Publish the browser probe
+        run: dotnet publish WasmProbe/WasmProbe.csproj -c Release -o wasmprobe-publish
+
+      # In a pinned Node.js image: the .NET 11 dotnet.js does not load on Node.js 20, and the runner's Node.js version
+      # is not ours to choose. A runtime-async method hangs Mono instead of throwing, hence the timeout.
+      - name: Run the probe on Mono WebAssembly
+        run: >-
+          timeout 300 docker run --rm -v "$PWD/wasmprobe-publish/wwwroot:/app:ro" -w /app node:24-slim node main.mjs
