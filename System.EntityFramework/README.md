@@ -1,6 +1,6 @@
 # System.EntityFramework
 
-`Xpandables.EntityFramework` provides Entity Framework Core infrastructure for .NET 10 applications.
+`Xpandables.EntityFramework` provides Entity Framework Core infrastructure for .NET 11 applications.
 
 ## Installation
 

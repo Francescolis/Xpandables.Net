@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-Xpandables.Net is a set of .NET 10 libraries built around a few shared ideas:
+Xpandables.Net is a set of .NET 11 libraries built around a few shared ideas:
 
 1. **Result Pattern** — operation outcomes as values (`Result`, `Result<TValue>`), carrying an HTTP status code and rich metadata
 2. **REST Response Handling** — typed REST responses that wrap a `Result` and own the HTTP resources behind them

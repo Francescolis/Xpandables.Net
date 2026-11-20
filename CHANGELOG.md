@@ -1,3 +1,76 @@
+## v11.0.0
+
+The Xpandables.Net libraries for .NET 11. Every package is published at version 11.0.0, targets `net11.0` only (an
+application on .NET 10 stays on 10.1.3) and is built with the .NET 11 SDK and C# 15. Each package README is the
+reference for its API; this entry lists what changed since 10.1.3.
+
+### Every package
+
+- **Runtime async.** The libraries are compiled with .NET 11 runtime async (`runtime-async=on`): the runtime, not the
+  compiler, suspends and resumes their async methods — no state-machine classes, real call stacks while debugging and
+  profiling. Nothing changes in the API or in the behaviour.
+- **Browser applications.** The Mono runtime of Blazor WebAssembly cannot execute runtime-async methods, so the packages
+  usable in a browser — Xpandables.Net, Xpandables.AsyncPaged, Xpandables.Handlers, Xpandables.Rests and
+  Xpandables.Validations — also carry a build without runtime async under `runtimes/browser-wasm/lib/net11.0/`, which
+  NuGet selects for a `browser-wasm` application. A browser application that references the library *projects* rather
+  than the packages builds them with `-p:UseRuntimeAsync=false`.
+- **Dependencies.** The Microsoft packages move to 11.0.0. The `Microsoft.Extensions.*` abstractions that .NET 11 ships
+  in the shared framework (Configuration, DependencyInjection, Logging and Caching abstractions, Options) are no longer
+  package dependencies.
+
+### Xpandables.AsyncPaged
+
+- The paged LINQ operators follow `System.Linq.AsyncEnumerable` of .NET 11: `FullJoin` (in `OuterJoinExtensions`, with
+  `LeftJoin` and `RightJoin`) and the tuple-returning `Join`, `GroupJoin`, `LeftJoin` and `RightJoin` overloads — 12
+  new paged overloads, generated as the others are.
+- JSON Lines: `PagedJsonLines` (the media type `application/jsonl`, the `X-Total-Count`, `X-Page-Size` and
+  `X-Current-Page` headers, `ReadPagination`), `HttpResponseMessage.ReadFromJsonAsAsyncPagedEnumerable` (reads a paged
+  response in either form), `HttpContent.ReadFromJsonLinesAsAsyncPagedEnumerable` / `ReadFromJsonLinesAsAsyncEnumerable`
+  and `JsonSerializer.DeserializeAsyncPagedLines`, through the .NET 11 top-level values of `System.Text.Json`.
+
+### Xpandables.AspNetCore.AsyncPaged
+
+- `AsyncPagedResult` negotiates on `Accept`: a client that asks for `application/jsonl` (or `application/x-ndjson`) gets
+  the items one per line, the pagination known when the response starts in headers (`X-Total-Count`, `X-Page-Size`,
+  `X-Current-Page`, `Link`). The paged JSON object is unchanged for every other client.
+- Every answer of `AsyncPagedResult` carries `Vary: Accept`.
+
+### Xpandables.AspNetCore.Net
+
+- A request whose parameter binding fails (a route, query or header value that does not parse, a missing required
+  parameter) is answered with problem details by `ResultEndpointFilter` instead of an empty 400: .NET 11 runs the
+  endpoint filters then, when `RouteHandlerOptions.ThrowOnBadRequest` is `false`. `ResultEndpointValidationFilter` and
+  `IdempotencyKeyEndpointFilter` pass such a request on without reading its partly bound arguments.
+
+### Xpandables.Validations and Xpandables.Generators
+
+- Asynchronous validation: for a type with an `AsyncValidationAttribute` or implementing `IAsyncValidatableObject`, the
+  generated validator implements `ValidateAsync` with the semantics of `Validator.TryValidateObjectAsync` (synchronous
+  attributes before asynchronous ones, `IAsyncValidatableObject.ValidateAsync` in place of `Validate`). The mediator's
+  `ValidationBehavior` and the endpoint validation run these rules with the request's token. New helpers for the
+  generated code: `GeneratedValidation.ValidateAsync` and `ValidateObjectAsync`.
+- An `IValidationMessageProvider` holding templates lets the attribute fill its own placeholders with the .NET 11
+  `ValidationAttribute.FormatMessage`.
+
+### Xpandables.Rests
+
+- `RestAttribute.ContentEncoding` (`RestSettings.ContentEncoding`: `None`, `GZip`, `Brotli`, `Zstandard`) sends the request
+  body compressed with the .NET 11 compressed contents; a retry replays it and the body log shows it uncompressed.
+- JSON Lines: `RestSettings.ContentType.JsonLines`; a paged stream request that asks for it reads the items one per line
+  and the pagination of the response headers; a stream request reads a JSON Lines answer as well.
+- **Breaking:** `IRestStreamPagedDeserializer.DeserializeAsAsyncPagedEnumerable` and its typed form take the
+  `HttpResponseMessage` instead of its `HttpContent` (the pagination of a JSON Lines answer is in the response headers).
+  The requests completed by the RestRequestGenerator are unaffected; a hand-written implementation changes its
+  parameter.
+
+### Behaviour changes of .NET 11 to know
+
+- An application hosting `HostedScheduler` or `EventRetentionService`: when a `BackgroundService` fails, the host's
+  `RunAsync`/`StopAsync` now fail with its exception (the process exits with a failure code).
+- An application generating its OpenAPI document with `Microsoft.AspNetCore.OpenApi` gets OpenAPI 3.2 by default; keep
+  3.1 (`options.OpenApiVersion = OpenApiSpecVersion.OpenApi3_1`) for client generators that do not read 3.2 yet
+  (openapi-generator, its Dart generators included).
+
 ## v10.1.3
 
 First release of the Xpandables.Net libraries for .NET 10. Every package below is published at version 10.1.3 under

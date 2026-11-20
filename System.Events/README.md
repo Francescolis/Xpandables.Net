@@ -13,7 +13,7 @@
 
 ## 📋 Overview
 
-**Xpandables.Events** provides a complete event-driven architecture for .NET 10 applications:
+**Xpandables.Events** provides a complete event-driven architecture for .NET 11 applications:
 
 - in-process publish-subscribe messaging, with DI consumers and delegate subscribers;
 - domain event sourcing with full stream management (append with optimistic concurrency, read, read all, polling
@@ -1314,7 +1314,7 @@ Apache License 2.0 — see the [LICENSE](../LICENSE.txt) file for details.
 
 <div align="center">
 
-**Built with ❤️ using .NET 10**
+**Built with ❤️ using .NET 11**
 
 [⬆ back to top](#-systemevents)
 

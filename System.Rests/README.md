@@ -942,7 +942,7 @@ Apache License 2.0 — see the [LICENSE](../LICENSE.txt) file for details.
 
 <div align="center">
 
-**Built with ❤️ using .NET 10**
+**Built with ❤️ using .NET 11**
 
 [⬆ back to top](#-systemrests)
 

@@ -229,9 +229,9 @@ The library provides LINQ operators in the `System.Linq` namespace for `IAsyncPa
 
 ### Aligned with `System.Linq.AsyncEnumerable`
 
-Every deferred operator of `System.Linq.AsyncEnumerable` (.NET 10) has a paged overload with **the same signature**
+Every deferred operator of `System.Linq.AsyncEnumerable` (.NET 11) has a paged overload with **the same signature**
 — names, parameter names, defaults, nullability — with the receiver and the return type made paged, and **the same
-behaviour**: argument validation, `ParamName`, exceptions, enumeration order, laziness, `null` keys. 89 of them are
+behaviour**: argument validation, `ParamName`, exceptions, enumeration order, laziness, `null` keys. 101 of them — the .NET 11 `FullJoin` and tuple-returning `Join`, `GroupJoin`, `LeftJoin` and `RightJoin` included — are
 generated from the BCL surface by Xpandables.Generators while this library builds (see [Paged Operators](../System.Generators/README.md#-paged-operators-xpandablesasyncpaged)
 in System.Generators' README); `ThenBy`/`ThenByDescending` are written by hand.
 
@@ -743,7 +743,7 @@ Apache License 2.0 — see the [LICENSE](../LICENSE.txt) file for details.
 
 <div align="center">
 
-**Built with ❤️ using .NET 10**
+**Built with ❤️ using .NET 11**
 
 [⬆ back to top](#-systemasyncpaged)
 

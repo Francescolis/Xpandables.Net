@@ -15,7 +15,7 @@
 
 **Xpandables.Net** is the shared foundation package for the Xpandables ecosystem. It contains the `System.Results`,
 `System.Collections`, `System.Optionals`, `System.States` and `System.Composition` types, and the shared JSON, cache,
-correlation, cryptography and HTTP utilities used by the other packages. It targets .NET 10, has no reflection-based
+correlation, cryptography and HTTP utilities used by the other packages. It targets .NET 11, has no reflection-based
 code path, and is Native AOT and trimming safe.
 
 ---
@@ -1000,7 +1000,7 @@ This project is licensed under the **Apache License 2.0** - see the [LICENSE](..
 
 <div align="center">
 
-**Built with ❤️ using .NET 10**
+**Built with ❤️ using .NET 11**
 
 [⬆ back to top](#systemnet)
 

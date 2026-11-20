@@ -1,6 +1,6 @@
 # Xpandables.Net
 
-Xpandables.Net is a modular .NET 10 library collection for data access, event-driven applications, request handling, validation, REST clients, asynchronous paging, and ASP.NET Core integration.
+Xpandables.Net is a modular .NET 11 library collection for data access, event-driven applications, request handling, validation, REST clients, asynchronous paging, and ASP.NET Core integration.
 
 ## Projects
 
@@ -35,7 +35,7 @@ them.
 
 ## Requirements
 
-- .NET 10 SDK
+- .NET 11 SDK (11.0.100 or later)
 - A compatible database provider when using `Xpandables.Data`
 - ASP.NET Core when using the ASP.NET Core packages
 
@@ -47,7 +47,18 @@ dotnet build Xpandables.Net.slnx
 dotnet test Xpandables.Net.slnx
 ```
 
-Each package README documents its public API and setup requirements. Package projects target .NET 10
+On a Linux distribution whose crypto policy forbids SHA-1 signatures (Fedora and its derivatives), the strong-name
+signing of the packages fails with `invalid digest`; allow it for the build process only, without changing the system
+policy:
+
+```bash
+OPENSSL_ENABLE_SHA1_SIGNATURES=1 dotnet build Xpandables.Net.slnx -p:UseSharedCompilation=false
+```
+
+`UseSharedCompilation=false` keeps the compiler in the build process, so it sees the variable (a compiler server started
+earlier would not).
+
+Each package README documents its public API and setup requirements. Package projects target .NET 11
 (`Xpandables.Generators` targets `netstandard2.0`, as Roslyn analyzers do) and publish Apache-2.0 licensed NuGet
 packages, packed on Release builds.
 
