@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Accepted** — implementation in progress |
+| Status | **Implemented** (2026-11-21) — see section 32.2 for where the implementation departs from the sketches |
 | Date | 2026-11-20 |
 | Target | Xpandables 11.x (additive: a new package, no breaking change to existing ones) |
 | Builds on | Xpandables.Events 11.0.0, Xpandables.Data 11.0.0, Xpandables.Net 11.0.0, Xpandables.Generators 11.0.0 |
@@ -1171,7 +1171,7 @@ them.
 | Saga operations endpoints: query (status, name, deadline), detail, history, cancel, retry, definition diagram | `Xpandables.AspNetCore.Sagas` (new, like `Xpandables.AspNetCore.AsyncPaged`), `MapXSagaOperations(policy)` |
 | Authorization | Both mappers **require** an authorization policy name: no anonymous operations endpoint can be mapped |
 | Operator audit | Cancel and retry record the operator (the `ClaimsPrincipal` name) in the saga history |
-| Idempotency | The POST endpoints take the existing `Idempotency-Key` filter of Xpandables.AspNetCore.Net |
+| Idempotency | The operations are idempotent by nature (a requeue or purge done twice changes nothing more; the saga ignores a cancellation when it no longer runs and a retry when it has not failed), so no `Idempotency-Key` is needed |
 | Definition diagram | `ISagaDefinition.ToMermaid()`: the state machine as a Mermaid diagram, from the registered definition |
 | Orphan versions | Running instances whose definition version is no longer registered: `SagaHealthCheck` reports `Degraded` (`orphanSagas`) and the engine logs an error when one receives a message |
 | Runbooks | README section: failed saga, compensation failed, parked/suspended messages, draining an old saga version, inbox retention vs redelivery window |
@@ -1630,8 +1630,8 @@ After phase 0 (section 32.1), none is breaking and none is needed in Xpandables.
 |---|---|---|
 | Xpandables.Events | None. The relay wake-up after a consumer's enqueue is done by the saga engine (`OnCommitted` + `IEventSchedulerTrigger`); documenting that pattern in the Events README for consumers that enqueue directly is optional | Phase 0 (b) |
 | Xpandables.EntityFramework | None (a `DbContext` on the unit of work's connection joins its transaction) | Phase 0 (c) |
-| Xpandables.Generators | Skip the saga consumer type (`SagaEventConsumer<TSaga, TEvent>`) in the consumer registration generator: today it reports `XEC002` for it (two type parameters); the saga registration closes it itself | Phase 0 (d) |
-| Xpandables.Generators | `AddX{Assembly}Sagas()` generator | Section 23.2 |
+| Xpandables.Generators | None for the consumer generator: it already honours `[ExcludeFromRegistration]` (matched by name), which `SagaEventConsumer<TSaga, TEvent>` carries | Phase 0 (d) |
+| Xpandables.Generators | `AddX{Assembly}Sagas()` generator (`SagaRegistrationGenerator`, diagnostic `XSG001`) | Section 23.2 |
 | Xpandables.AspNetCore.Net | `MapXEventOperations(policy)`: endpoints for parked outbox events and suspended inbox receipts | Section 22, Operations |
 | Samples | `observability/`: Prometheus, Grafana (dashboards, alert rules), Aspire dashboard | Section 22 |
 | AotProbe | A saga scenario | Section 26 |
@@ -1643,10 +1643,10 @@ After phase 0 (section 32.1), none is breaking and none is needed in Xpandables.
 | Phase | Content | Exit criteria |
 |---|---|---|
 | 0 — Spikes | Saga consumer inside the inbox transaction with the events unit of work; relay wake-up after a consumer's enqueue; EF Core `DbContext` on the same transaction; closed consumer registration from builder generics under Native AOT | **Done** (2026-11-20): section 32.1 |
-| 1 — Core | `Saga<TData>`, builder (linear steps, parallel groups), registry and validation, Decide/Apply engine, ADO.NET store (SQLite, PostgreSQL, SQL Server), correlation (saga id, causation, business key), compensation, step timeouts, step retries, history | Unit + integration tests green; AOT probe 0 warnings |
-| 2 — Machine and operations | `During/On/When/Then`, observing sagas, unexpected-event policies, deadline, heartbeat, `ISagaManager` (cancel, retry), health check, metrics, retention, audit sinks, test harness, `ToMermaid()`, orphan versions | Reliability scenarios of section 20 covered by tests |
-| 2b — Operations | `MapXEventOperations` (Xpandables.AspNetCore.Net), `Xpandables.AspNetCore.Sagas` (`MapXSagaOperations`), spike (e): Native AOT of minimal API endpoints declared in a library; `Samples/observability/` (dashboards, alert rules, consistency test); runbooks | Endpoints tested with TestHost; AOT probe; dashboards fed by the sample's load test |
-| 3 — Release | README, samples (marketplace order in `Samples/`), benchmarks, generator `AddX{Assembly}Sagas()`, CHANGELOG | Package `Xpandables.Sagas` 11.x |
+| 1 — Core | `Saga<TData>`, builder (linear steps, parallel groups), registry and validation, Decide/Apply engine, ADO.NET store (SQLite, PostgreSQL, SQL Server), correlation (saga id, causation, business key), compensation, step timeouts, step retries, history | **Done**: 34 unit and SQLite tests, 12 PostgreSQL and SQL Server tests; AOT probe 0 warnings |
+| 2 — Machine and operations | `During/On/When/Then`, observing sagas, unexpected-event policies, deadline, heartbeat, `ISagaManager` (cancel, retry), health check, metrics, retention, audit sinks, test harness, `ToMermaid()`, orphan versions | **Done** (same tests) |
+| 2b — Operations | `MapXEventOperations` (Xpandables.AspNetCore.Net), `Xpandables.AspNetCore.Sagas` (`MapXSagaOperations`), spike (e): Native AOT of minimal API endpoints declared in a library; `Samples/observability/` (dashboards, alert rules, consistency test); runbooks | **Done**: TestHost tests; AOT probe stage on Kestrel; dashboards and alert rules fed by `Samples/Marketplace.Api` and checked against Prometheus (section 32.2) |
+| 3 — Release | README, samples (marketplace order in `Samples/`), benchmarks, generator `AddX{Assembly}Sagas()`, CHANGELOG | **Done**, except the package version, which is the maintainer's release decision (CHANGELOG: Unreleased) |
 | Later | First-branch-wins joins, sub-sagas; RabbitMQ transport (separate RFC); other monitoring backends on demand | — |
 
 ### 32.1 Phase 0 results
@@ -1662,6 +1662,29 @@ throwaway code, not committed; each item below states what was executed and obse
 | d | Are inbox consumers registered from the builder's generic methods Native AOT safe? | Console app published with `PublishAot` (linux-x64, trim and AOT analyzers, `TrimmerSingleWarn=false`): `AddXSaga<OrderSaga>()` runs `Configure`, whose `On<TEvent>()` calls `AddXIntegrationEventConsumer<TEvent, SagaEventConsumer<TSaga, TEvent>>()`; the native binary receives two events and a redelivery | **Yes.** Publish: 0 IL2xxx/IL3xxx warnings; native ELF binary ran, both consumers ran once, the redelivery was a duplicate, two `PROCESSED` receipts under the single inbox name `saga:OrderSaga` across two event types. One generator warning, `XEC002`, for the generic consumer type: section 31 |
 
 ---
+
+### 32.2 Implementation notes
+
+Where the implementation departs from, or settles, the sketches of sections 9 to 24:
+
+| Topic | Sketch | Implementation and why |
+|---|---|---|
+| Start action | `StartWith(correlateBy, Action<TData, TEvent>)` | `StartWith(correlateBy, Action<ISagaContext<TData>, TEvent>)`: a start may also schedule or send (the auction's closing time); one overload avoids an ambiguous lambda |
+| Commands | `Send(Func<TData, IIntegrationEvent>)` | `Send(Func<TData, IntegrationEvent>)`: a retry is scheduled with `NotBefore`, set with `with` on the record |
+| Business retry | The command scheduled again | A `SagaTimeoutElapsed` with `IsRetry` is scheduled, and the command is sent when it falls due: a saga cancelled meanwhile never sends it |
+| Active steps | `CurrentStep`, `StepAttempt`, `TimeoutToken` | `ActiveSteps`: step, phase (executing or compensating), attempt, token, start time (for `xpandables.sagas.step.duration`) |
+| Saga messages | One inbox consumer per saga and message type | One consumer `saga:messages` for every saga: each message names its instance, so a per-saga receipt is not needed |
+| Engine's view of failures | Rollback of the whole transaction | The inbox behavior rolls the consumer back to its savepoint, records the failure and commits that (phase 0 a) |
+| Registration under Native AOT | Closed consumers from the builder's generic methods (phase 0 d, a CRTP spike) | `Saga.Build<TSaga>()`, a generic virtual method called with the saga's type by `AddXSaga<TSaga>()`; the AOT probe confirms it (0 warnings, flow passes) |
+| Operations endpoints, spike (e) | Native AOT of minimal API endpoints declared in a library | Plain `RequestDelegate` handlers writing source-generated JSON: no Request Delegate Generator involved, AOT-safe by construction; the AOT probe maps them on Kestrel |
+| Monitoring gauges | `xpandables.sagas.instances` | Also `xpandables.sagas.overdue` and `xpandables.sagas.orphans`, refreshed every 30 s while observed, so that the overdue and orphan alerts have a metric |
+| Sample | The marketplace order in `Samples/` (phase 3) | `Samples/Marketplace.Api` (Native AOT, 0 warnings) feeds `Samples/observability` |
+
+Checked against the real stack (2026-11-21): the sample ran 300 orders through PostgreSQL (223 completed, 77
+compensated, 0 failed); Prometheus stored the metrics under the names `ObservabilityTests` expects
+(`xpandables_sagas_started_total`, `xpandables_sagas_duration_seconds_bucket`, `xpandables_events_outbox_lag_seconds_bucket`,
+…); every query of both Grafana dashboards ran without error, the SQL panel included; the seven alert rules loaded, and
+the compensation-rate rule went pending (77 of 300 is above 20 %).
 
 ## 33. Open questions
 

@@ -13,10 +13,12 @@ Xpandables.Net is a modular .NET 11 library collection for data access, event-dr
 | [System.AsyncPaged](./System.AsyncPaged/README.md) | `Xpandables.AsyncPaged` | Async enumerable pagination, cursor pagination, paged LINQ operators, and JSON streaming |
 | [System.Data](./System.Data/README.md) | `Xpandables.Data` | Provider-aware ADO.NET repositories, SQL builders, compiled queries, stored procedures, units of work, transactions, and telemetry |
 | [System.Events](./System.Events/README.md) | `Xpandables.Events` | In-process events, event sourcing and aggregates with gap-free global reads and durable subscriptions, an ordered outbox relay and an inbox, dead letters, retention, health checks, and tracing and metrics |
+| [System.Sagas](./System.Sagas/README.md) | `Xpandables.Sagas` | Distributed sagas over the outbox and the inbox: orchestrated, observed and hybrid sagas, state machines, parallel steps, compensation, timeouts, retries, auditing, operations, and tracing and metrics |
 | [System.EntityFramework](./System.EntityFramework/README.md) | `Xpandables.EntityFramework` | Entity Framework Core context with timestamps and soft delete, repositories, and units of work |
 | [System.Rests](./System.Rests/README.md) | `Xpandables.Rests` | Attribute-based REST requests, response composition, JSON Patch, streaming, and resilience |
 | [AspNetCore.Net](./AspNetCore.Net/README.md) | `Xpandables.AspNetCore.Net` | ASP.NET Core minimal API integration: results, problem details, validation, routing, event context, and startup services |
 | [AspNetCore.AsyncPaged](./AspNetCore.AsyncPaged/README.md) | `Xpandables.AspNetCore.AsyncPaged` | ASP.NET Core streaming results and endpoint filters for async paged data |
+| [AspNetCore.Sagas](./AspNetCore.Sagas/README.md) | `Xpandables.AspNetCore.Sagas` | ASP.NET Core operations endpoints of the sagas: query, history, cancel, retry, definition diagrams, behind an authorization policy |
 | [AspNetCore.Mvc](./AspNetCore.Mvc/README.md) | `Xpandables.AspNetCore.Mvc` | ASP.NET Core MVC integration: controller result filters, model-state conversion, and options |
 
 Every library except `Xpandables.EntityFramework` and `Xpandables.AspNetCore.Mvc` is trimming and Native AOT
