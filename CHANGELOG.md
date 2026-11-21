@@ -63,6 +63,13 @@ reference for its API; this entry lists what changed since 10.1.3.
   The requests completed by the RestRequestGenerator are unaffected; a hand-written implementation changes its
   parameter.
 
+### Xpandables.Events
+
+- **Fix:** `HostedScheduler` stopped after its disposal (a host stopped twice, as in tests) no longer throws
+  `ObjectDisposedException`: the stop only awaits the end of the loop, a second `Dispose` does nothing, and the loop
+  holds its run token instead of reading the disposed source; starting a disposed scheduler throws
+  `ObjectDisposedException`.
+
 ### Behaviour changes of .NET 11 to know
 
 - An application hosting `HostedScheduler` or `EventRetentionService`: when a `BackgroundService` fails, the host's
