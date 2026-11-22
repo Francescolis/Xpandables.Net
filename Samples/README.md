@@ -17,3 +17,36 @@ Everything runs in Docker (the SDK image), from the repository root:
 `API_PORT` (default 8088) is the host port of the API in compose.
 
 The load test fails (exit code 1) on any 5xx, wrong answer or broken invariant; latencies are reported, not gated.
+
+## Marketplace (sagas)
+
+`Marketplace.Api` is a Native AOT minimal API whose orders are orchestrated by Xpandables.Sagas over PostgreSQL: payment
+(retried while the issuer is flaky, refunded on a later failure), stock (released), delivery (the pivot). The
+participants are in-process inbox consumers that answer according to the order's scenario, after a random latency. It
+exports its traces and metrics with OpenTelemetry (OTLP) and maps the operations endpoints (`/_ops/sagas`,
+`/_ops/events`) behind an `X-Ops-Key` header.
+
+| Endpoint | |
+|---|---|
+| `POST /orders` `{"total": 42, "scenario": "Succeeds"}` | Places an order (scenarios: `Succeeds`, `PaymentDeclined`, `PaymentFlaky`, `OutOfStock`, `DeliveryRejected`) |
+| `GET /orders/{orderId}` | The order's saga id |
+| `POST /demo/load?orders=500` | Places orders with every outcome, to feed the dashboards |
+
+## Observability
+
+`observability/` is the reference monitoring stack of Xpandables.Events and Xpandables.Sagas, fed by the Marketplace
+sample: Prometheus 3 receiving OTLP (`--web.enable-otlp-receiver`), Grafana with the *Xpandables Sagas* and *Xpandables
+Events* dashboards and their data sources provisioned, the alert rules (`prometheus/xpandables-alerts.yml`), and the
+Aspire dashboard for traces. From the repository root, after `bash Samples/build/pack.sh`:
+
+```bash
+docker compose -f Samples/observability/docker-compose.yml up --build -d
+curl -X POST "http://localhost:8090/demo/load?orders=500"
+```
+
+Grafana: http://localhost:3000 · Prometheus: http://localhost:9090 (alerts: `/alerts`) · Aspire: http://localhost:18888 ·
+operations: `curl -H "X-Ops-Key: local-ops-key" http://localhost:8090/_ops/sagas/counts`.
+
+The dashboards and the rules query only metrics the libraries emit: `System.Sagas.Tests` (`ObservabilityTests`) checks
+every name against the instruments of both meters, after Prometheus's OTLP name translation. Another monitoring backend
+needs its own dashboards (the instrument names and tags are in the Xpandables.Events and Xpandables.Sagas READMEs).

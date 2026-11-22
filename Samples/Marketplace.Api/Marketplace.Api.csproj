@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- The saga sample: a marketplace order orchestrated by Xpandables.Sagas over PostgreSQL, exported with OpenTelemetry
+       (OTLP) to the observability stack of Samples/observability. Native AOT. -->
+  <PropertyGroup>
+    <PublishAot>true</PublishAot>
+    <UserSecretsId>marketplace-sample</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Xpandables.Sagas" />
+    <PackageReference Include="Xpandables.AspNetCore.Sagas" />
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+  </ItemGroup>
+
+</Project>

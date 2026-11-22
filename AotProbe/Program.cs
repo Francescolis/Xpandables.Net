@@ -76,6 +76,8 @@ internal static class Program
 			await StageAsync("data-sqlite", ExerciseDataSqliteAsync).ConfigureAwait(false);
 			await StageAsync("events-sqlite", ExerciseEventStoreSqliteAsync).ConfigureAwait(false);
 			await StageAsync("events-relay-sqlite", ExerciseRelaySqliteAsync).ConfigureAwait(false);
+			await StageAsync("sagas-sqlite", SagaProbe.ExerciseAsync).ConfigureAwait(false);
+			await StageAsync("sagas-operations", SagaProbe.ExerciseOperationsEndpointsAsync).ConfigureAwait(false);
 
 			Console.WriteLine("AOT probe: all exercises completed.");
 			return 0;
@@ -1217,7 +1219,7 @@ internal static class Program
 		services.AddXDataHealthCheck();
 		// Validated: every AddXData registration is planned (and its constructor kept) under Native AOT.
 		await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
-		provider.GetRequiredService<Microsoft.Extensions.Options.IStartupValidator>().Validate();
+		await provider.GetRequiredService<Microsoft.Extensions.Options.IAsyncStartupValidator>().ValidateAsync().ConfigureAwait(false);
 		Microsoft.Extensions.Diagnostics.HealthChecks.HealthReport health = await provider.GetRequiredService<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckService>().CheckHealthAsync().ConfigureAwait(false);
 		Require(health.Status == Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Healthy, "data health check");
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();

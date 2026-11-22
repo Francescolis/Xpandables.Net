@@ -230,6 +230,45 @@ public sealed class HostedSchedulerTests
 		await hosted.StopAsync(CancellationToken.None);
 	}
 
+	[Fact] // a host stopped twice stops its hosted services after disposing them
+	public async Task StopAfterDispose_OnlyAwaitsTheLoop_AndDisposingAgainDoesNothing()
+	{
+		var scheduler = new RecordingScheduler();
+		using var trigger = new EventSchedulerTrigger();
+		var hosted = new HostedScheduler(scheduler, trigger, new Monitor(LongBackoff), NullLogger<HostedScheduler>.Instance);
+
+		await hosted.StartAsync(CancellationToken.None);
+		trigger.Signal();
+		Assert.True(await scheduler.Ran.WaitAsync(TimeSpan.FromSeconds(5)));
+		await hosted.StopAsync(CancellationToken.None);
+		hosted.Dispose();
+
+		using var hostTimeout = new CancellationTokenSource();
+		Task stopping = hosted.StopAsync(hostTimeout.Token);
+		await hostTimeout.CancelAsync();   // the host's shutdown timeout, on a disposed scheduler
+		await stopping.WaitAsync(TimeSpan.FromSeconds(5));
+		await hosted.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+		hosted.Dispose();
+
+		_ = await Assert.ThrowsAsync<ObjectDisposedException>(() => hosted.StartAsync(CancellationToken.None));
+	}
+
+	[Fact] // disposed without a stop: the run is cancelled, then the stop that follows awaits the loop
+	public async Task DisposeWhileRunning_ThenStop_EndsTheLoop()
+	{
+		var scheduler = new RecordingScheduler();
+		using var trigger = new EventSchedulerTrigger();
+		var hosted = new HostedScheduler(scheduler, trigger, new Monitor(LongBackoff), NullLogger<HostedScheduler>.Instance);
+
+		await hosted.StartAsync(CancellationToken.None);
+		trigger.Signal();
+		Assert.True(await scheduler.Ran.WaitAsync(TimeSpan.FromSeconds(5)));
+		hosted.Dispose();
+
+		await hosted.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+		Assert.True(hosted.ExecuteTask?.IsCompleted);
+	}
+
 	// A trigger whose cancelled waits leave it 100 ms after their token fires; a signal goes to a queued wait first.
 	private sealed class LateRemovalTrigger : IEventSchedulerTrigger
 	{

@@ -597,6 +597,34 @@ await app.UseXServicesGeneratedAsync();
 
 ---
 
+## 🛠️ Event Operations Endpoints
+
+The dead letters of Xpandables.Events, over HTTP, for operators:
+
+```csharp
+builder.Services.AddAuthorizationBuilder().AddPolicy("ops", policy => policy.RequireRole("operator"));
+
+app.MapXEventOperations("ops");                 // under /_ops/events; the policy is required
+```
+
+| Endpoint | Answer |
+|---|---|
+| `GET outbox` | `{"pending": n, "parked": n}` (`MaxSchedulerRetries` of the registered `SchedulerOptions`) |
+| `GET outbox/parked?skip=&take=` | The parked outbox events (`ParkedOutboxEvent`), `take` 1 to 1000 (50 by default) |
+| `POST outbox/parked/{eventId}/requeue` | 204, or 404 when no such parked event |
+| `POST outbox/parked/requeue` | `{"count": n}` |
+| `DELETE outbox/parked?olderThan=` | `{"count": n}`; `olderThan` (ISO 8601) is required |
+| `GET inbox/suspended?consumer=&skip=&take=` | The suspended inbox receipts (`SuspendedInboxEvent`), of one consumer or of all |
+| `POST inbox/suspended/{eventId}/requeue?consumer=` | 204 or 404; `consumer` is required |
+| `POST inbox/suspended/requeue?consumer=` | `{"count": n}` |
+| `DELETE inbox/suspended?olderThan=&consumer=` | `{"count": n}` |
+
+The policy name is required: no anonymous operations endpoint can be mapped. A requeue or a purge done twice changes
+nothing more. The handlers are plain request delegates writing source-generated JSON (Native AOT); an invalid query
+parameter is a 400 with a problem body. The saga operations are in Xpandables.AspNetCore.Sagas (`MapXSagaOperations`).
+
+---
+
 ## 🧰 Other Helpers
 
 ```csharp
@@ -654,6 +682,7 @@ first read of `Lazy<T>.Value`, which must happen while the resolving scope is al
 | `UseXResultMiddleware()` | — | Adds `ResultMiddleware` to the pipeline |
 | `UseXEventContextMiddleware()` / `UseXEventContextMiddleware<T>()` | — | Adds the event context middleware |
 | `UseXMinimalEndpointRoutes()` | — | Maps the registered routes |
+| `MapXEventOperations(policy, prefix)` | — | Maps the operations endpoints of the outbox and inbox dead letters, behind the policy |
 | `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()` | — | (generated) Runs the application's `IUseService` implementations |
 | `Accepts<T>()`, `Produces200OK<T>()`, `Produces400BadRequest()`, etc. | — | OpenAPI metadata annotations |
 

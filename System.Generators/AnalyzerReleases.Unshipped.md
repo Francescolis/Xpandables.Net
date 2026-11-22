@@ -50,3 +50,4 @@ XRR003 | Usage | Error | Stream element type not accessible
 XRR004 | Usage | Error | Several REST attributes
 XRR005 | Usage | Error | REST request must be partial
 XGN001 | Usage | Warning | Generated type collides with a referenced assembly's
+XSG001 | Usage | Warning | Saga cannot be registered by generated code

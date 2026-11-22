@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="Marketplace.Api/Marketplace.Api.csproj" />
   <Project Path="Social.Contracts/Social.Contracts.csproj" />
   <Project Path="Social.Api/Social.Api.csproj" />
   <Project Path="Social.Api.Tests/Social.Api.Tests.csproj" />

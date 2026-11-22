@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Title>Xpandables.Sagas</Title>
+    <Description>Distributed sagas over Xpandables.Events: orchestrated, observed and hybrid sagas, state machines, compensation, timeouts, retries, auditing and OpenTelemetry, on the transactional outbox and the idempotent inbox; Native AOT compatible.</Description>
+    <AssemblyName>Xpandables.Sagas</AssemblyName>
+    <RootNamespace>System.Sagas</RootNamespace>
+    <PackageId>Xpandables.Sagas</PackageId>
+    <PackageTags>saga, sagas, process-manager, orchestration, choreography, compensation, state-machine, outbox, inbox, aot</PackageTags>
+
+    <!-- CA1716: the parameters carrying an event are named "event" across the public API, as in Xpandables.Events. -->
+    <NoWarn>$(NoWarn);CA1716</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\System.Events\System.Events.csproj" />
+    <!-- Flows to the applications, as for Xpandables.Events: data records and cache types are generated at compile time. -->
+    <ProjectReference Include="..\System.Generators\System.Generators.csproj" OutputItemType="Analyzer" Private="false" PrivateAssets="none" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,14 @@
+# Prometheus receives the applications' metrics through its OTLP receiver (--web.enable-otlp-receiver): nothing is
+# scraped. The default translation of OTLP names applies (UnderscoreEscapingWithSuffixes): "xpandables.sagas.started"
+# becomes xpandables_sagas_started_total, "xpandables.events.outbox.lag" (seconds) xpandables_events_outbox_lag_seconds.
+global:
+  evaluation_interval: 30s
+
+otlp:
+  # The service name (OpenTelemetry resource) becomes the job label; keep the environment too when it is set.
+  promote_resource_attributes:
+    - service.name
+    - deployment.environment.name
+
+rule_files:
+  - /etc/prometheus/xpandables-alerts.yml

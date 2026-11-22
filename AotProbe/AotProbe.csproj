@@ -61,9 +61,11 @@
     <ProjectReference Include="..\System.Handlers\System.Handlers.csproj" />
     <ProjectReference Include="..\System.Net\System.Net.csproj" />
     <ProjectReference Include="..\System.Rests\System.Rests.csproj" />
+    <ProjectReference Include="..\System.Sagas\System.Sagas.csproj" />
     <ProjectReference Include="..\System.Validations\System.Validations.csproj" />
     <ProjectReference Include="..\AspNetCore.Net\AspNetCore.Net.csproj" />
     <ProjectReference Include="..\AspNetCore.AsyncPaged\AspNetCore.AsyncPaged.csproj" />
+    <ProjectReference Include="..\AspNetCore.Sagas\AspNetCore.Sagas.csproj" />
   </ItemGroup>
 
 </Project>

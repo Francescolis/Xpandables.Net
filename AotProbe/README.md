@@ -92,6 +92,12 @@ Two stages run whole flows, as `mediator`, `events`, `rests` and `aspnetcore` do
   predicates and selectors (a computed value included), a bound compiled query, and a join filtered through the
   joined-entity overloads. It runs a joined transaction (a participant, and a savepoint that rolls back) and a
   participant's rollback that makes the outer commit throw, and checks the `Xpandables.Data` spans, durations and tags.
+- `sagas-sqlite` registers a saga through `AddXSaga<TSaga>()` (its builder's generic methods close the inbox consumers)
+  and relays two orders in process through the outbox and the inbox on in-memory SQLite, one completed and one
+  compensated; then it reads the store (counts, history, a paged query), draws the definition and runs the test harness.
+- `sagas-operations` maps `MapXSagaOperations` and `MapXEventOperations` on Kestrel behind an authorization policy (a
+  header scheme), and checks a refused anonymous call, the definitions, the Mermaid diagram, the instances, the outbox
+  counts and a 404: plain request delegates writing source-generated JSON.
 
 ## The web probe (AotProbe.Web)
 
