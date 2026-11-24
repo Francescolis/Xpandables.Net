@@ -70,6 +70,14 @@ reference for its API; this entry lists what changed since 10.1.3.
   holds its run token instead of reading the disposed source; starting a disposed scheduler throws
   `ObjectDisposedException`.
 
+### Xpandables.AspNetCore.Net (status texts)
+
+- **Fix:** a validation failure reported by the endpoint validation filter (`WithXValidationSupport()`) takes its title
+  and detail from the registered `IHttpStatusCodeExtension`, as a `ValidationException` thrown by the endpoint already
+  did: the title was the fixed "One or more validation errors occurred." and the detail the default 400 text, so a
+  translated application answered them in English. Without registered texts, the title is now the 400 title
+  ("Bad Request").
+
 ### Behaviour changes of .NET 11 to know
 
 - An application hosting `HostedScheduler` or `EventRetentionService`: when a `BackgroundService` fails, the host's

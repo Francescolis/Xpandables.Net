@@ -124,11 +124,13 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 				.ValidateAsync(descriptor.Argument, cancellationToken)
 				.ConfigureAwait(false);
 
-			return validationResults.Count == 0 ? failure : Combine(failure, validationResults.ToResult(HttpResultContext.NamingPolicy(httpContext)));
+			return validationResults.Count == 0
+				? failure
+				: Combine(failure, WithStatusTexts(validationResults.ToResult(HttpResultContext.NamingPolicy(httpContext)), httpContext));
 		}
 		catch (ValidationException validationException)
 		{
-			return Combine(failure, validationException.ToResult(HttpResultContext.NamingPolicy(httpContext)));
+			return Combine(failure, WithStatusTexts(validationException.ToResult(HttpResultContext.NamingPolicy(httpContext)), httpContext));
 		}
 		catch (ResultException executionException)
 		{
@@ -192,6 +194,17 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 		}
 
 		return merged.Exception is { } exception ? combined.WithException(exception) : combined;
+	}
+
+	/// <summary>The title and detail of a validation failure: the registered status texts
+	/// (<see cref="IHttpStatusCodeExtension"/>) of its status, as a <see cref="ValidationException"/> thrown by the endpoint
+	/// gets them, instead of the fixed English texts of the conversion.</summary>
+	private static Result WithStatusTexts(Result result, HttpContext httpContext)
+	{
+		IHttpStatusCodeExtension texts = HttpResultContext.StatusCodeExtension(httpContext);
+		return result
+			.WithTitle(texts.GetTitle(result.StatusCode))
+			.WithDetail(texts.GetDetail(result.StatusCode));
 	}
 
 	private static List<ArgumentDescriptor> GetArgumentDescriptors(EndpointFilterInvocationContext context)

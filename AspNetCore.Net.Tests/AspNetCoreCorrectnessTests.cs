@@ -311,6 +311,45 @@ public sealed class AspNetCoreCorrectnessTests
 		Assert.Contains("\"detail\":\"Ressource introuvable\"", body, StringComparison.Ordinal);
 	}
 
+	[Theory] // the registered status texts were skipped by a validation failure: its title and detail stayed in English
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task Validator_ValidationFailure_UsesTheRegisteredStatusTexts(bool thrown)
+	{
+		HttpContext context = CreateContext(configure: services => services.AddSingleton<IHttpStatusCodeExtension>(new FrenchStatusTexts()));
+		var failure = new ValidationResult("Le nom est requis.", ["Name"]);
+		IValidator validator = thrown ? new ThrowingValidator(new ValidationException(failure, null, null)) : new FixedValidator([failure]);
+		ResultEndpointValidator sut = new(new SingleValidatorProvider(validator));
+
+		object? outcome = await sut.ValidateAsync(
+			new DefaultEndpointFilterInvocationContext(context, new ValidatedArgument()),
+			_ => ValueTask.FromResult<object?>("endpoint"));
+
+		string body = await ExecuteAsync(outcome, context);
+		Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+		Assert.Contains("\"title\":\"Requête invalide\"", body, StringComparison.Ordinal);
+		Assert.Contains("\"detail\":\"Détail 400\"", body, StringComparison.Ordinal);
+		Assert.Contains("Le nom est requis.", body, StringComparison.Ordinal);
+	}
+
+	[Theory] // a ResultException or a ValidationException thrown by the endpoint: the registered status texts
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ResultMiddleware_ThrownFailureWithErrors_UsesTheRegisteredStatusTexts(bool validation)
+	{
+		HttpContext context = CreateContext(configure: services => services.AddSingleton<IHttpStatusCodeExtension>(new FrenchStatusTexts()));
+		Exception exception = validation
+			? new ValidationException(new ValidationResult("Le nom est requis.", ["Name"]), null, null)
+			: new ResultException(Result.Failure(HttpStatusCode.Conflict).WithError("name", "Déjà pris."));
+
+		await CreateMiddleware(context).InvokeAsync(context, _ => throw exception);
+
+		string body = await ReadBodyAsync(context);
+		string status = validation ? "400" : "409";
+		Assert.Contains($"\"detail\":\"Détail {status}\"", body, StringComparison.Ordinal);
+		Assert.Contains(validation ? "\"title\":\"Requête invalide\"" : "\"title\":\"Conflit\"", body, StringComparison.Ordinal);
+	}
+
 	[Fact] // A2: pins the System.Net 10.1.0 mapping through the middleware
 	public async Task ResultMiddleware_UnauthorizedAccess_IsForbidden()
 	{
@@ -628,6 +667,18 @@ public sealed class AspNetCoreCorrectnessTests
 		public override string GetTitle(HttpStatusCode httpStatusCode) => httpStatusCode == HttpStatusCode.NotFound ? "Introuvable" : base.GetTitle(httpStatusCode);
 
 		public override string GetDetail(HttpStatusCode httpStatusCode) => httpStatusCode == HttpStatusCode.NotFound ? "Ressource introuvable" : base.GetDetail(httpStatusCode);
+	}
+
+	internal sealed class FrenchStatusTexts : HttpStatusCodeExtension
+	{
+		public override string GetTitle(HttpStatusCode httpStatusCode) => httpStatusCode switch
+		{
+			HttpStatusCode.BadRequest => "Requête invalide",
+			HttpStatusCode.Conflict => "Conflit",
+			_ => base.GetTitle(httpStatusCode),
+		};
+
+		public override string GetDetail(HttpStatusCode httpStatusCode) => $"Détail {(int)httpStatusCode}";
 	}
 
 	internal sealed class CustomHeaderWriter : IResultHeaderWriter

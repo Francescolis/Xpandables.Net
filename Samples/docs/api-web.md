@@ -347,7 +347,7 @@ Wire shape (`Content-Type: application/problem+json`, `Cache-Control: no-cache, 
 ```json
 {
   "type": "https://httpstatuses.io/400",
-  "title": "One or more validation errors occurred.",
+  "title": "Bad Request",
   "status": 400,
   "detail": "…status text…",
   "instance": "/accounts",
@@ -355,6 +355,7 @@ Wire shape (`Content-Type: application/problem+json`, `Cache-Control: no-cache, 
 }
 ```
 
+The title and detail are the status texts of `IHttpStatusCodeExtension` (register your own to translate them).
 Error keys are the JSON names of the members (camelCase by default; a `[JsonPropertyName]` wins), `$` for object-level errors. Any 4xx
 `Result` carrying errors becomes `HttpValidationProblemDetails` (with `errors`); a 4xx without errors or a 5xx is plain
 `ProblemDetails`. `instance` = request path (no query), `type` = `https://httpstatuses.io/{status}`. In Development a
