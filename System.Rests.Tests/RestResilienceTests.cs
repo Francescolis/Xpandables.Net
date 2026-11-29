@@ -129,7 +129,9 @@ public sealed class RestResilienceTests
 		var handler = new RestClientBehaviourTests.StubHandler(async token =>
 		{
 			calls++;
-			await Task.Delay(TimeSpan.FromSeconds(2), token);
+			// Far past the 1 s attempt timeout (4 s over 4 attempts): with a margin of one second, a busy machine could
+			// run the end of the delay before the cancellation and answer OK.
+			await Task.Delay(TimeSpan.FromSeconds(30), token);
 			return new HttpResponseMessage(HttpStatusCode.OK);
 		});
 
