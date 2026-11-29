@@ -1,0 +1,71 @@
+name: Docs
+
+# Mirrors the documentation to the public repository Francescolis/Xpandables.Net-docs, the main repository being
+# private: the README of every published package and the root documents, at the same paths, so the relative links
+# between them keep working. The deploy key of that repository (write access to it only) is the DOCS_DEPLOY_KEY secret.
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - '**/README.md'
+      - '*.md'
+      - 'LICENSE.txt'
+      - 'docs/rfc/**'
+      - '.github/workflows/Docs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: source
+          persist-credentials: false
+
+      - uses: actions/checkout@v7
+        with:
+          repository: Francescolis/Xpandables.Net-docs
+          path: docs
+          ssh-key: ${{ secrets.DOCS_DEPLOY_KEY }}
+
+      # The list is explicit: only what is meant to be public leaves the private repository. A file that is missing
+      # fails the job rather than leaving a stale copy.
+      - name: Copy the documentation
+        run: |
+          files=(
+            README.md CHANGELOG.md ARCHITECTURE.md RESULT_PATTERN.md SECURITY.md LICENSE.txt
+            AspNetCore.AsyncPaged/README.md AspNetCore.Mvc/README.md AspNetCore.Net/README.md AspNetCore.Sagas/README.md
+            System.AsyncPaged/README.md System.Data/README.md System.EntityFramework/README.md System.Events/README.md
+            System.Generators/README.md System.Handlers/README.md System.Net/README.md System.Rests/README.md
+            System.Sagas/README.md System.Validations/README.md
+            AotProbe/README.md docs/rfc/0001-xpandables-sagas.md
+          )
+          find docs -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          for file in "${files[@]}"; do
+            mkdir -p "docs/$(dirname "$file")"
+            cp "source/$file" "docs/$file"
+          done
+
+      - name: Commit and push
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        working-directory: docs
+        run: |
+          git add --all
+          if git diff --cached --quiet; then
+            echo "The documentation is up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Documentation of Francescolis/Xpandables.Net@${SOURCE_SHA:0:8}"
+          git push
