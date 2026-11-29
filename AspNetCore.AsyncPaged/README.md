@@ -246,7 +246,7 @@ goes (every 16 KB, and whenever the sequence waits), so the response starts befo
   reader, has started the response by then), taking back the content type the result set and keeping the headers
   set before it (a correlation id), and the exception is rethrown, reaching `ResultMiddleware`
   (`UseXResultMiddleware`, Xpandables.AspNetCore.Net), which answers with the status it maps the exception to and the
-  problem details; the `Link` header is removed;
+  problem details; the pagination headers (`Link`, and `X-Total-Count`, `X-Page-Size`, `X-Current-Page` for JSON Lines) are removed;
 - a failure after it aborts the connection: the client sees a broken response, never a truncated page that looks
   complete;
 - once the client has aborted the request (`HttpContext.RequestAborted` is cancelled), any exception passes through
