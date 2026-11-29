@@ -146,9 +146,9 @@ survive.
 | any other `OperationCanceledException` (an application token) | 500 |
 | anything else (`ArgumentException`, `KeyNotFoundException`, `NotSupportedException`...) | 500, without the exception's message outside development |
 
-The title and detail come from the registered status texts (`IHttpStatusCodeExtension`, or the default ones); a
-`ValidationException` is titled "One or more validation errors occurred.", and a `ResultException` keeps its result as
-it is. The exception message reaches the problem title — and a `BadHttpRequestException`'s message its parameter error,
+The title and detail come from the registered status texts (`IHttpStatusCodeExtension`, or the default ones), for a
+`ValidationException` too, whether the endpoint throws it or the validation filter reports it; a `ResultException` keeps
+its result as it is, the status texts filling the title and detail it does not set. The exception message reaches the problem title — and a `BadHttpRequestException`'s message its parameter error,
 or its detail when it names no parameter — only when the host's `IWebHostEnvironment.IsDevelopment()`; a host without
 an `IWebHostEnvironment` is production.
 
