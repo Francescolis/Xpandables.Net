@@ -572,7 +572,9 @@ public sealed class SchedulerDeliveryTests
 
 		using var scheduler = new Scheduler(
 			provider.GetRequiredService<IServiceScopeFactory>(),
-			new ChangeableOptionsMonitor(new SchedulerOptions { MaxSchedulerRetries = 1 }),
+			// The lease is set: by default it grows as MaxConcurrentProcessors (the processor count) shrinks, and past the
+			// ten minutes the receiver shifts on a machine with few processors, so the lease would not have expired.
+			new ChangeableOptionsMonitor(new SchedulerOptions { MaxSchedulerRetries = 1, ClaimLease = TimeSpan.FromMinutes(5) }),
 			logger,
 			clock);
 		await scheduler.ScheduleAsync();

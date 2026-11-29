@@ -18,6 +18,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      # The integration tests start SQL Server and PostgreSQL containers through Testcontainers, the Data, Events and
+      # Sagas projects at the same time. Next to the solution's build output, they do not fit in the free space of the
+      # hosted image: the containers then fail at startup with "No space left on device". The tool chains removed here
+      # (Android, Haskell, Swift, CodeQL) are not used by this repository.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+          docker image prune --all --force
+          df -h /
+
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
