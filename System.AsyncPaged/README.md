@@ -103,7 +103,7 @@ A `readonly record struct`. Page numbers are 1-based; `0` means no page is selec
 | `Pagination.Create(pageSize, currentPage, continuationToken, totalCount)` | Validated factory. |
 | `Pagination.FromTotalCount(totalCount)` | A total only: `PageSize` and `CurrentPage` are `0`. |
 | `Pagination.FromSkipTake(skip, take, totalCount)` | Page `skip / take + 1` (at most `int.MaxValue`) of size `take`; without `take` (or with `take` 0) a single page holds every row. A negative or `null` total is unknown; a total above `int.MaxValue` is clamped. A negative `skip` or `take` throws `ArgumentOutOfRangeException`. |
-| `Pagination.FromRequest(pageSize, token, limits, protector)` | The page a client asked for, validated: a `null` size gets `limits.DefaultPageSize`, a size above `limits.MaxPageSize` is clamped to it, zero or less throws `PageSizeOutOfRangeException` (an `ArgumentOutOfRangeException`); the token is read with `ContinuationToken.Parse` (`CursorTokenException`). Returns a `PageRequest`: `PageSize`, `Token`, and `GetOffset()` (0 without a token; a cursor token has none). |
+| `Pagination.FromRequest(pageSize, token, limits, protector)` | The page a client asked for, validated: a `null` size gets `limits.DefaultPageSize`, a size above `limits.MaxPageSize` is clamped to it, zero or less throws `PageSizeOutOfRangeException` (an `ArgumentOutOfRangeException`); the token is read with `ContinuationToken.Parse` (`CursorTokenException`). Invalid limits (a size of zero or less, a default above the maximum) throw `ArgumentException`. Returns a `PageRequest`: `PageSize`, `Token`, and `GetOffset()` (0 without a token; `CursorTokenException` for a cursor token, a `default` token or an offset beyond `int.MaxValue`). |
 | `NextPage(continuationToken)` | `CurrentPage + 1` (at most `int.MaxValue`) with the new token. |
 | `PreviousPage()` | `CurrentPage - 1` and no token, or the same value on the first page. |
 | `WithTotalCount(totalCount)` | Same pagination with another total. |
@@ -118,6 +118,7 @@ input once and pages with the result:
 ```csharp
 PageRequest page = Pagination.FromRequest(pageSize, continuationToken, limits);
 
+// Xpandables.EntityFramework (using Microsoft.EntityFrameworkCore): counts the total with LongCountAsync
 IAsyncPagedEnumerable<Order> orders = query.Skip(page.GetOffset()).Take(page.PageSize).ToAsyncPagedEnumerable();
 ```
 
@@ -265,7 +266,7 @@ closer extension (your own namespace, a `using static`) wins first.
 | Partitioning | `Take` (count and `Range`), `Skip`, `TakeLast`, `SkipLast`, `TakeWhile`, `SkipWhile`, `Chunk` |
 | Ordering | `Order`, `OrderDescending`, `OrderBy`, `OrderByDescending`, `ThenBy`, `ThenByDescending` (sync and async keys), `Reverse`, `Shuffle` |
 | Set operations | `Distinct`, `DistinctBy`, `Union`, `UnionBy`, `Intersect`, `IntersectBy`, `Except`, `ExceptBy`, `Concat`, `Append`, `Prepend`, `DefaultIfEmpty`, `Zip` |
-| Joins | `Join`, `GroupJoin`, `LeftJoin`, `RightJoin` |
+| Joins | `Join`, `GroupJoin`, `LeftJoin`, `RightJoin`, `FullJoin` |
 | Grouping / aggregation | `GroupBy`, `CountBy`, `AggregateBy` |
 | Windowing (no BCL equivalent) | `Window`, `WindowedSum`, `WindowedAverage`, `WindowedMin`, `WindowedMax` (optional `IComparer<T>`), `Pairwise`, `Scan` — each with a cancellation-aware `(item, cancellationToken) => ValueTask<…>` form except `Window` and `Scan(seed, func)` |
 
@@ -320,7 +321,7 @@ Operators never recompute pagination; they report only what is still true of the
 | Family | Operators | Pagination of the result |
 | --- | --- | --- |
 | Projections (1:1, same order) | `Select`, `Cast`, `Index`, `Scan(func)`, `GroupJoin` | The source's, unchanged: total and continuation token included. |
-| Everything else | Filtering (`Where`, `OfType`, `Take`, `Skip`, `TakeWhile`, `SkipWhile`, `TakeLast`, `SkipLast`, `Distinct(By)`, `Except(By)`, `Intersect(By)`), ordering, `Reverse`, `Shuffle`, `Zip`, `Pairwise`, `Window`/`Windowed*`, `Concat`, `Union(By)`, `Prepend`, `Append`, `SelectMany`, `Scan(seed, func)`, `DefaultIfEmpty`, `Chunk`, `GroupBy`, `CountBy`, `AggregateBy`, `Join`, `LeftJoin`, `RightJoin` | The source's page size and current page; `TotalCount` and `ContinuationToken` are `null`: they described the source, not these items. |
+| Everything else | Filtering (`Where`, `OfType`, `Take`, `Skip`, `TakeWhile`, `SkipWhile`, `TakeLast`, `SkipLast`, `Distinct(By)`, `Except(By)`, `Intersect(By)`), ordering, `Reverse`, `Shuffle`, `Zip`, `Pairwise`, `Window`/`Windowed*`, `Concat`, `Union(By)`, `Prepend`, `Append`, `SelectMany`, `Scan(seed, func)`, `DefaultIfEmpty`, `Chunk`, `GroupBy`, `CountBy`, `AggregateBy`, `Join`, `LeftJoin`, `RightJoin`, `FullJoin` | The source's page size and current page; `TotalCount` and `ContinuationToken` are `null`: they described the source, not these items. |
 
 `Skip` and `SkipLast` with a count of 0 or less return the source itself, its pagination included. The `ItemAware`
 strategy counts the items an operator yields; `MaterializeAsync` reports `Pagination.FromTotalCount(itemCount)`.
@@ -331,7 +332,7 @@ and `ThenBy`, which keeps the strategy of the ordered sequence it refines. A res
 on its first `GetPaginationAsync` and caches it; its enumerator takes the same snapshot as any `AsyncPagedEnumerable<T>`
 (see [How the pagination is computed](#how-the-pagination-is-computed)).
 
-As in the BCL, `LeftJoin`/`RightJoin` pass `default` for the unmatched side, so the result selector must accept a
+As in the BCL, `LeftJoin`/`RightJoin` pass `default` for the unmatched side, and `FullJoin` for either side, so the result selector must accept a
 `null` (or default) element.
 
 ### Operator results and disposal
@@ -730,8 +731,8 @@ source, or suppresses that warning at its own call site.
 |-----------|-------|
 | `System.Collections.Generic` | `IAsyncPagedEnumerable<T>`, `IOrderedAsyncPagedEnumerable<T>`, `IAsyncPagedEnumerator<T>`, `AsyncPagedEnumerable` / `AsyncPagedEnumerable<T>`, `AsyncPagedFactoryEnumerable<T>`, `AsyncPagedEnumerator` / `AsyncPagedEnumerator<T>`, `Pagination`, `PaginationStrategy`, `PaginationJsonContext`, `CursorOptions` / `CursorOptions<T>`, `CursorOptionsBuilder<TSource>`, `CursorOptionsBuilder<TSource, TCursor>`, `CursorDirection`, `PaginationLimits`, `PageRequest`, `PaginationOptions`, `PageSizeOutOfRangeException`, `ContinuationToken`, `ContinuationTokenKind`, `CursorTokenException`, `ICursorTokenProtector`, `HmacCursorTokenProtector`, `QueryPaginationNormalizer`, `IAsyncEnumerableExtensions`, `IAsyncPagedEnumerableExtensions`, `IAsyncPagedEnumerableStrategyExtensions` |
 | `System.Linq` | `MaterializationExtensions`, `JoinExtensions`, `OuterJoinExtensions`, `GroupingExtensions`, `ProjectionExtensions`, `PaginationExtensions`, `OrderingExtensions`, `TransformationExtensions`, `SetExtensions`, `SetByExtensions`, `AggregationExtensions`, `WindowingExtensions` |
-| `System.Text.Json` | `JsonSerializerExtensions`, `JsonDeserializerExtensions`, `PagedJsonReaderOptions` |
-| `System.Net.Http.Json` | `HttpContentExtensions` |
+| `System.Text.Json` | `JsonSerializerExtensions`, `JsonDeserializerExtensions`, `PagedJsonReaderOptions`, `PagedJsonLines` |
+| `System.Net.Http.Json` | `HttpContentExtensions`, `HttpResponseMessageExtensions` |
 
 ---
 
