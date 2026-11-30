@@ -192,8 +192,18 @@ public sealed class SagaStore : ISagaStore
 			builder = builder.Where(row => row.DeadlineOn != null && row.DeadlineOn < before);
 		}
 
+		// Instances created at the same instant need a unique key last, or pages overlap and miss rows. The id is unique;
+		// as a version 7 GUID it also follows the creation order where the database sorts GUIDs by their bytes
+		// (PostgreSQL, SQLite), not on SQL Server, whose uniqueidentifier order differs: the pages stay exact there too.
 		return _instances
-			.QueryPagedAsync(builder.OrderByDescending(row => row.CreatedOn).Skip(query.Skip).Take(query.Take).Build(), cancellationToken)
+			.QueryPagedAsync(
+				builder
+					.OrderByDescending(row => row.CreatedOn)
+					.ThenByDescending(row => row.KeyId)
+					.Skip(query.Skip)
+					.Take(query.Take)
+					.Build(),
+				cancellationToken)
 			.Select(ToInstance);
 	}
 

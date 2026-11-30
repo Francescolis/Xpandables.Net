@@ -583,8 +583,8 @@ inserts and identity retrieval. A compiled query keeps its prepared SQL: it is r
 query captured, and the command sent each time the sequence is enumerated; the reader is closed when the enumeration
 ends or stops early.
 
-- `QueryPagedAsync` reads the total from a `COUNT(*) OVER()` column of the page itself; DISTINCT, GROUP BY and compiled
-  queries count separately.
+- `QueryPagedAsync` reads the total from a `COUNT(*) OVER()` column of the page itself; DISTINCT, GROUP BY, an aggregate
+  without GROUP BY, `ForUpdateSkipLocked` and compiled queries count separately.
 - `QueryRawAsync(sql, selector)` materialises the entity from the caller's SQL, then runs the selector on it;
   `ExecuteAsync(sql, parameters)` runs a raw `INSERT`/`UPDATE`/`DELETE` and returns the affected rows.
 - `InsertAsync<TIdentity>` returns the generated key converted to `TIdentity` (`OUTPUT INSERTED`, `RETURNING`,

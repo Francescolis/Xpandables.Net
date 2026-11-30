@@ -510,13 +510,16 @@ public class DataRepository<TData>(
 		ArgumentNullException.ThrowIfNull(query);
 		ThrowIfLockedOutsideATransaction(query.IsForUpdateSkipLocked);
 
-		// The page carries its total in a COUNT(*) OVER() column, read on the first row. DISTINCT and GROUP BY change
-		// what a row is, and a compiled query keeps its prepared SQL: those count separately, before the page is read.
+		// The page carries its total in a COUNT(*) OVER() column, read on the first row. DISTINCT, GROUP BY and an aggregate
+		// without GROUP BY change what a row is, a compiled query keeps its prepared SQL, and a row lock refuses a window
+		// function (PostgreSQL: "FOR UPDATE is not allowed with window functions"): those count separately.
 		DataSqlBuilder? builder = _sqlBuilder as DataSqlBuilder;
 		bool totalInRow = builder is not null
 			&& query is not IBoundDataQuery<TData, TResult>
 			&& !query.IsDistinct
-			&& query.GroupBy.Count == 0;
+			&& !query.IsForUpdateSkipLocked
+			&& query.GroupBy.Count == 0
+			&& !DataSqlBuilder.AggregatesWithoutGroupBy(query);
 		SqlQueryResult selectResult = totalInRow
 			? builder!.BuildSelectWithTotal(query)
 			: BuildSelect(query);
@@ -635,8 +638,11 @@ public class DataRepository<TData>(
 
 		return AsyncPagedEnumerable.Create(
 			ReadPagedAsync(cancellationToken),
-			async ct =>
+			async requested =>
 			{
+				// Both the token captured when the query was created and the one supplied to GetPaginationAsync cancel it.
+				using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, requested);
+				CancellationToken ct = linked.Token;
 				Task? settled = null;
 				await commandGate.WaitAsync(ct).ConfigureAwait(false);
 				try

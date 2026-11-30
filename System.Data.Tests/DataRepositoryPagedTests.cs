@@ -81,6 +81,75 @@ public sealed class DataRepositoryPagedTests
 
 		Assert.Equal((3, 6), (pagination.TotalCount, pagination.CurrentPage));
 	}
+
+	[Fact] // an aggregate without GROUP BY reads one row: its total is 1 whether asked before or after the enumeration
+	public async Task PagedTotal_AggregateWithoutGroupBy_IsTheSameBeforeAndAfterEnumeration()
+	{
+		await using SqliteDb db = await CreateAsync();
+		var afterCommands = new Recorder();
+
+		IAsyncPagedEnumerable<int> before = db.Repository<Tally>().QueryPagedAsync(DataQuery.For<Tally>().Select(t => SqlFunctions.Count()));
+		Pagination beforePagination = await before.GetPaginationAsync();
+		Assert.Equal(3, Assert.Single(await before.ToListAsync()));
+
+		IAsyncPagedEnumerable<int> after = db.Repository<Tally>(afterCommands).QueryPagedAsync(DataQuery.For<Tally>().Select(t => SqlFunctions.Count()));
+		Assert.Equal(3, Assert.Single(await after.ToListAsync()));
+		Pagination afterPagination = await after.GetPaginationAsync();
+
+		Assert.Equal<(int?, int?)>((1, 1), (beforePagination.TotalCount, afterPagination.TotalCount));
+		Assert.All(afterCommands.Commands, sql => Assert.DoesNotContain("OVER()", sql, StringComparison.Ordinal));
+	}
+
+	[Fact] // HAVING without GROUP BY rejects the one aggregate row: no row, a total of 0
+	public async Task PagedTotal_HavingWithoutGroupBy_CountsTheRowsTheQueryReads()
+	{
+		await using SqliteDb db = await CreateAsync();
+
+		IAsyncPagedEnumerable<int> rejected = db.Repository<Tally>()
+			.QueryPagedAsync(DataQuery.For<Tally>().Having(t => SqlFunctions.Count() > 5).Select(t => SqlFunctions.Count()));
+
+		Assert.Equal(0, (await rejected.GetPaginationAsync()).TotalCount);
+		Assert.Empty(await rejected.ToListAsync());
+	}
+
+	[Fact]
+	public void Count_OfAnAggregateWithoutGroupBy_CountsItsDerivedTable()
+	{
+		string sql = new LiteDataSqlBuilder().BuildCount(DataQuery.For<Tally>().Where(t => t.Kind == "a").Select(t => SqlFunctions.Sum(t.Id))).Sql;
+
+		Assert.StartsWith("SELECT COUNT(*) FROM (SELECT COUNT(*) AS c0", sql, StringComparison.Ordinal);
+		Assert.EndsWith(") CountQuery", sql, StringComparison.Ordinal);
+	}
+
+	[Fact] // the token given to QueryPagedAsync cancels the pagination's COUNT too, not only the enumeration
+	public async Task PagedTotal_QueryToken_CancelsThePaginationCount()
+	{
+		await using SqliteDb db = await CreateAsync();
+		var recorder = new Recorder();
+		using var cancel = new CancellationTokenSource();
+		await cancel.CancelAsync();
+
+		IAsyncPagedEnumerable<Tally> page = db.Repository<Tally>(recorder).QueryPagedAsync(FirstPage(), cancel.Token);
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await page.ToListAsync());
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => page.GetPaginationAsync());
+		Assert.Empty(recorder.Commands);
+	}
+
+	[Fact] // PostgreSQL refuses a window function with FOR UPDATE: a locking page counts separately
+	public async Task PagedTotal_ForUpdateSkipLocked_UsesASeparateCount()
+	{
+		await using SqliteDb db = await CreateAsync();
+		var recorder = new Recorder();
+		await using IDataTransaction transaction = await db.Scope.BeginTransactionAsync();
+
+		IAsyncPagedEnumerable<Tally> page = db.Repository<Tally>(recorder)
+			.QueryPagedAsync(DataQuery.For<Tally>().OrderBy(t => t.Id).Skip(0).Take(2).ForUpdateSkipLocked().Build());
+		Assert.Equal(2, (await page.ToListAsync()).Count);
+
+		Assert.Equal(3, (await page.GetPaginationAsync()).TotalCount);
+		Assert.All(recorder.Commands, sql => Assert.DoesNotContain("OVER()", sql, StringComparison.Ordinal));
+	}
 }
 
 [Table("Tallies")]
