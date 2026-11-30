@@ -1,3 +1,13 @@
+## v11.0.1
+
+Every package is republished, unchanged in behaviour and API, from the public repository
+[Francescolis/Xpandables.Net](https://github.com/Francescolis/Xpandables.Net). Use 11.0.1 instead of 11.0.0.
+
+- **Source Link.** The symbols of 11.0.0 point to a commit of the former private repository, which no debugger can
+  fetch. The symbols of 11.0.1 point to the public repository: "Go to Definition" and stepping into the libraries show
+  their sources.
+- **License headers.** The source files name Kamersoft as the copyright holder.
+
 ## v11.0.0
 
 The Xpandables.Net libraries for .NET 11. Every package is published at version 11.0.0, targets `net11.0` only (an

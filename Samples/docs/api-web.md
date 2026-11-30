@@ -1,4 +1,4 @@
-# Xpandables 11.0.0 — Native AOT minimal API cheat sheet
+# Xpandables 11.0.1 — Native AOT minimal API cheat sheet
 
 Source of truth: `AotProbe.Web/Program.cs` (published Native AOT in CI, zero IL2xxx/IL3xxx/generator warnings) plus the
 library sources/READMEs. Signatures below are copied from source. Items marked **[ASP.NET]** are plain ASP.NET Core,
