@@ -176,9 +176,10 @@ public sealed class StreamExceptionBehavior<TRequest, TResponse>(
 /// <para>A failure of the handler call, of <c>GetAsyncEnumerator</c> or of any <c>MoveNextAsync</c> ends the sequence
 /// with the recovered item; the items already produced stay produced. An <see cref="OperationCanceledException"/>
 /// raised while the enumeration is cancelled is never routed.</para>
-/// <para>The pagination is the source's; when the handler call itself failed, it describes the one recovered item.
-/// After a failure in the middle of the enumeration, the pagination still describes the source. Disposing the result
-/// disposes the source, once.</para>
+/// <para>The pagination is the source's; when the handler call itself failed, or when the source's pagination fails
+/// (with an exception that is not a cancellation of the request or of the pagination call), it describes the one
+/// recovered item. After a failure in the middle of the enumeration, the pagination still describes the source.
+/// Disposing the result disposes the source, once.</para>
 /// <para>Without an exception handler, the behavior returns the handler's sequence untouched.</para>
 /// </remarks>
 /// <typeparam name="TRequest">The type of the request.</typeparam>
@@ -208,7 +209,7 @@ public sealed class PagedExceptionBehavior<TRequest, TResponse>(
 		IAsyncPagedEnumerable<TResponse>? source = ExceptionRecovery.Call(() => nextHandler(), cancellationToken, out ExceptionDispatchInfo? failure);
 		IAsyncEnumerable<TResponse> items = ExceptionRecovery.GuardAsync(request, source, failure, exceptionHandler, cancellationToken);
 
-		return new SourceOwningPagedEnumerable<TResponse>(items, source);
+		return new SourceOwningPagedEnumerable<TResponse>(items, source, cancellationToken);
 	}
 }
 
@@ -318,7 +319,7 @@ internal static class ExceptionRecovery
 
 /// <summary>
 /// The paged result of <see cref="PagedExceptionBehavior{TRequest, TResponse}"/>: the guarded items, the source's
-/// pagination, and the source's disposal.
+/// guarded pagination, and the source's disposal.
 /// </summary>
 /// <typeparam name="T">The element type.</typeparam>
 internal sealed class SourceOwningPagedEnumerable<T> : IAsyncPagedEnumerable<T>
@@ -328,9 +329,12 @@ internal sealed class SourceOwningPagedEnumerable<T> : IAsyncPagedEnumerable<T>
 	private readonly StrongBox<int> _disposed;
 
 	/// <summary>Wraps <paramref name="items"/>; <paramref name="source"/> is null when the handler call failed.</summary>
-	internal SourceOwningPagedEnumerable(IAsyncEnumerable<T> items, IAsyncPagedEnumerable<T>? source)
+	/// <param name="items">The guarded items.</param>
+	/// <param name="source">The handler's sequence, or <see langword="null"/> when the handler call failed.</param>
+	/// <param name="requestToken">The request's token: a cancellation it raised is never recovered.</param>
+	internal SourceOwningPagedEnumerable(IAsyncEnumerable<T> items, IAsyncPagedEnumerable<T>? source, CancellationToken requestToken)
 	{
-		_view = AsyncPagedEnumerable.Create(items, PaginationOf(source));
+		_view = AsyncPagedEnumerable.Create(items, PaginationOf(source, requestToken));
 		_source = source;
 		_disposed = new StrongBox<int>();
 	}
@@ -375,9 +379,30 @@ internal sealed class SourceOwningPagedEnumerable<T> : IAsyncPagedEnumerable<T>
 		}
 	}
 
-	// A failed handler call yields the one recovered item, so the pagination says exactly that.
-	private static Func<CancellationToken, ValueTask<Pagination>> PaginationOf(IAsyncPagedEnumerable<T>? source) =>
+	// A failed handler call yields the one recovered item, so the pagination says exactly that. A failed source
+	// pagination (the COUNT of a repository, which an HTTP writer asks before the first item) says the same: the
+	// enumeration of a source that cannot paginate is expected to fail too and end with the recovered item.
+	private static Func<CancellationToken, ValueTask<Pagination>> PaginationOf(IAsyncPagedEnumerable<T>? source, CancellationToken requestToken) =>
 		source is null
-			? static _ => ValueTask.FromResult(Pagination.FromTotalCount(1))
-			: cancellationToken => new ValueTask<Pagination>(source.GetPaginationAsync(cancellationToken));
+			? static _ => ValueTask.FromResult(Recovered)
+			: cancellationToken => GuardPaginationAsync(source, requestToken, cancellationToken);
+
+	private static Pagination Recovered => Pagination.FromTotalCount(1);
+
+	private static async ValueTask<Pagination> GuardPaginationAsync(
+		IAsyncPagedEnumerable<T> source,
+		CancellationToken requestToken,
+		CancellationToken cancellationToken)
+	{
+		try
+		{
+			return await source.GetPaginationAsync(cancellationToken).ConfigureAwait(false);
+		}
+		catch (Exception exception)
+			when (!ExceptionRecovery.IsCancellationOf(exception, requestToken)
+				&& !ExceptionRecovery.IsCancellationOf(exception, cancellationToken))
+		{
+			return Recovered;
+		}
+	}
 }

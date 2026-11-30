@@ -205,8 +205,10 @@ public sealed class GetOrderExceptionHandler : IRequestHandlerException<GetOrder
   propagates it with its original stack trace.
 - **Streams**: a failure of the handler call, of `GetAsyncEnumerator` or of any `MoveNextAsync` ends the stream with
   the one recovered item; the items already produced stay produced.
-- **Paged streams**: the same, and the pagination is the source's; when the handler call itself failed, the
-  pagination describes the one recovered item (a total count of 1). Disposing the result disposes the source, once.
+- **Paged streams**: the same, and the pagination is the source's; when the handler call itself failed, or when the
+  source's `GetPaginationAsync` fails (a failed `COUNT`, which an HTTP writer asks before the first item), the
+  pagination describes the one recovered item (a total count of 1). A cancellation is never recovered. Disposing the
+  result disposes the source, once.
 
 ### Authorization
 
@@ -365,7 +367,8 @@ public sealed class OrderEndpoints(IMediator mediator)
   `InvalidOperationException` (no handler, stream handler or paged stream handler registered), and a call made through
   a covariant view (`IRequest<object>` for an `IRequest<Order>`) throws `InvalidOperationException` naming the response
   type its handler returns. A void request is always
-  dispatched typed. When several resolvers target one request type, the last registered wins.
+  dispatched typed. When several resolvers of one kind target one request type, the last registered wins; a type that
+  is both a stream and a paged stream request keeps its stream and its paged stream handler.
 - The mediator makes its scoped `IServiceProvider` ambient (`RequestScopeAccessor.Current`, from
   [Xpandables.Net](../System.Net/README.md)) for the whole dispatch, including every step of the enumeration and
   pagination of a stream after the method returned. Singleton services can resolve the request's scoped services

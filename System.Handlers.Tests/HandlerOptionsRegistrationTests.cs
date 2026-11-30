@@ -112,6 +112,55 @@ public sealed class HandlerOptionsRegistrationTests
         Assert.Equal("second", await handler(provider, new DuplicateRequest(), CancellationToken.None));
     }
 
+    [Theory] // the stream and the paged stream resolver share the request type: neither may hide the other
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StreamAndPagedRequestType_KeepsBothHandlers_ForUntypedDispatch(bool pagedFirst)
+    {
+        ServiceCollection services = new();
+        services.AddXMediator();
+        if (pagedFirst)
+        {
+            services.AddXStreamPagedRequestHandler<DualStreamRequest, string, DualPagedHandler>();
+            services.AddXStreamRequestHandler<DualStreamRequest, string, DualStreamHandler>();
+        }
+        else
+        {
+            services.AddXStreamRequestHandler<DualStreamRequest, string, DualStreamHandler>();
+            services.AddXStreamPagedRequestHandler<DualStreamRequest, string, DualPagedHandler>();
+        }
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IMediator mediator = provider.GetRequiredService<IMediator>();
+
+        List<string> paged = await mediator.CreateStreamPagedAsync<string>((IStreamPagedRequest<string>)new DualStreamRequest()).ToListAsync();
+        List<string> stream = await mediator.CreateStreamAsync<string>((IStreamRequest<string>)new DualStreamRequest()).ToListAsync();
+
+        Assert.Equal(["paged"], paged);
+        Assert.Equal(["stream"], stream);
+    }
+
+    [Fact]
+    public async Task ResolverOfAnotherKind_RegisteredLast_DoesNotHideTheHandler()
+    {
+        ServiceCollection services = new();
+        services.AddXMediator();
+        services.AddXRequestHandler<DuplicateRequest, string, DuplicateHandler>();
+        services.AddSingleton<IRequestResolver, StreamFormDuplicateResolver>();
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IMediator mediator = provider.GetRequiredService<IMediator>();
+
+        Assert.Equal("handled", await mediator.SendAsync<string>(new DuplicateRequest()));
+    }
+
+    private sealed class StreamFormDuplicateResolver : IRequestResolver
+    {
+        public Type RequestType => typeof(DuplicateRequest);
+        public Delegate? Resolve(IServiceProvider serviceProvider) =>
+            new Func<IServiceProvider, IStreamRequest<string>, CancellationToken, IAsyncEnumerable<string>>((_, _, _) => AsyncEnumerable.Empty<string>());
+    }
+
     private sealed class FirstDuplicateResolver : IRequestResolver
     {
         public Type RequestType => typeof(DuplicateRequest);
@@ -150,4 +199,27 @@ public sealed class DuplicateHandler : IRequestHandler<DuplicateRequest, string>
 {
     public ValueTask<string> HandleAsync(DuplicateRequest request, CancellationToken ct) =>
         ValueTask.FromResult("handled");
+}
+
+public sealed record DualStreamRequest : IStreamRequest<string>, IStreamPagedRequest<string>;
+
+public sealed class DualStreamHandler : IStreamRequestHandler<DualStreamRequest, string>
+{
+    public async IAsyncEnumerable<string> HandleAsync(DualStreamRequest request, [Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        await Task.Yield();
+        yield return "stream";
+    }
+}
+
+public sealed class DualPagedHandler : IStreamPagedRequestHandler<DualStreamRequest, string>
+{
+    public IAsyncPagedEnumerable<string> HandleAsync(DualStreamRequest request, CancellationToken ct) =>
+        AsyncPagedEnumerable.Create(Items(), _ => ValueTask.FromResult(Pagination.FromTotalCount(1)));
+
+    private static async IAsyncEnumerable<string> Items()
+    {
+        await Task.Yield();
+        yield return "paged";
+    }
 }

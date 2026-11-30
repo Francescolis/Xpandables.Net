@@ -21,16 +21,17 @@ using System.Diagnostics.CodeAnalysis;
 namespace System.Handlers;
 
 /// <summary>
-/// The default <see cref="IRequestProvider"/>: one frozen map from request type to resolver, built once for the
+/// The default <see cref="IRequestProvider"/>: one frozen map from request type to its resolvers, built once for the
 /// container (the provider is registered as a singleton).
 /// </summary>
 /// <param name="serviceProvider">The root provider handed to the resolvers.</param>
-/// <param name="requestResolvers">The registered resolvers; the last registration for a request type wins.</param>
+/// <param name="requestResolvers">The registered resolvers; for one request type, the last registration of the asked
+/// kind (request, stream or paged stream) wins.</param>
 internal sealed class RequestFactory(
 	IServiceProvider serviceProvider,
 	IEnumerable<IRequestResolver> requestResolvers) : IRequestProvider
 {
-	private readonly FrozenDictionary<Type, IRequestResolver> _resolversByType = BuildResolverMap(requestResolvers);
+	private readonly FrozenDictionary<Type, IRequestResolver[]> _resolversByType = BuildResolverMap(requestResolvers);
 
 	public bool TryGetHandler<TResponse>(
 		Type requestType,
@@ -47,6 +48,10 @@ internal sealed class RequestFactory(
 		[NotNullWhen(true)] out Func<IServiceProvider, IStreamPagedRequest<TResponse>, CancellationToken, IAsyncPagedEnumerable<TResponse>>? handler) =>
 		(handler = Typed<Func<IServiceProvider, IStreamPagedRequest<TResponse>, CancellationToken, IAsyncPagedEnumerable<TResponse>>>(requestType, typeof(TResponse))) is not null;
 
+	// One request type can carry several resolvers: a type that is both a stream and a paged stream request has one of
+	// each kind, and a custom IRequestResolver can sit next to the one AddXRequestHandler registers. The resolvers are
+	// asked from the last registered to the first, and the first delegate of the asked form wins, so a resolver of
+	// another kind never hides the one asked for.
 	// A handler of the same form for another response type is not "no handler": a request sent through a
 	// covariant view (an IRequest<object> holding an IRequest<Order>) finds its resolver, whose delegate is the
 	// Func<IServiceProvider, IRequest<Order>, CancellationToken, ValueTask<Order>> form. Any other delegate (another
@@ -54,12 +59,36 @@ internal sealed class RequestFactory(
 	private TDelegate? Typed<TDelegate>(Type requestType, Type responseType)
 		where TDelegate : Delegate
 	{
-		Delegate? found = Find(requestType);
-		if (found is null or TDelegate)
+		ArgumentNullException.ThrowIfNull(requestType);
+
+		if (!_resolversByType.TryGetValue(requestType, out IRequestResolver[]? resolvers))
 		{
-			return found as TDelegate;
+			return null;
 		}
 
+		Type? registeredResponse = null;
+		for (int index = resolvers.Length - 1; index >= 0; index--)
+		{
+			Delegate? found = resolvers[index].Resolve(serviceProvider);
+			if (found is TDelegate typed)
+			{
+				return typed;
+			}
+
+			registeredResponse ??= found is null ? null : ResponseOfSameForm<TDelegate>(found);
+		}
+
+		return registeredResponse is null
+			? null
+			: throw new InvalidOperationException(
+				$"The request type '{requestType}' is handled with the response type '{registeredResponse}', so it cannot be " +
+				$"sent as a request returning '{responseType}'. Send it with the response type its handler returns.");
+	}
+
+	// The response type of a delegate of the asked form registered for another response type; otherwise null.
+	private static Type? ResponseOfSameForm<TDelegate>(Delegate found)
+		where TDelegate : Delegate
+	{
 		Type foundType = found.GetType();
 		Type expectedType = typeof(TDelegate);
 		if (!foundType.IsGenericType || foundType.GetGenericTypeDefinition() != expectedType.GetGenericTypeDefinition())
@@ -75,36 +104,28 @@ internal sealed class RequestFactory(
 			return null;
 		}
 
-		Type registeredResponse = actual[1].GenericTypeArguments[0];
-		throw new InvalidOperationException(
-			$"The request type '{requestType}' is handled with the response type '{registeredResponse}', so it cannot be " +
-			$"sent as a request returning '{responseType}'. Send it with the response type its handler returns.");
+		return actual[1].GenericTypeArguments[0];
 	}
 
 	private static bool SameDefinition(Type actual, Type expected) =>
 		actual.IsGenericType && actual.GetGenericTypeDefinition() == expected.GetGenericTypeDefinition();
 
-	// Last registration wins. Several resolvers can target one request type (a custom IRequestResolver
-	// next to the one AddXRequestHandler registers); ToDictionary would throw ArgumentException on the
-	// duplicate key at every resolution of IRequestProvider, far from the registration that caused it.
-	private static FrozenDictionary<Type, IRequestResolver> BuildResolverMap(IEnumerable<IRequestResolver> resolvers)
+	// Every resolver of a request type is kept, in registration order; ToDictionary would throw ArgumentException on
+	// the duplicate key at every resolution of IRequestProvider, far from the registration that caused it.
+	private static FrozenDictionary<Type, IRequestResolver[]> BuildResolverMap(IEnumerable<IRequestResolver> resolvers)
 	{
-		Dictionary<Type, IRequestResolver> map = [];
+		Dictionary<Type, List<IRequestResolver>> map = [];
 
 		foreach (IRequestResolver resolver in resolvers)
 		{
-			map[resolver.RequestType] = resolver;
+			if (!map.TryGetValue(resolver.RequestType, out List<IRequestResolver>? list))
+			{
+				map[resolver.RequestType] = list = [];
+			}
+
+			list.Add(resolver);
 		}
 
-		return map.ToFrozenDictionary();
-	}
-
-	private Delegate? Find(Type requestType)
-	{
-		ArgumentNullException.ThrowIfNull(requestType);
-
-		return _resolversByType.TryGetValue(requestType, out IRequestResolver? resolver)
-			? resolver.Resolve(serviceProvider)
-			: null;
+		return map.ToFrozenDictionary(static entry => entry.Key, static entry => entry.Value.ToArray());
 	}
 }

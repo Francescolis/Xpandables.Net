@@ -207,6 +207,50 @@ public sealed class PagedExceptionBehaviorTests
         Assert.False(pagination.HasNextPage);
     }
 
+    [Fact] // the HTTP writer asks the pagination first: a failed COUNT must be recovered like the items are
+    public async Task HandleAsync_PaginationFails_RecoversOneItemAndSaysSo()
+    {
+        var behavior = new PagedExceptionBehavior<PagedExceptionRequest, string>(new FakePagedExceptionHandler("recovered"));
+        IAsyncPagedEnumerable<string> source = AsyncPagedEnumerable.Create(
+            Failing("db down (reader)"),
+            _ => ValueTask.FromException<Pagination>(new InvalidOperationException("db down (count)")));
+
+        IAsyncPagedEnumerable<string> paged = behavior.HandleAsync(new PagedExceptionRequest(), () => source);
+        Pagination pagination = await paged.GetPaginationAsync();
+
+        Assert.Equal(1, pagination.TotalCount);
+        Assert.False(pagination.HasNextPage);
+        Assert.Equal(["recovered"], await paged.ToListAsync());
+    }
+
+    [Fact]
+    public async Task HandleAsync_PaginationCancelledByTheRequest_IsNotRecovered()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var behavior = new PagedExceptionBehavior<PagedExceptionRequest, string>(new FakePagedExceptionHandler("recovered"));
+        IAsyncPagedEnumerable<string> source = AsyncPagedEnumerable.Create(
+            Items("a"),
+            _ => ValueTask.FromException<Pagination>(new OperationCanceledException(cts.Token)));
+
+        IAsyncPagedEnumerable<string> paged = behavior.HandleAsync(new PagedExceptionRequest(), () => source, cts.Token);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => paged.GetPaginationAsync());
+    }
+
+    [Fact]
+    public async Task HandleAsync_PaginationFailsWithoutHandler_Propagates()
+    {
+        var behavior = new PagedExceptionBehavior<PagedExceptionRequest, string>();
+        IAsyncPagedEnumerable<string> source = AsyncPagedEnumerable.Create(
+            Items("a"),
+            _ => ValueTask.FromException<Pagination>(new InvalidOperationException("db down (count)")));
+
+        IAsyncPagedEnumerable<string> paged = behavior.HandleAsync(new PagedExceptionRequest(), () => source);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => paged.GetPaginationAsync());
+    }
+
     [Fact]
     public void HandleAsync_FactoryThrowsWithoutHandler_ThrowsAtTheCall()
     {
@@ -224,6 +268,14 @@ public sealed class PagedExceptionBehaviorTests
             yield return value;
             await Task.Yield();
         }
+    }
+    private static async IAsyncEnumerable<string> Failing(string message)
+    {
+        await Task.Yield();
+        throw new InvalidOperationException(message);
+#pragma warning disable CS0162 // the iterator needs a yield to be one
+        yield break;
+#pragma warning restore CS0162
     }
 }
 
