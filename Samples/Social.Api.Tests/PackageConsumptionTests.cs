@@ -2,7 +2,7 @@ using System.Reflection;
 
 namespace Social.Api.Tests;
 
-/// <summary>The samples run on the packed 11.0.0 libraries, with the generators delivered by the packages.</summary>
+/// <summary>The samples run on the packed 11.0.1 libraries, with the generators delivered by the packages.</summary>
 public sealed class PackageConsumptionTests
 {
 	[Theory]

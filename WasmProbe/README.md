@@ -53,7 +53,7 @@ Without a local Node.js, run it in a container:
 docker run --rm -v "$PWD/wasmprobe-publish/wwwroot:/app:ro" -w /app node:24-slim node main.mjs
 ```
 
-The probe restores into its own package folder (`obj/packages`), so a re-packed 11.0.0 is never shadowed by an earlier
+The probe restores into its own package folder (`obj/packages`), so a re-packed 11.0.1 is never shadowed by an earlier
 copy of the same version.
 
 ## A project reference does not get the browser build

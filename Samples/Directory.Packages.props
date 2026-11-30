@@ -5,11 +5,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageVersion Include="Xpandables.AspNetCore.Net" Version="11.0.0" />
-    <PackageVersion Include="Xpandables.AspNetCore.AsyncPaged" Version="11.0.0" />
-    <PackageVersion Include="Xpandables.Rests" Version="11.0.0" />
-    <PackageVersion Include="Xpandables.Sagas" Version="11.0.0" />
-    <PackageVersion Include="Xpandables.AspNetCore.Sagas" Version="11.0.0" />
+    <PackageVersion Include="Xpandables.AspNetCore.Net" Version="11.0.1" />
+    <PackageVersion Include="Xpandables.AspNetCore.AsyncPaged" Version="11.0.1" />
+    <PackageVersion Include="Xpandables.Rests" Version="11.0.1" />
+    <PackageVersion Include="Xpandables.Sagas" Version="11.0.1" />
+    <PackageVersion Include="Xpandables.AspNetCore.Sagas" Version="11.0.1" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.20.1" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.20.1" />
     <PackageVersion Include="Npgsql" Version="11.0.0" />
