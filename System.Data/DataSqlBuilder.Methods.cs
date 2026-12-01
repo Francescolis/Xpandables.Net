@@ -758,16 +758,29 @@ public partial class DataSqlBuilder
 		where TEntity : class =>
 		query.GroupBy.Count == 0 && (query.Having is not null || AggregateFinder.Contains(query.Selector.Body));
 
-	/// <summary>Finds a <see cref="SqlFunctions"/> aggregate marker. A scalar subquery is a constant: its aggregates are its own.</summary>
+	/// <summary>Finds a <see cref="SqlFunctions"/> aggregate marker. A scalar subquery is a constant: its aggregates are its own.
+	/// One instance per thread is reused: the walk runs on every count, and allocates nothing.</summary>
 	private sealed class AggregateFinder : ExpressionVisitor
 	{
+		[ThreadStatic]
+		private static AggregateFinder? t_cached;
+
 		private bool _found;
 
 		public static bool Contains(Expression expression)
 		{
-			var finder = new AggregateFinder();
-			_ = finder.Visit(expression);
-			return finder._found;
+			AggregateFinder finder = t_cached ?? new AggregateFinder();
+			t_cached = null;
+			try
+			{
+				finder._found = false;
+				_ = finder.Visit(expression);
+				return finder._found;
+			}
+			finally
+			{
+				t_cached = finder;
+			}
 		}
 
 		public override Expression? Visit(Expression? node) => _found ? node : base.Visit(node);
