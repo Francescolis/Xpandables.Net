@@ -14,7 +14,9 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Buffers;
 using System.IO.Pipelines;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
@@ -231,11 +233,24 @@ public static class JsonSerializerExtensions
 			throw;
 		}
 
+		// Until the first flush the JSON goes to a pooled buffer (DeferredPipeWriter), as System.Text.Json buffers what it
+		// serializes to a stream: a failure before it leaves the pipe untouched. At the first flush the buffer moves into the
+		// pipe and, in compact output, the writer is reset onto the pipe: the items after it are written straight into it.
+		// A reset writer no longer knows it is inside the items array: the separator before its first item and the closing
+		// "]}" are written by hand, and in between it separates the values it writes itself, as compact output separates
+		// root values. Indented output cannot be reset that way (its separators and indentation follow the depth): it keeps
+		// writing through the buffer, forwarded to the pipe.
+		DeferredPipeWriter target = DeferredPipeWriter.Rent(pipeWriter);
 		try
 		{
-			// Disposed after the writer, whose disposal commits its pending bytes to it.
-			using DeferredPipeWriter target = new(pipeWriter);
-			using Utf8JsonWriter writer = new(target, writerOptions);
+			// Disposed at the end of this block, before the buffer is returned: its disposal commits its pending bytes to it.
+			Utf8JsonWriter writer = new(target, writerOptions);
+			await using ConfiguredAsyncDisposable disposeWriter = writer.ConfigureAwait(false);
+			bool direct = false;
+			bool separatorDue = false;
+
+			// The bytes written before the writer was reset, and those written by hand since.
+			long baseline = 0;
 
 			writer.WriteStartObject();
 			writer.WritePropertyName("pagination"u8);
@@ -251,12 +266,19 @@ public static class JsonSerializerExtensions
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 
+				if (separatorDue)
+				{
+					pipeWriter.Write(","u8);
+					baseline++;
+					separatorDue = false;
+				}
+
 				JsonSerializer.Serialize(writer, enumerator.Current, jsonTypeInfo);
 
 				// Flushed by size, or before waiting for an item the source has not produced yet, so a reader sees the
-				// items written while the source works. The writer hands its full buffers to the pipe by itself:
+				// items written while the source works. The writer hands its full buffers to its target by itself:
 				// BytesCommitted counts them.
-				long written = writer.BytesCommitted + writer.BytesPending;
+				long written = baseline + writer.BytesCommitted + writer.BytesPending;
 				bool full = written - flushed >= FlushThreshold;
 				ValueTask<bool> next = full ? default : enumerator.MoveNextAsync();
 				if (full || (!next.IsCompleted && written > flushed))
@@ -264,7 +286,20 @@ public static class JsonSerializerExtensions
 					FlushResult flushResult;
 					try
 					{
-						flushResult = await FlushToPipeAsync(writer, target, pipeWriter, cancellationToken).ConfigureAwait(false);
+						await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+						if (!direct)
+						{
+							target.Forward();
+							if (!writerOptions.Indented)
+							{
+								baseline += writer.BytesCommitted;
+								writer.Reset(pipeWriter);
+								direct = true;
+								separatorDue = true;
+							}
+						}
+
+						flushResult = await pipeWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
 					}
 					catch when (!full)
 					{
@@ -293,30 +328,27 @@ public static class JsonSerializerExtensions
 				hasItem = await (full ? enumerator.MoveNextAsync() : next).ConfigureAwait(false);
 			}
 
-			writer.WriteEndArray();
-			writer.WriteEndObject();
-			await FlushToPipeAsync(writer, target, pipeWriter, cancellationToken).ConfigureAwait(false);
+			if (direct)
+			{
+				await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+				pipeWriter.Write("]}"u8);
+			}
+			else
+			{
+				writer.WriteEndArray();
+				writer.WriteEndObject();
+				await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+				target.Forward();
+			}
+
+			_ = await pipeWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
 		}
 		finally
 		{
+			// The buffer returns its array (the bytes never forwarded are dropped), then the enumerator ends.
+			DeferredPipeWriter.Return(target);
 			await enumerator.DisposeAsync().ConfigureAwait(false);
 		}
-	}
-
-	// Flushing the writer only commits its bytes to its target (verified on .NET 10): the bytes become readable - and
-	// reach the stream or the network - on PipeWriter.FlushAsync. Every flush point needs both, or a flush buffers the
-	// whole response until the end. The first flush also moves the bytes held so far into the pipe (DeferredPipeWriter).
-	// The FlushResult of the pipe flush is returned so callers can notice an abandoned reader (IsCompleted/IsCanceled)
-	// and stop producing instead of serializing the rest of the source into a dead pipe.
-	private static async ValueTask<FlushResult> FlushToPipeAsync(
-		Utf8JsonWriter writer,
-		DeferredPipeWriter target,
-		PipeWriter pipeWriter,
-		CancellationToken cancellationToken)
-	{
-		await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
-		target.Forward();
-		return await pipeWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
 	}
 
 	// The pending output past which the items are flushed: System.Text.Json's default buffer size.

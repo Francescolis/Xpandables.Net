@@ -106,12 +106,15 @@ public sealed class AsyncPagedResult<TResult>(
 		return $"<{url}>; rel=\"next\"";
 	}
 
-	private static readonly MediaTypeHeaderValue s_json = new("application/json");
+	// Whether an accepted range covers application/json, its parameters aside (application/json; charset=utf-8 is JSON):
+	// */*, application/* or application/json, read from the type and subtype already parsed, without an allocation.
+	private static bool CoversJson(MediaTypeHeaderValue range) =>
+		range.MatchesAllTypes
+		|| (range.Type.Equals("application", StringComparison.OrdinalIgnoreCase)
+			&& (range.MatchesAllSubTypes || range.SubType.Equals("json", StringComparison.OrdinalIgnoreCase)));
 
 	// JSON Lines when the client names it (application/jsonl or application/x-ndjson, not through a wildcard) with a
-	// quality no lower than the JSON it also accepts (application/json, application/*, */*: matched by the framework's
-	// IsSubsetOf, without the parameters other than the quality: application/json; charset=utf-8 is JSON); the paged
-	// JSON body otherwise, and without an Accept.
+	// quality no lower than the JSON it also accepts (CoversJson); the paged JSON body otherwise, and without an Accept.
 	private static bool AcceptsJsonLines(HttpRequest request)
 	{
 		if (!MediaTypeHeaderValue.TryParseList(request.Headers.Accept, out IList<MediaTypeHeaderValue>? accepted))
@@ -128,7 +131,7 @@ public sealed class AsyncPagedResult<TResult>(
 			{
 				lines = Math.Max(lines, quality);
 			}
-			else if (s_json.IsSubsetOf(new MediaTypeHeaderValue(mediaType.MediaType)))
+			else if (CoversJson(mediaType))
 			{
 				json = Math.Max(json, quality);
 			}

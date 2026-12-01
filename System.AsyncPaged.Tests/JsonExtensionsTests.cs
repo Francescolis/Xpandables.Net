@@ -413,6 +413,127 @@ public sealed class JsonExtensionsTests
 		Assert.Equal(3_000, body.RootElement.GetProperty("pagination").GetProperty("totalCount").GetInt32());
 	}
 
+	// The items of the byte-identity tests: some larger than the 16 KB flush threshold, the others small.
+	private static TestItem[] Items(int count) =>
+		[.. Enumerable.Range(0, count).Select(static i => new TestItem(i, new string((char)('a' + (i % 26)), i % 700 == 699 ? 18_000 : 12)))];
+
+	// The paged JSON as written before the writer was reset onto the pipe: the prefix of a page that never flushes before its
+	// end, then the items as System.Text.Json writes the array, then the closing brace.
+	private static async Task<string> ExpectedAsync(TestItem[] items, Pagination pagination)
+	{
+		using var prefixStream = new MemoryStream();
+		await JsonSerializer.SerializeAsyncPaged(
+			prefixStream,
+			AsyncPagedEnumerable.Create(Array.Empty<TestItem>().ToAsyncEnumerable(), _ => ValueTask.FromResult(pagination), PaginationStrategy.Manual),
+			s_jsonTypeInfo);
+		string empty = Encoding.UTF8.GetString(prefixStream.ToArray());
+		string prefix = empty[..^"[]}".Length];
+		return prefix + JsonSerializer.Serialize(items, TestItemJsonContext.Default.TestItemArray) + "}";
+	}
+
+	private static async IAsyncEnumerable<T> Waiting<T>(IEnumerable<T> items, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+	{
+		foreach (T item in items)
+		{
+			await Task.Yield();
+			cancellationToken.ThrowIfCancellationRequested();
+			yield return item;
+		}
+	}
+
+	[Theory] // the writer resets onto the pipe at the first flush: the JSON is byte for byte the one written without the reset
+	[InlineData(0, false)]
+	[InlineData(1, false)]
+	[InlineData(10, false)]
+	[InlineData(1_000, false)]
+	[InlineData(3_000, false)]
+	[InlineData(1, true)]
+	[InlineData(10, true)]
+	[InlineData(1_000, true)]
+	public async Task SerializeAsyncPaged_AcrossTheFirstFlush_WritesTheSameBytes(int count, bool waiting)
+	{
+		// A waiting source flushes before each wait: the writer is reset onto the pipe after its first item.
+		TestItem[] items = Items(count);
+		Pagination pagination = Pagination.Create(count, 1, totalCount: count);
+		IAsyncPagedEnumerable<TestItem> paged = AsyncPagedEnumerable.Create(
+			waiting ? Waiting(items) : items.ToAsyncEnumerable(),
+			_ => ValueTask.FromResult(pagination),
+			PaginationStrategy.Manual);
+		using var stream = new MemoryStream();
+
+		await JsonSerializer.SerializeAsyncPaged(stream, paged, s_jsonTypeInfo);
+
+		Assert.Equal(await ExpectedAsync(items, pagination), Encoding.UTF8.GetString(stream.ToArray()));
+	}
+
+	[Theory] // indented output keeps writing through the buffer, forwarded: the same items, indented
+	[InlineData(10, false)]
+	[InlineData(3_000, false)]
+	[InlineData(10, true)]
+	public async Task SerializeAsyncPaged_Indented_AcrossTheFirstFlush_WritesTheItems(int count, bool waiting)
+	{
+		TestItem[] items = Items(count);
+		JsonTypeInfo<TestItem> indented = (JsonTypeInfo<TestItem>)new JsonSerializerOptions(TestItemJsonContext.Default.Options) { WriteIndented = true }
+			.GetTypeInfo(typeof(TestItem));
+		IAsyncPagedEnumerable<TestItem> paged = AsyncPagedEnumerable.Create(
+			waiting ? Waiting(items) : items.ToAsyncEnumerable(),
+			_ => ValueTask.FromResult(Pagination.Create(count, 1, totalCount: count)),
+			PaginationStrategy.Manual);
+		using var stream = new MemoryStream();
+
+		await JsonSerializer.SerializeAsyncPaged(stream, paged, indented);
+
+		string json = Encoding.UTF8.GetString(stream.ToArray());
+		using JsonDocument body = JsonDocument.Parse(json);
+		Assert.Equal(items, body.RootElement.GetProperty("items").Deserialize(TestItemJsonContext.Default.TestItemArray));
+		Assert.Contains("\n    {", json.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+	}
+
+	[Fact] // a failure after the first flush: the part flushed stays, without the closing tokens, and the failure surfaces
+	public async Task SerializeAsyncPaged_FailureAfterTheFirstFlush_LeavesTheFlushedPart()
+	{
+		IAsyncPagedEnumerable<TestItem> paged = AsyncPagedEnumerable.Create(
+			FailsAfter(Items(1_000)),
+			_ => ValueTask.FromResult(Pagination.Create(10, 1, totalCount: 2_000)));
+		var pipe = new Pipe();
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() => JsonSerializer.SerializeAsyncPaged(pipe.Writer, paged, s_jsonTypeInfo));
+
+		pipe.Writer.Complete();
+		ReadResult result = await pipe.Reader.ReadAsync();
+		string flushed = Encoding.UTF8.GetString(result.Buffer.ToArray());
+		Assert.StartsWith("{\"pagination\":", flushed, StringComparison.Ordinal);
+		Assert.False(flushed.EndsWith("]}", StringComparison.Ordinal));
+		pipe.Reader.Complete();
+
+		static async IAsyncEnumerable<TestItem> FailsAfter(TestItem[] items)
+		{
+			foreach (TestItem item in items)
+			{
+				yield return item;
+			}
+
+			await Task.CompletedTask;
+			throw new InvalidOperationException("Fault after the first flush");
+		}
+	}
+
+	[Fact] // the reader leaves after the first flush: the serialization stops there, without a failure
+	public async Task SerializeAsyncPaged_ReaderGoneAfterTheFirstFlush_StopsQuietly()
+	{
+		IAsyncPagedEnumerable<TestItem> paged = AsyncPagedEnumerable.Create(
+			Items(3_000).ToAsyncEnumerable(),
+			_ => ValueTask.FromResult(Pagination.Create(10, 1, totalCount: 3_000)));
+		var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 0));
+
+		Task serialization = JsonSerializer.SerializeAsyncPaged(pipe.Writer, paged, s_jsonTypeInfo);
+		ReadResult first = await pipe.Reader.ReadAsync();
+		Assert.StartsWith("{\"pagination\":", Encoding.UTF8.GetString(first.Buffer.ToArray()), StringComparison.Ordinal);
+		pipe.Reader.Complete();
+
+		await serialization;
+	}
+
 	[Fact]
 	public async Task DeserializeAsyncPagedEnumerable_EmptyArray_ReturnsNoItems()
 	{
