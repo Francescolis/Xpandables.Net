@@ -86,9 +86,10 @@ await result.ExecuteAsync(httpContext);
 2. resolves `JsonTypeInfo<TResult>` from the `IJsonSerializerContext` (`InvalidOperationException` when the context
    has no metadata for `TResult`: answered 500 and rethrown, like a serialization failure, and the sequence is
    disposed);
-3. computes the pagination; when it has a continuation token, sets `Link: <url>; rel="next"`, the request's absolute
+3. computes the pagination; when it has a continuation token, adds `Link: <url>; rel="next"`, the request's absolute
    URL with the token parameter replaced (`continuationToken`, or `AsyncPagedLinkOptions.ContinuationTokenParameter`
-   through `services.Configure<AsyncPagedLinkOptions>(…)`), the other parameters kept;
+   through `services.Configure<AsyncPagedLinkOptions>(…)`), the other parameters kept; a `Link` value the application
+   set (`rel="describedby"`, …) stays;
 4. serializes with `JsonSerializer.SerializeAsyncPaged` to `Response.BodyWriter`, observing
    `HttpContext.RequestAborted`: the pagination is computed first, then the items are written and flushed every 16 KB
    and whenever the sequence waits (see Xpandables.AsyncPaged, "JSON Serialization"), so the client receives items while the sequence is still being
@@ -102,7 +103,7 @@ members always present in camelCase whatever the options (`totalCount`, `pageSiz
 #### JSON Lines (`Accept: application/jsonl`)
 
 A client that asks for JSON Lines — `Accept: application/jsonl` (or `application/x-ndjson`) with a quality no lower than
-any JSON it also accepts — gets the items one per line instead of the paged object, written with .NET 11
+any JSON it also accepts (`application/json; charset=utf-8` is JSON: parameters other than `q` are ignored) — gets the items one per line instead of the paged object, written with .NET 11
 `JsonSerializer.SerializeAsyncEnumerable(…, topLevelValues: true)` (the first item leaves while the sequence still
 works; a client that goes away stops the serialization):
 
@@ -246,9 +247,11 @@ goes (every 16 KB, and whenever the sequence waits), so the response starts befo
   reader, has started the response by then), taking back the content type the result set and keeping the headers
   set before it (a correlation id), and the exception is rethrown, reaching `ResultMiddleware`
   (`UseXResultMiddleware`, Xpandables.AspNetCore.Net), which answers with the status it maps the exception to and the
-  problem details; the pagination headers (`Link`, and `X-Total-Count`, `X-Page-Size`, `X-Current-Page` for JSON Lines) are removed;
-- a failure after it aborts the connection: the client sees a broken response, never a truncated page that looks
-  complete;
+  problem details; the pagination headers (the next link the result added, and `X-Total-Count`, `X-Page-Size`,
+  `X-Current-Page` for JSON Lines) are removed. Until that first flush the paged JSON is held in a pooled buffer, not
+  in `Response.BodyWriter`, so the 500 (or the 400 of a token refused by the second item) carries no part of the page;
+- a failure after it, or once bytes are in `Response.BodyWriter` without being flushed, aborts the connection: the client
+  sees a broken response, never a truncated page that looks complete;
 - once the client has aborted the request (`HttpContext.RequestAborted` is cancelled), any exception passes through
   untouched: the response is neither cleared nor aborted.
 

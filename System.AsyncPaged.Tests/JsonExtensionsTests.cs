@@ -366,6 +366,53 @@ public sealed class JsonExtensionsTests
 		pipe.Reader.Complete();
 	}
 
+	[Fact] // H1: the writer advanced the pipe in segments before the first flush, so a later item's failure left part of the body in it
+	public async Task SerializeAsyncPaged_WhenALaterItemThrowsBeforeTheFirstFlush_DoesNotWriteToPipeWriter()
+	{
+		// About 8 KB of items: past the writer's 4 KB segments, below the 16 KB flush threshold.
+		IAsyncPagedEnumerable<TestItem> paged = AsyncPagedEnumerable.Create(
+			FailsAfter(300),
+			_ => ValueTask.FromResult(Pagination.Create(10, 1, totalCount: 400)));
+		var pipe = new Pipe();
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() => JsonSerializer.SerializeAsyncPaged(pipe.Writer, paged, s_jsonTypeInfo));
+
+		Assert.Equal(0, pipe.Writer.UnflushedBytes);
+		pipe.Writer.Complete();
+		ReadResult result = await pipe.Reader.ReadAsync();
+		Assert.True(result.Buffer.IsEmpty);
+		pipe.Reader.Complete();
+
+		static async IAsyncEnumerable<TestItem> FailsAfter(int count)
+		{
+			for (int i = 0; i < count; i++)
+			{
+				yield return new TestItem(i, $"name-{i:D8}");
+			}
+
+			await Task.CompletedTask;
+			throw new InvalidOperationException("Fault after the first items");
+		}
+	}
+
+	[Fact] // the bytes held until the first flush reach the pipe first and in order; the writer then goes on into the pipe
+	public async Task SerializeAsyncPaged_BodyLargerThanTheFlushThreshold_IsTheItemsAsTheSerializerWritesThem()
+	{
+		TestItem[] items = [.. Enumerable.Range(0, 3_000).Select(static i => new TestItem(i, new string((char)('a' + (i % 26)), i % 500 == 0 ? 20_000 : 12)))];
+		IAsyncPagedEnumerable<TestItem> paged = AsyncPagedEnumerable.Create(
+			items.ToAsyncEnumerable(),
+			_ => ValueTask.FromResult(Pagination.Create(3_000, 1, totalCount: 3_000)));
+		using var stream = new MemoryStream();
+
+		await JsonSerializer.SerializeAsyncPaged(stream, paged, s_jsonTypeInfo);
+
+		using JsonDocument body = JsonDocument.Parse(stream.ToArray());
+		Assert.Equal(
+			JsonSerializer.Serialize(items, TestItemJsonContext.Default.TestItemArray),
+			body.RootElement.GetProperty("items").GetRawText());
+		Assert.Equal(3_000, body.RootElement.GetProperty("pagination").GetProperty("totalCount").GetInt32());
+	}
+
 	[Fact]
 	public async Task DeserializeAsyncPagedEnumerable_EmptyArray_ReturnsNoItems()
 	{

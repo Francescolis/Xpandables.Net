@@ -104,17 +104,18 @@ public sealed class PaginationRequestTests
 		Assert.Contains("bad token", Body(httpContext), StringComparison.Ordinal);
 	}
 
-	[Fact] // an item is serialized into the writer but not flushed: the partial body is not followed by problem JSON
-	public async Task Result_TokenFailureAfterAnItemWasSerialized_AppendsNoProblem()
+	[Fact] // H1: the serialized item reached the body writer before the first flush, so the answer was a 500 over part of the page
+	public async Task Result_TokenFailureAfterAnItemWasSerialized_BeforeTheFirstFlush_Answers400WithTheProblemAlone()
 	{
 		IAsyncPagedEnumerable<int> source = AsyncPagedEnumerable.Create(FailsAfterOneItem());
 		DefaultHttpContext httpContext = HttpContext();
 
-		await Assert.ThrowsAsync<CursorTokenException>(() =>
-			new AsyncPagedResult<int>(source, new TestJsonContext()).ExecuteAsync(httpContext));
+		await new AsyncPagedResult<int>(source, new TestJsonContext()).ExecuteAsync(httpContext);
 
-		Assert.DoesNotContain("rfc9110", Body(httpContext), StringComparison.Ordinal);
-		Assert.Equal(StatusCodes.Status500InternalServerError, httpContext.Response.StatusCode);
+		Assert.Equal(StatusCodes.Status400BadRequest, httpContext.Response.StatusCode);
+		using JsonDocument problem = JsonDocument.Parse(Body(httpContext));
+		Assert.Equal(400, problem.RootElement.GetProperty("status").GetInt32());
+		Assert.Contains("bad token", problem.RootElement.GetProperty("detail").GetString(), StringComparison.Ordinal);
 
 		static async IAsyncEnumerable<int> FailsAfterOneItem()
 		{

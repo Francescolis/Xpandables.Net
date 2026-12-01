@@ -107,6 +107,46 @@ public sealed class PagedHttpTests
 		Assert.Equal(0, httpContext.Response.Headers.Link.Count);
 	}
 
+	private const string DescribedBy = "<https://api.example.test/schema>; rel=\"describedby\"";
+
+	[Fact] // the result replaced the Link header the application set
+	public async Task Result_AddsItsNextLink_ToTheApplicationsLinkValues()
+	{
+		IAsyncPagedEnumerable<int> page = AsyncEnumerable.Range(1, 2).ToAsyncPagedEnumerable(Pagination.Create(2, 1, "abc", 5));
+		DefaultHttpContext httpContext = Request("?pageSize=2");
+		httpContext.Response.Headers.Link = DescribedBy;
+
+		await new AsyncPagedResult<int>(page, new TestJsonContext()).ExecuteAsync(httpContext);
+
+		Assert.Equal(
+			[DescribedBy, "<https://api.example.test/v1/orders?pageSize=2&continuationToken=abc>; rel=\"next\""],
+			httpContext.Response.Headers.Link.ToArray());
+	}
+
+	[Theory] // a failed answer removed every Link value, the application's included
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task Result_RefusedOrFailing_RemovesOnlyItsNextLink(bool refused)
+	{
+		DefaultHttpContext httpContext = Request("?pageSize=2");
+		httpContext.Response.Headers.Link = DescribedBy;
+		var result = new AsyncPagedResult<int>(
+			new FailingPaged(refused ? new CursorTokenException("bad token") : new InvalidOperationException("boom")),
+			new TestJsonContext());
+
+		if (refused)
+		{
+			await result.ExecuteAsync(httpContext);
+		}
+		else
+		{
+			await Assert.ThrowsAsync<InvalidOperationException>(() => result.ExecuteAsync(httpContext));
+		}
+
+		Assert.Equal(refused ? 400 : 500, httpContext.Response.StatusCode);
+		Assert.Equal([DescribedBy], httpContext.Response.Headers.Link.ToArray());
+	}
+
 	private static DefaultHttpContext Request(string query)
 	{
 		DefaultHttpContext httpContext = new();

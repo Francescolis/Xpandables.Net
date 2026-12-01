@@ -54,6 +54,8 @@ public sealed class JsonLinesResultTests
 	[InlineData("*/*")]
 	[InlineData("application/jsonl;q=0.5, application/json")]
 	[InlineData("application/jsonl;q=0")]
+	[InlineData("application/json; charset=utf-8, application/jsonl; q=0.1")] // a JSON with a parameter was not JSON
+	[InlineData("application/json;v=2, application/x-ndjson;q=0.2")]
 	public async Task NotAskingForJsonLines_WritesThePagedJsonBody(string? accept)
 	{
 		IAsyncPagedEnumerable<int> page = AsyncEnumerable.Range(1, 2).ToAsyncPagedEnumerable(Pagination.Create(2, 1, null, 2));

@@ -44,7 +44,9 @@ public static class JsonSerializerExtensions
 		/// <see cref="System.IO.Pipelines.FlushResult.IsCanceled"/>) and enumeration of
 		/// <paramref name="pagedEnumerable"/> stops there: the remaining items and the closing JSON tokens are never
 		/// written, and the returned task completes successfully - an abandoned reader is not an error. A move the source
-		/// had already started is awaited first: the enumerator is never disposed while it runs.
+		/// had already started is awaited first: the enumerator is never disposed while it runs. Until the first flush the
+		/// output is held in a pooled buffer: a failure before it (the pagination, the source or the serialization of an
+		/// item throwing) leaves <paramref name="utf8Json"/> untouched, without part of a body in it.
 		/// </remarks>
 		/// <typeparam name="TValue">The type of the elements in the paged enumerable to serialize.</typeparam>
 		/// <param name="utf8Json">The PipeWriter to which the UTF-8 encoded JSON output will be written. Must not be null.</param>
@@ -103,7 +105,7 @@ public static class JsonSerializerExtensions
 		/// <remarks>
 		/// Like the <see cref="PipeWriter"/> overload that takes a <see cref="JsonTypeInfo{T}"/> directly: a pipe
 		/// reader that completes or cancels mid-stream stops enumeration at the next flush instead of
-		/// throwing.
+		/// throwing, and a failure before the first flush leaves <paramref name="utf8Json"/> untouched.
 		/// </remarks>
 		/// <typeparam name="TValue">The type of the elements in the paged enumerable.</typeparam>
 		/// <param name="utf8Json">The writer that receives UTF-8 JSON output.</param>
@@ -231,7 +233,9 @@ public static class JsonSerializerExtensions
 
 		try
 		{
-			using Utf8JsonWriter writer = new(pipeWriter, writerOptions);
+			// Disposed after the writer, whose disposal commits its pending bytes to it.
+			using DeferredPipeWriter target = new(pipeWriter);
+			using Utf8JsonWriter writer = new(target, writerOptions);
 
 			writer.WriteStartObject();
 			writer.WritePropertyName("pagination"u8);
@@ -260,7 +264,7 @@ public static class JsonSerializerExtensions
 					FlushResult flushResult;
 					try
 					{
-						flushResult = await FlushToPipeAsync(writer, pipeWriter, cancellationToken).ConfigureAwait(false);
+						flushResult = await FlushToPipeAsync(writer, target, pipeWriter, cancellationToken).ConfigureAwait(false);
 					}
 					catch when (!full)
 					{
@@ -291,7 +295,7 @@ public static class JsonSerializerExtensions
 
 			writer.WriteEndArray();
 			writer.WriteEndObject();
-			await FlushToPipeAsync(writer, pipeWriter, cancellationToken).ConfigureAwait(false);
+			await FlushToPipeAsync(writer, target, pipeWriter, cancellationToken).ConfigureAwait(false);
 		}
 		finally
 		{
@@ -299,17 +303,19 @@ public static class JsonSerializerExtensions
 		}
 	}
 
-	// Utf8JsonWriter.FlushAsync over a PipeWriter only advances the pipe (verified on .NET 10): the bytes become
-	// readable - and reach the stream or the network - on PipeWriter.FlushAsync. Every flush point needs both,
-	// or a flush buffers the whole response until the end. The FlushResult of the pipe flush is returned
-	// so callers can notice an abandoned reader (IsCompleted/IsCanceled) and stop producing instead of
-	// serializing the rest of the source into a dead pipe.
+	// Flushing the writer only commits its bytes to its target (verified on .NET 10): the bytes become readable - and
+	// reach the stream or the network - on PipeWriter.FlushAsync. Every flush point needs both, or a flush buffers the
+	// whole response until the end. The first flush also moves the bytes held so far into the pipe (DeferredPipeWriter).
+	// The FlushResult of the pipe flush is returned so callers can notice an abandoned reader (IsCompleted/IsCanceled)
+	// and stop producing instead of serializing the rest of the source into a dead pipe.
 	private static async ValueTask<FlushResult> FlushToPipeAsync(
 		Utf8JsonWriter writer,
+		DeferredPipeWriter target,
 		PipeWriter pipeWriter,
 		CancellationToken cancellationToken)
 	{
 		await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+		target.Forward();
 		return await pipeWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
 	}
 

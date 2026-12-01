@@ -504,7 +504,8 @@ Pagination pagination = await orders.GetPaginationAsync(); // X-Total-Count, X-P
 
 - JSON Lines (`application/jsonl` or `application/x-ndjson`) is read with .NET 11
   `JsonSerializer.DeserializeAsyncEnumerable(…, topLevelValues: true)`; its pagination is read from the headers by
-  `PagedJsonLines.ReadPagination` (`Pagination.Empty` when they carry none; a malformed value is left unknown). Any other
+  `PagedJsonLines.ReadPagination` (`Pagination.Empty` when they carry none; a malformed value is left unknown; the
+  `rel="next"` URL may be absolute or relative, `</orders?continuationToken=…>`). Any other
   content type is the paged JSON body, read as above.
 - The building blocks are public: `JsonSerializer.DeserializeAsyncPagedLines(stream, jsonTypeInfo, pagination)`,
   `HttpContent.ReadFromJsonLinesAsAsyncPagedEnumerable` and `HttpContent.ReadFromJsonLinesAsAsyncEnumerable`. The items
