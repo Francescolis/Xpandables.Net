@@ -23,15 +23,17 @@ namespace System.Collections.Generic;
 /// database computes once (PostgreSQL InitPlan, one SQL Server aggregate): the page and its total come in one command.
 /// </summary>
 /// <typeparam name="TItem">The type of the page's rows.</typeparam>
-internal readonly struct TotalRow<TItem>
+/// <remarks>A struct, so a row allocates nothing; built by its constructor in the projection (Expression.New), which trimming
+/// keeps, where a member initializer (Expression.Bind of a property accessor) is not trim-safe.</remarks>
+internal readonly struct TotalRow<TItem>(TItem item, long total)
 {
-	public TItem Item { get; init; }
+	public TItem Item { get; } = item;
 
-	public long Total { get; init; }
+	public long Total { get; } = total;
 
 	/// <summary>The rows of <paramref name="page"/>, each with the count of <paramref name="counted"/>.</summary>
 	public static IQueryable<TotalRow<TItem>> Of(IQueryable<TItem> page, IQueryable<TItem> counted) =>
-		page.Select(item => new TotalRow<TItem> { Item = item, Total = counted.LongCount() });
+		page.Select(item => new TotalRow<TItem>(item, counted.LongCount()));
 }
 
 public sealed partial class AsyncPagedEnumerable<T>

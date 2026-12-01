@@ -81,11 +81,13 @@ public abstract class KeysetPagingTests<TFixture>(TFixture db) : IClassFixture<T
 		return (ids, pages, totals);
 	}
 
-	// The page command (the one that does not count) carries the provider's row limit, and after the first page the keyset WHERE.
+	// One command reads the page and its total (EF Core inlines the count): it carries the provider's row limit, the count,
+	// and after the first page the keyset WHERE.
 	private static void AssertRunsOnServer(List<string> commands, bool firstPage)
 	{
-		string page = Assert.Single(commands, command => !command.Contains("COUNT", StringComparison.OrdinalIgnoreCase));
+		string page = Assert.Single(commands);
 		Assert.Matches(@"TOP\(|FETCH NEXT|LIMIT", page);
+		Assert.Contains("COUNT", page, StringComparison.OrdinalIgnoreCase);
 		if (!firstPage)
 		{
 			Assert.Contains("WHERE", page, StringComparison.Ordinal);
