@@ -202,6 +202,7 @@ public sealed class KeysetPagingTests
 		CursorOptions<Row> cursor = ByGroupThenId();
 
 		Assert.Throws<InvalidOperationException>(() => s_rows.AsQueryable().Skip(5).Take(5).ToAsyncPagedEnumerable(cursorOptions: cursor));
+		Assert.Throws<InvalidOperationException>(() => s_rows.AsQueryable().Skip(5).Select(r => r).Take(5).ToAsyncPagedEnumerable(cursorOptions: cursor));
 		Assert.Throws<InvalidOperationException>(() => s_rows.AsQueryable().ToAsyncPagedEnumerable(cursorOptions: cursor));
 	}
 

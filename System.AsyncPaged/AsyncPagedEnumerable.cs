@@ -314,8 +314,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	// extra row read with the page, or a total left unknown), or a counted total larger than that offset.
 	private static Pagination OffsetPagination(int? skip, int? take, int? totalCount, bool hasNextRow, ICursorTokenProtector? protector)
 	{
-		int pageSize = take ?? 0;
-		// Queryable.Skip reads a negative count as 0.
+		// Queryable.Take reads a negative count as 0, and Queryable.Skip too.
+		int pageSize = Math.Max(take ?? 0, 0);
 		long nextOffset = take is > 0 ? (long)Math.Max(skip ?? 0, 0) + take.Value : 0;
 		string? continuationToken = nextOffset > 0 && (hasNextRow || nextOffset < totalCount)
 			? ContinuationToken.ForOffset(nextOffset).Format(protector)
@@ -995,6 +995,7 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 		private readonly AsyncPagedFactoryEnumerable<T> _parent = parent;
 		private readonly CancellationToken _token = token;
 		private IAsyncPagedEnumerator<T>? _inner;
+		private bool _disposed;
 		private readonly Pagination _fallbackPagination = Pagination.Empty;
 
 		public T Current => _inner is not null ? _inner.Current : default!;
@@ -1007,6 +1008,11 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 
 		public ValueTask<bool> MoveNextAsync()
 		{
+			if (_disposed)
+			{
+				return AsyncPagedEnumerator.FromExceptionAsync(new ObjectDisposedException(GetType().FullName));
+			}
+
 			if (_token.IsCancellationRequested)
 			{
 				return AsyncPagedEnumerator.FromExceptionAsync(new OperationCanceledException(_token));
@@ -1025,6 +1031,7 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 
 		public async ValueTask DisposeAsync()
 		{
+			_disposed = true;
 			if (_inner is not null)
 			{
 				await _inner.DisposeAsync().ConfigureAwait(false);

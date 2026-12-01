@@ -94,6 +94,50 @@ public sealed class WindowingExtensionsTests
 		await Assert.ThrowsAsync<OverflowException>(() => sums.ToListAsync().AsTask());
 	}
 
+	[Fact] // every window's sum fits: the partial sums that do not are no overflow
+	public async Task WindowedSum_IntegerWindowsThatFit_DoNotOverflow()
+	{
+		Assert.Equal([int.MaxValue - 1, int.MaxValue - 1], await Paged(int.MinValue, int.MaxValue, int.MaxValue, int.MinValue).WindowedSum(3, x => x).ToListAsync());
+		Assert.Equal([int.MaxValue - 1], await Paged(int.MaxValue, int.MaxValue, int.MinValue).WindowedSum(3, x => x).ToListAsync());
+		Assert.Equal([long.MaxValue - 1, long.MaxValue - 1], await Paged(long.MinValue, long.MaxValue, long.MaxValue, long.MinValue).WindowedSum(3, x => x).ToListAsync());
+		Assert.Equal([long.MaxValue - 1], await Paged(long.MaxValue, long.MaxValue, long.MinValue)
+			.WindowedSum(3, (x, _) => new ValueTask<long>(x)).ToListAsync());
+		await Assert.ThrowsAsync<OverflowException>(() => Paged(long.MaxValue, 1L).WindowedSum(2, x => x).ToListAsync().AsTask());
+	}
+
+	[Fact] // a NaN or an infinity only affects the windows that contain it
+	public async Task WindowedSum_NonFiniteValue_AffectsOnlyItsWindows()
+	{
+		IAsyncPagedEnumerable<double> source = Paged(1d, double.NaN, 2d, 3d, double.PositiveInfinity, 4d, 5d, double.NegativeInfinity, double.PositiveInfinity, 6d, 7d);
+
+		Assert.Equal(
+			[double.NaN, double.NaN, 5d, double.PositiveInfinity, double.PositiveInfinity, 9d, double.NegativeInfinity, double.NaN, double.PositiveInfinity, 13d],
+			await source.WindowedSum(2, x => x).ToListAsync());
+		Assert.Equal(
+			[double.NaN, double.NaN, 2.5d, double.PositiveInfinity, double.PositiveInfinity, 4.5d, double.NegativeInfinity, double.NaN, double.PositiveInfinity, 6.5d],
+			await source.WindowedAverage(2, (x, _) => new ValueTask<double>(x)).ToListAsync());
+		Assert.Equal([double.PositiveInfinity, double.MaxValue], await Paged(double.MaxValue, double.MaxValue, 1d).WindowedSum(2, x => x).ToListAsync());
+	}
+
+	[Fact] // the extremum's buffer grows past its initial size, up to the window
+	public async Task WindowedMinMax_LargeWindows_MatchTheNaiveOracle()
+	{
+		int[] random = RandomValues(new Random(20261130), 400);
+		int[] ascending = [.. Enumerable.Range(0, 400)];
+		int[] descending = [.. ascending.Select(x => 399 - x)];
+
+		foreach (int[] values in new[] { random, ascending, descending })
+		{
+			foreach (int size in new[] { 17, 33, 100, 399, 400 })
+			{
+				List<int[]> windows = NaiveWindows(values, size);
+
+				Assert.Equal(windows.Select(w => w.Min()), await Paged(values).WindowedMin(size, x => x).ToListAsync());
+				Assert.Equal(windows.Select(w => w.Max()), await Paged(values).WindowedMax(size, x => x).ToListAsync());
+			}
+		}
+	}
+
 	#endregion
 
 	#region WindowedMin / WindowedMax comparer
@@ -134,7 +178,7 @@ public sealed class WindowingExtensionsTests
 	public void WindowedMinMax_AllocateTheirBufferOncePerEnumeration()
 	{
 		// A linked-list deque allocates one node per element (about 48 bytes): 18 000 more elements
-		// cost about 860 KB. The ring buffer allocates two windowSize-long arrays per enumeration.
+		// cost about 860 KB. The ring buffer allocates two arrays of at most windowSize slots per enumeration.
 		int[] small = RandomValues(new Random(1), 2_000);
 		int[] large = RandomValues(new Random(2), 20_000);
 
@@ -190,6 +234,19 @@ public sealed class WindowingExtensionsTests
 		Assert.Throws<ArgumentOutOfRangeException>(() => source.WindowedMin(0, x => x, Comparer<int>.Default));
 		Assert.Equal("selector", Assert.Throws<ArgumentNullException>(() => source.WindowedMax(2, (Func<int, int>)null!, null)).ParamName);
 		Assert.Equal("source", Assert.Throws<ArgumentNullException>(() => ((IAsyncPagedEnumerable<int>)null!).Pairwise()).ParamName);
+	}
+
+	[Fact] // the window's buffer grows with the items: a window far larger than the source allocates nothing upfront
+	public async Task Operators_LargeWindowOverAShortSource_YieldNothing()
+	{
+		IAsyncPagedEnumerable<int> source = Paged(1, 2, 3);
+
+		Assert.Empty(await source.Window(int.MaxValue).ToListAsync());
+		Assert.Empty(await source.WindowedSum(int.MaxValue, x => x).ToListAsync());
+		Assert.Empty(await source.WindowedSum(int.MaxValue, x => (double)x).ToListAsync());
+		Assert.Empty(await source.WindowedAverage(int.MaxValue, x => (double)x).ToListAsync());
+		Assert.Empty(await source.WindowedMin(int.MaxValue, x => x).ToListAsync());
+		Assert.Empty(await source.WindowedMax(int.MaxValue, x => x).ToListAsync());
 	}
 
 	[Fact]

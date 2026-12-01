@@ -25,6 +25,23 @@ public sealed class AsyncPagedOptionsTests
 		Assert.Equal(ContinuationToken.ForOffset(2).Format(), skipped.ContinuationToken);
 	}
 
+	[Fact] // EF Core's own operators keep the rows: the page is seen through them, above it and between its Skip and Take
+	public async Task EntityFrameworkOperators_AroundThePage_KeepThePage()
+	{
+		using SqliteConnection connection = Shop.OpenConnection();
+		Shop.Seed(connection, new Order { KeyId = 1, Name = "a" }, new Order { KeyId = 2, Name = "b" }, new Order { KeyId = 3, Name = "c" });
+		using ShopContext context = Shop.Create(connection);
+
+		await using IAsyncPagedEnumerable<Order> page = context.Orders.OrderBy(o => o.KeyId)
+			.Skip(1).AsNoTracking().IgnoreQueryFilters().Take(1).TagWith("page")
+			.ToAsyncPagedEnumerable(null, new PaginationOptions());
+		Pagination pagination = await page.GetPaginationAsync();
+
+		Assert.Equal(["b"], (await page.ToListAsync()).Select(o => o.Name));
+		Assert.Equal((1, 2, (int?)3), (pagination.PageSize, pagination.CurrentPage, pagination.TotalCount));
+		Assert.Equal(ContinuationToken.ForOffset(2).Format(), pagination.ContinuationToken);
+	}
+
 	[Fact]
 	public async Task WithOptions_SignsTheTokenWithTheProtector()
 	{

@@ -75,6 +75,36 @@ public sealed class CursorTokenConverterTests
 		}
 	}
 
+#pragma warning disable CA1069, CA1712, IDE1006 // members differing only by case are the point of the test
+	internal enum Cased
+	{
+		Alpha = 1,
+		alpha = 2,
+		ALPHA = 3
+	}
+#pragma warning restore CA1069, CA1712, IDE1006
+
+	internal sealed record CasedRow(Cased Key, int Id);
+
+	[Fact] // a token's enum key is parsed case-sensitively: after `alpha` comes `ALPHA`, not `alpha` again
+	public async Task Enum_MembersDifferingOnlyByCase_AreDistinctPositions()
+	{
+		CursorOptions<CasedRow> cursor = CursorOptions.Create<CasedRow, Cased>(r => r.Key, r => r.Key);
+		CasedRow[] rows = [new(Cased.Alpha, 1), new(Cased.alpha, 2), new(Cased.ALPHA, 3)];
+		List<int> read = [];
+		ContinuationToken? applied = null;
+		do
+		{
+			await using IAsyncPagedEnumerable<CasedRow> page = rows.AsQueryable().Take(1)
+				.ToAsyncPagedEnumerable(cursor.WithAppliedToken(applied), new PaginationOptions());
+			read.AddRange((await page.ToListAsync()).Select(r => r.Id));
+			applied = cursor.ParseToken((await page.GetPaginationAsync()).ContinuationToken);
+		}
+		while (applied is not null && read.Count <= rows.Length);
+
+		Assert.Equal([1, 2, 3], read);
+	}
+
 	[Fact]
 	public void UnsupportedKey_IsRefused()
 	{

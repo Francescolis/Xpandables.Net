@@ -55,7 +55,7 @@ public static class WindowingExtensions
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 
-			var window = new Queue<TSource>(windowSize);
+			var window = new Queue<TSource>(InitialCapacity(windowSize));
 			await foreach (TSource item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
 			{
 				if (window.Count == windowSize)
@@ -91,8 +91,8 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
-	/// <para>The running sum uses checked arithmetic: an overflow throws <see cref="OverflowException"/> during
-	/// enumeration, like <c>Enumerable.Sum</c>.</para>
+	/// <para>The sum is accumulated in a wider type: only a window whose sum does not fit in the result type throws
+	/// <see cref="OverflowException"/> during enumeration, like <c>Enumerable.Sum</c>.</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<int> WindowedSum<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, int> selector)
 	{
@@ -100,7 +100,7 @@ public static class WindowingExtensions
 		ArgumentNullException.ThrowIfNull(selector);
 		ArgumentOutOfRangeException.ThrowIfLessThan(windowSize, 1);
 
-		return PagedOperators.Wrap(source, WindowedSumIterator(source, windowSize, (item, _) => new ValueTask<int>(selector(item)), average: false));
+		return PagedOperators.Wrap(source, IntegerWindowedSumIterator<TSource, int, long>(source, windowSize, (item, _) => new ValueTask<int>(selector(item))));
 	}
 
 	/// <summary>
@@ -115,8 +115,8 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
-	/// <para>The running sum uses checked arithmetic: an overflow throws <see cref="OverflowException"/> during
-	/// enumeration, like <c>Enumerable.Sum</c>.</para>
+	/// <para>The sum is accumulated in a wider type: only a window whose sum does not fit in the result type throws
+	/// <see cref="OverflowException"/> during enumeration, like <c>Enumerable.Sum</c>.</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<long> WindowedSum<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, long> selector)
 	{
@@ -124,7 +124,7 @@ public static class WindowingExtensions
 		ArgumentNullException.ThrowIfNull(selector);
 		ArgumentOutOfRangeException.ThrowIfLessThan(windowSize, 1);
 
-		return PagedOperators.Wrap(source, WindowedSumIterator(source, windowSize, (item, _) => new ValueTask<long>(selector(item)), average: false));
+		return PagedOperators.Wrap(source, IntegerWindowedSumIterator<TSource, long, Int128>(source, windowSize, (item, _) => new ValueTask<long>(selector(item))));
 	}
 
 	/// <summary>
@@ -140,7 +140,8 @@ public static class WindowingExtensions
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>The sum slides: each step subtracts the leaving value and adds the entering one, so floating-point
-	/// rounding errors accumulate over long sequences instead of being recomputed per window.</para>
+	/// rounding errors accumulate over long sequences instead of being recomputed per window. A non-finite value
+	/// (<see cref="double.NaN"/>, an infinity) only affects the windows that contain it.</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<double> WindowedSum<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, double> selector)
 	{
@@ -148,7 +149,7 @@ public static class WindowingExtensions
 		ArgumentNullException.ThrowIfNull(selector);
 		ArgumentOutOfRangeException.ThrowIfLessThan(windowSize, 1);
 
-		return PagedOperators.Wrap(source, WindowedSumIterator(source, windowSize, (item, _) => new ValueTask<double>(selector(item)), average: false));
+		return PagedOperators.Wrap(source, DoubleWindowedSumIterator(source, windowSize, (item, _) => new ValueTask<double>(selector(item)), average: false));
 	}
 
 	/// <summary>
@@ -164,7 +165,8 @@ public static class WindowingExtensions
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>The average is the sliding sum divided by <paramref name="windowSize"/>; the sliding sum accumulates
-	/// floating-point rounding errors over long sequences.</para>
+	/// floating-point rounding errors over long sequences. A non-finite value (<see cref="double.NaN"/>, an infinity)
+	/// only affects the windows that contain it.</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<double> WindowedAverage<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, double> selector)
 	{
@@ -172,7 +174,7 @@ public static class WindowingExtensions
 		ArgumentNullException.ThrowIfNull(selector);
 		ArgumentOutOfRangeException.ThrowIfLessThan(windowSize, 1);
 
-		return PagedOperators.Wrap(source, WindowedSumIterator(source, windowSize, (item, _) => new ValueTask<double>(selector(item)), average: true));
+		return PagedOperators.Wrap(source, DoubleWindowedSumIterator(source, windowSize, (item, _) => new ValueTask<double>(selector(item)), average: true));
 	}
 
 	/// <summary>
@@ -187,8 +189,8 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
-	/// <para>The running sum uses checked arithmetic: an overflow throws <see cref="OverflowException"/> during
-	/// enumeration, like <c>Enumerable.Sum</c>.</para>
+	/// <para>The sum is accumulated in a wider type: only a window whose sum does not fit in the result type throws
+	/// <see cref="OverflowException"/> during enumeration, like <c>Enumerable.Sum</c>.</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<int> WindowedSum<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, CancellationToken, ValueTask<int>> selector)
 	{
@@ -196,7 +198,7 @@ public static class WindowingExtensions
 		ArgumentNullException.ThrowIfNull(selector);
 		ArgumentOutOfRangeException.ThrowIfLessThan(windowSize, 1);
 
-		return PagedOperators.Wrap(source, WindowedSumIterator(source, windowSize, selector, average: false));
+		return PagedOperators.Wrap(source, IntegerWindowedSumIterator<TSource, int, long>(source, windowSize, selector));
 	}
 
 	/// <summary>
@@ -211,8 +213,8 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
-	/// <para>The running sum uses checked arithmetic: an overflow throws <see cref="OverflowException"/> during
-	/// enumeration, like <c>Enumerable.Sum</c>.</para>
+	/// <para>The sum is accumulated in a wider type: only a window whose sum does not fit in the result type throws
+	/// <see cref="OverflowException"/> during enumeration, like <c>Enumerable.Sum</c>.</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<long> WindowedSum<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, CancellationToken, ValueTask<long>> selector)
 	{
@@ -220,7 +222,7 @@ public static class WindowingExtensions
 		ArgumentNullException.ThrowIfNull(selector);
 		ArgumentOutOfRangeException.ThrowIfLessThan(windowSize, 1);
 
-		return PagedOperators.Wrap(source, WindowedSumIterator(source, windowSize, selector, average: false));
+		return PagedOperators.Wrap(source, IntegerWindowedSumIterator<TSource, long, Int128>(source, windowSize, selector));
 	}
 
 	/// <summary>
@@ -236,7 +238,8 @@ public static class WindowingExtensions
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>The sum slides: each step subtracts the leaving value and adds the entering one, so floating-point
-	/// rounding errors accumulate over long sequences instead of being recomputed per window.</para>
+	/// rounding errors accumulate over long sequences instead of being recomputed per window. A non-finite value
+	/// (<see cref="double.NaN"/>, an infinity) only affects the windows that contain it.</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<double> WindowedSum<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, CancellationToken, ValueTask<double>> selector)
 	{
@@ -244,7 +247,7 @@ public static class WindowingExtensions
 		ArgumentNullException.ThrowIfNull(selector);
 		ArgumentOutOfRangeException.ThrowIfLessThan(windowSize, 1);
 
-		return PagedOperators.Wrap(source, WindowedSumIterator(source, windowSize, selector, average: false));
+		return PagedOperators.Wrap(source, DoubleWindowedSumIterator(source, windowSize, selector, average: false));
 	}
 
 	/// <summary>
@@ -260,7 +263,8 @@ public static class WindowingExtensions
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
 	/// <para>The average is the sliding sum divided by <paramref name="windowSize"/>; the sliding sum accumulates
-	/// floating-point rounding errors over long sequences.</para>
+	/// floating-point rounding errors over long sequences. A non-finite value (<see cref="double.NaN"/>, an infinity)
+	/// only affects the windows that contain it.</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<double> WindowedAverage<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, CancellationToken, ValueTask<double>> selector)
 	{
@@ -268,40 +272,140 @@ public static class WindowingExtensions
 		ArgumentNullException.ThrowIfNull(selector);
 		ArgumentOutOfRangeException.ThrowIfLessThan(windowSize, 1);
 
-		return PagedOperators.Wrap(source, WindowedSumIterator(source, windowSize, selector, average: true));
+		return PagedOperators.Wrap(source, DoubleWindowedSumIterator(source, windowSize, selector, average: true));
 	}
 
-	private static async IAsyncEnumerable<TValue> WindowedSumIterator<TSource, TValue>(
+	// The initial capacity of a window's buffer: a window grows to windowSize as the items come, so a large windowSize
+	// over a short source allocates nothing upfront.
+	private static int InitialCapacity(int windowSize) => Math.Min(windowSize, 16);
+
+	// TAccumulator is wide enough for any window of TValue (long for int, Int128 for long: at most int.MaxValue values),
+	// so the running sum never overflows; a window sum that does not fit in TValue throws when it is produced.
+	private static async IAsyncEnumerable<TValue> IntegerWindowedSumIterator<TSource, TValue, TAccumulator>(
 		IAsyncPagedEnumerable<TSource> source,
 		int windowSize,
 		Func<TSource, CancellationToken, ValueTask<TValue>> selector,
-		bool average,
 		[EnumeratorCancellation] CancellationToken cancellationToken = default)
-		where TValue : INumber<TValue>
+		where TValue : IBinaryInteger<TValue>
+		where TAccumulator : IBinaryInteger<TAccumulator>
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 
-		var window = new Queue<TValue>(windowSize);
-		TValue sum = TValue.Zero;
-		TValue divisor = TValue.CreateChecked(windowSize);
+		var window = new Queue<TValue>(InitialCapacity(windowSize));
+		TAccumulator sum = TAccumulator.Zero;
 
 		await foreach (TSource item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
 		{
 			TValue value = await selector(item, cancellationToken).ConfigureAwait(false);
 
-			// The project compiles with CheckForOverflowUnderflow, so these generic operators bind to the
-			// checked operators: int and long throw OverflowException, double is unaffected.
 			if (window.Count == windowSize)
 			{
-				sum -= window.Dequeue();
+				sum -= TAccumulator.CreateTruncating(window.Dequeue());
 			}
 
 			window.Enqueue(value);
-			sum += value;
+			sum += TAccumulator.CreateTruncating(value);
 
 			if (window.Count == windowSize)
 			{
-				yield return average ? sum / divisor : sum;
+				yield return TValue.CreateChecked(sum);
+			}
+		}
+	}
+
+	// The running sum holds the finite values only; the non-finite ones are counted, so one leaving the window no longer
+	// poisons the sum. A running sum that overflows to an infinity is recomputed from the window until it fits again.
+	private static async IAsyncEnumerable<double> DoubleWindowedSumIterator<TSource>(
+		IAsyncPagedEnumerable<TSource> source,
+		int windowSize,
+		Func<TSource, CancellationToken, ValueTask<double>> selector,
+		bool average,
+		[EnumeratorCancellation] CancellationToken cancellationToken = default)
+	{
+		cancellationToken.ThrowIfCancellationRequested();
+
+		var window = new Queue<double>(InitialCapacity(windowSize));
+		double finiteSum = 0d;
+		int nanCount = 0;
+		int positiveInfinityCount = 0;
+		int negativeInfinityCount = 0;
+
+		await foreach (TSource item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
+		{
+			double value = await selector(item, cancellationToken).ConfigureAwait(false);
+
+			if (window.Count == windowSize)
+			{
+				double leaving = window.Dequeue();
+				if (double.IsFinite(leaving))
+				{
+					finiteSum -= leaving;
+				}
+				else
+				{
+					Count(leaving, -1, ref nanCount, ref positiveInfinityCount, ref negativeInfinityCount);
+				}
+			}
+
+			window.Enqueue(value);
+			if (double.IsFinite(value))
+			{
+				finiteSum += value;
+			}
+			else
+			{
+				Count(value, 1, ref nanCount, ref positiveInfinityCount, ref negativeInfinityCount);
+			}
+
+			if (!double.IsFinite(finiteSum))
+			{
+				finiteSum = 0d;
+				foreach (double inWindow in window)
+				{
+					if (double.IsFinite(inWindow))
+					{
+						finiteSum += inWindow;
+					}
+				}
+			}
+
+			if (window.Count == windowSize)
+			{
+				double sum = finiteSum;
+				if (nanCount > 0)
+				{
+					sum = double.NaN;
+				}
+				else
+				{
+					if (positiveInfinityCount > 0)
+					{
+						sum += double.PositiveInfinity;
+					}
+
+					if (negativeInfinityCount > 0)
+					{
+						sum += double.NegativeInfinity;
+					}
+				}
+
+				yield return average ? sum / windowSize : sum;
+			}
+		}
+
+		static void Count(double value, int delta, ref int nanCount, ref int positiveInfinityCount, ref int negativeInfinityCount)
+		{
+			if (double.IsNaN(value))
+			{
+				nanCount += delta;
+			}
+			else if (double.IsPositiveInfinity(value))
+			{
+				positiveInfinityCount += delta;
+			}
+			else
+			{
+				negativeInfinityCount += delta;
 			}
 		}
 	}
@@ -344,8 +448,8 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
-	/// <para>Runs in O(n) time with a monotonic deque held in a ring buffer of <paramref name="windowSize"/> slots,
-	/// allocated once per enumeration. Among values the comparer finds equal, the most recent one is returned.</para>
+	/// <para>Runs in O(n) time with a monotonic deque held in a ring buffer that starts small and doubles, up to
+	/// <paramref name="windowSize"/> slots. Among values the comparer finds equal, the most recent one is returned.</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<TValue> WindowedMin<TSource, TValue>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, TValue> selector, IComparer<TValue>? comparer = null)
 	{
@@ -391,8 +495,8 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
-	/// <para>Runs in O(n) time with a monotonic deque held in a ring buffer of <paramref name="windowSize"/> slots,
-	/// allocated once per enumeration. Among values the comparer finds equal, the most recent one is returned.</para>
+	/// <para>Runs in O(n) time with a monotonic deque held in a ring buffer that starts small and doubles, up to
+	/// <paramref name="windowSize"/> slots. Among values the comparer finds equal, the most recent one is returned.</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<TValue> WindowedMax<TSource, TValue>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, TValue> selector, IComparer<TValue>? comparer = null)
 	{
@@ -418,8 +522,8 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
-	/// <para>Runs in O(n) time with a monotonic deque held in a ring buffer of <paramref name="windowSize"/> slots,
-	/// allocated once per enumeration. Among values the comparer finds equal, the most recent one is returned.</para>
+	/// <para>Runs in O(n) time with a monotonic deque held in a ring buffer that starts small and doubles, up to
+	/// <paramref name="windowSize"/> slots. Among values the comparer finds equal, the most recent one is returned.</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<TValue> WindowedMin<TSource, TValue>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, CancellationToken, ValueTask<TValue>> selector, IComparer<TValue>? comparer = null)
 	{
@@ -444,8 +548,8 @@ public static class WindowingExtensions
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's page size and current page, without a total count or a continuation token: the operator changes the count or the order of the items.</para>
-	/// <para>Runs in O(n) time with a monotonic deque held in a ring buffer of <paramref name="windowSize"/> slots,
-	/// allocated once per enumeration. Among values the comparer finds equal, the most recent one is returned.</para>
+	/// <para>Runs in O(n) time with a monotonic deque held in a ring buffer that starts small and doubles, up to
+	/// <paramref name="windowSize"/> slots. Among values the comparer finds equal, the most recent one is returned.</para>
 	/// </remarks>
 	public static IAsyncPagedEnumerable<TValue> WindowedMax<TSource, TValue>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, CancellationToken, ValueTask<TValue>> selector, IComparer<TValue>? comparer = null)
 	{
@@ -467,12 +571,12 @@ public static class WindowingExtensions
 		cancellationToken.ThrowIfCancellationRequested();
 
 		// Monotonic deque in a ring buffer. The live slots are head, head + 1, ... (count of them, modulo
-		// windowSize), oldest first; their values strictly increase (minimum) or decrease (maximum), so the
+		// the buffer's length), oldest first; their values strictly increase (minimum) or decrease (maximum), so the
 		// front holds the extremum of the current window. Every live slot belongs to the current window, so
-		// there are at most windowSize of them: both arrays are allocated once and never grow.
+		// there are at most windowSize of them: both arrays start small and double, up to windowSize slots.
 		// The index is a long: an int would overflow (and throw, checked arithmetic) after int.MaxValue items.
-		long[] indices = new long[windowSize];
-		TValue[] values = new TValue[windowSize];
+		long[] indices = new long[InitialCapacity(windowSize)];
+		TValue[] values = new TValue[indices.Length];
 		int head = 0;
 		int count = 0;
 		long index = 0;
@@ -484,14 +588,14 @@ public static class WindowingExtensions
 			// The window slides by one element per step, so at most one candidate leaves it.
 			if (count > 0 && indices[head] <= index - windowSize)
 			{
-				head = (head + 1) % windowSize;
+				head = (head + 1) % indices.Length;
 				count--;
 			}
 
 			// Drop the candidates the incoming value dominates, ties included: the newest equal value wins.
 			while (count > 0)
 			{
-				int comparison = comparer.Compare(values[(head + count - 1) % windowSize], value);
+				int comparison = comparer.Compare(values[(head + count - 1) % indices.Length], value);
 				if (maximum ? comparison > 0 : comparison < 0)
 				{
 					break;
@@ -500,7 +604,24 @@ public static class WindowingExtensions
 				count--;
 			}
 
-			int tail = (head + count) % windowSize;
+			// count is below windowSize here: the buffer is full only when it is shorter than the window.
+			if (count == indices.Length)
+			{
+				int capacity = (int)Math.Min((long)indices.Length * 2, windowSize);
+				long[] grownIndices = new long[capacity];
+				TValue[] grownValues = new TValue[capacity];
+				for (int slot = 0; slot < count; slot++)
+				{
+					grownIndices[slot] = indices[(head + slot) % indices.Length];
+					grownValues[slot] = values[(head + slot) % indices.Length];
+				}
+
+				indices = grownIndices;
+				values = grownValues;
+				head = 0;
+			}
+
+			int tail = (head + count) % indices.Length;
 			indices[tail] = index;
 			values[tail] = value;
 			count++;
