@@ -58,7 +58,11 @@ public interface IDataRepository<TData> : IDataRepository
 	/// </summary>
 	/// <remarks>Use this method to efficiently retrieve large datasets in pages without loading all results
 	/// into memory at once. The returned enumerable supports asynchronous iteration and paging, which is suitable for
-	/// scenarios where data volume may be significant.</remarks>
+	/// scenarios where data volume may be significant.
+	/// <para>The total comes from a <c>COUNT(*) OVER()</c> column of the page, in the same command. Asked before the
+	/// enumeration, the pagination starts the read: it opens the page's reader and reads the first row, and the reader stays
+	/// open for the enumeration, which goes on from that row. Like any read in progress, it holds the scope's connection:
+	/// enumerate the sequence or dispose it (<c>await using</c>) before the next operation on the scope.</para></remarks>
 	/// <typeparam name="TResult">The type of the result elements returned by the query.</typeparam>
 	/// <param name="query">The query that defines the criteria and projection for the query operation.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous query operation.</param>

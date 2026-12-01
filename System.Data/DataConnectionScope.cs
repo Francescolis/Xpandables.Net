@@ -708,7 +708,8 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			_ = Interlocked.Decrement(ref _operations);
 			throw new InvalidOperationException(
 				"The scope is in use by another operation: its connection runs one command at a time. Finish reading the " +
-				"previous query (or dispose its DataResultSets) before the next one, and give each concurrent task its own scope.");
+				"previous query (or dispose its DataResultSets, or the QueryPagedAsync sequence whose pagination was read: " +
+				"its reader stays open for the enumeration) before the next one, and give each concurrent task its own scope.");
 		}
 	}
 
