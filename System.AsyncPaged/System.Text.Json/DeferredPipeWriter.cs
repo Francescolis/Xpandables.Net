@@ -22,39 +22,39 @@ namespace System.Text.Json;
 #pragma warning restore IDE0130 // Namespace does not match folder structure
 
 /// <summary>
-/// The buffer a <see cref="Utf8JsonWriter"/> writes to until the first flush: a pooled array, moved into the pipe by
-/// <see cref="Forward"/>; after it, the writes go to the pipe.
+/// The buffer a <see cref="Utf8JsonWriter"/> writes to: memory leased from the pipe, handed to the pipe
+/// (<see cref="PipeWriter.Advance"/>) only by <see cref="Commit"/>, at a flush point.
 /// </summary>
 /// <remarks>
 /// <para><c>JsonSerializer.Serialize(Utf8JsonWriter, …)</c> commits each item to its target: written straight into a
 /// <see cref="PipeWriter"/>, a failure before the first flush leaves part of a body in the pipe (an HTTP response then sends
-/// it under a 500, or a problem appended to it). Holding the output here until the first flush keeps the pipe untouched on
-/// such a failure, as System.Text.Json's own <c>PooledByteBufferWriter</c> holds what it serializes to a stream until a
-/// flush. The array is rented once, large enough for the first flush (16 KB and the item that crossed it).</para>
-/// <para>After the first flush the serializer resets its writer onto the pipe (compact output) and stops using this
-/// buffer; indented output keeps writing through it, forwarded to the pipe. One instance per thread is reused, as
-/// System.Text.Json reuses its writers: <see cref="Rent"/> takes it, <see cref="Return"/> releases its array and gives it
-/// back.</para>
+/// it under a 500, or a problem appended to it). Here the writer writes into memory leased from the pipe
+/// (<see cref="PipeWriter.GetMemory"/>), and nothing is advanced before a flush point: a failure before the first one leaves
+/// the pipe as it was, its lease simply never advanced. The bytes are written where the pipe will read them, without a copy,
+/// and the pipe is called once per lease instead of twice per item.</para>
+/// <para>A lease holds the first flush (16 KB and the item that crossed it). An item that does not fit what is left of it
+/// before the first commit cannot be advanced: the bytes move to a pooled array, written to the pipe at the commit (the
+/// copy System.Text.Json makes for a stream). After the first commit a full lease is advanced and another one taken. One
+/// instance per thread is reused, as System.Text.Json reuses its writers: <see cref="Rent"/> takes it, <see cref="Return"/>
+/// drops what was not committed and gives it back.</para>
 /// </remarks>
 internal sealed class DeferredPipeWriter : IBufferWriter<byte>
 {
-	// The first flush comes once 16 KB are written, after the item that crossed it: one rent of this size usually holds
-	// everything written before it (ArrayPool rounds it up to 32 KB).
-	private const int InitialBufferSize = 20_480;
+	// The first flush comes once 16 KB are written, after the item that crossed it: one lease of this size holds it.
+	private const int LeaseSize = 20_480;
 
 	[ThreadStatic]
 	private static DeferredPipeWriter? t_cached;
 
 	private PipeWriter? _pipeWriter;
-	private byte[]? _buffer;
+	private Memory<byte> _lease;
+	private byte[]? _overflow;
 	private int _written;
+	private bool _committed;
 
 	private DeferredPipeWriter()
 	{
 	}
-
-	/// <summary>Whether the writes go to the pipe.</summary>
-	public bool IsForwarding { get; private set; }
 
 	/// <summary>A buffer in front of <paramref name="pipeWriter"/>: this thread's cached instance, or a new one.</summary>
 	public static DeferredPipeWriter Rent(PipeWriter pipeWriter)
@@ -65,85 +65,106 @@ internal sealed class DeferredPipeWriter : IBufferWriter<byte>
 		return writer;
 	}
 
-	/// <summary>Returns the array to the pool (the bytes not forwarded are dropped) and caches the instance for this
-	/// thread.</summary>
+	/// <summary>Drops what was not committed (a lease is never advanced; the pooled array returns to the pool) and caches
+	/// the instance for this thread.</summary>
 	public static void Return(DeferredPipeWriter writer)
 	{
-		writer.Release();
+		if (writer._overflow is { } overflow)
+		{
+			writer._overflow = null;
+			ArrayPool<byte>.Shared.Return(overflow);
+		}
+
+		writer._lease = default;
+		writer._written = 0;
+		writer._committed = false;
 		writer._pipeWriter = null;
-		writer.IsForwarding = false;
 		t_cached = writer;
 	}
 
 	/// <inheritdoc/>
 	public void Advance(int count)
 	{
-		if (IsForwarding)
-		{
-			_pipeWriter!.Advance(count);
-			return;
-		}
-
 		ArgumentOutOfRangeException.ThrowIfNegative(count);
-		ArgumentOutOfRangeException.ThrowIfGreaterThan(count, (_buffer?.Length ?? 0) - _written);
+		ArgumentOutOfRangeException.ThrowIfGreaterThan(count, (_overflow?.Length ?? _lease.Length) - _written);
 		_written += count;
 	}
 
 	/// <inheritdoc/>
-	public Memory<byte> GetMemory(int sizeHint = 0) =>
-		IsForwarding ? _pipeWriter!.GetMemory(sizeHint) : Reserve(sizeHint).AsMemory(_written);
+	public Memory<byte> GetMemory(int sizeHint = 0) => Reserve(Math.Max(sizeHint, 1));
 
 	/// <inheritdoc/>
-	public Span<byte> GetSpan(int sizeHint = 0) =>
-		IsForwarding ? _pipeWriter!.GetSpan(sizeHint) : Reserve(sizeHint).AsSpan(_written);
+	public Span<byte> GetSpan(int sizeHint = 0) => Reserve(Math.Max(sizeHint, 1)).Span;
 
-	/// <summary>Writes the buffered bytes to the pipe and returns the array to the pool: every later write goes to the
-	/// pipe. Called once the writer is flushed; a second call does nothing.</summary>
-	public void Forward()
+	/// <summary>Hands the bytes written to the pipe: the lease is advanced, or the pooled array written. Called at a flush
+	/// point, once the writer is flushed.</summary>
+	public void Commit()
 	{
-		if (IsForwarding)
+		if (_overflow is { } overflow)
 		{
-			return;
+			_pipeWriter!.Write(overflow.AsSpan(0, _written));
+			_overflow = null;
+			ArrayPool<byte>.Shared.Return(overflow);
+		}
+		else if (_written > 0)
+		{
+			_pipeWriter!.Advance(_written);
 		}
 
-		if (_written > 0)
-		{
-			_pipeWriter!.Write(_buffer.AsSpan(0, _written));
-		}
-
-		IsForwarding = true;
-		Release();
-	}
-
-	private byte[] Reserve(int sizeHint)
-	{
-		int needed = Math.Max(sizeHint, 1);
-		if (_buffer is not null && _buffer.Length - _written >= needed)
-		{
-			return _buffer;
-		}
-
-		// An item larger than what is left: double, keeping what is written.
-		long length = Math.Max((long)_written + needed, Math.Max((long)(_buffer?.Length ?? 0) * 2, InitialBufferSize));
-		byte[] grown = ArrayPool<byte>.Shared.Rent((int)Math.Min(length, Array.MaxLength));
-		if (_buffer is not null)
-		{
-			_buffer.AsSpan(0, _written).CopyTo(grown);
-			ArrayPool<byte>.Shared.Return(_buffer);
-		}
-
-		_buffer = grown;
-		return grown;
-	}
-
-	private void Release()
-	{
-		if (_buffer is { } buffer)
-		{
-			_buffer = null;
-			ArrayPool<byte>.Shared.Return(buffer);
-		}
-
+		_lease = default;
 		_written = 0;
+		_committed = true;
+	}
+
+	private Memory<byte> Reserve(int needed)
+	{
+		if (_overflow is not null)
+		{
+			if (_overflow.Length - _written < needed)
+			{
+				Grow(needed, _overflow.AsSpan(0, _written));
+			}
+
+			return _overflow.AsMemory(_written);
+		}
+
+		if (_lease.Length - _written >= needed)
+		{
+			return _lease[_written..];
+		}
+
+		if (_written == 0)
+		{
+			// A new lease: nothing written to the one before, if any.
+			_lease = _pipeWriter!.GetMemory(Math.Max(needed, LeaseSize));
+			return _lease;
+		}
+
+		if (_committed)
+		{
+			// After the first commit the response has its first part: a full lease is advanced, another one taken.
+			_pipeWriter!.Advance(_written);
+			_written = 0;
+			_lease = _pipeWriter.GetMemory(Math.Max(needed, LeaseSize));
+			return _lease;
+		}
+
+		// Before the first commit nothing may be advanced: the bytes move to a pooled array, written at the commit.
+		Grow(needed, _lease.Span[.._written]);
+		_lease = default;
+		return _overflow!.AsMemory(_written);
+	}
+
+	private void Grow(int needed, ReadOnlySpan<byte> written)
+	{
+		long length = Math.Max((long)_written + needed, Math.Max((long)written.Length * 2, LeaseSize * 2L));
+		byte[] grown = ArrayPool<byte>.Shared.Rent((int)Math.Min(length, Array.MaxLength));
+		written.CopyTo(grown);
+		if (_overflow is { } previous)
+		{
+			ArrayPool<byte>.Shared.Return(previous);
+		}
+
+		_overflow = grown;
 	}
 }
