@@ -29,8 +29,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- ToAsyncPagedEnumerable over EF Core queries, counting with LongCountAsync. -->
+    <!-- ToAsyncPagedEnumerable over EF Core queries: each row of the page carries its total (one command), through the
+         internal AsyncPagedEnumerable.CreateWithTotalInRow; an empty page beyond the first is counted with LongCountAsync. -->
     <ProjectReference Include="..\System.AsyncPaged\System.AsyncPaged.csproj" />
+    <!-- A package dependency whose analyzer flows to consumers (PrivateAssets="none"), as in Xpandables.Data: XDQ007 warns
+         of a paged sequence whose pagination is read and which is never enumerated nor disposed. Private="false" keeps
+         the generator assembly out of this library's output. -->
+    <ProjectReference Include="..\System.Generators\System.Generators.csproj" OutputItemType="Analyzer" Private="false" PrivateAssets="none" />
   </ItemGroup>
 
 </Project>

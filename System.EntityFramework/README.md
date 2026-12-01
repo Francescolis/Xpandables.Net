@@ -181,8 +181,22 @@ IOrderRepository orders = unitOfWork.GetRepository<IOrderRepository>();
 
 ## Paging
 
-`ToAsyncPagedEnumerable()` over an EF Core query counts the total with `LongCountAsync` on the provider, cancelled with the
-pagination request. The extensions are in the `Microsoft.EntityFrameworkCore` namespace, in five forms: `()`,
+`ToAsyncPagedEnumerable()` over an EF Core query reads the page and its total in one command: each row carries the count
+of the query without its page, a scalar subquery EF Core inlines and the database computes once. Whenever the pagination
+is asked, no second command runs while the page's reader is open, so Npgsql and SQL Server without MARS page as SQLite
+does:
+
+- asked before the enumeration (as `AsyncPagedResult` asks it), the pagination opens the page's reader and reads its
+  first row; the reader stays open on that row, nothing buffered, and the enumeration goes on from it. Like any read in
+  progress it holds the context's connection: enumerate the sequence or dispose it (`await using`) before the next query
+  on the context. Disposing the sequence closes a reader no enumeration took; analyzer XDQ007 warns of a sequence whose
+  pagination is read and which is neither enumerated nor disposed;
+- asked during the enumeration, it waits for the page's first row;
+- an empty first page has a total of 0; an empty page beyond the first is counted with `LongCountAsync` once its reader
+  is closed; a keyset page is read with its total too. A page whose `Skip`/`Take` is not a constant is counted with
+  `LongCountAsync` before its reader opens.
+
+The extensions are in the `Microsoft.EntityFrameworkCore` namespace, in five forms: `()`,
 `(strategy)`, `(cursorOptions)`, `(cursorOptions, strategy)` and `(cursorOptions, options)`, whose `PaginationOptions`
 leave the total uncounted (`SkipTotal`) or sign the continuation token (`Protector`). A null cursor with a strategy is
 passed by name, `(cursorOptions: null, strategy)`, or as a typed variable: a bare `null` is ambiguous with

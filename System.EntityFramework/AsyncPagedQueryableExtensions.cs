@@ -19,9 +19,13 @@ using Microsoft.EntityFrameworkCore.Query;
 namespace Microsoft.EntityFrameworkCore;
 
 /// <summary>
-/// Pages Entity Framework Core queries: the total counts the query without its <c>Skip</c>/<c>Take</c> with
-/// <c>LongCountAsync</c>, on the provider, asynchronously and cancelled with the pagination request. A query of another
-/// provider (an in-memory <c>AsQueryable()</c>) is counted as <see cref="AsyncPagedEnumerable"/> counts it.
+/// Pages Entity Framework Core queries: each row of the page carries the count of the query without its
+/// <c>Skip</c>/<c>Take</c>, a scalar subquery EF Core inlines, so the page and its total come in one command. Asked before
+/// the enumeration, the pagination reads the page's first row and keeps its reader open for the enumeration, which goes
+/// on from it: like any read in progress, it holds the context's connection until the sequence is enumerated or disposed.
+/// Asked during the enumeration, it waits for the first row; no second command runs while the reader is open. An empty
+/// page beyond the first is counted with <c>LongCountAsync</c>. A query of another provider (an in-memory
+/// <c>AsQueryable()</c>) is counted as <see cref="AsyncPagedEnumerable"/> counts it.
 /// </summary>
 /// <remarks>With <c>System.Collections.Generic</c> also imported, <c>query.ToAsyncPagedEnumerable()</c>,
 /// <c>(strategy)</c>, <c>(cursorOptions)</c>, <c>(cursorOptions, strategy)</c> and <c>(cursorOptions, options)</c> bind to
@@ -72,11 +76,7 @@ public static class AsyncPagedQueryableExtensions
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		return source.Provider is IAsyncQueryProvider
-			? AsyncPagedEnumerable.Create(
-				source,
-				static (query, cancellationToken) => new ValueTask<long>(query.LongCountAsync(cancellationToken)),
-				cursorOptions,
-				strategy: strategy)
+			? AsyncPagedEnumerable.CreateWithTotalInRow(source, CountOf<TSource>.Async, cursorOptions, null, strategy)
 			: AsyncPagedEnumerable.Create(source, cursorOptions, strategy: strategy);
 	}
 
@@ -101,10 +101,13 @@ public static class AsyncPagedQueryableExtensions
 
 		return options.SkipTotal || source.Provider is not IAsyncQueryProvider
 			? AsyncPagedEnumerable.Create(source, cursorOptions, options)
-			: AsyncPagedEnumerable.Create(
-				source,
-				static (query, cancellationToken) => new ValueTask<long>(query.LongCountAsync(cancellationToken)),
-				cursorOptions,
-				options);
+			: AsyncPagedEnumerable.CreateWithTotalInRow(source, CountOf<TSource>.Async, cursorOptions, options, PaginationStrategy.Manual);
+	}
+
+	// Counts an empty page beyond the first: the other pages carry their total in each row.
+	private static class CountOf<TSource>
+	{
+		public static readonly Func<IQueryable<TSource>, CancellationToken, ValueTask<long>> Async =
+			static (query, cancellationToken) => new ValueTask<long>(query.LongCountAsync(cancellationToken));
 	}
 }
