@@ -35,6 +35,39 @@ public sealed class RestJsonLinesTests
 		Assert.Equal([1, 2], await rows.Select(static row => row!.Id).ToListAsync());
 	}
 
+	[Fact] // an empty JSON Lines page (200, no body, as Kestrel sends it) was composed without a value, losing its pagination
+	public async Task PagedRequest_EmptyJsonLinesPage_IsAnEmptySequence_WithThePaginationOfTheHeaders()
+	{
+		IRestClient client = RestClientBehaviourTests.Client(new RestClientBehaviourTests.StubHandler(static (_, _) =>
+		{
+			var content = new ByteArrayContent([]);
+			content.Headers.ContentType = new("application/jsonl");
+			content.Headers.ContentLength = 0;
+			var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+			response.Headers.TryAddWithoutValidation("X-Total-Count", "20");
+			response.Headers.TryAddWithoutValidation("X-Page-Size", "10");
+			response.Headers.TryAddWithoutValidation("X-Current-Page", "3");
+			return Task.FromResult(response);
+		}));
+
+		using RestResponse response = await client.SendAsync(new PagedRowLinesRequest());
+		var rows = Assert.IsAssignableFrom<IAsyncPagedEnumerable<Row?>>(response.Result.GetObjectValue());
+
+		Assert.Equal(Pagination.Create(10, 3, null, 20), await rows.GetPaginationAsync());
+		Assert.Empty(await rows.ToListAsync());
+	}
+
+	[Fact] // a 204 has no page: no value, as before
+	public async Task PagedRequest_NoContent_HasNoValue()
+	{
+		IRestClient client = RestClientBehaviourTests.Client(new RestClientBehaviourTests.StubHandler(static _ => new HttpResponseMessage(HttpStatusCode.NoContent)));
+
+		using RestResponse response = await client.SendAsync(new PagedRowLinesRequest());
+
+		Assert.True(response.Result.IsSuccess);
+		Assert.Null(response.Result.GetObjectValue());
+	}
+
 	[Fact]
 	public async Task PagedRequest_JsonBody_IsReadAsBefore()
 	{

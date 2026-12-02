@@ -16,6 +16,9 @@ public sealed class JsonLinesResultTests
 	[InlineData("application/x-ndjson")]
 	[InlineData("application/json;q=0.5, application/jsonl")]
 	[InlineData("application/jsonl, application/json")]
+	[InlineData("application/json;q=0, application/jsonl")]
+	[InlineData("text/html, application/jsonl;q=0.5")]
+	[InlineData("application/jsonl, application/json+other")]
 	public async Task AcceptingJsonLines_WritesTheItemsOnePerLine_WithThePaginationInHeaders(string accept)
 	{
 		string token = ContinuationToken.ForOffset(2).Format();
@@ -54,6 +57,11 @@ public sealed class JsonLinesResultTests
 	[InlineData("*/*")]
 	[InlineData("application/jsonl;q=0.5, application/json")]
 	[InlineData("application/jsonl;q=0")]
+	[InlineData("application/json; charset=utf-8, application/jsonl; q=0.1")] // a JSON with a parameter was not JSON
+	[InlineData("application/json;v=2, application/x-ndjson;q=0.2")]
+	[InlineData("APPLICATION/JSON, application/jsonl;q=0.9")]
+	[InlineData("application/*, application/jsonl;q=0.5")]
+	[InlineData("text/html, */*;q=0.8, application/jsonl;q=0.5")]
 	public async Task NotAskingForJsonLines_WritesThePagedJsonBody(string? accept)
 	{
 		IAsyncPagedEnumerable<int> page = AsyncEnumerable.Range(1, 2).ToAsyncPagedEnumerable(Pagination.Create(2, 1, null, 2));

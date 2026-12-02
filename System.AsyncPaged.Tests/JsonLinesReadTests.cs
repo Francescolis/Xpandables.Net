@@ -46,6 +46,19 @@ public sealed class JsonLinesReadTests
 		Assert.Equal(Pagination.Empty, PagedJsonLines.ReadPagination(response.Headers));
 	}
 
+	[Theory] // a relative next link (RFC 8288 allows it) lost its token: only an absolute URL was read
+	[InlineData("</orders?continuationToken=abc>; rel=\"next\"")]
+	[InlineData("<orders?pageSize=10&continuationToken=abc>; rel=\"next\"")]
+	[InlineData("<?continuationToken=abc>; rel=\"next\"")]
+	[InlineData("<//api.test/orders?continuationToken=abc>; rel=\"next\"")]
+	public void ReadPagination_RelativeNextLink_KeepsTheToken(string link)
+	{
+		using HttpResponseMessage response = new();
+		response.Headers.TryAddWithoutValidation("Link", link);
+
+		Assert.Equal("abc", PagedJsonLines.ReadPagination(response.Headers).ContinuationToken);
+	}
+
 	[Fact]
 	public void ReadPagination_UsesTheGivenTokenParameter()
 	{

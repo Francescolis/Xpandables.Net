@@ -100,6 +100,16 @@ internal static class RestResponses
 		|| message.Content is null
 		|| message.Content.Headers.ContentLength == 0;
 
+	/// <summary>Whether the response is an empty JSON Lines page: a success other than a 204, without a body, declared as
+	/// JSON Lines, to a paged stream request. Zero lines are an empty page, whose pagination travels in the headers: it is
+	/// composed as a sequence, not as a response without content.</summary>
+	internal static bool IsEmptyJsonLinesPage(RestResponseContext context) =>
+		context.Request is IRestRequestStreamPaged
+		&& context.Message.IsSuccessStatusCode
+		&& context.Message.StatusCode != HttpStatusCode.NoContent
+		&& context.HasNoContent
+		&& System.Text.Json.PagedJsonLines.IsJsonLines(context.Message.Content?.Headers.ContentType?.MediaType);
+
 	/// <summary>Whether the body is binary (octet stream, image, audio, video, PDF, archives, Office documents): it is
 	/// handed out as a stream, never buffered nor logged as text.</summary>
 	internal static bool HasBinaryContent(HttpResponseMessage message) =>

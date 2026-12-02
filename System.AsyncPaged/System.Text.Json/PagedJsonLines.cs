@@ -66,8 +66,8 @@ public static class PagedJsonLines
 		|| string.Equals(mediaType, NdjsonMediaType, StringComparison.OrdinalIgnoreCase);
 
 	/// <summary>The pagination carried by the headers of a JSON Lines response: the total, page size and current page
-	/// headers, and the token of the <c>Link: &lt;url&gt;; rel="next"</c> URL. A missing or malformed value is left
-	/// unknown.</summary>
+	/// headers, and the token of the <c>Link: &lt;url&gt;; rel="next"</c> URL, absolute or relative. A missing or malformed
+	/// value is left unknown.</summary>
 	/// <param name="headers">The response headers.</param>
 	/// <param name="continuationTokenParameter">The query parameter of the next URL that carries the token.</param>
 	/// <returns>The pagination; <see cref="Pagination.Empty"/> when the headers carry none.</returns>
@@ -118,6 +118,8 @@ public static class PagedJsonLines
 		return null;
 	}
 
+	private static readonly Uri s_relativeLinkBase = new("http://link.invalid/");
+
 	// The link parameters (; rel="next"), each parsed by the framework; rel is a space-separated list of relations.
 	private static bool IsNext(ReadOnlySpan<char> parameters)
 	{
@@ -140,9 +142,10 @@ public static class PagedJsonLines
 		return false;
 	}
 
-	// The query of the URL, parsed and decoded by the framework.
+	// The query of the URL, parsed and decoded by the framework. A relative reference (</orders?continuationToken=…>, which
+	// RFC 8288 allows) is resolved against a placeholder base: only its query is read.
 	private static string? Query(ReadOnlySpan<char> url, string parameter) =>
-		Uri.TryCreate(url.ToString(), UriKind.Absolute, out Uri? uri)
+		Uri.TryCreate(s_relativeLinkBase, url.ToString(), out Uri? uri)
 		&& Web.HttpUtility.ParseQueryString(uri.Query)[parameter] is { Length: > 0 } token
 			? token
 			: null;

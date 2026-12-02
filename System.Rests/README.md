@@ -662,7 +662,8 @@ if (paged.Result.GetObjectValue() is IAsyncPagedEnumerable<Event?> items)
 - **JSON Lines.** With `Accept = RestSettings.ContentType.JsonLines` (`application/jsonl`), a server running
   Xpandables.AspNetCore.AsyncPaged answers a paged request with the items one per line and the pagination in headers:
   the paged result is read from them (`X-Total-Count`, `X-Page-Size`, `X-Current-Page`, the token of the
-  `Link: <…>; rel="next"` URL), `Pagination.Empty` when the server sent none. A stream request reads a JSON Lines answer
+  `Link: <…>; rel="next"` URL), `Pagination.Empty` when the server sent none. An empty page (`200` without a body) is an
+  empty sequence with the pagination of its headers; a `204` has no value. A stream request reads a JSON Lines answer
   (`application/jsonl` or `application/x-ndjson`) as well. The form read follows the response's content type, so a
   server that answers JSON is read as before.
 

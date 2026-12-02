@@ -49,7 +49,8 @@ namespace Microsoft.AspNetCore.Http;
 /// details instead, and not rethrown; after the first flush, the connection is aborted. The sequence is
 /// disposed once its serialization ends, successfully or not. The pagination is computed first; when it has a
 /// continuation token, the response carries <c>Link: &lt;url&gt;; rel="next"</c>, the request's absolute URL with the
-/// token parameter (<see cref="AsyncPagedLinkOptions"/>) replaced; a 400 or 500 answer carries no <c>Link</c>. A context without metadata for
+/// token parameter (<see cref="AsyncPagedLinkOptions"/>) replaced, added to any <c>Link</c> value the application set; a 400
+/// or 500 answer carries no next link (the application's values are kept). A context without metadata for
 /// <typeparamref name="TResult"/> fails the same way: the <see cref="InvalidOperationException"/> is answered 500 and
 /// rethrown, and the sequence is disposed.</remarks>
 /// <typeparam name="TResult">The type of elements contained in the paged enumerable to be serialized and streamed.</typeparam>
@@ -105,11 +106,15 @@ public sealed class AsyncPagedResult<TResult>(
 		return $"<{url}>; rel=\"next\"";
 	}
 
-	private static readonly MediaTypeHeaderValue s_json = new("application/json");
+	// Whether an accepted range covers application/json, its parameters aside (application/json; charset=utf-8 is JSON):
+	// */*, application/* or application/json, read from the type and subtype already parsed, without an allocation.
+	private static bool CoversJson(MediaTypeHeaderValue range) =>
+		range.MatchesAllTypes
+		|| (range.Type.Equals("application", StringComparison.OrdinalIgnoreCase)
+			&& (range.MatchesAllSubTypes || range.SubType.Equals("json", StringComparison.OrdinalIgnoreCase)));
 
 	// JSON Lines when the client names it (application/jsonl or application/x-ndjson, not through a wildcard) with a
-	// quality no lower than the JSON it also accepts (application/json, application/*, */*: matched by the framework's
-	// IsSubsetOf); the paged JSON body otherwise, and without an Accept.
+	// quality no lower than the JSON it also accepts (CoversJson); the paged JSON body otherwise, and without an Accept.
 	private static bool AcceptsJsonLines(HttpRequest request)
 	{
 		if (!MediaTypeHeaderValue.TryParseList(request.Headers.Accept, out IList<MediaTypeHeaderValue>? accepted))
@@ -126,7 +131,7 @@ public sealed class AsyncPagedResult<TResult>(
 			{
 				lines = Math.Max(lines, quality);
 			}
-			else if (s_json.IsSubsetOf(mediaType))
+			else if (CoversJson(mediaType))
 			{
 				json = Math.Max(json, quality);
 			}
@@ -169,6 +174,9 @@ public sealed class AsyncPagedResult<TResult>(
 		CancellationToken cancellationToken = httpContext.RequestAborted;
 		PipeWriter pipeWriter = httpContext.Response.BodyWriter;
 
+		// The next link this result adds: a failed answer removes it, and only it.
+		string? link = null;
+
 		try
 		{
 			// Resolved inside the try: a context without metadata for the result fails like the serialization, with a 500
@@ -180,7 +188,9 @@ public sealed class AsyncPagedResult<TResult>(
 			Pagination pagination = await _results.GetPaginationAsync(cancellationToken).ConfigureAwait(false);
 			if (pagination.HasContinuation)
 			{
-				httpContext.Response.Headers.Link = NextLink(httpContext, pagination.ContinuationToken);
+				// Appended: a Link value the application set (rel="describedby", …) stays.
+				link = NextLink(httpContext, pagination.ContinuationToken);
+				httpContext.Response.Headers.Append(HeaderNames.Link, link);
 			}
 
 			if (lines)
@@ -202,28 +212,29 @@ public sealed class AsyncPagedResult<TResult>(
 			when (!cancellationToken.IsCancellationRequested && PaginationProblem.CanAnswer(httpContext))
 		{
 			// A deferred sequence reads the client's token when the result runs: a 400, answered here, never a server failure.
-			await PaginationProblem.WriteAsync(httpContext, exception).ConfigureAwait(false);
+			await PaginationProblem.WriteAsync(httpContext, exception, link).ConfigureAwait(false);
 		}
 		catch (PageSizeOutOfRangeException exception)
 			when (!cancellationToken.IsCancellationRequested && PaginationProblem.CanAnswer(httpContext))
 		{
-			await PaginationProblem.WriteAsync(httpContext, exception).ConfigureAwait(false);
+			await PaginationProblem.WriteAsync(httpContext, exception, link).ConfigureAwait(false);
 		}
 		catch (Exception)
 			when (!cancellationToken.IsCancellationRequested)
 		{
 			// A cancellation of the request passes through untouched: the client is gone.
-			if (httpContext.Response.HasStarted)
+			if (!PaginationProblem.CanAnswer(httpContext))
 			{
-				// The serializer has flushed, so the status and part of the page are on the wire. Ending the
-				// response normally would hand the client a truncated body that looks complete: abort the connection.
+				// Part of the page is on the wire (the serializer has flushed) or in the body writer, not flushed yet: a
+				// 500 would send it, or the problem the result middleware appends to it. Ending the response normally
+				// would hand the client a truncated body that looks complete: abort the connection.
 				httpContext.Abort();
 			}
 			else
 			{
 				httpContext.Response.ContentType = contentType;
 				httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
-				PaginationProblem.RemovePaginationHeaders(httpContext.Response.Headers);
+				PaginationProblem.RemovePaginationHeaders(httpContext.Response.Headers, link);
 			}
 
 			throw;

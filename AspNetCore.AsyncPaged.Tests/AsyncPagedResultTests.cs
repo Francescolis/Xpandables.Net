@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Buffers;
+using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -202,6 +203,40 @@ public sealed class AsyncPagedResultTests
 
         Assert.Equal(StatusCodes.Status500InternalServerError, httpContext.Response.StatusCode);
         Assert.False(lifetime.Aborted);
+    }
+
+    [Fact] // H1: the serializer's bytes reached the body writer before its first flush, so the 500 carried part of the page
+    public async Task ExecuteAsync_FailureBeforeTheFirstFlush_Answers500WithoutPartOfThePage()
+    {
+        var sut = new AsyncPagedResult<int>(FailsAfterTheFirstItem(new InvalidOperationException("boom")).ToAsyncPagedEnumerable(Pagination.Create(10, 1, null, 2)), new TestJsonContext());
+        (DefaultHttpContext httpContext, TrackingLifetimeFeature lifetime) = CreateContext(started: false);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.ExecuteAsync(httpContext));
+
+        Assert.Equal(StatusCodes.Status500InternalServerError, httpContext.Response.StatusCode);
+        Assert.False(lifetime.Aborted);
+        Assert.Equal(0, httpContext.Response.BodyWriter.UnflushedBytes);
+        Assert.Equal(0, httpContext.Response.Body.Length);
+    }
+
+    [Fact] // H1: only HasStarted was checked, so bytes in the body writer but not flushed went out under the 500
+    public async Task ExecuteAsync_FailureWithUnflushedBytesInTheBodyWriter_AbortsTheConnection()
+    {
+        var sut = new AsyncPagedResult<int>(FailsAfterTheFirstItem(new InvalidOperationException("boom")).ToAsyncPagedEnumerable(Pagination.Create(10, 1, null, 2)), new TestJsonContext());
+        (DefaultHttpContext httpContext, TrackingLifetimeFeature lifetime) = CreateContext(started: false);
+        httpContext.Response.BodyWriter.Write("written, not flushed"u8);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.ExecuteAsync(httpContext));
+
+        Assert.True(lifetime.Aborted);
+        Assert.NotEqual(StatusCodes.Status500InternalServerError, httpContext.Response.StatusCode);
+    }
+
+    private static async IAsyncEnumerable<int> FailsAfterTheFirstItem(Exception failure)
+    {
+        yield return 1;
+        await Task.CompletedTask;
+        throw failure;
     }
 
     [Fact]

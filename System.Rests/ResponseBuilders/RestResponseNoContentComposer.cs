@@ -21,7 +21,9 @@ namespace System.Rests.ResponseBuilders;
 
 /// <summary>
 /// Composes the response of a success without a body: a 204, or a body of length zero. It has no value, whatever the
-/// kind of request (a stream request included: there is nothing to enumerate).
+/// kind of request (a stream request included: there is nothing to enumerate), except an empty JSON Lines page to a paged
+/// stream request, which <see cref="RestResponseStreamPagedComposer"/> composes as an empty sequence with the pagination
+/// of its headers.
 /// </summary>
 public sealed class RestResponseNoContentComposer : IRestResponseComposer
 {
@@ -29,7 +31,7 @@ public sealed class RestResponseNoContentComposer : IRestResponseComposer
 	public bool CanCompose(RestResponseContext context)
 	{
 		ArgumentNullException.ThrowIfNull(context);
-		return context.Message.IsSuccessStatusCode && context.HasNoContent;
+		return context.Message.IsSuccessStatusCode && context.HasNoContent && !RestResponses.IsEmptyJsonLinesPage(context);
 	}
 
 	/// <inheritdoc/>

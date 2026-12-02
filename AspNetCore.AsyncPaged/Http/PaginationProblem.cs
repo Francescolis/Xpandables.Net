@@ -16,6 +16,7 @@
 ********************************************************************************/
 using System.Text.Json;
 
+using Microsoft.Extensions.Primitives;
 using Microsoft.Net.Http.Headers;
 
 namespace Microsoft.AspNetCore.Http;
@@ -34,20 +35,32 @@ internal static class PaginationProblem
 			&& (!response.BodyWriter.CanGetUnflushedBytes || response.BodyWriter.UnflushedBytes == 0);
 	}
 
-	/// <summary>Removes the pagination a failed answer must not carry: the next link and the JSON Lines pagination
-	/// headers.</summary>
-	internal static void RemovePaginationHeaders(IHeaderDictionary headers)
+	/// <summary>Removes the pagination a failed answer must not carry: the next link the result added (<paramref name="link"/>;
+	/// the <c>Link</c> values the application set stay) and the JSON Lines pagination headers.</summary>
+	internal static void RemovePaginationHeaders(IHeaderDictionary headers, string? link)
 	{
-		headers.Remove(HeaderNames.Link);
+		if (link is not null && headers.TryGetValue(HeaderNames.Link, out StringValues values))
+		{
+			StringValues kept = new([.. values.Where(value => !string.Equals(value, link, StringComparison.Ordinal))]);
+			if (kept.Count == 0)
+			{
+				headers.Remove(HeaderNames.Link);
+			}
+			else
+			{
+				headers[HeaderNames.Link] = kept;
+			}
+		}
+
 		headers.Remove(System.Text.Json.PagedJsonLines.TotalCountHeader);
 		headers.Remove(System.Text.Json.PagedJsonLines.PageSizeHeader);
 		headers.Remove(System.Text.Json.PagedJsonLines.CurrentPageHeader);
 	}
 
-	internal static async Task WriteAsync(HttpContext httpContext, Exception exception)
+	internal static async Task WriteAsync(HttpContext httpContext, Exception exception, string? link = null)
 	{
 		HttpResponse response = httpContext.Response;
-		RemovePaginationHeaders(response.Headers); // a refused request links nowhere and has no pagination
+		RemovePaginationHeaders(response.Headers, link); // a refused request has no next page and no pagination
 		response.StatusCode = StatusCodes.Status400BadRequest;
 		response.ContentType = "application/problem+json; charset=utf-8";
 

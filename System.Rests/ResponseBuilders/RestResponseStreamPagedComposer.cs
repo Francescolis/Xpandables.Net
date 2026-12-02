@@ -23,7 +23,8 @@ namespace System.Rests.ResponseBuilders;
 /// Composes a paged stream RestResponse asynchronously using the provided RestResponseContext.
 /// </summary>
 /// <remarks>
-/// This implementation returns an <see cref="IAsyncPagedEnumerable{T}"/>.
+/// This implementation returns an <see cref="IAsyncPagedEnumerable{T}"/>, empty for a JSON Lines page without a body (its
+/// pagination is the one its headers carry).
 /// The deserializer of the elements is the request itself: the RestRequestGenerator adds
 /// <see cref="IRestStreamPagedDeserializer{TResult}"/> to it (or it implements the interface by hand).
 /// </remarks>
@@ -34,8 +35,9 @@ public sealed class RestResponseStreamPagedComposer(
 	public bool CanCompose(RestResponseContext context)
 	{
 		ArgumentNullException.ThrowIfNull(context);
+		// An empty JSON Lines page (200, no body) is a sequence too: its pagination is in the headers.
 		return context.Message.IsSuccessStatusCode
-			&& !context.HasNoContent
+			&& (!context.HasNoContent || RestResponses.IsEmptyJsonLinesPage(context))
 			&& context.Request.ResultType is not null
 			&& context.Request is IRestRequestStreamPaged;
 	}
