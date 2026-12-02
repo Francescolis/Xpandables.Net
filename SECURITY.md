@@ -315,7 +315,10 @@ SqlParameter[] parameters = [new SqlParameter { Name = "value", Value = value }]
 If you discover a potential SQL injection vulnerability or other security issue:
 
 1. **Do not** create a public GitHub issue
-2. Contact the maintainers privately via email
+2. Report it privately through GitHub:
+   [Report a vulnerability](https://github.com/Francescolis/Xpandables.Net/security/advisories/new) (the repository's
+   **Security** tab → **Report a vulnerability**). Only the maintainers see the report, and the discussion and the fix
+   stay private until an advisory is published.
 3. Include:
    - Description of the vulnerability
    - Reproduction steps
