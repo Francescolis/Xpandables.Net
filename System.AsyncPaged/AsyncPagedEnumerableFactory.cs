@@ -81,11 +81,11 @@ public static class AsyncPagedEnumerable
 	/// </summary>
 	/// <remarks><paramref name="totalCountAsync"/> receives the query without its page, for example
 	/// <c>(q, ct) =&gt; new ValueTask&lt;long&gt;(q.LongCountAsync(ct))</c> with Entity Framework Core (whose
-	/// <c>ToAsyncPagedEnumerable</c> overloads in Xpandables.EntityFramework read each page with its total instead, in one
-	/// command). It is called on the first pagination request, or when the enumeration of an offset page starts, before the
-	/// page's reader opens (so a pagination asked during the enumeration never sends a second command on a connection the
-	/// reader holds; a failed count then fails the enumeration), and again after a failed attempt, with a token cancelled
-	/// when the sequence is disposed; it is not called when <see cref="PaginationOptions.SkipTotal"/> is set. A negative count is an unknown total: the continuation
+	/// <c>ToAsyncPagedEnumerable</c> overloads in Xpandables.EntityFramework pass exactly that). It is called on the first
+	/// pagination request, and again after a failed attempt, with a token cancelled when the sequence is disposed; it is not
+	/// called when <see cref="PaginationOptions.SkipTotal"/> is set. Called while an enumeration reads the page (a pagination
+	/// asked inside its loop), it runs once the rest of the page is read into memory and the page's reader closed: the
+	/// provider then has no reader open on its connection. A negative count is an unknown total: the continuation
 	/// token is then offered on every page, an empty one included, so a chain over such a source ends only with
 	/// <see cref="PaginationOptions.SkipTotal"/> or a non-negative count.</remarks>
 	/// <typeparam name="T">The type of elements contained in the query.</typeparam>
@@ -109,25 +109,6 @@ public static class AsyncPagedEnumerable
 		ArgumentNullException.ThrowIfNull(totalCountAsync);
 
 		return new AsyncPagedEnumerable<T>(query, cursorOptions, options, strategy, totalCountAsync);
-	}
-
-	/// <summary>
-	/// Like <see cref="Create{T}(IQueryable{T}, Func{IQueryable{T}, CancellationToken, ValueTask{long}}, CursorOptions{T}?, PaginationOptions?, PaginationStrategy)"/>,
-	/// for a provider that reads the page and its total in one command when each row carries the count of the query without
-	/// its page (EF Core inlines that scalar subquery). <paramref name="totalCountAsync"/> then counts only an empty page
-	/// beyond the first. Used by Xpandables.EntityFramework.
-	/// </summary>
-	internal static IAsyncPagedEnumerable<T> CreateWithTotalInRow<T>(
-		IQueryable<T> query,
-		Func<IQueryable<T>, CancellationToken, ValueTask<long>> totalCountAsync,
-		CursorOptions<T>? cursorOptions,
-		PaginationOptions? options,
-		PaginationStrategy strategy)
-	{
-		ArgumentNullException.ThrowIfNull(query);
-		ArgumentNullException.ThrowIfNull(totalCountAsync);
-
-		return new AsyncPagedEnumerable<T>(query, cursorOptions, options, strategy, totalCountAsync, totalInRow: true);
 	}
 
 	/// <summary>

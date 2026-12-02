@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Buffers;
+using System.Runtime.CompilerServices;
 
 namespace System.Collections.Generic;
 
@@ -27,7 +29,8 @@ namespace System.Collections.Generic;
 /// <typeparam name="T">The type of elements to enumerate.</typeparam>
 public sealed class AsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
 {
-	private readonly IAsyncEnumerator<T>? _sourceEnumerator;
+	// Replaced once, by DrainAsync, with the rest of the source read into memory.
+	private IAsyncEnumerator<T>? _sourceEnumerator;
 	private readonly CancellationToken _cancellationToken;
 	private readonly PaginationStrategy _strategy;
 	private Pagination _pagination;
@@ -120,6 +123,86 @@ public sealed class AsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
 		return next.IsCompletedSuccessfully
 			? new ValueTask<bool>(OnMoved(next.Result))
 			: AwaitMoveNextAsync(next);
+	}
+
+	/// <summary>Whether the source is being read: started (an item read), not ended, not disposed, not drained. Its reader
+	/// (a database reader) is open.</summary>
+	internal bool IsReading => !_disposed && !_ended && _itemIndex > 0 && _sourceEnumerator is not null and not DrainedEnumerator;
+
+	/// <summary>
+	/// Reads the rest of a source being read into memory and closes it, so that a command can run on the connection its
+	/// reader holds (Npgsql, SQL Server without MARS run one at a time); the enumeration goes on from the items read, and
+	/// <see cref="Current"/> is kept. Called between two moves, as a pagination asked inside the enumeration's loop is: a
+	/// context runs one operation at a time. Does nothing when the source is not being read.
+	/// </summary>
+	/// <param name="size">The most items the source yields in all (the page size), or 0 when unknown: the rest is read into
+	/// a pooled array of that size, returned when the enumeration is disposed.</param>
+	/// <param name="cancellationToken">Cancels the read.</param>
+	internal async ValueTask DrainAsync(int size, CancellationToken cancellationToken)
+	{
+		if (!IsReading)
+		{
+			return;
+		}
+
+		IAsyncEnumerator<T> source = _sourceEnumerator!;
+		var rest = new DrainedEnumerator(size > _itemIndex ? (int)(size - _itemIndex) : 16);
+		try
+		{
+			while (await source.MoveNextAsync().ConfigureAwait(false))
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				rest.Add(source.Current);
+			}
+		}
+		catch
+		{
+			rest.Release();
+			throw;
+		}
+
+		await source.DisposeAsync().ConfigureAwait(false);
+		_sourceEnumerator = rest;
+	}
+
+	// The rest of a drained source, read into a pooled array; disposing it returns the array.
+	private sealed class DrainedEnumerator(int capacity) : IAsyncEnumerator<T>
+	{
+		private T[]? _items = ArrayPool<T>.Shared.Rent(capacity);
+		private int _count;
+		private int _index = -1;
+
+		public T Current => _items![_index];
+
+		public void Add(T item)
+		{
+			if (_count == _items!.Length)
+			{
+				T[] grown = ArrayPool<T>.Shared.Rent(_count * 2);
+				_items.AsSpan().CopyTo(grown);
+				Release();
+				_items = grown;
+			}
+
+			_items[_count++] = item;
+		}
+
+		public ValueTask<bool> MoveNextAsync() => new(++_index < _count);
+
+		public ValueTask DisposeAsync()
+		{
+			Release();
+			return default;
+		}
+
+		public void Release()
+		{
+			if (_items is { } items)
+			{
+				_items = null;
+				ArrayPool<T>.Shared.Return(items, RuntimeHelpers.IsReferenceOrContainsReferences<T>());
+			}
+		}
 	}
 
 	private async ValueTask<bool> AwaitMoveNextAsync(ValueTask<bool> next) =>

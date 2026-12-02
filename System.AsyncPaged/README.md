@@ -118,7 +118,7 @@ input once and pages with the result:
 ```csharp
 PageRequest page = Pagination.FromRequest(pageSize, continuationToken, limits);
 
-// Xpandables.EntityFramework (using Microsoft.EntityFrameworkCore): the page and its total in one command
+// Xpandables.EntityFramework (using Microsoft.EntityFrameworkCore): counts the total with LongCountAsync
 IAsyncPagedEnumerable<Order> orders = query.Skip(page.GetOffset()).Take(page.PageSize).ToAsyncPagedEnumerable();
 ```
 
@@ -642,11 +642,10 @@ the sequence is disposed:
 
 - an in-memory query (`AsQueryable()`, provider `EnumerableQuery`) is counted with `LongCount()`;
 - any other provider is counted by the delegate of `AsyncPagedEnumerable.Create(query, totalCountAsync, …)`, which
-  receives the query without its page. An offset page is counted when its enumeration starts, before its reader opens,
-  unless the pagination is already known: a pagination asked during the enumeration never sends a command while the
-  reader holds the connection (Npgsql, SQL Server without MARS refuse it), and a failed count fails the enumeration. The
-  `ToAsyncPagedEnumerable` overloads of Xpandables.EntityFramework read each page with its total instead, in one command
-  (see that package), and `query.ToAsyncPagedEnumerable(cursorOptions, options)` among them reads it that way unless
+  receives the query without its page. A pagination asked during the enumeration of an offset page first reads the rest
+  of the page into memory and closes its reader, then counts: an asynchronous provider runs one command at a time on a
+  connection whose reader is open (Npgsql, SQL Server without MARS); the `ToAsyncPagedEnumerable` overloads of Xpandables.EntityFramework count with
+  `LongCountAsync`, and `query.ToAsyncPagedEnumerable(cursorOptions, options)` among them counts that way unless
   `SkipTotal` is set; it takes no strategy, so apply one with `.WithStrategy(strategy)` on the result. Without a
   delegate, and without `SkipTotal`, the call throws `InvalidOperationException` when the
   sequence is created, rather than block a thread on the database;

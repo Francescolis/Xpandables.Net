@@ -30,14 +30,10 @@ namespace System.Collections.Generic;
 /// <see cref="Pagination.Empty"/> (an unknown total) and nothing is buffered.
 /// </remarks>
 /// <typeparam name="T">The type of elements in the sequence.</typeparam>
-public sealed partial class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDisposable, IDisposable
+public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDisposable, IDisposable
 {
 	private readonly Core _core;
 	private readonly PaginationStrategy _strategy;
-
-	// A query of an asynchronous provider counted before its page is read (see the query constructor). Kept here, next to
-	// the strategy where the object's alignment leaves room for it, rather than in the core: no sequence grows for it.
-	private readonly bool _countsBeforeReading;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="AsyncPagedEnumerable{T}"/> class with an async enumerable source.
@@ -89,53 +85,26 @@ public sealed partial class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, 
 	/// <param name="strategy">The pagination strategy to apply.</param>
 	/// <param name="totalCountAsync">Counts the query without its page; <see langword="null"/> counts an in-memory query with
 	/// <c>LongCount()</c>.</param>
-	/// <param name="totalInRow">Whether the query's provider reads the page and its total in one command when each row
-	/// carries the count of the query without its page (EF Core inlines that subquery): the page is then read with it, and
-	/// <paramref name="totalCountAsync"/> counts only an empty page beyond the first.</param>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="query"/> is null.</exception>
 	/// <exception cref="InvalidOperationException">The query's provider is not in memory, no asynchronous count is given and
 	/// <see cref="PaginationOptions.SkipTotal"/> is not set, or <paramref name="cursorOptions"/> is set and the query has a
 	/// <c>Skip</c> or does not end with <c>Take(pageSize)</c>.</exception>
-	[Diagnostics.CodeAnalysis.SuppressMessage(
-		"Reliability",
-		"CA2000:Dispose objects before losing scope",
-		Justification = "A page read with its total is owned by the core, which disposes it with the sequence.")]
 	internal AsyncPagedEnumerable(
 		IQueryable<T> query,
 		CursorOptions<T>? cursorOptions,
 		PaginationOptions? options,
 		PaginationStrategy strategy,
-		Func<IQueryable<T>, CancellationToken, ValueTask<long>>? totalCountAsync,
-		bool totalInRow = false)
+		Func<IQueryable<T>, CancellationToken, ValueTask<long>>? totalCountAsync)
 	{
 		ArgumentNullException.ThrowIfNull(query);
 
 		options ??= PaginationOptions.Default;
 		Func<IQueryable<T>, CancellationToken, ValueTask<long?>> count = Counter(query, totalCountAsync, options);
-		totalInRow &= !options.SkipTotal;
-
-		// A query of an asynchronous provider holds a connection while its page is read: a pagination asked during the
-		// enumeration must not send its count then (Npgsql, SQL Server without MARS refuse a second command). Its total is
-		// read in the page's rows, or counted before the page is read.
-		bool asynchronous = totalCountAsync is not null && !options.SkipTotal && query.Provider is not EnumerableQuery;
-		if (cursorOptions is not null)
-		{
-			_core = new Core(null, null, null, null, KeysetPageReader(query, cursorOptions, options, count, totalInRow), null);
-		}
-		else if (options.SkipTotal && OffsetPageReader(query, options) is { } offsetPage)
-		{
-			_core = new Core(null, null, null, null, offsetPage, null);
-		}
-		else if (totalInRow && TotalInRowPage.TryCreate(query, options, count) is { } page)
-		{
-			_core = new Core(page, null, page.GetPaginationAsync, null, null, page);
-		}
-		else
-		{
-			_core = new Core(null, query, QueryablePaginationFactory(query, options, count), null, null, null);
-			_countsBeforeReading = asynchronous;
-		}
-
+		_core = cursorOptions is not null
+			? new Core(null, null, null, null, KeysetPageReader(query, cursorOptions, options, count), null)
+			: options.SkipTotal && OffsetPageReader(query, options) is { } offsetPage
+				? new Core(null, null, null, null, offsetPage, null)
+				: new Core(null, query, new QueryablePagination(query, options, count, drains: totalCountAsync is not null && !options.SkipTotal && query.Provider is not EnumerableQuery).GetPaginationAsync, null, null, null);
 		_strategy = strategy;
 	}
 
@@ -155,18 +124,17 @@ public sealed partial class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, 
 		_strategy = strategy;
 	}
 
-	private AsyncPagedEnumerable(Core core, PaginationStrategy strategy, bool countsBeforeReading)
+	private AsyncPagedEnumerable(Core core, PaginationStrategy strategy)
 	{
 		_core = core;
 		_strategy = strategy;
-		_countsBeforeReading = countsBeforeReading;
 	}
 
 	/// <inheritdoc/>
 	/// <remarks>The returned view shares the source, the computed pagination and the lifetime of this instance:
 	/// disposing any of them disposes the shared state once.</remarks>
 	public IAsyncPagedEnumerable<T> WithStrategy(PaginationStrategy strategy) =>
-		_strategy == strategy ? this : new AsyncPagedEnumerable<T>(_core, strategy, _countsBeforeReading);
+		_strategy == strategy ? this : new AsyncPagedEnumerable<T>(_core, strategy);
 
 	/// <inheritdoc/>
 	/// <exception cref="ObjectDisposedException">This sequence or one of its views has been disposed.</exception>
@@ -188,14 +156,19 @@ public sealed partial class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, 
 			// A keyset page, or an offset page whose total is not counted, is read with its pagination, once, and its rows
 			// yielded from that read.
 			{ ReadsPage: true } => EnumeratePageAsync(_core, cancellationToken).GetAsyncEnumerator(cancellationToken),
-			// A query of an asynchronous provider whose total is counted: counted first, then read.
-			{ Queryable: { } query } when _countsBeforeReading => CountThenReadAsync(_core, query, cancellationToken).GetAsyncEnumerator(cancellationToken),
 			// A query that is asynchronous itself (EF Core) is read asynchronously, with the token.
 			{ Queryable: { } query } => (query as IAsyncEnumerable<T> ?? query.ToAsyncEnumerable()).GetAsyncEnumerator(cancellationToken),
 			_ => _core.Source!.GetAsyncEnumerator(cancellationToken)
 		};
 
-		return AsyncPagedEnumerator.Create(enumerator, initial, _strategy, cancellationToken);
+		var paged = new AsyncPagedEnumerator<T>(enumerator, initial, _strategy, cancellationToken);
+		if (_core.PaginationFactory?.Target is QueryablePagination { Drains: true } pagination)
+		{
+			// Its count must not run while this enumeration's reader holds the connection.
+			pagination.Opened(paged);
+		}
+
+		return paged;
 	}
 
 	/// <inheritdoc/>
@@ -297,23 +270,68 @@ public sealed partial class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, 
 		{ } value => (int)value
 	};
 
-	// The pagination of a query enumerated as written. A total left unknown (a negative count) cannot rule a next page
-	// out: the token is offered, as for any page whose size is known. A page whose count is not a constant has no token and
-	// an unknown current page (0): its offset is not known.
-	private static Func<CancellationToken, ValueTask<Pagination>> QueryablePaginationFactory(
-		IQueryable<T> queryable,
-		PaginationOptions options,
-		Func<IQueryable<T>, CancellationToken, ValueTask<long?>> count)
+	/// <summary>
+	/// The pagination of a query enumerated as written, counted on request. A total left unknown (a negative count) cannot
+	/// rule a next page out: the token is offered, as for any page whose size is known. A page whose count is not a constant
+	/// has no token and an unknown current page (0): its offset is not known.
+	/// </summary>
+	/// <remarks>
+	/// An asynchronous provider (EF Core) runs one command at a time on a connection whose reader is open (Npgsql, SQL
+	/// Server without MARS): the count of a pagination asked during an enumeration, inside its loop, would fail. The last
+	/// enumeration opened is kept here (<see cref="Drains"/>), and while it is being read the count first reads the rest of
+	/// its page into memory and closes its reader (<see cref="AsyncPagedEnumerator{T}.DrainAsync"/>): the enumeration goes on
+	/// from the items read. A pagination asked before the enumeration, or an enumeration without one, is unchanged: count,
+	/// then the page; or the page alone. Its fields replace the closure it stands for, at the same size.
+	/// </remarks>
+	private sealed class QueryablePagination
 	{
-		(IQueryable<T> normalizedQuery, int? skip, int? take, bool readable) = QueryPaginationNormalizer.NormalizePage(queryable);
-		return async cancellationToken =>
+		private readonly IQueryable<T> _normalized;
+		private readonly PaginationOptions _options;
+		private readonly Func<IQueryable<T>, CancellationToken, ValueTask<long?>> _count;
+		private AsyncPagedEnumerator<T>? _opened;
+		private readonly int _skip;
+		private readonly int _take;
+		private readonly bool _hasSkip;
+		private readonly bool _hasTake;
+		private readonly bool _readable;
+
+		public QueryablePagination(
+			IQueryable<T> queryable,
+			PaginationOptions options,
+			Func<IQueryable<T>, CancellationToken, ValueTask<long?>> count,
+			bool drains)
+		{
+			(IQueryable<T> normalized, int? skip, int? take, bool readable) = QueryPaginationNormalizer.NormalizePage(queryable);
+			_normalized = normalized;
+			_options = options;
+			_count = count;
+			(_hasSkip, _skip) = (skip.HasValue, skip.GetValueOrDefault());
+			(_hasTake, _take) = (take.HasValue, take.GetValueOrDefault());
+			_readable = readable;
+			Drains = drains;
+		}
+
+		/// <summary>Whether the count waits for the reader of an enumeration in progress (an asynchronous provider).</summary>
+		public bool Drains { get; }
+
+		/// <summary>Keeps the last enumeration opened over the query.</summary>
+		public void Opened(AsyncPagedEnumerator<T> enumerator) => Volatile.Write(ref _opened, enumerator);
+
+		public async ValueTask<Pagination> GetPaginationAsync(CancellationToken cancellationToken)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 
-			int? totalCount = Total(await count(normalizedQuery, cancellationToken).ConfigureAwait(false));
-			Pagination pagination = OffsetPagination(skip, take, totalCount, hasNextRow: totalCount is null, options.Protector);
-			return readable ? pagination : pagination with { CurrentPage = 0, ContinuationToken = null };
-		};
+			if (Volatile.Read(ref _opened) is { IsReading: true } reading)
+			{
+				await reading.DrainAsync(_hasTake ? _take : 0, cancellationToken).ConfigureAwait(false);
+			}
+
+			int? skip = _hasSkip ? _skip : null;
+			int? take = _hasTake ? _take : null;
+			int? totalCount = Total(await _count(_normalized, cancellationToken).ConfigureAwait(false));
+			Pagination pagination = OffsetPagination(skip, take, totalCount, hasNextRow: totalCount is null, _options.Protector);
+			return _readable ? pagination : pagination with { CurrentPage = 0, ContinuationToken = null };
+		}
 	}
 
 	// An offset page whose total is not counted: Skip(skip).Take(take + 1), read once with the pagination it proves. The
@@ -368,14 +386,11 @@ public sealed partial class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, 
 	// says a next page exists and is not yielded; the token is the cursor of the last row yielded, or of the extra row for
 	// an inclusive cursor (the row the next page starts at). Validated here, when the sequence is created: the page size is
 	// the query's Take, a keyset page has no Skip.
-	// With totalInRow, each row of the page carries the count of the query (EF Core inlines it): one command, and a count
-	// only for an empty page.
 	private static Func<CancellationToken, ValueTask<State>> KeysetPageReader(
 		IQueryable<T> query,
 		CursorOptions<T> cursor,
 		PaginationOptions options,
-		Func<IQueryable<T>, CancellationToken, ValueTask<long?>> count,
-		bool totalInRow)
+		Func<IQueryable<T>, CancellationToken, ValueTask<long?>> count)
 	{
 		(IQueryable<T> normalized, int? skip, int? take, bool readable) = QueryPaginationNormalizer.NormalizePage(query);
 		// With its Take read, an unreadable page has a Skip whose count is not a constant.
@@ -395,28 +410,9 @@ public sealed partial class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, 
 
 		return async cancellationToken =>
 		{
-			long? counted = null;
-			List<T> rows;
-			if (inMemory)
-			{
-				rows = cursor.ReadInMemory(normalized, probe);
-			}
-			else if (totalInRow)
-			{
-				List<TotalRow<T>> withTotal = await ReadPageAsync(TotalRow<T>.Of(cursor.ApplyTo(normalized, probe), normalized), cancellationToken)
-					.ConfigureAwait(false);
-				rows = new List<T>(withTotal.Count);
-				foreach (TotalRow<T> row in withTotal)
-				{
-					rows.Add(row.Item);
-				}
-
-				counted = withTotal.Count > 0 ? withTotal[0].Total : null;
-			}
-			else
-			{
-				rows = await ReadPageAsync(cursor.ApplyTo(normalized, probe), cancellationToken).ConfigureAwait(false);
-			}
+			List<T> rows = inMemory
+				? cursor.ReadInMemory(normalized, probe)
+				: await ReadPageAsync(cursor.ApplyTo(normalized, probe), cancellationToken).ConfigureAwait(false);
 
 			string? next = null;
 			if (rows.Count > pageSize)
@@ -425,17 +421,17 @@ public sealed partial class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, 
 				rows.RemoveRange(pageSize, rows.Count - pageSize);
 			}
 
-			int? totalCount = Total(counted ?? await count(normalized, cancellationToken).ConfigureAwait(false));
+			int? totalCount = Total(await count(normalized, cancellationToken).ConfigureAwait(false));
 			return new State(Pagination.Create(pageSize, 0, next, totalCount), rows);
 		};
 	}
 
-	private static async ValueTask<List<TRow>> ReadPageAsync<TRow>(IQueryable<TRow> page, CancellationToken cancellationToken)
+	private static async ValueTask<List<T>> ReadPageAsync(IQueryable<T> page, CancellationToken cancellationToken)
 	{
-		List<TRow> rows = [];
-		if (page is IAsyncEnumerable<TRow> asynchronous)
+		List<T> rows = [];
+		if (page is IAsyncEnumerable<T> asynchronous)
 		{
-			await foreach (TRow row in asynchronous.WithCancellation(cancellationToken).ConfigureAwait(false))
+			await foreach (T row in asynchronous.WithCancellation(cancellationToken).ConfigureAwait(false))
 			{
 				rows.Add(row);
 			}
@@ -443,28 +439,13 @@ public sealed partial class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, 
 			return rows;
 		}
 
-		foreach (TRow row in page)
+		foreach (T row in page)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			rows.Add(row);
 		}
 
 		return rows;
-	}
-
-	// The query of an asynchronous provider whose total is counted: the count runs before the page's reader opens, so a
-	// pagination asked during the enumeration is known and never sends a second command while the reader holds the
-	// connection. A failed count fails the enumeration.
-	private static async IAsyncEnumerable<T> CountThenReadAsync(
-		Core core,
-		IQueryable<T> query,
-		[EnumeratorCancellation] CancellationToken cancellationToken)
-	{
-		_ = await core.GetStateAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
-		await foreach (T row in (query as IAsyncEnumerable<T> ?? query.ToAsyncEnumerable()).WithCancellation(cancellationToken).ConfigureAwait(false))
-		{
-			yield return row;
-		}
 	}
 
 	private static async IAsyncEnumerable<T> EnumeratePageAsync(Core core, [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -501,6 +482,8 @@ public sealed partial class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, 
 		public IAsyncEnumerable<T>? Source => source;
 
 		public IQueryable<T>? Queryable => queryable;
+
+		public Func<CancellationToken, ValueTask<Pagination>>? PaginationFactory => paginationFactory;
 
 		public bool ReadsPage => pageReader is not null;
 

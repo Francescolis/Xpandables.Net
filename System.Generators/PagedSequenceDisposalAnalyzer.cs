@@ -26,11 +26,9 @@ namespace System.Data;
 
 /// <summary>
 /// Reports a paged query sequence whose pagination is read but which is never disposed (XDQ007): the result of
-/// <c>IDataRepository&lt;TData&gt;.QueryPagedAsync</c> (Xpandables.Data) or of an Entity Framework Core
-/// <c>ToAsyncPagedEnumerable</c> (Xpandables.EntityFramework). Asked before the enumeration, the pagination opens the page's
-/// reader and reads its first row, the total included; the reader stays open for the enumeration and holds the connection
-/// until the sequence is enumerated or disposed, so the next command on that connection fails (Npgsql, SQL Server without
-/// MARS, an ADO.NET scope). Reported: a local read with <c>GetPaginationAsync</c> and otherwise neither disposed
+/// <c>IDataRepository&lt;TData&gt;.QueryPagedAsync</c> (Xpandables.Data). Asked before the enumeration, the pagination opens
+/// the page's reader and reads its first row, the total included; the reader stays open for the enumeration and holds the
+/// scope's connection until the sequence is enumerated or disposed, so the next operation on that scope fails. Reported: a local read with <c>GetPaginationAsync</c> and otherwise neither disposed
 /// (<c>await using</c>, <c>DisposeAsync</c>), enumerated (<c>await foreach</c>) nor handed on (an argument, a return, an
 /// assignment, a lambda); and <c>GetPaginationAsync</c> called on the call itself, whose sequence is then lost.
 /// </summary>
@@ -39,16 +37,15 @@ public sealed class PagedSequenceDisposalAnalyzer : DiagnosticAnalyzer
 {
 	private const string PagedMetadataName = "System.Collections.Generic.IAsyncPagedEnumerable`1";
 	private const string RepositoryMetadataName = "System.Data.IDataRepository`1";
-	private const string EntityFrameworkMetadataName = "Microsoft.EntityFrameworkCore.AsyncPagedQueryableExtensions";
 
 	private static readonly DiagnosticDescriptor _notDisposed = new(
 		"XDQ007",
 		"Paged sequence whose pagination is read is not disposed",
-		"The paged sequence {0} reads its pagination but is neither enumerated, disposed nor handed on: the pagination opens the page's reader, which holds the connection until the sequence is enumerated or disposed. Declare it with 'await using'.",
+		"The paged sequence {0} reads its pagination but is neither enumerated, disposed nor handed on: the pagination opens the page's reader, which holds the scope's connection until the sequence is enumerated or disposed. Declare it with 'await using'.",
 		"Usage",
 		DiagnosticSeverity.Warning,
 		isEnabledByDefault: true,
-		description: "The pagination of a QueryPagedAsync or EF Core ToAsyncPagedEnumerable sequence, asked before the enumeration, reads the page's first row with its total and keeps the reader open for the enumeration. Like any read in progress, it holds the connection until the sequence is enumerated or disposed: dispose it (await using) when only its pagination is read.");
+		description: "The pagination of a QueryPagedAsync sequence, asked before the enumeration, reads the page's first row with its total and keeps the reader open for the enumeration. Like any read in progress, it holds the scope's connection until the sequence is enumerated or disposed: dispose it (await using) when only its pagination is read.");
 
 	/// <inheritdoc/>
 	public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = [_notDisposed];
@@ -67,13 +64,12 @@ public sealed class PagedSequenceDisposalAnalyzer : DiagnosticAnalyzer
 		{
 			INamedTypeSymbol? paged = start.Compilation.GetTypeByMetadataName(PagedMetadataName);
 			INamedTypeSymbol? repository = start.Compilation.GetTypeByMetadataName(RepositoryMetadataName);
-			INamedTypeSymbol? entityFramework = start.Compilation.GetTypeByMetadataName(EntityFrameworkMetadataName);
-			if (paged is null || (repository is null && entityFramework is null))
+			if (paged is null || repository is null)
 			{
 				return;
 			}
 
-			var sources = new Sources(paged, repository, entityFramework);
+			var sources = new Sources(paged, repository);
 			start.RegisterOperationBlockStartAction(block =>
 			{
 				var sequences = new List<ILocalSymbol>();
@@ -232,16 +228,15 @@ public sealed class PagedSequenceDisposalAnalyzer : DiagnosticAnalyzer
 		return operation;
 	}
 
-	private sealed class Sources(INamedTypeSymbol paged, INamedTypeSymbol? repository, INamedTypeSymbol? entityFramework)
+	private sealed class Sources(INamedTypeSymbol paged, INamedTypeSymbol repository)
 	{
-		// QueryPagedAsync of an IDataRepository<TData> (or a type implementing it), or EF Core's ToAsyncPagedEnumerable.
+		// QueryPagedAsync of an IDataRepository<TData>, or of a type implementing it.
 		public bool IsSource(IOperation operation) =>
 			operation is IInvocationOperation { TargetMethod: { } method }
 			&& method.ReturnType is INamedTypeSymbol returned
 			&& SymbolEqualityComparer.Default.Equals(returned.OriginalDefinition, paged)
-			&& ((method.Name == "QueryPagedAsync" && repository is not null && IsRepository(method.ContainingType))
-				|| (method.Name == "ToAsyncPagedEnumerable" && entityFramework is not null
-					&& SymbolEqualityComparer.Default.Equals(method.ContainingType, entityFramework)));
+			&& method.Name == "QueryPagedAsync"
+			&& IsRepository(method.ContainingType);
 
 		public bool IsPaginationRead(IInvocationOperation invocation) =>
 			invocation.TargetMethod.Name == "GetPaginationAsync"

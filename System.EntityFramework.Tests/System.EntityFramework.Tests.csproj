@@ -21,7 +21,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\System.EntityFramework\System.EntityFramework.csproj" />
-    <ProjectReference Include="..\System.Generators\System.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

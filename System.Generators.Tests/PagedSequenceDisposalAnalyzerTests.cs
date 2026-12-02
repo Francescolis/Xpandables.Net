@@ -16,9 +16,9 @@ using Microsoft.CodeAnalysis.Text;
 using Xunit;
 
 /// <summary>
-/// XDQ007: the pagination of a QueryPagedAsync or EF Core ToAsyncPagedEnumerable sequence, asked before the enumeration,
-/// keeps the page's reader open for it; a sequence whose pagination is read and that is never enumerated nor disposed holds
-/// the connection.
+/// XDQ007: the pagination of a QueryPagedAsync sequence, asked before the enumeration, keeps the page's reader open for it;
+/// a sequence whose pagination is read and that is never enumerated nor disposed holds the scope's connection. An EF Core
+/// sequence holds nothing open: it is not reported.
 /// </summary>
 public sealed class PagedSequenceDisposalAnalyzerTests
 {
@@ -105,8 +105,8 @@ public sealed class PagedSequenceDisposalAnalyzerTests
 		Assert.Contains("QueryPagedAsync", diagnostic.GetMessage(), StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public async Task EntityFrameworkSequence_IsReported()
+	[Fact] // an EF Core sequence counts apart and reads its page into memory before a count: nothing stays open
+	public async Task EntityFrameworkSequence_IsNotReported()
 	{
 		const string source = """
 			using System.Linq;
@@ -123,7 +123,7 @@ public sealed class PagedSequenceDisposalAnalyzerTests
 			}
 			""";
 
-		Assert.Equal("XDQ007", Assert.Single(await DiagnosticsAsync(source)).Id);
+		Assert.Empty(await DiagnosticsAsync(source));
 	}
 
 	[Theory]
