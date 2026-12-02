@@ -118,9 +118,8 @@ public sealed class PagedHttpTests
 
 		await new AsyncPagedResult<int>(page, new TestJsonContext()).ExecuteAsync(httpContext);
 
-		Assert.Equal(
-			[DescribedBy, "<https://api.example.test/v1/orders?pageSize=2&continuationToken=abc>; rel=\"next\""],
-			httpContext.Response.Headers.Link.ToArray());
+		string[] links = [.. httpContext.Response.Headers.Link.OfType<string>()];
+		Assert.Equal([DescribedBy, "<https://api.example.test/v1/orders?pageSize=2&continuationToken=abc>; rel=\"next\""], links);
 	}
 
 	[Theory] // a failed answer removed every Link value, the application's included
@@ -144,7 +143,8 @@ public sealed class PagedHttpTests
 		}
 
 		Assert.Equal(refused ? 400 : 500, httpContext.Response.StatusCode);
-		Assert.Equal([DescribedBy], httpContext.Response.Headers.Link.ToArray());
+		string[] links = [.. httpContext.Response.Headers.Link.OfType<string>()];
+		Assert.Equal([DescribedBy], links);
 	}
 
 	private static DefaultHttpContext Request(string query)
