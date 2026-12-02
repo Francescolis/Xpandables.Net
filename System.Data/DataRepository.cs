@@ -530,8 +530,8 @@ public class DataRepository<TData>(
 		// A pagination asked before any enumeration (as the HTTP result asks it) opens the page's reader and reads its first
 		// row, whose COUNT(*) OVER() column is the total: one command, instead of a COUNT and then the page. The reader stays
 		// open on that row, nothing buffered; the first enumeration goes on from it, and the sequence's disposal closes it
-		// when no enumeration does. Taken with Interlocked.Exchange, so one owner only closes it.
-		StartedPage<TResult>? started = null;
+		// when no enumeration does (the rows' release). Taken with Interlocked.Exchange, so one owner only closes it.
+		PagedRows<TResult> rows = new();
 
 		// The page reader and a COUNT are two commands on one connection. Without MARS a provider cannot run them at
 		// once, so the gate keeps them apart; it is never held across the enumeration itself, so a consumer that asks
@@ -543,8 +543,9 @@ public class DataRepository<TData>(
 		long total = -1;
 
 		// Settled when the open page's first row gives the total, or when its reader closes (an empty or failed page):
-		// a pagination request made while the page opens waits for it rather than answering "unknown".
-		TaskCompletionSource totalSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		// a pagination request made while the page opens waits for it rather than answering "unknown". The newest open
+		// enumeration's settlement, set with it (guarded by the gate): read only while one is open.
+		TaskCompletionSource? totalSettled = null;
 
 		async Task EnsureTotalAsync(CancellationToken token)
 		{
@@ -603,7 +604,7 @@ public class DataRepository<TData>(
 				throw;
 			}
 
-			started = page;
+			rows.Started = page;
 			if (page.HasRow)
 			{
 				return;
@@ -622,8 +623,11 @@ public class DataRepository<TData>(
 		{
 			// Both the token captured when the query was created and the one supplied at enumeration
 			// (WithCancellation) cancel it.
-			using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(outer, ct);
-			CancellationToken token = linked.Token;
+			// Linked only when both can be cancelled: a token that cannot adds nothing.
+			using CancellationTokenSource? linked = outer.CanBeCanceled && ct.CanBeCanceled
+				? CancellationTokenSource.CreateLinkedTokenSource(outer, ct)
+				: null;
+			CancellationToken token = linked?.Token ?? (ct.CanBeCanceled ? ct : outer);
 
 			// This enumeration's settlement: a later enumeration replaces the shared one, never this one's.
 			var settledHere = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -634,7 +638,7 @@ public class DataRepository<TData>(
 			try
 			{
 				// The page the pagination started: this enumeration goes on from its first row, without a command.
-				page = Interlocked.Exchange(ref started, null);
+				page = Interlocked.Exchange(ref rows.Started, null);
 				if (page is null)
 				{
 					if (!totalInRow)
@@ -652,50 +656,36 @@ public class DataRepository<TData>(
 				_ = commandGate.Release();
 			}
 
-			if (page is not null)
-			{
-				await using (page.ConfigureAwait(false))
-				{
-					using CancellationTokenRegistration registration = token.Register(page.Cancel);
-					token.ThrowIfCancellationRequested();
-					if (page.HasRow)
-					{
-						do
-						{
-							yield return page.Current;
-						}
-						while (await page.MoveNextAsync().ConfigureAwait(false));
-					}
-				}
-
-				yield break;
-			}
-
+			// The page the pagination started goes on from its first row; otherwise the page is read.
 			try
 			{
-				await foreach (TResult result in ReadPage(readsTotal, settledHere, token).ConfigureAwait(false))
+				await foreach (TResult result in (page is not null ? page.ReadAsync(token) : ReadPage(readsTotal, settledHere, token)).ConfigureAwait(false))
 				{
 					yield return result;
 				}
 			}
 			finally
 			{
-				await commandGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-				try
+				// An enumeration that read the page settles; the started page settled nothing.
+				if (page is null)
 				{
-					// An enumeration that ends while others are open (refused, as the scope runs one operation at a time) hands the
-					// shared settlement to the newest one still open.
-					_ = openSettlements.Remove(settledHere);
-					if (openSettlements.Count > 0)
+					await commandGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+					try
 					{
-						totalSettled = openSettlements[^1];
-					}
+						// An enumeration that ends while others are open (refused, as the scope runs one operation at a time)
+						// hands the shared settlement to the newest one still open.
+						_ = openSettlements.Remove(settledHere);
+						if (openSettlements.Count > 0)
+						{
+							totalSettled = openSettlements[^1];
+						}
 
-					_ = settledHere.TrySetResult();
-				}
-				finally
-				{
-					_ = commandGate.Release();
+						_ = settledHere.TrySetResult();
+					}
+					finally
+					{
+						_ = commandGate.Release();
+					}
 				}
 			}
 
@@ -714,15 +704,16 @@ public class DataRepository<TData>(
 			}
 		}
 
+		rows.Rows = ReadPagedAsync(cancellationToken);
 		return AsyncPagedEnumerable.Create(
-			new PagedRows<TResult>(
-				ReadPagedAsync(cancellationToken),
-				() => Interlocked.Exchange(ref started, null) is { } unread ? unread.DisposeAsync() : default),
+			rows,
 			async requested =>
 			{
 				// Both the token captured when the query was created and the one supplied to GetPaginationAsync cancel it.
-				using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, requested);
-				CancellationToken ct = linked.Token;
+				using CancellationTokenSource? linked = cancellationToken.CanBeCanceled && requested.CanBeCanceled
+					? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, requested)
+					: null;
+				CancellationToken ct = linked?.Token ?? (requested.CanBeCanceled ? requested : cancellationToken);
 				while (true)
 				{
 					Task? settled = null;
@@ -733,7 +724,7 @@ public class DataRepository<TData>(
 						// page streams, its first row has the total: wait for it. A COUNT is sent only when no read is open.
 						if (openSettlements.Count == 0)
 						{
-							if (totalInRow && Volatile.Read(ref started) is null && Interlocked.Read(ref total) < 0)
+							if (totalInRow && Volatile.Read(ref rows.Started) is null && Interlocked.Read(ref total) < 0)
 							{
 								await StartPageAsync(ct).ConfigureAwait(false);
 							}
@@ -742,7 +733,7 @@ public class DataRepository<TData>(
 						}
 						else if (totalInRow && Interlocked.Read(ref total) < 0)
 						{
-							settled = totalSettled.Task;
+							settled = totalSettled!.Task;
 						}
 					}
 					finally
@@ -2121,12 +2112,17 @@ public class DataRepository<TData>(
 /// A paged query's rows, released with the paged sequence: a page whose reader the pagination opened and no enumeration
 /// took is closed then.
 /// </summary>
-file sealed class PagedRows<T>(IAsyncEnumerable<T> rows, Func<ValueTask> release) : IAsyncEnumerable<T>, IAsyncDisposable
+file sealed class PagedRows<T> : IAsyncEnumerable<T>, IAsyncDisposable
 {
-	public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
-		rows.GetAsyncEnumerator(cancellationToken);
+	// The page the pagination started and no enumeration took yet.
+	public StartedPage<T>? Started;
 
-	public ValueTask DisposeAsync() => release();
+	public IAsyncEnumerable<T> Rows { get; set; } = null!;
+
+	public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+		Rows.GetAsyncEnumerator(cancellationToken);
+
+	public ValueTask DisposeAsync() => Interlocked.Exchange(ref Started, null) is { } unread ? unread.DisposeAsync() : default;
 }
 
 /// <summary>
@@ -2150,6 +2146,24 @@ file sealed class StartedPage<T>(CancellationToken queryToken) : IAsyncDisposabl
 	}
 
 	public ValueTask<bool> MoveNextAsync() => _rows!.MoveNextAsync();
+
+	/// <summary>The page from its first row, then disposed; <paramref name="cancellationToken"/> also cancels its reads.</summary>
+	public async IAsyncEnumerable<T> ReadAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+	{
+		await using (this.ConfigureAwait(false))
+		{
+			using CancellationTokenRegistration registration = cancellationToken.Register(Cancel);
+			cancellationToken.ThrowIfCancellationRequested();
+			if (HasRow)
+			{
+				do
+				{
+					yield return Current;
+				}
+				while (await MoveNextAsync().ConfigureAwait(false));
+			}
+		}
+	}
 
 	public void Cancel()
 	{
