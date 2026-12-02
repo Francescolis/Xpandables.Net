@@ -750,6 +750,54 @@ public partial class DataSqlBuilder
 		}
 	}
 
+	/// <summary>
+	/// Whether the query aggregates its rows without a GROUP BY: a HAVING, or an aggregate marker in the selector, folds every
+	/// matching row into one. Its rows are then not the table's: counting them needs the statement as a derived table.
+	/// </summary>
+	internal static bool AggregatesWithoutGroupBy<TEntity, TResult>(IDataQuery<TEntity, TResult> query)
+		where TEntity : class =>
+		query.GroupBy.Count == 0 && (query.Having is not null || AggregateFinder.Contains(query.Selector.Body));
+
+	/// <summary>Finds a <see cref="SqlFunctions"/> aggregate marker. A scalar subquery is a constant: its aggregates are its own.
+	/// One instance per thread is reused: the walk runs on every count, and allocates nothing.</summary>
+	private sealed class AggregateFinder : ExpressionVisitor
+	{
+		[ThreadStatic]
+		private static AggregateFinder? t_cached;
+
+		private bool _found;
+
+		public static bool Contains(Expression expression)
+		{
+			AggregateFinder finder = t_cached ?? new AggregateFinder();
+			t_cached = null;
+			try
+			{
+				finder._found = false;
+				_ = finder.Visit(expression);
+				return finder._found;
+			}
+			finally
+			{
+				t_cached = finder;
+			}
+		}
+
+		public override Expression? Visit(Expression? node) => _found ? node : base.Visit(node);
+
+		protected override Expression VisitMethodCall(MethodCallExpression node)
+		{
+			if (node.Method.DeclaringType == typeof(SqlFunctions)
+				&& node.Method.Name is "Count" or "CountDistinct" or "Sum" or "Avg" or "Min" or "Max")
+			{
+				_found = true;
+				return node;
+			}
+
+			return base.VisitMethodCall(node);
+		}
+	}
+
 	/// <summary>Writes a <see cref="SqlFunctions"/> aggregate marker as the SQL aggregate function.</summary>
 	private void WriteSqlAggregate(SqlWriter w, MethodCallExpression methodCall, Bindings bindings)
 	{

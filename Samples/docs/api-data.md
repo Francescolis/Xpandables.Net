@@ -320,8 +320,10 @@ IAsyncPagedEnumerable<Tally> page = repo.QueryPagedAsync(DataQuery.For<Tally>().
 List<Tally> items = await page.ToListAsync();
 Pagination p = await page.GetPaginationAsync();   // p.TotalCount, p.CurrentPage, p.PageSize  -> (3, 1, 2)
 ```
-Total comes from `COUNT(*) OVER()` on the page query itself (one command); DISTINCT, GROUP BY, compiled queries and an
-empty page use a separate COUNT. Note: a bare `.ConfigureAwait(false)` on it is ambiguous — use `.WithCancellation(ct).ConfigureAwait(false)`.
+Total comes from `COUNT(*) OVER()` on the page query itself (one command, whether the pagination is asked before or after
+the enumeration); DISTINCT, GROUP BY, an aggregate without GROUP BY, `ForUpdateSkipLocked`, compiled queries and an empty
+page beyond the first use a separate COUNT. Asked first, the pagination keeps the page's reader open for the enumeration:
+`await using` the sequence, or enumerate it, before the next query on the scope. Note: a bare `.ConfigureAwait(false)` on it is ambiguous — use `.WithCancellation(ct).ConfigureAwait(false)`.
 
 ### 3e. Custom repositories + generated registration
 ```csharp

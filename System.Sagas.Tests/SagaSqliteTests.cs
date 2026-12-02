@@ -192,6 +192,29 @@ public sealed class SagaSqliteTests : IDisposable
 		Assert.Equal(3L, _host.Scalar("""SELECT COUNT(*) FROM "SagaHistory" """));
 	}
 
+	[Fact] // instances created at the same instant: the id breaks the tie, so the pages neither overlap nor miss a row
+	public async Task TheStore_PagesInstancesCreatedAtTheSameInstant_ByTheirIdNewestFirst()
+	{
+		await using ServiceProvider provider = _host.CreateProvider();
+		Guid[] ids = [.. Enumerable.Range(1, 6).Select(n => Guid.Parse($"0193b0e4-0000-7000-8000-00000000000{n}"))];
+		_ = _host.Scalar(
+			"""INSERT INTO "SagaInstance" ("KeyId","Name","DefinitionVersion","CorrelationId","Status","CurrentState","ActiveSteps","CompletedSteps","PastPivot","Data","Metadata","Version","CreatedOn","UpdatedOn") VALUES """
+			+ string.Join(", ", ids.Select(id => $"('{id}','Test.Order',1,'c','Running','Payment','[]','[]',0,'{{}}','{{}}',1,'2026-01-01 00:00:00','2026-01-01 00:00:00')")));
+
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		ISagaStore store = scope.ServiceProvider.GetRequiredService<ISagaStore>();
+		List<Guid> read = [];
+		for (int skip = 0; skip < ids.Length; skip += 2)
+		{
+			await foreach (SagaInstance instance in store.QueryAsync(new SagaQuery { Skip = skip, Take = 2 }))
+			{
+				read.Add(instance.Id);
+			}
+		}
+
+		Assert.Equal(ids.AsEnumerable().Reverse(), read);
+	}
+
 	[Fact]
 	public async Task EndedInstances_ArePurgedWithTheirKeysAndHistory()
 	{

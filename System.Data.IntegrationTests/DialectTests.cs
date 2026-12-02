@@ -640,6 +640,27 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 		Assert.Equal(2, (await page.GetPaginationAsync()).TotalCount);
 	}
 
+	[Fact] // the pagination asked first reads the page's first row, total included, and keeps its reader for the enumeration
+	public async Task PagedTotal_AskedFirst_TheEnumerationGoesOnFromTheFirstRow()
+	{
+		DataRepository<Measure> measures = await MeasuresAsync();
+		IDataQuery<Measure, Measure> first = DataQuery.For<Measure>().OrderBy(m => m.Id).Skip(0).Take(1).Build();
+
+		await using (IAsyncPagedEnumerable<Measure> page = measures.QueryPagedAsync(first))
+		{
+			Assert.Equal(2, (await page.GetPaginationAsync()).TotalCount);
+			Assert.Equal(1, Assert.Single(await page.ToListAsync()).Id);
+		}
+
+		// Disposed unread, the sequence closes the reader its pagination opened: the scope runs the next command.
+		await using (IAsyncPagedEnumerable<Measure> unread = measures.QueryPagedAsync(first))
+		{
+			Assert.Equal(2, (await unread.GetPaginationAsync()).TotalCount);
+		}
+
+		Assert.Equal(2, await measures.CountAsync(DataQuery.For<Measure>().Build()));
+	}
+
 	[Fact] // D4 coverage
 	public async Task Exists_AndSelfJoin()
 	{

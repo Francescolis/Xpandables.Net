@@ -583,8 +583,13 @@ inserts and identity retrieval. A compiled query keeps its prepared SQL: it is r
 query captured, and the command sent each time the sequence is enumerated; the reader is closed when the enumeration
 ends or stops early.
 
-- `QueryPagedAsync` reads the total from a `COUNT(*) OVER()` column of the page itself; DISTINCT, GROUP BY and compiled
-  queries count separately.
+- `QueryPagedAsync` reads the total from a `COUNT(*) OVER()` column of the page itself, in the same command; DISTINCT,
+  GROUP BY, an aggregate without GROUP BY, `ForUpdateSkipLocked` and compiled queries count separately, and their page
+  is then read without that column. Asked before the enumeration (as `AsyncPagedResult` asks it), the pagination starts
+  the read: it opens the page's reader and reads its first row; the reader stays open, nothing buffered, and the
+  enumeration goes on from that row. Like any read in progress it holds the scope's connection: enumerate the sequence or
+  dispose it (`await using`) before the next operation on the scope, which otherwise throws. Disposing the sequence
+  closes a reader no enumeration took.
 - `QueryRawAsync(sql, selector)` materialises the entity from the caller's SQL, then runs the selector on it;
   `ExecuteAsync(sql, parameters)` runs a raw `INSERT`/`UPDATE`/`DELETE` and returns the affected rows.
 - `InsertAsync<TIdentity>` returns the generated key converted to `TIdentity` (`OUTPUT INSERTED`, `RETURNING`,

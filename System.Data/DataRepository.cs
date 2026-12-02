@@ -510,16 +510,28 @@ public class DataRepository<TData>(
 		ArgumentNullException.ThrowIfNull(query);
 		ThrowIfLockedOutsideATransaction(query.IsForUpdateSkipLocked);
 
-		// The page carries its total in a COUNT(*) OVER() column, read on the first row. DISTINCT and GROUP BY change
-		// what a row is, and a compiled query keeps its prepared SQL: those count separately, before the page is read.
+		// The page carries its total in a COUNT(*) OVER() column, read on the first row. DISTINCT, GROUP BY and an aggregate
+		// without GROUP BY change what a row is, a compiled query keeps its prepared SQL, and a row lock refuses a window
+		// function (PostgreSQL: "FOR UPDATE is not allowed with window functions"): those count separately.
 		DataSqlBuilder? builder = _sqlBuilder as DataSqlBuilder;
 		bool totalInRow = builder is not null
 			&& query is not IBoundDataQuery<TData, TResult>
 			&& !query.IsDistinct
-			&& query.GroupBy.Count == 0;
+			&& !query.IsForUpdateSkipLocked
+			&& query.GroupBy.Count == 0
+			&& !DataSqlBuilder.AggregatesWithoutGroupBy(query);
 		SqlQueryResult selectResult = totalInRow
 			? builder!.BuildSelectWithTotal(query)
 			: BuildSelect(query);
+
+		// The same page without its COUNT(*) OVER() column: read once the total is known, so it is never computed twice.
+		SqlQueryResult? plainSelect = totalInRow ? null : selectResult;
+
+		// A pagination asked before any enumeration (as the HTTP result asks it) opens the page's reader and reads its first
+		// row, whose COUNT(*) OVER() column is the total: one command, instead of a COUNT and then the page. The reader stays
+		// open on that row, nothing buffered; the first enumeration goes on from it, and the sequence's disposal closes it
+		// when no enumeration does (the rows' release). Taken with Interlocked.Exchange, so one owner only closes it.
+		PagedRows<TResult> rows = new();
 
 		// The page reader and a COUNT are two commands on one connection. Without MARS a provider cannot run them at
 		// once, so the gate keeps them apart; it is never held across the enumeration itself, so a consumer that asks
@@ -531,8 +543,9 @@ public class DataRepository<TData>(
 		long total = -1;
 
 		// Settled when the open page's first row gives the total, or when its reader closes (an empty or failed page):
-		// a pagination request made while the page opens waits for it rather than answering "unknown".
-		TaskCompletionSource totalSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		// a pagination request made while the page opens waits for it rather than answering "unknown". The newest open
+		// enumeration's settlement, set with it (guarded by the gate): read only while one is open.
+		TaskCompletionSource? totalSettled = null;
 
 		async Task EnsureTotalAsync(CancellationToken token)
 		{
@@ -542,79 +555,137 @@ public class DataRepository<TData>(
 			}
 		}
 
+		// The rows of the page: with its total column, read on the first row (which settles `settled`), or without it.
+		IAsyncEnumerable<TResult> ReadPage(bool readsTotal, TaskCompletionSource? settled, CancellationToken token)
+		{
+			SqlQueryResult pageSelect = readsTotal ? selectResult : plainSelect ??= BuildSelect(query);
+			var context = Context(pageSelect.Sql, pageSelect.Parameters, DataCommandOperationType.Reader);
+			return ReadRowsAsync<TResult>(
+				() => (ConnectionScope.CreateCommand(pageSelect), context, reader =>
+				{
+					Func<DbDataReader, TResult> map = _sqlMapper.CreateRowMapper(query, reader, pageSelect.ProjectionLayout);
+					return !readsTotal ? map : row =>
+					{
+						if (Interlocked.Read(ref total) < 0)
+						{
+							_ = Interlocked.Exchange(ref total, Convert.ToInt64(row.GetValue(row.FieldCount - 1), CultureInfo.InvariantCulture));
+						}
+
+						_ = settled?.TrySetResult();
+						return map(row);
+					};
+				}),
+				CommandBehavior.Default,
+				null,
+				isRead: true,
+				token);
+		}
+
+		// Called under the gate, before any enumeration: reads the page's first row and keeps its reader open on it. An
+		// empty page's reader is closed at once and the page kept, so the first enumeration yields nothing without a
+		// command: at offset 0 its total is 0, beyond it is counted.
+		async Task StartPageAsync(CancellationToken token)
+		{
+			token.ThrowIfCancellationRequested();
+
+			// The page's reads are cancelled by the query's token, by the pagination's while the first row is read, then
+			// by the enumeration's.
+			StartedPage<TResult> page = new(cancellationToken);
+			try
+			{
+				using (token.Register(page.Cancel))
+				{
+					await page.StartAsync(pageToken => ReadPage(readsTotal: true, settled: null, pageToken)).ConfigureAwait(false);
+				}
+			}
+			catch
+			{
+				await page.DisposeAsync().ConfigureAwait(false);
+				throw;
+			}
+
+			rows.Started = page;
+			if (page.HasRow)
+			{
+				return;
+			}
+
+			await page.DisposeAsync().ConfigureAwait(false);
+			if (query.Skip is null or <= 0)
+			{
+				_ = Interlocked.CompareExchange(ref total, 0, -1);
+			}
+		}
+
 		async IAsyncEnumerable<TResult> ReadPagedAsync(
 			CancellationToken outer,
 			[EnumeratorCancellation] CancellationToken ct = default)
 		{
 			// Both the token captured when the query was created and the one supplied at enumeration
 			// (WithCancellation) cancel it.
-			using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(outer, ct);
-			CancellationToken token = linked.Token;
-
-			var selectContext = Context(selectResult.Sql, selectResult.Parameters, DataCommandOperationType.Reader);
+			// Linked only when both can be cancelled: a token that cannot adds nothing.
+			using CancellationTokenSource? linked = outer.CanBeCanceled && ct.CanBeCanceled
+				? CancellationTokenSource.CreateLinkedTokenSource(outer, ct)
+				: null;
+			CancellationToken token = linked?.Token ?? (ct.CanBeCanceled ? ct : outer);
 
 			// This enumeration's settlement: a later enumeration replaces the shared one, never this one's.
 			var settledHere = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
+			StartedPage<TResult>? page;
+			bool readsTotal = false;
 			await commandGate.WaitAsync(token).ConfigureAwait(false);
 			try
 			{
-				if (!totalInRow)
+				// The page the pagination started: this enumeration goes on from its first row, without a command.
+				page = Interlocked.Exchange(ref rows.Started, null);
+				if (page is null)
 				{
-					await EnsureTotalAsync(token).ConfigureAwait(false);
-				}
+					if (!totalInRow)
+					{
+						await EnsureTotalAsync(token).ConfigureAwait(false);
+					}
 
-				totalSettled = settledHere;
-				openSettlements.Add(settledHere);
+					readsTotal = totalInRow && Interlocked.Read(ref total) < 0;
+					totalSettled = settledHere;
+					openSettlements.Add(settledHere);
+				}
 			}
 			finally
 			{
 				_ = commandGate.Release();
 			}
 
+			// The page the pagination started goes on from its first row; otherwise the page is read.
 			try
 			{
-				await foreach (TResult result in ReadRowsAsync<TResult>(
-					() => (ConnectionScope.CreateCommand(selectResult), selectContext, reader =>
-					{
-						Func<DbDataReader, TResult> map = _sqlMapper.CreateRowMapper(query, reader, selectResult.ProjectionLayout);
-						return !totalInRow ? map : row =>
-						{
-							if (Interlocked.Read(ref total) < 0)
-							{
-								_ = Interlocked.Exchange(ref total, Convert.ToInt64(row.GetValue(row.FieldCount - 1), CultureInfo.InvariantCulture));
-							}
-
-							_ = settledHere.TrySetResult();
-							return map(row);
-						};
-					}),
-					CommandBehavior.Default,
-					null,
-					isRead: true,
-					token).ConfigureAwait(false))
+				await foreach (TResult result in (page is not null ? page.ReadAsync(token) : ReadPage(readsTotal, settledHere, token)).ConfigureAwait(false))
 				{
 					yield return result;
 				}
 			}
 			finally
 			{
-				await commandGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-				try
+				// An enumeration that read the page settles; the started page settled nothing.
+				if (page is null)
 				{
-					// An enumeration that ends while others are open (refused, as the scope runs one operation at a time) hands the
-					// shared settlement to the newest one still open.
-					_ = openSettlements.Remove(settledHere);
-					if (openSettlements.Count > 0)
+					await commandGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+					try
 					{
-						totalSettled = openSettlements[^1];
-					}
+						// An enumeration that ends while others are open (refused, as the scope runs one operation at a time)
+						// hands the shared settlement to the newest one still open.
+						_ = openSettlements.Remove(settledHere);
+						if (openSettlements.Count > 0)
+						{
+							totalSettled = openSettlements[^1];
+						}
 
-					_ = settledHere.TrySetResult();
-				}
-				finally
-				{
-					_ = commandGate.Release();
+						_ = settledHere.TrySetResult();
+					}
+					finally
+					{
+						_ = commandGate.Release();
+					}
 				}
 			}
 
@@ -633,46 +704,52 @@ public class DataRepository<TData>(
 			}
 		}
 
+		rows.Rows = ReadPagedAsync(cancellationToken);
 		return AsyncPagedEnumerable.Create(
-			ReadPagedAsync(cancellationToken),
-			async ct =>
+			rows,
+			async requested =>
 			{
-				Task? settled = null;
-				await commandGate.WaitAsync(ct).ConfigureAwait(false);
-				try
+				// Both the token captured when the query was created and the one supplied to GetPaginationAsync cancel it.
+				using CancellationTokenSource? linked = cancellationToken.CanBeCanceled && requested.CanBeCanceled
+					? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, requested)
+					: null;
+				CancellationToken ct = linked?.Token ?? (requested.CanBeCanceled ? requested : cancellationToken);
+				while (true)
 				{
-					// Before enumeration nothing streams: count. While the page streams, its first row has the total.
-					if (openSettlements.Count == 0)
+					Task? settled = null;
+					await commandGate.WaitAsync(ct).ConfigureAwait(false);
+					try
 					{
-						await EnsureTotalAsync(ct).ConfigureAwait(false);
-					}
-					else if (totalInRow && Interlocked.Read(ref total) < 0)
-					{
-						settled = totalSettled.Task;
-					}
-				}
-				finally
-				{
-					_ = commandGate.Release();
-				}
-
-				if (settled is not null)
-				{
-					// Outside the gate: the page's own loop reads its first row without it.
-					await settled.WaitAsync(ct).ConfigureAwait(false);
-					if (Interlocked.Read(ref total) < 0)
-					{
-						// The page closed without a row (empty or failed): count.
-						await commandGate.WaitAsync(ct).ConfigureAwait(false);
-						try
+						// Before enumeration nothing streams: start the page (its first row has the total), or count. While a
+						// page streams, its first row has the total: wait for it. A COUNT is sent only when no read is open.
+						if (openSettlements.Count == 0)
 						{
+							if (totalInRow && Volatile.Read(ref rows.Started) is null && Interlocked.Read(ref total) < 0)
+							{
+								await StartPageAsync(ct).ConfigureAwait(false);
+							}
+
 							await EnsureTotalAsync(ct).ConfigureAwait(false);
 						}
-						finally
+						else if (totalInRow && Interlocked.Read(ref total) < 0)
 						{
-							_ = commandGate.Release();
+							settled = totalSettled!.Task;
 						}
 					}
+					finally
+					{
+						_ = commandGate.Release();
+					}
+
+					if (settled is null)
+					{
+						break;
+					}
+
+					// Outside the gate: the page's own loop reads its first row without it. The settlement waited on may be an
+					// enumeration the scope refused while another one runs: then, woken without a total, this waits again for
+					// the one still open instead of counting while its reader holds the connection.
+					await settled.WaitAsync(ct).ConfigureAwait(false);
 				}
 
 				long known = Interlocked.Read(ref total);
@@ -2028,5 +2105,87 @@ public class DataRepository<TData>(
 		}
 
 		GC.SuppressFinalize(this);
+	}
+}
+
+/// <summary>
+/// A paged query's rows, released with the paged sequence: a page whose reader the pagination opened and no enumeration
+/// took is closed then.
+/// </summary>
+file sealed class PagedRows<T> : IAsyncEnumerable<T>, IAsyncDisposable
+{
+	// The page the pagination started and no enumeration took yet.
+	public StartedPage<T>? Started;
+
+	public IAsyncEnumerable<T> Rows { get; set; } = null!;
+
+	public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+		Rows.GetAsyncEnumerator(cancellationToken);
+
+	public ValueTask DisposeAsync() => Interlocked.Exchange(ref Started, null) is { } unread ? unread.DisposeAsync() : default;
+}
+
+/// <summary>
+/// A page whose reader the pagination opened to read the total on its first row, positioned on that row: the first
+/// enumeration goes on from it. Disposing it closes the reader. Its reads are cancelled by the query's token and by
+/// <see cref="Cancel"/>.
+/// </summary>
+file sealed class StartedPage<T>(CancellationToken queryToken) : IAsyncDisposable
+{
+	private readonly CancellationTokenSource _cancellation = CancellationTokenSource.CreateLinkedTokenSource(queryToken);
+	private IAsyncEnumerator<T>? _rows;
+
+	public bool HasRow { get; private set; }
+
+	public T Current => _rows!.Current;
+
+	public async ValueTask StartAsync(Func<CancellationToken, IAsyncEnumerable<T>> read)
+	{
+		_rows = read(_cancellation.Token).GetAsyncEnumerator(_cancellation.Token);
+		HasRow = await _rows.MoveNextAsync().ConfigureAwait(false);
+	}
+
+	public ValueTask<bool> MoveNextAsync() => _rows!.MoveNextAsync();
+
+	/// <summary>The page from its first row, then disposed; <paramref name="cancellationToken"/> also cancels its reads.</summary>
+	public async IAsyncEnumerable<T> ReadAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+	{
+		await using (this.ConfigureAwait(false))
+		{
+			using CancellationTokenRegistration registration = cancellationToken.Register(Cancel);
+			cancellationToken.ThrowIfCancellationRequested();
+			if (HasRow)
+			{
+				do
+				{
+					yield return Current;
+				}
+				while (await MoveNextAsync().ConfigureAwait(false));
+			}
+		}
+	}
+
+	public void Cancel()
+	{
+		try
+		{
+			_cancellation.Cancel();
+		}
+		catch (ObjectDisposedException)
+		{
+			// Disposed: nothing is read any more.
+		}
+	}
+
+	public async ValueTask DisposeAsync()
+	{
+		// One owner disposes it: the enumeration that took it, or the sequence's release when none did.
+		if (_rows is not null)
+		{
+			await _rows.DisposeAsync().ConfigureAwait(false);
+			_rows = null;
+		}
+
+		_cancellation.Dispose();
 	}
 }

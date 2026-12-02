@@ -228,7 +228,9 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		using TranslationScope translation = default;
 		SqlWriter w = NewWriter();
 		List<TableBinding> bindings = BuildTableBindings(query, GetColumnBindingsForType(typeof(TEntity)));
-		bool requiresSubquery = query.GroupBy.Count > 0 || query.IsDistinct;
+		// GROUP BY, DISTINCT and an aggregate without GROUP BY all change what a row is: count the statement's own rows.
+		bool aggregates = AggregatesWithoutGroupBy(query);
+		bool requiresSubquery = query.GroupBy.Count > 0 || query.IsDistinct || aggregates;
 		if (requiresSubquery)
 		{
 			w.Write("SELECT COUNT(*) FROM (");
@@ -243,6 +245,11 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 			int start = w.Length;
 			WriteSelectColumns(w, query.Selector, selectorParameters, query.SelectorEvaluation);
 			w.Write(FormatColumnList(NameDerivedColumns(w.Cut(start))));
+		}
+		else if (aggregates)
+		{
+			// An aggregate keeps the derived table at its one row (none when HAVING rejects it), as the query reads.
+			w.Write("COUNT(*) AS c0");
 		}
 		else
 		{

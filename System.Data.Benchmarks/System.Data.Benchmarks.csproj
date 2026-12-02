@@ -13,6 +13,8 @@
          against so reference resolution does not report a conflict (MSB3277) with BenchmarkDotNet's older one. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.Data.SqlClient" />
+    <!-- QueryPagedBenchmarks runs QueryPagedAsync on SQLite in memory. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" />
     <!-- SqlClient brings System.Security.Cryptography.Pkcs 9.0.18, which has known vulnerabilities. -->
     <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <!-- SqlClient brings Microsoft.Extensions.DependencyInjection 6.0.0, which predates keyed services. -->
