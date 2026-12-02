@@ -34,6 +34,7 @@ libraries a project does not use. No generator references the libraries it serve
 | `CompiledQueryOverloadGenerator` | Xpandables.Data (internal) | the internal `[GenerateCompiledQueryOverloads]` and `[GenerateCompiledUpdateOverloads]` markers | the compiled-query and compiled-update execution overloads |
 | `DataQueryBuilderResultAnalyzer` + "Assign the result" code fix | Xpandables.Data | a `DataQueryBuilder<T>` returned by any call and dropped | `XDQ004`, fixed by assigning the result |
 | `CompiledDataFactoryAnalyzer` | Xpandables.Data | the factory of a `DataQuery.Compile` or `DataUpdater.Compile` call | `XDQ005`, `XDQ006` |
+| `PagedSequenceDisposalAnalyzer` + "Declare with 'await using'" code fix | Xpandables.Data | a `QueryPagedAsync` sequence whose pagination is read and which is neither enumerated, disposed nor handed on (its pagination keeps the page's reader open for the enumeration) | `XDQ007` (warning), fixed by `await using` |
 | `PagedOperatorGenerator` | Xpandables.AsyncPaged (internal) | the internal `[OwnsPagedOperators]` attribute | the paged LINQ overloads |
 
 ---

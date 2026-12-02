@@ -182,7 +182,10 @@ IOrderRepository orders = unitOfWork.GetRepository<IOrderRepository>();
 ## Paging
 
 `ToAsyncPagedEnumerable()` over an EF Core query counts the total with `LongCountAsync` on the provider, cancelled with the
-pagination request. The extensions are in the `Microsoft.EntityFrameworkCore` namespace, in five forms: `()`,
+pagination request: asked before the enumeration (as `AsyncPagedResult` asks it), the count runs, then the page; an
+enumeration without a pagination reads the page alone. A pagination asked during the enumeration, inside its loop, first
+reads the rest of the page into memory and closes its reader, then counts: Npgsql and SQL Server without MARS refuse a
+second command on a connection whose reader is open. The extensions are in the `Microsoft.EntityFrameworkCore` namespace, in five forms: `()`,
 `(strategy)`, `(cursorOptions)`, `(cursorOptions, strategy)` and `(cursorOptions, options)`, whose `PaginationOptions`
 leave the total uncounted (`SkipTotal`) or sign the continuation token (`Protector`). A null cursor with a strategy is
 passed by name, `(cursorOptions: null, strategy)`, or as a typed variable: a bare `null` is ambiguous with

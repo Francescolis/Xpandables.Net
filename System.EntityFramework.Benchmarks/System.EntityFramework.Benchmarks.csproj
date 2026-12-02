@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" />
+    <!-- Xpandables.Generators reaches this project as a transitive project reference of System.EntityFramework (the
+         package dependency that flows analyzer XDQ007 to Xpandables.EntityFramework's consumers); align Roslyn with the
+         version it builds against so reference resolution does not report a conflict (MSB3277) with BenchmarkDotNet's
+         older one, as System.Data.Benchmarks does. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\System.EntityFramework\System.EntityFramework.csproj" />
+    <ProjectReference Include="..\System.Generators\System.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

@@ -643,7 +643,9 @@ the sequence is disposed:
 
 - an in-memory query (`AsQueryable()`, provider `EnumerableQuery`) is counted with `LongCount()`;
 - any other provider is counted by the delegate of `AsyncPagedEnumerable.Create(query, totalCountAsync, …)`, which
-  receives the query without its page; the `ToAsyncPagedEnumerable` overloads of Xpandables.EntityFramework count with
+  receives the query without its page. A pagination asked during the enumeration of an offset page first reads the rest
+  of the page into memory and closes its reader, then counts: an asynchronous provider runs one command at a time on a
+  connection whose reader is open (Npgsql, SQL Server without MARS); the `ToAsyncPagedEnumerable` overloads of Xpandables.EntityFramework count with
   `LongCountAsync`, and `query.ToAsyncPagedEnumerable(cursorOptions, options)` among them counts that way unless
   `SkipTotal` is set; it takes no strategy, so apply one with `.WithStrategy(strategy)` on the result. Without a
   delegate, and without `SkipTotal`, the call throws `InvalidOperationException` when the

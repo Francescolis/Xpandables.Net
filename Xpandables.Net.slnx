@@ -45,6 +45,9 @@
   <Project Path="System.AsyncPaged.Benchmarks/System.AsyncPaged.Benchmarks.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
+  <Project Path="System.EntityFramework.Benchmarks/System.EntityFramework.Benchmarks.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
   <Project Path="System.Handlers.Benchmarks/System.Handlers.Benchmarks.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
