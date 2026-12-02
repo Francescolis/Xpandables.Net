@@ -12,18 +12,18 @@
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
     <InvariantGlobalization>true</InvariantGlobalization>
 
-    <!-- The packages under test come from the repository's pack output, ../../Nugets (nuget.config). Own package folder: a re-packed 11.0.1 is never shadowed by an earlier copy of the same version. -->
+    <!-- The packages under test come from the repository's pack output, ../../Nugets (nuget.config). Own package folder: a re-packed 11.0.2 is never shadowed by an earlier copy of the same version. -->
     <RestorePackagesPath>$(MSBuildThisFileDirectory)obj\packages</RestorePackagesPath>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Xpandables.AsyncPaged" Version="11.0.1" />
-    <PackageReference Include="Xpandables.Generators" Version="11.0.1" />
-    <PackageReference Include="Xpandables.Handlers" Version="11.0.1" />
-    <PackageReference Include="Xpandables.Net" Version="11.0.1" />
-    <PackageReference Include="Xpandables.Rests" Version="11.0.1" />
-    <PackageReference Include="Xpandables.Validations" Version="11.0.1" />
+    <PackageReference Include="Xpandables.AsyncPaged" Version="11.0.2" />
+    <PackageReference Include="Xpandables.Generators" Version="11.0.2" />
+    <PackageReference Include="Xpandables.Handlers" Version="11.0.2" />
+    <PackageReference Include="Xpandables.Net" Version="11.0.2" />
+    <PackageReference Include="Xpandables.Rests" Version="11.0.2" />
+    <PackageReference Include="Xpandables.Validations" Version="11.0.2" />
   </ItemGroup>
 
 </Project>
