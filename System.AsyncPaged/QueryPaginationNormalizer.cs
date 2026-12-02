@@ -84,10 +84,14 @@ public static class QueryPaginationNormalizer
 	/// <remarks>This method inspects the query expression tree to determine if Skip and Take operations have
 	/// been applied. It does not execute the query or modify its behavior.
 	/// <para>The page is the <c>Queryable.Take(int)</c> and <c>Queryable.Skip(int)</c> at the top of the query,
-	/// <c>Take(Skip(source))</c>, <c>Skip(source)</c> or <c>Take(source)</c>, seen through the operators above it that keep
-	/// the rows (<c>Select</c>, <c>Cast</c>, a provider's own operators such as EF Core's <c>AsNoTracking</c>). Any other
-	/// <c>Skip</c> or <c>Take</c> (below a <c>Where</c>, an ordering or another page, inside a predicate, in a join's inner
-	/// sequence or a second sequence) belongs to the query the page applies to; a page below a <c>Where</c> is no page.
+	/// <c>Take(Skip(source))</c>, <c>Skip(source)</c> or <c>Take(source)</c>, seen through the operators that keep the rows
+	/// above it and between its <c>Take</c> and its <c>Skip</c>: <c>Queryable.Select</c> (not indexed), <c>Queryable.Cast</c>
+	/// and EF Core's <c>AsNoTracking</c>, <c>AsNoTrackingWithIdentityResolution</c>, <c>AsTracking</c>, <c>Include</c>,
+	/// <c>ThenInclude</c>, <c>TagWith</c>, <c>TagWithCallSite</c>, <c>AsSplitQuery</c>, <c>AsSingleQuery</c>,
+	/// <c>IgnoreQueryFilters</c> and <c>IgnoreAutoIncludes</c>. Any other operator, a provider's own included, ends the
+	/// search. Any other <c>Skip</c> or <c>Take</c> (below a <c>Where</c>, an ordering, another page or an operator not in
+	/// that list, inside a predicate, in a join's inner sequence or a second sequence) belongs to the query the page applies
+	/// to; a page below a <c>Where</c> is no page.
 	/// <c>Take(Range)</c>, <c>SkipLast</c>, <c>TakeLast</c>, <c>SkipWhile</c> and <c>TakeWhile</c> are not recognised. A
 	/// count is read only from a constant (which is what <c>Queryable.Skip</c> and <c>Queryable.Take</c> produce); a page
 	/// call with any other count expression is removed but contributes no value.</para>
@@ -125,7 +129,7 @@ public static class QueryPaginationNormalizer
 	}
 
 	// The page is the Take and Skip at the top of the query, Take(Skip(source)), Skip(source) or Take(source), seen through
-	// the operators above it that keep the rows (Select, Cast, a provider's own operators such as EF Core's AsNoTracking).
+	// the operators that keep the rows (KeepsTheRows) above it and between its Take and its Skip.
 	// Any other Skip or Take (below a Where, an ordering or another page, inside a predicate, in a join's inner sequence)
 	// belongs to the query the page applies to and stays. The expression is returned as is when there is no page.
 	// Readable is false when a page operator's count is not a constant: the operator is removed, its count not reported.
@@ -142,11 +146,9 @@ public static class QueryPaginationNormalizer
 		if (definition == s_takeMethod)
 		{
 			int? take = ExtractConstantInt(call.Arguments[1]);
-			if (call.Arguments[0] is MethodCallExpression { Method.IsGenericMethod: true } below
-				&& below.Method.GetGenericMethodDefinition() == s_skipMethod)
+			if (StripSkip(call.Arguments[0]) is { } page)
 			{
-				int? skip = ExtractConstantInt(below.Arguments[1]);
-				return (below.Arguments[0], skip, take, skip is not null && take is not null);
+				return (page.Expression, page.Skip, take, page.Skip is not null && take is not null);
 			}
 
 			return (call.Arguments[0], null, take, take is not null);
@@ -158,7 +160,7 @@ public static class QueryPaginationNormalizer
 			return (call.Arguments[0], skip, null, skip is not null);
 		}
 
-		if (definition != s_selectMethod && definition != s_castMethod && call.Method.DeclaringType == typeof(Queryable))
+		if (!KeepsTheRows(call, definition))
 		{
 			return (expression, null, null, true);
 		}
@@ -167,6 +169,50 @@ public static class QueryPaginationNormalizer
 		return ReferenceEquals(source, call.Arguments[0])
 			? (expression, null, null, true)
 			: (call.Update(null, [source, .. call.Arguments.Skip(1)]), sourceSkip, sourceTake, readable);
+	}
+
+	// The Skip of a Take's page: the Skip below it, seen through the operators that keep the rows (Take(Select(Skip(source)))
+	// is the page Skip, Take of Select(source)). Null when there is none; the expression returned is the one without it.
+	private static (Expression Expression, int? Skip)? StripSkip(Expression expression)
+	{
+		if (expression is not MethodCallExpression { Object: null, Method.IsGenericMethod: true, Arguments.Count: > 0 } call
+			|| !typeof(IQueryable).IsAssignableFrom(call.Arguments[0].Type))
+		{
+			return null;
+		}
+
+		MethodInfo definition = call.Method.GetGenericMethodDefinition();
+		if (definition == s_skipMethod)
+		{
+			return (call.Arguments[0], ExtractConstantInt(call.Arguments[1]));
+		}
+
+		if (!KeepsTheRows(call, definition) || StripSkip(call.Arguments[0]) is not { } below)
+		{
+			return null;
+		}
+
+		return (call.Update(null, [below.Expression, .. call.Arguments.Skip(1)]), below.Skip);
+	}
+
+	// A closed list of the operators known to keep every row, in order: the page below one of them is the page of the
+	// query. Any other operator (a Where, an ordering, a provider's filter such as Dynamic LINQ's) ends the walk. EF Core's
+	// operators are matched by name: this assembly does not reference EF Core.
+	private static bool KeepsTheRows(MethodCallExpression call, MethodInfo definition)
+	{
+		if (call.Method.DeclaringType == typeof(Queryable))
+		{
+			return definition == s_selectMethod || definition == s_castMethod;
+		}
+
+		return call.Method.DeclaringType?.FullName switch
+		{
+			"Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions" => call.Method.Name
+				is "AsNoTracking" or "AsNoTrackingWithIdentityResolution" or "AsTracking" or "Include" or "ThenInclude"
+				or "TagWith" or "TagWithCallSite" or "IgnoreQueryFilters" or "IgnoreAutoIncludes",
+			"Microsoft.EntityFrameworkCore.RelationalQueryableExtensions" => call.Method.Name is "AsSplitQuery" or "AsSingleQuery",
+			_ => false
+		};
 	}
 
 	private static int? ExtractConstantInt(Expression expression) =>

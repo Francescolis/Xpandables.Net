@@ -72,7 +72,9 @@ internal static class CursorTokenConverter<TCursor>
 		{
 			// Enum.Parse(Type, ...) needs the enum's fields preserved; TCursor is a statically known type
 			// argument here, so the trimmer roots it without an annotation.
-			return static token => Enum.Parse(typeof(TCursor), token, ignoreCase: true);
+			// Case-sensitive: an enum may have members whose names differ only by case (Alpha, alpha), and the token
+			// holds the exact name its key formatted to.
+			return static token => Enum.Parse(typeof(TCursor), token, ignoreCase: false);
 		}
 
 		return Type.GetTypeCode(typeof(TCursor)) switch

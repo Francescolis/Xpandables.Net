@@ -44,6 +44,17 @@ public sealed class FactoryViewTests
 		Assert.Equal(1, factory.Calls);
 	}
 
+	[Fact] // a disposed enumerator does not call the factory nor enumerate
+	public async Task Enumerator_MoveNextAfterDispose_ThrowsWithoutCallingTheFactory()
+	{
+		var factory = new CountingFactory(static () => Items());
+		IAsyncPagedEnumerator<int> enumerator = AsyncPagedEnumerable.Create<int>(factory.Invoke).GetAsyncEnumerator();
+		await enumerator.DisposeAsync();
+
+		await Assert.ThrowsAsync<ObjectDisposedException>(async () => await enumerator.MoveNextAsync());
+		Assert.Equal(0, factory.Calls);
+	}
+
 	[Fact]
 	public async Task View_AppliesItsStrategy()
 	{

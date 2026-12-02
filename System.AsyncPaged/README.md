@@ -287,9 +287,9 @@ These have no `AsyncEnumerable` equivalent. Each validates its arguments when ca
 | Operator | Yields |
 | --- | --- |
 | `Window(windowSize)` | Overlapping `T[]` windows; only full windows: n − windowSize + 1 of them, none when the source is shorter. |
-| `WindowedSum(windowSize, selector)` | The sum of each window, for `int`, `long` and `double` selectors. `int`/`long` sums use checked arithmetic and throw `OverflowException`; the `double` sum slides (subtract the leaving value, add the entering one), so rounding errors accumulate over long sequences. |
+| `WindowedSum(windowSize, selector)` | The sum of each window, for `int`, `long` and `double` selectors. `int`/`long` sums accumulate in a wider type (`long`, `Int128`) and throw `OverflowException` only for a window whose sum does not fit; the `double` sum slides (subtract the leaving value, add the entering one), so rounding errors accumulate over long sequences, and a `NaN` or an infinity only affects the windows that contain it. |
 | `WindowedAverage(windowSize, selector)` | The sliding `double` sum divided by `windowSize`. |
-| `WindowedMin` / `WindowedMax(windowSize, selector, comparer?)` | The extremum of each window, in O(n) with a monotonic deque (a ring buffer of `windowSize` slots allocated once per enumeration). `null` comparer: `Comparer<T>.Default`, which orders `null` first. Among equal values, the most recent one is returned. |
+| `WindowedMin` / `WindowedMax(windowSize, selector, comparer?)` | The extremum of each window, in O(n) with a monotonic deque (a ring buffer that starts small and doubles, up to `windowSize` slots). `null` comparer: `Comparer<T>.Default`, which orders `null` first. Among equal values, the most recent one is returned. |
 | `Pairwise()` / `Pairwise(selector)` | `(Previous, Current)` tuples or `selector(previous, current)`: n − 1 results. |
 | `Scan(seed, func)` | The seed, then each running accumulation: n + 1 values. |
 | `Scan(func)` | The first element as is, then each running accumulation: n values. |
@@ -685,8 +685,12 @@ The expression-tree helper behind the derivation, usable on its own. None of its
 | `RemoveSkipTake(query)` | The query without `Skip`/`Take`. |
 
 The page is the `Queryable.Take(int)` and `Queryable.Skip(int)` at the top of the query, `Take(Skip(source))`,
-`Skip(source)` or `Take(source)`, seen through the operators that keep the rows above it (`Select`, `Cast` and a
-provider's own operators such as EF Core's `AsNoTracking` or `Include`). It is removed, including a count that is not a
+`Skip(source)` or `Take(source)`, seen through the operators that keep the rows above it and between its `Take` and its
+`Skip` (`q.Skip(10).Select(f).Take(5)` is the page `Skip` 10, `Take` 5). Those operators are a closed list: `Select`
+(not indexed), `Cast` and EF Core's `AsNoTracking`, `AsNoTrackingWithIdentityResolution`, `AsTracking`, `Include`,
+`ThenInclude`, `TagWith`, `TagWithCallSite`, `AsSplitQuery`, `AsSingleQuery`, `IgnoreQueryFilters` and
+`IgnoreAutoIncludes`; any other operator, a provider's own (a Dynamic LINQ filter) included, ends the search, and a page
+below it is no page. It is removed, including a count that is not a
 constant; a count is reported only when it is a constant. Any other `Skip` or `Take` belongs to the query the page
 applies to and is kept: one below a `Where`, an ordering or another page (`q.Take(20).Skip(40)` reports `Skip` 40 over
 the 20 rows `Take(20)` keeps), one inside a predicate (a subquery's `Take(1)`), a join's inner sequence or a `Concat`'s

@@ -252,6 +252,69 @@ public sealed class PagedEdgeCaseTests
 		Assert.Equal(100, normalized.Count());
 	}
 
+	[Fact] // a Skip below a projection below the Take is the page's offset: Take(Select(Skip(source)))
+	public void Normalize_SkipBelowAProjectionBelowTheTake_IsThePage()
+	{
+		IQueryable<int> query = Enumerable.Range(1, 100).AsQueryable().Skip(40).Select(x => x * 2).Take(20);
+
+		(IQueryable<int> normalized, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
+
+		Assert.Equal(((int?)40, (int?)20), (skip, take));
+		Assert.Equal(Enumerable.Range(1, 100).Select(x => x * 2), normalized);
+	}
+
+	[Theory] // Skip(offset).Select(f).Take(n): each page's token points to the next page, so the chain ends
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task Queryable_SkipBelowAProjection_TokenAdvances(bool skipTotal)
+	{
+		int[] rows = [.. Enumerable.Range(0, 12)];
+		List<int[]> pages = [];
+		List<long> offsets = [];
+		long offset = 0;
+		do
+		{
+			IQueryable<int> query = rows.AsQueryable().Skip((int)offset).Select(x => x * 10).Take(5);
+			await using IAsyncPagedEnumerable<int> page = query.ToAsyncPagedEnumerable(null, new PaginationOptions { SkipTotal = skipTotal });
+			pages.Add(await page.ToArrayAsync());
+			string? token = (await page.GetPaginationAsync()).ContinuationToken;
+			offset = token is null ? 0 : ContinuationToken.Parse(token).Offset;
+			offsets.Add(offset);
+		}
+		while (offset > 0 && pages.Count < 5);
+
+		Assert.Equal([5L, 10L, 0L], offsets);
+		Assert.Equal([[0, 10, 20, 30, 40], [50, 60, 70, 80, 90], [100, 110]], pages);
+	}
+
+	[Fact] // an operator that is not known to keep the rows (a provider's filter) ends the search: the page below it is no page
+	public async Task Normalize_PageBelowAnUnknownOperator_IsNotThePage()
+	{
+		IQueryable<int> query = Enumerable.Range(1, 10).AsQueryable().Take(4).EveryOtherRow();
+
+		(IQueryable<int> normalized, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
+		await using IAsyncPagedEnumerable<int> paged = query.ToAsyncPagedEnumerable(null, new PaginationOptions { SkipTotal = true });
+
+		Assert.Equal(((int?)null, (int?)null), (skip, take));
+		Assert.Same(query.Expression, normalized.Expression);
+		Assert.Equal([1, 3], await paged.ToListAsync());
+	}
+
+	[Fact] // Queryable.Take reads a negative count as 0: an empty page, not a failing pagination
+	public async Task Queryable_NegativeTake_IsAnEmptyPage()
+	{
+		IQueryable<int> query = Enumerable.Range(1, 10).AsQueryable().Take(-1);
+		await using IAsyncPagedEnumerable<int> counted = query.ToAsyncPagedEnumerable();
+		await using IAsyncPagedEnumerable<int> skipTotal = query.ToAsyncPagedEnumerable(null, new PaginationOptions { SkipTotal = true });
+
+		Pagination pagination = await counted.GetPaginationAsync();
+		Pagination unknownTotal = await skipTotal.GetPaginationAsync();
+
+		Assert.Empty(await counted.ToListAsync());
+		Assert.Equal((0, 0, (int?)10, (string?)null), (pagination.PageSize, pagination.CurrentPage, pagination.TotalCount, pagination.ContinuationToken));
+		Assert.Equal((0, (string?)null), (unknownTotal.PageSize, unknownTotal.ContinuationToken));
+	}
+
 	[Fact] // skip = int.MaxValue, take = 1: the page number saturates
 	public async Task Queryable_LastPossiblePage_DoesNotOverflow()
 	{
@@ -332,6 +395,15 @@ public sealed class PagedEdgeCaseTests
 	}
 
 	private sealed record Row(DateTimeOffset At, DateTime When, TimeOnly Time, Guid Uid = default);
+}
+
+/// <summary>A provider's own operator that does not keep every row, like a Dynamic LINQ filter.</summary>
+internal static class UnknownQueryOperators
+{
+	public static IQueryable<T> EveryOtherRow<T>(this IQueryable<T> source) =>
+		source.Provider.CreateQuery<T>(Expression.Call(null, ((Func<IQueryable<T>, IQueryable<T>>)EveryOtherRow<T>).Method, source.Expression));
+
+	public static IEnumerable<T> EveryOtherRow<T>(this IEnumerable<T> source) => source.Where((_, index) => index % 2 == 0);
 }
 
 [JsonSerializable(typeof(PagedEdgeCaseTests.ThrowingItem))]
