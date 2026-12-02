@@ -1,3 +1,89 @@
+## v11.0.2
+
+Fixes from the review of `IAsyncPagedEnumerable` and the packages around it. The public API is unchanged (package
+validation and the API snapshots); one new analyzer warning, `XDQ007`.
+
+### Xpandables.AsyncPaged
+
+- **A failure before the first flush no longer sends part of a page.** `JsonSerializer.SerializeAsyncPaged` to a
+  `PipeWriter` advanced the pipe in 4 KB segments before its 16 KB flush: an item failing after them left part of the
+  body in the pipe (on Kestrel a `500` followed by a truncated page, which breaks the HTTP framing). The serializer now
+  writes into memory leased from the pipe and advances it only at a flush point; a failure before the first flush
+  leaves the pipe as it was. Allocations are equal or lower.
+- **Page detection.** A `Skip` below a `Select` before the `Take` (`Skip(o).Select(f).Take(n)`) is the page: the
+  continuation token advances instead of looping on the same page, and keyset paging refuses that `Skip`. The page is
+  seen only through a closed list of operators that keep the rows (non-indexed `Select`, `Cast`, and EF Core's
+  `AsNoTracking`, `AsNoTrackingWithIdentityResolution`, `AsTracking`, `Include`, `ThenInclude`, `TagWith`,
+  `TagWithCallSite`, `AsSplitQuery`, `AsSingleQuery`, `IgnoreQueryFilters`, `IgnoreAutoIncludes`); any other operator
+  ends the search.
+- **EF Core: the pagination asked during the enumeration.** The total was counted while the page's reader held the
+  connection, which fails on PostgreSQL (`A command is already in progress`) and on SQL Server without MARS. The rest
+  of the page is now read into a pooled array, the reader closed, then the count runs; the enumeration goes on in
+  order. The pagination asked first (as `AsyncPagedResult` does) and the enumeration alone are unchanged. The same
+  applies to a `totalCountAsync` given to `AsyncPagedEnumerable.Create` over an asynchronous query provider.
+- `Take(-1)` is an empty page instead of a failing `GetPaginationAsync`.
+- A disposed factory enumerator throws `ObjectDisposedException` instead of calling the factory again.
+- Enum cursor keys are parsed case-sensitively: members differing only by case are distinct positions (no endless
+  paging).
+- Windowing: `WindowedSum` over `int`/`long` accumulates in `long`/`Int128` and throws only when a window's own sum
+  does not fit; over `double`, a `NaN` or an infinity only affects the windows that contain it. `Window`,
+  `WindowedSum`, `WindowedAverage`, `WindowedMin` and `WindowedMax` no longer allocate `windowSize` slots upfront
+  (`Window(int.MaxValue)` over 3 items threw `OutOfMemoryException`).
+- `PagedJsonLines.ReadPagination` reads the token of a relative next link (`</orders?continuationToken=…>`).
+
+### Xpandables.AspNetCore.AsyncPaged
+
+- `AsyncPagedResult` aborts the connection when the body writer holds unflushed bytes at a failure, instead of
+  checking `HasStarted` alone.
+- The next link is appended to the `Link` values the application set instead of replacing them; a `400` or `500`
+  answer removes only that next link.
+- `Accept: application/json; charset=utf-8` (or any parameter other than `q`) is recognised as JSON.
+
+### Xpandables.Data
+
+- **One command for the page and its total.** When the pagination of a `QueryPagedAsync` sequence is asked before its
+  enumeration (the order of `AsyncPagedResult`), a `COUNT` was sent, then the page computed its `COUNT(*) OVER()`
+  column for nothing. The pagination now opens the page's reader and reads its first row, whose column carries the
+  total; the reader stays open on that row, nothing buffered, and the enumeration continues from it. Like any read in
+  progress, it holds the scope until the sequence is enumerated or disposed (`XDQ007` warns of a sequence left so).
+  An empty first page has a total of 0 without a `COUNT`.
+- A total over an aggregate or a `HAVING` without `GROUP BY` is counted as a derived table: the same before and after
+  the enumeration.
+- The token given to `QueryPagedAsync` also cancels the pagination's `COUNT`.
+- A `ForUpdateSkipLocked` page counts apart (PostgreSQL rejects `FOR UPDATE` with a window function).
+- A pagination waiting on an enumeration the scope refused no longer sends a `COUNT` while another read holds the
+  connection.
+
+### Xpandables.Handlers
+
+- `PagedExceptionBehavior` also recovers a failure of the source's `GetPaginationAsync` (`Pagination.FromTotalCount(1)`
+  with the recovered item); a cancellation is never recovered.
+- A request type that is both a stream and a paged request keeps both handlers: `RequestFactory` returns the delegate
+  of the kind asked.
+
+### Xpandables.Rests
+
+- A `200` JSON Lines response without a body to a paged stream request is an empty sequence with the pagination of its
+  headers, instead of `null`.
+
+### Xpandables.Sagas
+
+- `SagaStore.QueryAsync` breaks ties on equal `CreatedOn` values by the instance id: no instance skipped or repeated
+  across pages.
+
+### Xpandables.Generators
+
+- `XDQ007` (warning, `PagedSequenceDisposalAnalyzer`): the pagination of an `IDataRepository.QueryPagedAsync` sequence
+  is read and the sequence is neither enumerated, disposed nor handed on, or `GetPaginationAsync` is called on the call
+  itself. The code fix declares the sequence with `await using`.
+
+### Repository
+
+- New benchmarks: `System.EntityFramework.Benchmarks` (EF Core paging against plain `CountAsync` + `ToListAsync`) and
+  `QueryPagedBenchmarks` in `System.Data.Benchmarks` (`QueryPagedAsync` with the pagination asked first, during and
+  after the enumeration). Every change of this release was measured against 11.0.1 with the repository's benchmarks:
+  no regression in time or allocations.
+
 ## v11.0.1
 
 Every package is republished, unchanged in behaviour and API, from the public repository
