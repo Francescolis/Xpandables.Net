@@ -2,6 +2,7 @@ namespace AspNetCore.Net.Tests;
 
 using System.Net;
 using System.Results;
+using System.Threading.Tasks.Sources;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -119,6 +120,35 @@ public sealed class ResultFilterPassTests
 		Assert.Same(Results.Empty, value);
 		Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
 		Assert.StartsWith("application/problem+json", context.Response.ContentType, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task Filter_EndpointCompletingWhileItIsLookedAt_IsWritten()
+	{
+		DefaultHttpContext context = Context();
+		context.Response.Body = new MemoryStream();
+		var endpoint = new CompletesAfterTheFirstLook(Result.Failure(HttpStatusCode.NotFound));
+
+		object? value = await Filter().InvokeAsync(
+			new DefaultEndpointFilterInvocationContext(context), _ => new ValueTask<object?>(endpoint, 0));
+
+		// The raw result would leave as a 200.
+		Assert.Same(Results.Empty, value);
+		Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
+	}
+
+	/// <summary>An endpoint still running at the first look at its status and completed at the next one.</summary>
+	private sealed class CompletesAfterTheFirstLook(object? result) : IValueTaskSource<object?>
+	{
+		private int _looks;
+
+		public ValueTaskSourceStatus GetStatus(short token) =>
+			_looks++ == 0 ? ValueTaskSourceStatus.Pending : ValueTaskSourceStatus.Succeeded;
+
+		public object? GetResult(short token) => result;
+
+		public void OnCompleted(Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags) =>
+			ThreadPool.QueueUserWorkItem(continuation.Invoke, state, preferLocal: false);
 	}
 
 	[Fact]

@@ -78,7 +78,8 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 			return WriteAsync(context.HttpContext, pending.Result);
 		}
 
-		return pending.IsCompleted ? pending : AwaitThenWriteAsync(context.HttpContext, pending);
+		// Never IsCompleted: an endpoint that succeeds after the look above would have its raw result sent as a 200.
+		return pending.IsFaulted || pending.IsCanceled ? pending : AwaitThenWriteAsync(context.HttpContext, pending);
 	}
 
 	/// <summary>Writes the parameter-binding failure the framework set as the response status: problem details with the

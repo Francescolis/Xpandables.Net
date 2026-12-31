@@ -1,3 +1,14 @@
+## v11.0.3
+
+One fix; the other packages are republished unchanged. The public API is unchanged.
+
+### Xpandables.AspNetCore.Net
+
+- **A result is never sent raw.** `ResultEndpointFilter` looked twice at the endpoint's completion. An endpoint that
+  completed between the two looks was taken for a failed one and its `Result` was handed to ASP.NET Core as it was: a
+  `200` whose body is the serialized result, for a failure (a `404` read as a success) as for a success (the value
+  inside an envelope). Rare, under load, and present since 11.0.0: upgrade every API that uses the filter.
+
 ## v11.0.2
 
 Fixes from the review of `IAsyncPagedEnumerable` and the packages around it. The public API is unchanged (package
